@@ -100,7 +100,7 @@ const refusedMerge: Screen["answer"] = {
       const pr = { repository: "acme/billing", branch: "feature/payouts", headSha: "3f9a1c07d2b84e6a5c0d91b7e4a28f6153cde7b0", state: "open",
         number: 41, url: "https://github.com/acme/billing/pull/41", base: "dev", ci: "passed", current: true, merge: "failed", mergeError: why,
         mergeCause: "conflict", mergeConflicts: ["internal/payouts/fx.go", "internal/payouts/settle.go", "internal/payouts/testdata/rates.json"],
-        mergeConflictsTotal: 11, updatedAt: "2026-12-01T08:30:00Z" };
+        mergeConflictsTotal: 11, agentOnRetry: true, updatedAt: "2026-12-01T08:30:00Z" };
       return { ...d, pullRequests: [pr], task: { ...d.task, state: "BLOCKED", blockReason: "ci", reason: why } };
     }
     const list = (await get(path)) as { blockers: { taskId?: string }[] };

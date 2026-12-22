@@ -150,12 +150,13 @@ type PullRequestState struct {
 type MergeRefusalReason string
 
 const (
-	MergeRefusedCommitsDisabled MergeRefusalReason = "merge_commits_disabled"
-	MergeRefusedReviewRequired  MergeRefusalReason = "review_required"
-	MergeRefusedCheckRequired   MergeRefusalReason = "check_required"
-	MergeRefusedMergeQueue      MergeRefusalReason = "merge_queue"
-	MergeRefusedBaseModified    MergeRefusalReason = "base_modified"
-	MergeRefusedProtectedBranch MergeRefusalReason = "protected_branch"
+	MergeRefusedCommitsDisabled  MergeRefusalReason = "merge_commits_disabled"
+	MergeRefusedChangesRequested MergeRefusalReason = "changes_requested"
+	MergeRefusedReviewRequired   MergeRefusalReason = "review_required"
+	MergeRefusedCheckRequired    MergeRefusalReason = "check_required"
+	MergeRefusedMergeQueue       MergeRefusalReason = "merge_queue"
+	MergeRefusedBaseModified     MergeRefusalReason = "base_modified"
+	MergeRefusedProtectedBranch  MergeRefusalReason = "protected_branch"
 	// Permission and Forbidden are lasting refusals of the merge call itself (403, 404): the text names a missing right,
 	// or it does not.
 	MergeRefusedPermission MergeRefusalReason = "permission"
@@ -206,7 +207,9 @@ func ClassifyMergeRefusal(message string) MergeRefusalReason {
 		return MergeRefusedMergeQueue
 	case has("merge commits are not allowed", "merge commit is not allowed", "merge commits not allowed"):
 		return MergeRefusedCommitsDisabled
-	case has("approving review", "review is required", "reviews are required", "changes requested", "changes have been requested", "review required"):
+	case has("changes requested", "changes have been requested"):
+		return MergeRefusedChangesRequested
+	case has("approving review", "review is required", "reviews are required", "review required"):
 		return MergeRefusedReviewRequired
 	case has("status check", "check is expected", "checks are expected", "checks have not", "required check"):
 		return MergeRefusedCheckRequired

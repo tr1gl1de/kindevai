@@ -104,7 +104,8 @@ func (c workflowCI) CheckPullRequest(ctx context.Context, r workflowapp.MergeReq
 // readError is ciError of a read the merge gate depends on. Missing rights of the App are permanent: asking again
 // changes nothing, and a person has to be told (KIN-528).
 func readError(err error) error {
-	if errors.Is(err, integrations.ErrGitHubPermissionMissing) || errors.Is(err, integrations.ErrNotInstalled) {
+	if errors.Is(err, integrations.ErrGitHubPermissionMissing) || errors.Is(err, integrations.ErrNotInstalled) ||
+		errors.Is(err, integrations.ErrGitHubSuspended) {
 		return &workflowapp.RefusedMerge{Cause: workflow.CausePermission, Err: messaging.Permanent(err)}
 	}
 	return ciError(err)
@@ -128,17 +129,18 @@ func mergeError(err error) error {
 }
 
 var mergeCauses = map[integrations.MergeRefusalReason]workflow.MergeCause{
-	integrations.MergeRefusedCommitsDisabled: workflow.CauseMergeCommitsDisabled,
-	integrations.MergeRefusedReviewRequired:  workflow.CauseReviewRequired,
-	integrations.MergeRefusedCheckRequired:   workflow.CauseCheckRequired,
-	integrations.MergeRefusedMergeQueue:      workflow.CauseMergeQueue,
-	integrations.MergeRefusedBaseModified:    workflow.CauseBaseModified,
-	integrations.MergeRefusedProtectedBranch: workflow.CauseProtectedBranch,
-	integrations.MergeRefusedClosed:          workflow.CauseClosed,
-	integrations.MergeRefusedBaseChanged:     workflow.CauseBaseChanged,
-	integrations.MergeRefusedUnknown:         workflow.CauseUnknown,
-	integrations.MergeRefusedPermission:      workflow.CausePermission,
-	integrations.MergeRefusedForbidden:       workflow.CauseUnknown,
+	integrations.MergeRefusedCommitsDisabled:  workflow.CauseMergeCommitsDisabled,
+	integrations.MergeRefusedReviewRequired:   workflow.CauseReviewRequired,
+	integrations.MergeRefusedChangesRequested: workflow.CauseChangesRequested,
+	integrations.MergeRefusedCheckRequired:    workflow.CauseCheckRequired,
+	integrations.MergeRefusedMergeQueue:       workflow.CauseMergeQueue,
+	integrations.MergeRefusedBaseModified:     workflow.CauseBaseModified,
+	integrations.MergeRefusedProtectedBranch:  workflow.CauseProtectedBranch,
+	integrations.MergeRefusedClosed:           workflow.CauseClosed,
+	integrations.MergeRefusedBaseChanged:      workflow.CauseBaseChanged,
+	integrations.MergeRefusedUnknown:          workflow.CauseUnknown,
+	integrations.MergeRefusedPermission:       workflow.CausePermission,
+	integrations.MergeRefusedForbidden:        workflow.CauseUnknown,
 }
 
 func ciError(err error) error {

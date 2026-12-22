@@ -91,6 +91,20 @@ func (s *Step) AllowConflictRound() bool {
 	return true
 }
 
+// CanResolveAgain reports that a person's retry of this step's refused merge can start a resolution round: the step
+// published and was reviewed, and either a round stopped (retrying is the leave to go beyond the limits) or a round
+// is left.
+func (e *Execution) CanResolveAgain(stepID string) bool {
+	s := e.Step(stepID)
+	if s == nil || e.State != ExecutionSucceeded || s.State != StepSucceeded || !s.Review {
+		return false
+	}
+	if _, ok := s.Published(); !ok {
+		return false
+	}
+	return s.ConflictStop != "" || s.ConflictAllowed || s.ConflictRound < MaxConflictRounds
+}
+
 // MergesBase reports that the step's next implementation attempt merges the integration branch: the first
 // implementation of a conflict resolution round (its fix rounds continue the merged branch).
 func (s *Step) MergesBase() bool {

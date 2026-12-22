@@ -30,6 +30,9 @@ func mergeCause(err error, view PullRequestCheck) domain.MergeCause {
 	case errors.Is(err, ErrHeadMoved):
 		return domain.CauseHeadMoved
 	}
+	if gone, _ := view.neverMergeable(); gone != "" {
+		return gone
+	}
 	var r *RefusedMerge
 	if errors.As(err, &r) && r.Cause != domain.CauseUnknown {
 		return r.Cause

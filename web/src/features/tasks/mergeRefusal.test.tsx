@@ -149,7 +149,7 @@ describe("why a merge was refused (KIN-528)", () => {
     ["en", "Let the agent resolve the conflict"],
     ["ru", "Поручить агенту разрешить конфликт"],
   ] as const)("names the retry of a conflict after what it does (%s)", async (lng, name) => {
-    serve(detail([pr({ mergeCause: "conflict" })]));
+    serve(detail([pr({ mergeCause: "conflict", agentOnRetry: true })]));
     await renderApp("/tasks/t1", lng);
     const header = (await screen.findByRole("heading", { level: 1, name: "Add login" })).closest("header")!;
     await userEvent.click(await within(header).findByRole("button", { name }));
@@ -157,9 +157,22 @@ describe("why a merge was refused (KIN-528)", () => {
   });
 
   it("does the same in the chat screen", async () => {
-    await chatScreen(detail([pr({ mergeCause: "conflict" })]));
+    await chatScreen(detail([pr({ mergeCause: "conflict", agentOnRetry: true })]));
     await userEvent.click(await screen.findByRole("button", { name: "Let the agent resolve the conflict" }));
     expect(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Let the agent resolve the conflict" })).toBeInTheDocument();
+  });
+
+  // Where no agent would start (the server says so), the button is the plain retry and the conflict stays.
+  it.each([
+    ["en", "Retry merge", "Let the agent resolve the conflict", /agent cannot start on it now/],
+    ["ru", "Повторить слияние", "Поручить агенту разрешить конфликт", /агент не может за него взяться/],
+  ] as const)("does not promise the agent where none would start (%s)", async (lng, retry, resolve, todo) => {
+    serve(detail([pr({ mergeCause: "conflict" })]));
+    await renderApp("/tasks/t1", lng);
+    const header = (await screen.findByRole("heading", { level: 1, name: "Add login" })).closest("header")!;
+    expect(await within(header).findByRole("button", { name: retry })).toBeInTheDocument();
+    expect(within(header).queryByRole("button", { name: resolve })).not.toBeInTheDocument();
+    expect(within(header).getByRole("status")).toHaveTextContent(todo);
   });
 
   it("offers no retry in the chat to who may not work on the task", async () => {

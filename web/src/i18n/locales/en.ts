@@ -6301,6 +6301,7 @@ export const en = {
   mergeRefusal: {
     what_conflict: "The branch conflicts with {{base}}.",
     do_conflict: "Let the agent resolve it (the merge then waits for approval), or resolve and merge it on GitHub. The task will not notice that merge, so cancel it afterwards.",
+    do_conflict_held: "The agent cannot start on it now. Resolve and merge it on GitHub (the task will not notice that merge, so cancel it afterwards), or retry the merge later.",
     what_head_moved: "The pull request's branch got new commits that nobody checked.",
     do_head_moved: "Remove the new commits from the branch and retry. Or check them yourself and merge on GitHub: the task will not notice that merge, so cancel it afterwards.",
     what_base_changed: "The pull request no longer targets {{base}}.",
@@ -6313,7 +6314,9 @@ export const en = {
     do_check_required: "Get the check to pass on the pull request, or change the rule, then retry the merge.",
     what_review_required: "An approving review is missing.",
     do_review_required: "Approve the pull request on GitHub as a reviewer with write access, then retry the merge.",
-    what_blocked: "A branch rule on GitHub holds the merge: a required review or check.",
+    what_changes_requested: "A reviewer asked for changes.",
+    do_changes_requested: "The same reviewer approves the pull request on GitHub, or their review is dismissed. Then retry the merge.",
+    what_blocked: "A rule on GitHub holds the merge. GitHub does not say which.",
     do_blocked: "See on the pull request what is missing, provide it, then retry the merge.",
     what_protected_branch: "{{base}} is protected, and the GitHub App may not merge into it.",
     do_protected_branch: "Allow the App to push to {{base}} in the branch protection rules, then retry the merge.",

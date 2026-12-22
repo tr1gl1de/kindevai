@@ -91,6 +91,7 @@ func TestAMergeRefusalReachesTheWorkflowWithItsCause(t *testing.T) {
 		{&integrations.MergeRefusal{Reason: integrations.MergeRefusedCommitsDisabled}, workflow.CauseMergeCommitsDisabled},
 		{&integrations.MergeRefusal{Reason: integrations.MergeRefusedReviewRequired}, workflow.CauseReviewRequired},
 		{&integrations.MergeRefusal{Reason: integrations.MergeRefusedCheckRequired}, workflow.CauseCheckRequired},
+		{&integrations.MergeRefusal{Reason: integrations.MergeRefusedChangesRequested}, workflow.CauseChangesRequested},
 		{&integrations.MergeRefusal{Reason: integrations.MergeRefusedMergeQueue}, workflow.CauseMergeQueue},
 		{&integrations.MergeRefusal{Reason: integrations.MergeRefusedBaseModified}, workflow.CauseBaseModified},
 		{&integrations.MergeRefusal{Reason: integrations.MergeRefusedProtectedBranch}, workflow.CauseProtectedBranch},
@@ -116,7 +117,7 @@ func TestAMergeRefusalReachesTheWorkflowWithItsCause(t *testing.T) {
 // refusal of unknown cause that is not asked about a conflict.
 func TestMissingRightsOfAReadReachTheWorkflow(t *testing.T) {
 	t.Parallel()
-	for _, gone := range []error{integrations.ErrGitHubPermissionMissing, integrations.ErrNotInstalled} {
+	for _, gone := range []error{integrations.ErrGitHubPermissionMissing, integrations.ErrNotInstalled, integrations.ErrGitHubSuspended} {
 		c := workflowCI{gh: &fakeCIGitHub{err: gone}}
 		_, status := c.CIStatus(t.Context(), "p", "r", "h")
 		_, check := c.CheckPullRequest(t.Context(), workflowapp.MergeRequest{Base: "dev"})
@@ -126,6 +127,10 @@ func TestMissingRightsOfAReadReachTheWorkflow(t *testing.T) {
 				t.Errorf("%v → %v", gone, err)
 			}
 		}
+	}
+	forbidden := workflowCI{gh: &fakeCIGitHub{err: integrations.ErrGitHubForbidden}}
+	if _, err := forbidden.CIStatus(t.Context(), "p", "r", "h"); err == nil || messaging.IsPermanent(err) {
+		t.Errorf("any other 403 stays temporary: %v", err)
 	}
 	for reason, want := range map[integrations.MergeRefusalReason]workflow.MergeCause{
 		integrations.MergeRefusedPermission: workflow.CausePermission, integrations.MergeRefusedForbidden: workflow.CauseUnknown,

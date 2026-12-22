@@ -206,7 +206,7 @@ var codeErrors = map[string]error{
 	"unavailable":        domain.ErrGitHubUnavailable,
 	"unreachable":        domain.ErrGitHubUnavailable,
 	"too_large":          errAnswerTooLarge,
-	"suspended":          domain.ErrGitHubForbidden,
+	"suspended":          domain.ErrGitHubSuspended,
 	"not_installed":      domain.ErrNotInstalled,
 	"renamed":            domain.ErrGitHubRepositoryRenamed,
 }

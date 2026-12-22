@@ -137,6 +137,8 @@ type IntegrateGate interface {
 	// requires CI, is paused or the task asks the Owner); nil when it may not. The merge itself still needs
 	// AuthorizeMerge.
 	MayMergeWithoutCI(ctx context.Context, taskID, repository string) (*Allowance, error)
+	// AutonomyPaused reports the pause of the task's project (KIN-291), without deciding anything.
+	AutonomyPaused(ctx context.Context, taskID string) (bool, error)
 	// Merged records a merge (AutoMerge, AutoMergeWithoutCI) the autonomy allowed.
 	Merged(ctx context.Context, taskID, action, repository, head string, by Allowance) error
 	// MayOpenReleasePR: the repository's setting wants a pull request into main/master after the task's merge
@@ -553,7 +555,9 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 		// KIN-389: a merge GitHub refuses may conflict with the base: the agent resolves it. GitHub may still be working
 		// the pull request out (or the base just moved, KIN-364): the outbox runs the gate again later, bounded.
 		c, cerr := s.CI.CheckPullRequest(ctx, req)
+		gone, _ := c.neverMergeable()
 		switch {
+		case cerr == nil && gone != "": // closed or retargeted: its mergeability is nobody's to resolve or wait for
 		case cerr == nil && c.Conflict:
 			return s.Tx.InTx(ctx, func(ctx context.Context) error {
 				return s.startResolution(ctx, p.ExecutionID, target, "GitHub refused the merge: the pull request conflicts with "+req.Base)

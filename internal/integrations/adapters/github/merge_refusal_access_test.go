@@ -41,3 +41,26 @@ func TestALastingRefusalOfTheMergeCall(t *testing.T) {
 		})
 	}
 }
+
+// KIN-528: a suspended installation is its own error, found by a token mint as by a read: it is lasting, while other
+// 403s are not told apart from it.
+func TestASuspendedInstallationIsItsOwnError(t *testing.T) {
+	t.Parallel()
+	body := []byte(`{"message":"This installation has been suspended"}`)
+	_, cl := contractClient(t,
+		contractAnswer{Method: "POST", Path: "/app/installations/77/access_tokens", Status: 403, Body: body},
+		contractAnswer{Method: "GET", Path: "/repos/acme/api/commits/" + contractSHA + "/check-runs", Status: 403, Body: body})
+	_, mint := cl.InstallationToken(t.Context(), creds(t), 77, "api")
+	_, _, read := cl.CheckRuns(t.Context(), refToken(t), "acme", "api", contractSHA)
+	for what, err := range map[string]error{"token": mint, "check runs": read} {
+		if !errors.Is(err, domain.ErrGitHubSuspended) || !errors.Is(err, domain.ErrGitHubForbidden) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	_, other := contractClient(t, contractAnswer{Method: "GET", Path: "/repos/acme/api/commits/" + contractSHA + "/check-runs",
+		Status: 403, Body: []byte(`{"message":"Repository access blocked"}`)})
+	if _, _, err := other.CheckRuns(t.Context(), refToken(t), "acme", "api", contractSHA); !errors.Is(err, domain.ErrGitHubForbidden) ||
+		errors.Is(err, domain.ErrGitHubSuspended) {
+		t.Errorf("another 403: %v", err)
+	}
+}

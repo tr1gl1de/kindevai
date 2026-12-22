@@ -69,7 +69,7 @@ func TestPullRequestsView(t *testing.T) {
 		{Repository: "acme/web", Branch: "feature/t1--s2", HeadSHA: "h2", State: domain.ArtifactFailed,
 			PRURL: "javascript:alert(1)", Error: "not installed", UpdatedAt: now},
 	}
-	b, err := json.Marshal(pullRequestViews(arts, nil))
+	b, err := json.Marshal(pullRequestViews(arts, nil, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestPullRequestsView(t *testing.T) {
 	if strings.Contains(string(b), "javascript") {
 		t.Fatalf("unsafe link kept:\n%s", b)
 	}
-	if v := pullRequestViews(nil, nil); v == nil || len(v) != 0 {
+	if v := pullRequestViews(nil, nil, nil); v == nil || len(v) != 0 {
 		t.Fatal("no change set must be an empty list")
 	}
 	if v := reviewLoopView(domain.Step{Review: true, Phase: domain.PhasePublish}); v.Phase != "publish" {
@@ -101,7 +101,7 @@ func TestPullRequestsViewShowsCIAndMerge(t *testing.T) {
 		{ExecutionID: "e1", StepID: "s9", Repository: "acme/web", Branch: "feature/t1--s9", HeadSHA: "h3", State: domain.ArtifactOpen,
 			CI: domain.CIPassed, CIHeadSHA: "h3", Merge: domain.MergeMerged, MergeSHA: "m1"},
 	}
-	v := pullRequestViews(arts, e)
+	v := pullRequestViews(arts, e, nil)
 	if v[0].CI != "" || v[0].CIDetail != "" || v[0].CIRound != 2 || v[0].CIMaxRounds != domain.MaxCIFixRounds ||
 		v[0].Merge != "waiting" || v[0].MergeError == "" {
 		t.Fatalf("first %+v", v[0])
@@ -120,7 +120,7 @@ func TestPullRequestsViewShowsAHeadWithoutCheckRuns(t *testing.T) {
 	since := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
 	arts := []domain.GitArtifact{{ExecutionID: "e1", StepID: "s1", Repository: "acme/app", Branch: "feature/t1--s1",
 		HeadSHA: "h1", State: domain.ArtifactOpen, CI: domain.CIPending, CIHeadSHA: "h1", NoChecksSince: since}}
-	v := pullRequestViews(arts, nil)
+	v := pullRequestViews(arts, nil, nil)
 	if v[0].CI != "pending" || v[0].CINoChecksSince == nil || !v[0].CINoChecksSince.Equal(since) ||
 		v[0].CINoChecksBlockMinutes != 30 || v[0].CINoChecksMergeMinutes != 3 || v[0].CIWaivedReason != "" {
 		t.Fatalf("view %+v", v[0])
@@ -141,7 +141,7 @@ func TestPullRequestsViewSaysNoCIChecksConfigured(t *testing.T) {
 	if err := owners.WaiveCI(since); err != nil {
 		t.Fatal(err)
 	}
-	v := pullRequestViews([]domain.GitArtifact{a, owners}, nil)
+	v := pullRequestViews([]domain.GitArtifact{a, owners}, nil, nil)
 	if !v[0].CIWaived || v[0].CIWaivedReason != "no_ci_checks" || !v[1].CIWaived || v[1].CIWaivedReason != "" {
 		t.Fatalf("views %+v", v)
 	}
@@ -217,7 +217,7 @@ func TestPullRequestsViewShowsTheCauseOfARefusedMerge(t *testing.T) {
 			State: domain.ArtifactOpen, Merge: merge, MergeCause: domain.CauseConflict}
 	}
 	v := pullRequestViews([]domain.GitArtifact{art("s1", "a/one", domain.MergeFailed), art("s2", "a/two", domain.MergeFailed),
-		art("s1", "a/three", domain.MergeWaiting)}, e)
+		art("s1", "a/three", domain.MergeWaiting)}, e, map[string]bool{"s1": true})
 	byRepo := map[string]PullRequestView{}
 	for _, p := range v {
 		byRepo[p.Repository] = p
@@ -225,12 +225,15 @@ func TestPullRequestsViewShowsTheCauseOfARefusedMerge(t *testing.T) {
 	if p := byRepo["a/one"]; p.MergeCause != "conflict" || len(p.MergeConflicts) != maxViewConflicts || p.MergeConflictsTotal != 12 {
 		t.Fatalf("stopped on a conflict: %+v", p)
 	}
+	if !byRepo["a/one"].AgentOnRetry || byRepo["a/two"].AgentOnRetry {
+		t.Fatal("only where the server says so does a retry start the agent")
+	}
 	if byRepo["a/one"].MergeConflictsAtLeast {
 		t.Fatal("12 files are all there are")
 	}
 	capped := &domain.Execution{ID: "e1", Steps: []domain.Step{{ID: "s1", Conflicts: make([]string, domain.MaxConflictPaths),
 		ConflictStop: domain.ConflictStopTooLarge}}}
-	if v := pullRequestViews([]domain.GitArtifact{art("s1", "a/one", domain.MergeFailed)}, capped); !v[0].MergeConflictsAtLeast {
+	if v := pullRequestViews([]domain.GitArtifact{art("s1", "a/one", domain.MergeFailed)}, capped, nil); !v[0].MergeConflictsAtLeast {
 		t.Fatalf("a full list may have been cut: %+v", v[0])
 	}
 	if p := byRepo["a/two"]; p.MergeCause != "conflict" || p.MergeConflicts != nil || p.MergeConflictsTotal != 0 {

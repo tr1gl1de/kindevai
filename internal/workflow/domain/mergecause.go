@@ -12,6 +12,7 @@ const (
 	CauseBaseModified         MergeCause = "base_modified"          // the base kept moving while merging
 	CauseBehind               MergeCause = "behind"                 // the branch must be up to date with its base
 	CauseCheckRequired        MergeCause = "check_required"         // a required status check is missing
+	CauseChangesRequested     MergeCause = "changes_requested"      // a reviewer asked for changes
 	CauseReviewRequired       MergeCause = "review_required"        // an approving review is missing
 	CauseBlocked              MergeCause = "blocked"                // a rule of the repository, GitHub does not say which
 	CauseProtectedBranch      MergeCause = "protected_branch"       // GitHub's branch protection does not let the App push to the base
@@ -26,5 +27,5 @@ const (
 
 // MergeCauses lists every cause.
 var MergeCauses = []MergeCause{CauseConflict, CauseHeadMoved, CauseBaseChanged, CauseBaseModified, CauseBehind,
-	CauseCheckRequired, CauseReviewRequired, CauseBlocked, CauseProtectedBranch, CauseNotGreen, CauseDraft, CauseClosed,
+	CauseCheckRequired, CauseReviewRequired, CauseChangesRequested, CauseBlocked, CauseProtectedBranch, CauseNotGreen, CauseDraft, CauseClosed,
 	CauseMergeCommitsDisabled, CauseMergeQueue, CausePermission, CauseUnknown}

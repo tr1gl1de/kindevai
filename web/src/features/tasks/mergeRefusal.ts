@@ -4,7 +4,7 @@ import type { MergeCause, PullRequest, TaskDetail } from "../../api/types";
 /** The causes there are words for; a newer server's cause is told as not known. */
 const KNOWN: Record<MergeCause, true> = {
   conflict: true, head_moved: true, base_changed: true, base_modified: true, behind: true, check_required: true,
-  review_required: true, blocked: true, protected_branch: true, not_green: true, draft: true, closed: true,
+  review_required: true, changes_requested: true, blocked: true, protected_branch: true, not_green: true, draft: true, closed: true,
   merge_commits_disabled: true, merge_queue: true, permission: true, unknown: true,
 };
 export const MERGE_CAUSES = Object.keys(KNOWN) as MergeCause[];
@@ -35,18 +35,19 @@ export function mergeRefusalWords(t: TFunction, { pr, cause, several }: MergeRef
   const more = Math.max(0, (pr.mergeConflictsTotal ?? files.length) - files.length);
   return {
     happened: several ? t("mergeRefusal.ofRepository", { repository: pr.repository, sentence }) : sentence,
-    todo: t(`mergeRefusal.do_${cause}`, { base }),
+    todo: t(cause === "conflict" && !pr.agentOnRetry ? "mergeRefusal.do_conflict_held" : `mergeRefusal.do_${cause}`, { base }),
     files,
     moreText: more > 0 ? t(pr.mergeConflictsAtLeast ? "mergeRefusal.moreFilesAtLeast" : "mergeRefusal.moreFiles", { n: more }) : "",
   };
 }
 
 /**
- * The words of "Retry merge": after a conflict it is the person's leave for the agent to resolve it (the server's
- * allowConflictRounds), and the button says that.
+ * The words of "Retry merge": where the server says a retry hands the conflict to the agent at once, the button says
+ * that; anywhere else it is the plain retry.
  */
 export function retryMergeWords(t: TFunction, d: TaskDetail) {
-  return mergeRefusalOf(d)?.cause === "conflict"
+  const refusal = mergeRefusalOf(d);
+  return refusal?.cause === "conflict" && refusal.pr.agentOnRetry
     ? { label: t("mergeRefusal.resolve"), title: t("mergeRefusal.resolveTitle"), hint: t("mergeRefusal.resolveHint"), done: t("mergeRefusal.resolveDone") }
     : { label: t("tasks.retryMerge"), title: t("taskPage.confirm_retryMerge"), hint: t("tasks.retryMergeHint"), done: t("tasks.retryMergeDone") };
 }

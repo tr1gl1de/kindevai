@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
-import type { ConnectionCheck, YouTrackConnection } from "../../api/types";
+import type { ConnectionCheck, YouTrackConnection, YouTrackLinkedProject } from "../../api/types";
 import { Button } from "../../ui/Button";
+import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { errorMessage } from "../../ui/errors";
 import { FormAlert } from "../../ui/feedback";
@@ -48,6 +49,47 @@ function CheckResult({ check }: { check: ConnectionCheck }) {
   );
 }
 
+/** KIN-589: new settings on their way, or why they were not taken; the connection above them is the one in use. */
+function CandidateNotice({ candidate }: { candidate: YouTrackConnection["candidate"] }) {
+  const { t } = useTranslation();
+  const url = candidate?.baseUrl ?? "";
+  const failed = candidate?.check.status === "failed" ? candidate.check : undefined;
+  return (
+    // The live region is always there, so its text is announced when it appears.
+    <div aria-live="polite">
+      {candidate && !failed && <p className="check-result">{t("integrations.candidatePending", { url })}</p>}
+      {failed && (
+        <Card tone="warn" title={t("integrations.candidateFailedTitle")} headingLevel={3} className="candidate-notice">
+          <p>{failed.code === "timeout" ? t("integrations.candidateTimeout", { url }) : t("integrations.candidateReason", { url, reason: youtrackCheckFailure(t, failed) })}</p>
+          <p>{t("integrations.candidateFailed")}</p>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+const TOUCHED = 8;
+
+/** Which projects a change of the connection touches. */
+function TouchedProjects({ projects = [] }: { projects?: YouTrackLinkedProject[] }) {
+  const { t } = useTranslation();
+  const id = useId();
+  if (projects.length === 0) return null;
+  return (
+    <div className="touched-projects">
+      <p id={id}>
+        <strong>{t("integrations.touchedTitle")}</strong>
+      </p>
+      <ul className="plain-list" aria-labelledby={id}>
+        {projects.slice(0, TOUCHED).map((p) => (
+          <li key={p.id}>{t("integrations.touchedProject", { project: p.name, shortName: p.shortName })}</li>
+        ))}
+        {projects.length > TOUCHED && <li>{t("integrations.touchedMore", { count: projects.length - TOUCHED })}</li>}
+      </ul>
+    </div>
+  );
+}
+
 /** YouTrack: the connection, its test and how its issues become tasks. A platform on its own board does not need it. */
 export function YouTrackCard({ connection }: { connection: YouTrackConnection | null }) {
   const { t } = useTranslation();
@@ -62,6 +104,7 @@ export function YouTrackCard({ connection }: { connection: YouTrackConnection | 
 
   return (
     <SystemCard
+      id="youtrack-title"
       title={t("integrations.youtrack")}
       about={t("integrations.youtrackAbout")}
       status={connection ? CHECKED[connection.check.status] : !guide.data ? "unknown" : guide.data.usesYouTrack ? "missing" : "unused"}
@@ -89,6 +132,7 @@ export function YouTrackCard({ connection }: { connection: YouTrackConnection | 
         <>
           <p className="system-address">{connection.baseUrl}</p>
           <CheckResult check={connection.check} />
+          <CandidateNotice candidate={connection.candidate} />
           <IntakeSettingsSection check={connection.check.status} />
         </>
       )}
@@ -102,7 +146,9 @@ export function YouTrackCard({ connection }: { connection: YouTrackConnection | 
           busy={disconnect.isPending}
           onConfirm={() => disconnect.mutate(undefined, { onSuccess: () => notify(t("integrations.disconnected")), onSettled: () => setConfirm(false) })}
           onCancel={() => setConfirm(false)}
-        />
+        >
+          <TouchedProjects projects={connection?.projects} />
+        </ConfirmDialog>
       )}
     </SystemCard>
   );
@@ -132,7 +178,7 @@ function YouTrackForm({ connection, onDone }: { connection: YouTrackConnection |
     try {
       const saved = await save.mutateAsync({ baseUrl: baseUrl.trim(), token: token.trim() });
       save.reset(); // drop the request (with the token) from the mutation cache
-      notify(t(saved.check.status === "none" ? "integrations.savedUntested" : "integrations.saved"));
+      notify(t(saved.candidate ? "integrations.candidateSent" : saved.check.status === "none" ? "integrations.savedUntested" : "integrations.saved"));
       onDone();
     } catch (err) {
       save.reset();
@@ -151,6 +197,12 @@ function YouTrackForm({ connection, onDone }: { connection: YouTrackConnection |
       onSubmit={() => void submit()}
       onClose={onDone}
     >
+      {connection && (
+        <>
+          <p className="muted">{t("integrations.changeHint")}</p>
+          <TouchedProjects projects={connection.projects} />
+        </>
+      )}
       <TextField
         ref={register("baseUrl")}
         label={t("integrations.baseUrl")}

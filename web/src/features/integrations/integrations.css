@@ -99,10 +99,6 @@ p.system-state {
   flex: 1 1 16rem;
   min-width: 0;
 }
-.system-row-title {
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
-}
 /* In a dialog the form needs no surface of its own. */
 .dialog .github-connect {
   margin: 0;
@@ -164,4 +160,47 @@ p.system-state {
 .read-access > * {
   min-width: 0;
   margin: 0;
+}
+
+/* KIN-589: how to grant the permission that GitHub runners need. */
+.runner-right,
+.candidate-notice {
+  margin-bottom: var(--gap-section);
+}
+.runner-right-steps {
+  display: grid;
+  gap: var(--space-8);
+  margin-block: var(--space-12);
+}
+/* KIN-589: a project with its two places, on a phone one under the other. */
+.project-links li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-4) var(--space-16);
+}
+.project-links-name {
+  flex: 1 1 12rem;
+  font-weight: var(--weight-label);
+  overflow-wrap: anywhere;
+}
+.touched-projects p {
+  margin: 0 0 var(--space-4);
+}
+
+/* KIN-589: the parts of the Tracker tab, in the order they are set up. */
+.tracker-part {
+  margin-block: var(--gap-section);
+}
+.tracker-part > h3 {
+  margin: 0 0 var(--gap-head);
+}
+.tracker-part .system-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+@media (max-width: 767.98px) {
+  .project-links-name {
+    flex-basis: 100%; /* its two links stand together under it */
+  }
 }

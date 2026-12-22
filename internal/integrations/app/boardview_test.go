@@ -246,7 +246,7 @@ func TestIssuePageReadsInTheBackgroundAndHidesWhatIsRestricted(t *testing.T) {
 		t.Fatalf("refused: %+v", v)
 	}
 	// Another token may see less: what the old one read is gone.
-	if _, err := e.svc.ConfigureYouTrack(t.Context(), owner, e.yt.URL, "perm:another.token"); err != nil {
+	if err := e.replaceConnection(t.Context(), e.yt.URL, "perm:another.token"); err != nil {
 		t.Fatal(err)
 	}
 	if r, err := e.details.Get(t.Context(), "bob1", "p1", "SHOP-1", false); err != nil || r.Detail != nil {

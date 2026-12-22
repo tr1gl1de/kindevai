@@ -19,6 +19,10 @@ func shopBoard(t *testing.T, e *acceptanceEnv, access string, issues ...youtrack
 	yt := youtracktest.New(t, "SHOP", youtracktest.State{Name: "Open"}, youtracktest.State{Name: "In Progress"}, youtracktest.State{Name: "Done", Resolved: true})
 	yt.Add(issues...)
 	ctx := t.Context()
+	// The environment's own YouTrack goes first: other settings would only be tested beside it (KIN-589).
+	if err := e.integ.Service.DisconnectYouTrack(ctx, ownerP); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := e.integ.Service.ConfigureYouTrack(ctx, ownerP, yt.URL, yt.Token); err != nil {
 		t.Fatal(err)
 	}

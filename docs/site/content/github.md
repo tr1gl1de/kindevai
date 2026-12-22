@@ -27,7 +27,7 @@ In the panel open **Settings → Integrations** and click **Connect GitHub** on 
 
 1. **Who owns the repositories?** Choose your account or an organisation. For an organisation type its name as in
    `github.com/<name>`.
-2. **Allow GitHub Actions runners (Administration: read and write)**: leave it ticked only if you want
+2. **Allow GitHub runners (Administration: read and write)**: off by default. Tick it only if you want
    [GitHub Actions runners](github-runners.md) on your servers. Everything else works without it, and you can
    [add it later](#administration).
     On a server you also see **GitHub reports events at once (webhook)**. Leave it ticked if the panel opens from the
@@ -134,7 +134,8 @@ Now [add a repository to your project](first-project.md#repository).
 
 ## Add the runners' permission later { #administration }
 
-GitHub Actions runners need **Administration**. To add it to an App you already have:
+GitHub Actions runners need **Administration**; everything else works without it. The page **GitHub runners** says when it is
+missing and links to the right pages on GitHub. To add it to an App you already have:
 
 1. On GitHub open the App's settings → **Permissions & events** → **Repository permissions**.
 2. Set **Administration** to *Read and write* and click **Save changes**.
@@ -151,6 +152,7 @@ Skip step 3, and runners fail with `permission_missing`.
     | Contents | Read and write | push work branches |
     | Pull requests | Read and write | open and merge pull requests into `dev` |
     | Checks | Read | follow CI |
+    | Commit statuses | Read | follow CI that reports statuses instead of checks; without it such CI is not seen |
     | Metadata | Read | mandatory |
     | Administration | Read and write — **only** for [GitHub Actions runners](github-runners.md) | runner registration and labels |
 

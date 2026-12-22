@@ -109,11 +109,45 @@ func (r *Repository) DeleteSecret(ctx context.Context, name domain.SecretName) e
 
 // YouTrack loads the connection; domain.ErrNotConfigured when there is none.
 func (r *Repository) YouTrack(ctx context.Context) (domain.YouTrackConnection, error) {
+	return r.connection(ctx, youtrackConnection)
+}
+
+// SaveYouTrack inserts or replaces the connection.
+func (r *Repository) SaveYouTrack(ctx context.Context, c domain.YouTrackConnection) error {
+	return r.saveConnection(ctx, youtrackConnection, c)
+}
+
+// YouTrackCandidate loads the settings that wait for YouTrack's answer or were refused; domain.ErrNotConfigured when there
+// are none.
+func (r *Repository) YouTrackCandidate(ctx context.Context) (domain.YouTrackConnection, error) {
+	return r.connection(ctx, youtrackCandidate)
+}
+
+// SaveYouTrackCandidate inserts or replaces them.
+func (r *Repository) SaveYouTrackCandidate(ctx context.Context, c domain.YouTrackConnection) error {
+	return r.saveConnection(ctx, youtrackCandidate, c)
+}
+
+// DeleteYouTrackCandidate removes them (no error if there are none).
+func (r *Repository) DeleteYouTrackCandidate(ctx context.Context) error {
+	if _, err := r.conn(ctx).ExecContext(ctx, "DELETE FROM youtrack_candidate"); err != nil {
+		return fmt.Errorf("deleting youtrack candidate: %w", err)
+	}
+	return nil
+}
+
+// The two tables of one shape: the connection in use and the one being tested.
+const (
+	youtrackConnection = "youtrack_connection"
+	youtrackCandidate  = "youtrack_candidate"
+)
+
+func (r *Repository) connection(ctx context.Context, table string) (domain.YouTrackConnection, error) {
 	var c domain.YouTrackConnection
 	var updated, status string
 	var requested, checked sql.NullString
 	err := r.conn(ctx).QueryRowContext(ctx, `SELECT base_url, updated_at, check_status, check_id, check_code, check_detail,
-		check_requested_at, checked_at FROM youtrack_connection WHERE id = 1`).Scan(&c.BaseURL, &updated, &status,
+		check_requested_at, checked_at FROM `+table+` WHERE id = 1`).Scan(&c.BaseURL, &updated, &status,
 		&c.Check.ID, &c.Check.Code, &c.Check.Detail, &requested, &checked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, domain.ErrNotConfigured
@@ -133,13 +167,12 @@ func (r *Repository) YouTrack(ctx context.Context) (domain.YouTrackConnection, e
 	return c, nil
 }
 
-// SaveYouTrack inserts or replaces the connection.
-func (r *Repository) SaveYouTrack(ctx context.Context, c domain.YouTrackConnection) error {
+func (r *Repository) saveConnection(ctx context.Context, table string, c domain.YouTrackConnection) error {
 	status := c.Check.Status
 	if status == "" {
 		status = domain.CheckNone
 	}
-	_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO youtrack_connection(id, base_url, updated_at, check_status, check_id,
+	_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO `+table+`(id, base_url, updated_at, check_status, check_id,
 		check_code, check_detail, check_requested_at, checked_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET base_url = excluded.base_url, updated_at = excluded.updated_at,
 		check_status = excluded.check_status, check_id = excluded.check_id, check_code = excluded.check_code,

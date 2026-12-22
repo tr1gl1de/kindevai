@@ -214,8 +214,21 @@ func TestYouTrackConnectionIsWriteOnly(t *testing.T) {
 	if s, err := e.svc.YouTrackSettings(t.Context()); err != nil || s.Token.Reveal() != token {
 		t.Fatalf("token lost: %v", err)
 	}
+	// KIN-589: another address with its token waits for YouTrack's answer; the answer names what the change touches.
+	if w := e.do(t, "owner", "PUT", "/api/projects/p1/integrations/youtrack", ShortNameRequest{ShortName: "KIN"}); w.Code != http.StatusOK {
+		t.Fatalf("link: %d %s", w.Code, w.Body)
+	}
+	w = e.do(t, "owner", "PUT", "/api/integrations/youtrack", YouTrackRequest{BaseURL: "https://b.youtrack.cloud", Token: token + "2"})
+	yt = decode[YouTrack](t, w)
+	if yt.BaseURL != "https://a.youtrack.cloud" || yt.Candidate == nil || yt.Candidate.BaseURL != "https://b.youtrack.cloud" || yt.Candidate.Check.Status != "pending" ||
+		len(yt.Projects) != 1 || yt.Projects[0].ID != "p1" || yt.Projects[0].ShortName != "KIN" || strings.Contains(w.Body.String(), "s3cr3t") {
+		t.Fatalf("new settings: %s", w.Body)
+	}
+	if s, err := e.svc.YouTrackSettings(t.Context()); err != nil || s.Token.Reveal() != token {
+		t.Fatalf("the token in use was replaced before the test: %v", err)
+	}
 	var events int
-	_ = e.db.QueryRowContext(t.Context(), "SELECT count(*) FROM audit_events WHERE kind = ? AND details LIKE '%s3cr3t%'", app.KindYouTrackConfigured).Scan(&events)
+	_ = e.db.QueryRowContext(t.Context(), "SELECT count(*) FROM audit_events WHERE details LIKE '%s3cr3t%'").Scan(&events)
 	if events != 0 {
 		t.Fatal("audit details leak the token")
 	}

@@ -68,8 +68,9 @@ describe("one-click GitHub App (KIN-280)", () => {
     const user = userEvent.setup();
     const form = await openConnect(user);
     const admin = within(form).getByRole("checkbox", { name: /Administration: read and write/ });
-    expect(admin).toBeChecked();
-    expect(admin).toHaveAccessibleDescription(/only to register GitHub Actions runners.*also covers repository settings/);
+    // KIN-589: only GitHub runners need it, so nobody grants it unasked; the hint says what is lost and how to add it.
+    expect(admin).not.toBeChecked();
+    expect(admin).toHaveAccessibleDescription(/GitHub runners on your machines do not work, everything else does\. You can add the permission later.*also covers repository settings/);
     await expectAccessible(form);
 
     await user.click(within(form).getByRole("radio", { name: "An organisation" }));
@@ -77,7 +78,6 @@ describe("one-click GitHub App (KIN-280)", () => {
     expect(within(form).getByLabelText("Organisation name on GitHub")).toHaveFocus();
     expect(bodies).toEqual([]);
     await fill(user, within(form).getByLabelText("Organisation name on GitHub"), "acme");
-    await user.click(admin);
     await user.click(within(form).getByRole("button", { name: "Connect GitHub" }));
 
     const dialog = await screen.findByRole("alertdialog");
@@ -86,6 +86,44 @@ describe("one-click GitHub App (KIN-280)", () => {
     await waitFor(() => expect(leaveTo).toHaveBeenCalledWith("/api/integrations/github/manifest/f1/go?lang=en"));
     const want = { organization: "acme", administration: false, webhook: true, replaceAppId: 0 };
     expect(bodies).toEqual([want, want]);
+  });
+
+  it.each([
+    [false, false],
+    [true, true],
+  ])("asks for Administration again only if the replaced App has it: %s (KIN-589)", async (runners, want) => {
+    installation({ github: app({ installations: [{ account: "acme", suspended: false, missing: [], runners }] }) });
+    const bodies: { administration: boolean }[] = [];
+    server.use(
+      http.post("/api/integrations/github/manifest", async ({ request }) => {
+        bodies.push((await request.json()) as { administration: boolean });
+        return json({ path: "/api/integrations/github/manifest/f1/go" }, 201);
+      }),
+    );
+    await renderApp("/integrations");
+    const user = userEvent.setup();
+    await user.click(within(await github()).getByRole("button", { name: "More actions: GitHub" }));
+    await user.click(screen.getByRole("menuitem", { name: "Replace with a new App" }));
+    await user.click(screen.getByRole("button", { name: "Create a new App" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Continue to GitHub" }));
+    await waitFor(() => expect(bodies.map((b) => b.administration)).toEqual([want]));
+  });
+
+  it("sends Administration when the Owner ticks it (KIN-589)", async () => {
+    installation();
+    const bodies: { administration: boolean }[] = [];
+    server.use(
+      http.post("/api/integrations/github/manifest", async ({ request }) => {
+        bodies.push((await request.json()) as { administration: boolean });
+        return json({ path: "/api/integrations/github/manifest/f1/go" }, 201);
+      }),
+    );
+    await renderApp("/integrations");
+    const user = userEvent.setup();
+    const form = await openConnect(user);
+    await user.click(within(form).getByRole("checkbox", { name: /Administration: read and write/ }));
+    await user.click(within(form).getByRole("button", { name: "Connect GitHub" }));
+    await waitFor(() => expect(bodies.map((b) => b.administration)).toEqual([true]));
   });
 
   it("says what works without a public address and keeps the manual way", async () => {
@@ -216,7 +254,8 @@ describe("one-click GitHub App (KIN-280)", () => {
     expect(card).toHaveClass("card-section"); // a section of the GitHub card in compact density (KIN-469)
     expect(within(card).getByText(/Missing: Pull requests\. Open the installation/)).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "acme" })).toHaveAttribute("href", "https://github.com/settings/installations/7");
-    expect(within(card).getByText(/runners are off/)).toBeInTheDocument();
+    expect(within(card).getByText(/GitHub runners do not work here.*Everything else works/)).toBeInTheDocument();
+    expect(within(card).getByText("How to turn on GitHub runners")).toBeInTheDocument(); // KIN-589
     expect(within(card).getByText("Suspended")).toBeInTheDocument();
     expect(await within(card).findByText("acme/api")).toBeInTheDocument();
     act(() => void document.dispatchEvent(new Event("visibilitychange"))); // still something to do, but just checked

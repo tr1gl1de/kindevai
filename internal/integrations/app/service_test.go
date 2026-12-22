@@ -178,18 +178,20 @@ func TestCheckYouTrackRunsThroughOutbox(t *testing.T) {
 		t.Fatal("finished check probed again")
 	}
 
-	// A check superseded by a configuration change is dropped.
+	// A check superseded by a configuration change is dropped; settings that may work go after the new ones are accepted.
+	e.probe.result = domain.CheckResult{OK: true, Detail: "robot"}
 	if _, err := e.svc.CheckYouTrack(ctx, owner); err != nil {
 		t.Fatal(err)
 	}
 	stale := e.out.msgs[1]
-	if _, err := e.svc.ConfigureYouTrack(ctx, owner, "https://new.youtrack.cloud", token); err != nil {
+	if err := e.replaceConnection(ctx, "https://new.youtrack.cloud", token); err != nil {
 		t.Fatal(err)
 	}
+	accepted, _ := e.svc.YouTrack(ctx, owner)
 	if err := e.svc.HandleYouTrackCheck(ctx, messaging.Delivery{Payload: stale.Payload, Key: stale.Key, Attempt: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := e.svc.YouTrack(ctx, owner); v.Connection.Check.Status != domain.CheckNone || len(e.probe.calls) != 1 {
+	if v, _ := e.svc.YouTrack(ctx, owner); v.Connection.Check.ID != accepted.Connection.Check.ID || len(e.probe.calls) != 2 {
 		t.Fatalf("stale check applied: %+v", v.Connection.Check)
 	}
 
@@ -361,13 +363,14 @@ func TestCheckYouTrackEdgeCases(t *testing.T) {
 
 	// Settings changed while the probe ran: its result is dropped.
 	e.probe.during = func() {
-		if _, err := e.svc.ConfigureYouTrack(ctx, owner, "https://acme.youtrack.cloud", token+"2"); err != nil {
+		e.probe.during = nil
+		if err := e.replaceConnection(ctx, "https://acme.youtrack.cloud", token+"2"); err != nil {
 			t.Error(err)
 		}
+		e.probe.result = domain.CheckResult{OK: true, Detail: "old robot"}
 	}
-	e.probe.result = domain.CheckResult{OK: true, Detail: "robot"}
 	deliver(e.out.msgs[1])
-	if v, _ := e.svc.YouTrack(ctx, owner); v.Connection.Check.Status != domain.CheckNone {
+	if v, _ := e.svc.YouTrack(ctx, owner); v.Connection.Check.Status != domain.CheckOK || v.Connection.Check.Detail != "robot" {
 		t.Fatalf("result of a superseded probe applied: %+v", v.Connection.Check)
 	}
 	e.probe.during = nil

@@ -48,6 +48,7 @@ var ReviewChangeKinds = []string{
 	"project.member_set", "project.member_starts_on", "autonomy.updated", "runner.approved", "runner.enabled", "runner.projects_changed",
 	"risk_policy.updated", "risk_policy.reset", "routing.role_bound", "network.profile_created", "network.profile_updated",
 	"network.profile_assigned", "integration.github_configured", "integration.youtrack_configured",
+	"integration.youtrack_change_requested", // names the person; the change itself is made by the system once accepted
 	"integration.repository_added", "maintenance.disabled",
 }
 

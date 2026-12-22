@@ -7,13 +7,14 @@ import { TextField, type TextType } from "./Field";
 import { Icon } from "./Icon";
 import { filterIcon } from "./icons";
 import { useMediaQuery } from "./useMediaQuery";
+import { useWidth } from "./useWidth";
 
 /**
  * The filters of a list (KIN-270): one line of fields that take effect at once, so there is no "Apply". On a phone the
  * line keeps `lead` and a "Filters" button with the number of those set; the fields open in a sheet over the list.
  * Keep the values in the URL (ui/useUrlParams), so that a filtered list can be shared and survives a reload.
  */
-export function FilterBar({ label, lead, active = 0, onClear, children }: {
+export function FilterBar({ label, lead, active = 0, onClear, collapseBelow, children }: {
   /** What is filtered: "Filter tasks". */
   label: string;
   /** Always in view: the one filter used most (a Segmented, the search). */
@@ -22,11 +23,16 @@ export function FilterBar({ label, lead, active = 0, onClear, children }: {
   active?: number;
   /** Clears every filter; offered while one is set. */
   onClear?: () => void;
+  /** Width in px under which the line itself is too short for the fields (a narrow pane): as on a phone (KIN-586). */
+  collapseBelow?: number;
   /** SelectField, FilterText, FilterCheck. */
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const phone = useMediaQuery("(max-width: 767.98px)");
+  const [bar, setBar] = useState<HTMLFormElement | null>(null);
+  const width = useWidth(collapseBelow === undefined ? null : bar);
+  const narrowWindow = useMediaQuery("(max-width: 767.98px)");
+  const phone = narrowWindow || (width !== undefined && collapseBelow !== undefined && width < collapseBelow);
   const [open, setOpen] = useState(false);
   const clear = active > 0 && onClear && (
     <Button
@@ -45,7 +51,7 @@ export function FilterBar({ label, lead, active = 0, onClear, children }: {
     setOpen(false);
   };
   return (
-    <form aria-label={label} className="filter-bar" onSubmit={(e) => e.preventDefault()}>
+    <form ref={setBar} aria-label={label} className="filter-bar" onSubmit={(e) => e.preventDefault()}>
       {lead}
       {children && !phone && (
         <>

@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { IssueLabel, Member } from "../../../api/types";
 import { SelectField } from "../../../ui/Field";
 import { FilterBar, FilterCheck, FilterText } from "../../../ui/FilterBar";
-import { activeFilterCount, NO_FILTERS, PRIORITIES, type BoardFilters } from "./model";
+import { activeFilterCount, FILTERS_IN_A_LINE, NO_FILTERS, PRIORITIES, type BoardFilters } from "./model";
 
 /**
  * The board's filters (assignee, label, priority, blocked, text), kept in the page URL so a filtered board can be
@@ -23,6 +23,7 @@ export function BoardFilterBar({
   const { t } = useTranslation();
   return (
     <FilterBar
+      collapseBelow={FILTERS_IN_A_LINE}
       label={t("board.filtersLabel")}
       active={activeFilterCount({ ...filters, q: "" })}
       onClear={() => onChange(NO_FILTERS)}

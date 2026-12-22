@@ -48,7 +48,7 @@ func (s *Service) ReviseRunningPlan(ctx context.Context, taskID string, plan dom
 		if err := domain.ValidatePlan(plan, repos); err != nil {
 			return err
 		}
-		plan = plan.DropUnknownCapabilities(protocol.KnownStepCapability)
+		plan = plan.DropUnknownCapabilities(protocol.KnownStepCapability).Cleaned() // KIN-618: the policy judges what is seen
 		cur, err := s.Repo.Revision(ctx, t.ID, t.PlanRevision)
 		if err != nil {
 			return fmt.Errorf("plan revision %d: %w", t.PlanRevision, err)

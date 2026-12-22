@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // YouTrack write-back (KIN-38, KB KIN-A-19): what the platform tells the task's issue — the plan with the approval
@@ -33,6 +35,9 @@ func boundArticles(cs []ArticleChange) []ArticleChange {
 	for _, c := range cs {
 		if len(out) == maxArticleChanges {
 			break
+		}
+		if plaintext.HiddenInPath(c.Article) { // an id is refused, not rewritten
+			continue
 		}
 		c.Article = boundText(c.Article, maxHandoffItem)
 		c.Section = strings.Join(strings.Fields(boundText(c.Section, maxArticleSection)), " ")

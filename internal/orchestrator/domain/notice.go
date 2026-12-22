@@ -3,7 +3,6 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
-	"unicode"
 )
 
 // NoticeCode says what a platform message reports (KIN-572), so a client can word it in its own language. The set is
@@ -112,22 +111,6 @@ func DecodeNotice(code, params string) Notice {
 		return Notice{}
 	}
 	return n
-}
-
-// invisible reports the characters dropped from untrusted text, everything a person cannot see and a program still reads:
-// every format character (bidi controls, zero widths, Unicode tags) but the two joiners that writing systems and emoji
-// need (U+200C, U+200D), the default-ignorable plane 14 block (tags, supplementary variation selectors), the Mongolian
-// vowel separator and the blank fillers.
-func invisible(r rune) bool {
-	switch {
-	case r == '\u200c', r == '\u200d':
-		return false
-	case r >= 0xE0000 && r <= 0xE0FFF:
-		return true
-	case r == '\u180e', r == '\u115f', r == '\u1160', r == '\u3164', r == '\uffa0', r == '\u2800':
-		return true
-	}
-	return unicode.Is(unicode.Cf, r)
 }
 
 // plain is clean text cut to limit characters.

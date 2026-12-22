@@ -98,12 +98,13 @@ type TaskRef struct {
 
 // RevisionRef is a stored plan revision.
 type RevisionRef struct {
-	Number    int
-	Hash      string
-	Risk      domain.Risk // effective
-	Plan      domain.PlanSnapshot
-	CreatedBy string
-	CreatedAt time.Time
+	Number     int
+	Hash       string
+	Risk       domain.Risk // effective
+	Plan       domain.PlanSnapshot
+	CreatedBy  string
+	CreatedAt  time.Time
+	HiddenText bool // the plan holds characters its reader cannot see: it is rejected, never approved (KIN-618)
 }
 
 // StepRef is an execution step with its approved scope.
@@ -824,6 +825,16 @@ func (s *Service) CheckDecide(ctx context.Context, p auth.Principal, id string, 
 	if err := trial.Decide(domain.Decision{Approver: domain.Approver{ID: p.UserID, Login: p.Login}, Approve: in.Approve,
 		Revision: in.Revision, PlanHash: in.PlanHash, Comment: in.Comment}, s.now()); err != nil {
 		return domain.Approval{}, false, err
+	}
+	// KIN-618: a plan that cannot be approved is refused before the step-up is asked for.
+	if in.Approve && a.Scope == domain.ScopeExecute && a.Reason != domain.ReasonScopeExceeded {
+		rev, err := s.Workflow.Revision(ctx, a.TaskID, a.Revision)
+		if err != nil {
+			return domain.Approval{}, false, err
+		}
+		if rev.HiddenText {
+			return domain.Approval{}, false, domain.ErrHiddenText
+		}
 	}
 	return a, a.NeedsStepUp(in.Approve), nil
 }

@@ -7,6 +7,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // The Owner's rework of a reviewed pull request (KIN-516, KB KIN-A-20): while the merge into dev waits for the
@@ -76,7 +78,7 @@ func (s *Step) reworkFeedback() string {
 func cleanFeedback(s string) string {
 	var b strings.Builder
 	n := 0
-	for _, r := range s {
+	for _, r := range plaintext.Clean(s) {
 		if r == utf8.RuneError || (unicode.IsControl(r) && r != '\n' && r != '\t') {
 			continue
 		}

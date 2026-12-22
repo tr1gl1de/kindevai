@@ -274,7 +274,7 @@ func (s *Service) chatInput(ctx context.Context, t domain.Task, c domain.ChatTur
 		if err != nil {
 			return in, err
 		}
-		in.Revision, in.Risk, in.Plan = rev.Number(), rev.Risk(), redactPlan(rev.Plan())
+		in.Revision, in.Risk, in.Plan = rev.Number(), rev.Risk(), redactPlan(rev.Plan().Cleaned())
 	}
 	if err := s.chatSteps(ctx, t, &in); err != nil {
 		return in, err

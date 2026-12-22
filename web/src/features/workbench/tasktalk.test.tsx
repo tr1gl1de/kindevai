@@ -1,5 +1,5 @@
 // KIN-394: the talk with the agent in the workbench's right panel: the plan chat, the agent's thinking, messages to it.
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import { json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
 import type { AgentNote, AgentNotes } from "./notesApi";
+import { FIRST_READ_WAIT_MS } from "../../ui/useCappedWait";
 
 vi.mock("../demo/build", () => ({ devBuild: vi.fn<() => boolean>(() => true) }));
 
@@ -108,6 +109,121 @@ describe("talk with the agent (KIN-394)", () => {
     await userEvent.type(field, "too many");
     await userEvent.click(within(panel).getByRole("button", { name: "Send" }));
     expect(await within(panel).findByRole("alert")).toHaveTextContent("hourly message limit (30)");
+  });
+
+  it("newer data about the task leaves the field its focus, its words and the error (KIN-595)", async () => {
+    restore = stubViewport(1440);
+    const notes: AgentNotes = { canWrite: true, maxMessageChars: 5, notes: [] };
+    serve(task("RUNNING"), notes);
+    const { client } = await renderApp("/tasks/t1");
+    const panel = await talk();
+    const field = await within(panel).findByRole("textbox", { name: "Message to the agent" });
+    await userEvent.type(field, "too long{Enter}");
+    server.use(http.get("/api/tasks/t1", () => json({ ...task("VERIFYING"), task: { ...task("VERIFYING").task, title: "Add invoices" } })));
+    notes.notes.push(note({ text: "Keep the old column." }));
+    await act(() => client.invalidateQueries());
+    await screen.findByRole("heading", { level: 1, name: "Add invoices" });
+    await within(panel).findByText("Keep the old column.");
+    expect(within(panel).getByRole("textbox", { name: "Message to the agent" })).toBe(field); // not drawn anew
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("too long");
+    expect(within(panel).getByRole("alert")).toHaveTextContent("5");
+  });
+
+  it("is one placeholder until what was said is read, then everything at once (KIN-604)", async () => {
+    restore = stubViewport(1440);
+    serve(task("RUNNING"), { canWrite: true, maxMessageChars: 1000, notes: [note({})] });
+    let answer: () => void = () => {};
+    const held = new Promise<void>((r) => (answer = r));
+    server.use(http.get("/api/tasks/t1/notes", async () => {
+      await held;
+      return json({ canWrite: true, maxMessageChars: 1000, notes: [note({})] });
+    }));
+    await renderApp("/tasks/t1");
+    const panel = await talk();
+    // workbench.css hides what stands under the talk while this is its direct child.
+    await waitFor(() => expect(panel.querySelector(":scope > .skeleton")).not.toBeNull());
+    expect(within(panel).queryByRole("article")).toBeNull();
+    answer();
+    expect(await within(panel).findByText("Name it bills.")).toBeInTheDocument();
+    expect(within(panel).getByText("The agent works on “Billing API”")).toBeInTheDocument();
+    expect(panel.querySelector(":scope > .skeleton")).toBeNull();
+  });
+
+  describe("a history that is slow or fails at first (KIN-604)", () => {
+    const revision = { number: 1, hash: "h", risk: "L1", summary: "Plan", maxParallel: 1, contracts: [], migrations: [], tests: [], docs: [],
+      repositories: [], createdBy: "planner", createdAt: "2026-12-15T09:00:00Z", steps: [] };
+    const working = () => ({ ...task("RUNNING"), revision }) as TaskDetail;
+    const thread: DiscussionThread = { messages: [
+      { id: "m1", role: "assistant", author: "planner/claude", planRevision: 1, text: "Use two columns.", status: "ANSWERED",
+        createdAt: "2026-12-15T09:11:00Z", updatedAt: "2026-12-15T09:11:00Z" },
+    ] as DiscussionThread["messages"], limits: { maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30,
+      answerTimeoutSec: 600 }, canWrite: true, inFlight: false, used: 0, hasSession: false };
+    const question = { canAnswer: true, decisions: [{ id: "d1", stepId: "s1", stepKey: "api", fence: 2, kind: "choice", state: "open",
+      question: "Which store?", options: [{ id: "files", label: "Files" }, { id: "db", label: "Database" }],
+      createdAt: "2026-12-15T10:05:00Z", expiresAt: "2026-12-18T10:05:00Z" }] };
+    const never = () => new Promise<never>(() => {});
+    const LATE = { timeout: FIRST_READ_WAIT_MS * 4 };
+
+    it("a first read that fails is not an empty talk: the placeholder stands until the retry answers", async () => {
+      restore = stubViewport(1440);
+      serve(task("RUNNING"), { canWrite: true, maxMessageChars: 1000, notes: [] });
+      let reads = 0;
+      let answer: () => void = () => {};
+      const held = new Promise<void>((r) => (answer = r));
+      server.use(http.get("/api/tasks/t1/notes", async () => {
+        if (++reads === 1) return HttpResponse.json({ error: "internal", message: "boom" }, { status: 500 });
+        await held;
+        return json({ canWrite: true, maxMessageChars: 1000, notes: [note({})] });
+      }));
+      await renderApp("/tasks/t1", "en", null, { retry: 1, retryDelay: 10 });
+      const panel = await talk();
+      await waitFor(() => expect(reads).toBe(2), LATE);
+      expect(panel.querySelector(".skeleton")).not.toBeNull();
+      expect(panel.querySelector(".chat-welcome")).toBeNull();
+      answer();
+      expect(await within(panel).findByRole("textbox", { name: "Message to the agent" })).toBeInTheDocument();
+      expect(within(panel).getByText("Name it bills.")).toBeInTheDocument();
+    });
+
+    it("cards, the running turn and the field do not wait long for a history that hangs", async () => {
+      restore = stubViewport(1440);
+      serve(working(), { canWrite: true, maxMessageChars: 1000, notes: [] });
+      server.use(http.get("/api/tasks/t1/discussion", never), http.get("/api/tasks/t1/decisions", () => json(question)));
+      await renderApp("/tasks/t1");
+      const panel = await talk();
+      expect(await within(panel).findByRole("textbox", { name: "Message to the agent" }, LATE)).toBeInTheDocument();
+      expect(within(panel).getByRole("region", { name: "The agent asks you to choose" })).toBeInTheDocument();
+      expect(within(panel).getByText("The agent works on “Billing API”")).toBeInTheDocument();
+      expect(panel.querySelector(".wb-talk-chat .skeleton")).not.toBeNull(); // the history is still on its way
+      expect(panel.querySelector(":scope > .skeleton")).toBeNull(); // so what stands under the talk shows
+      expect(panel.querySelector(".chat-welcome")).toBeNull();
+    });
+
+    it("the plan chat's cards do not wait long for it either", async () => {
+      restore = stubViewport(1440);
+      serve({ ...task("AWAITING_APPROVAL"), revision } as TaskDetail, { canWrite: false, maxMessageChars: 1000, notes: [] });
+      server.use(http.get("/api/tasks/t1/discussion", never), http.get("/api/tasks/t1/decisions", () => json(question)));
+      await renderApp("/tasks/t1");
+      const panel = await talk();
+      expect(await within(panel).findByRole("region", { name: "The agent asks you to choose" }, LATE)).toBeInTheDocument();
+      expect(panel.querySelector(":scope > .skeleton")).toBeNull();
+    });
+
+    it("what the plan chat showed stays when the approved task starts to run", async () => {
+      restore = stubViewport(1440);
+      const d = { ...task("AWAITING_APPROVAL"), revision } as TaskDetail;
+      serve(d, { canWrite: false, maxMessageChars: 1000, notes: [] });
+      server.use(http.get("/api/tasks/t1/discussion", () => json(thread)));
+      const { client } = await renderApp("/tasks/t1");
+      const panel = await talk();
+      await within(panel).findByText("Use two columns.");
+      server.use(http.get("/api/tasks/t1", () => json(working())), http.get("/api/tasks/t1/notes", never));
+      act(() => void client.invalidateQueries({ queryKey: ["tasks", "one", "t1"] }));
+      expect(await within(panel).findByText("The agent works on “Billing API”")).toBeInTheDocument();
+      expect(within(panel).getByText("Use two columns.")).toBeInTheDocument();
+      expect(panel.querySelector(":scope > .skeleton")).toBeNull();
+    });
   });
 
   it("before the work: the plan chat; after it: the messages only to read", async () => {

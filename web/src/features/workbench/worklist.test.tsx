@@ -7,6 +7,7 @@ import type { AgentQueues, Alert, Approval, Project, QueueItem } from "../../api
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
+import { FIRST_READ_WAIT_MS } from "../../ui/useCappedWait";
 
 vi.mock("../demo/build", () => ({ devBuild: vi.fn<() => boolean>(() => true) }));
 
@@ -66,6 +67,38 @@ describe("work list (KIN-392)", () => {
     expect(within(working).getByRole("link", { name: /Apple Pay.*Button/ })).toHaveAttribute("href", "/tasks/t2");
     expect(within(p).getByRole("region", { name: /Next in the queue/ })).toHaveTextContent("No. 1 in the queue");
     await expectAccessible(container);
+  });
+
+  it("draws the groups and the filter together, once each of their first answers is in: none moves the others (KIN-604)", async () => {
+    restore = stubViewport(1440);
+    serve();
+    let answer: () => void = () => {};
+    const held = new Promise<void>((r) => (answer = r));
+    server.use(http.get("/api/agent-queues", async () => {
+      await held;
+      return json(queues());
+    }));
+    await renderApp("/");
+    const p = await panel();
+    await waitFor(() => expect(p.querySelector(".wb-worklist [aria-busy=true]")).not.toBeNull());
+    await new Promise((r) => setTimeout(r, 100)); // the other answers are in by now
+    expect(within(p).queryByRole("region", { name: /Needs you/ })).toBeNull();
+    expect(within(p).queryByRole("combobox", { name: "Project" })).toBeNull();
+    answer();
+    expect(await within(p).findByRole("region", { name: /Needs you/ })).toHaveTextContent("Add billing tables");
+    expect(within(p).getByRole("region", { name: /Agents at work/ })).toHaveTextContent("Apple Pay");
+    expect(within(p).getByRole("combobox", { name: "Project" })).toBeInTheDocument();
+  });
+
+  it("does not let one source that hangs hide the list: after a short wait each group shows as it comes (KIN-604)", async () => {
+    restore = stubViewport(1440);
+    serve();
+    server.use(http.get("/api/agent-queues", () => new Promise<never>(() => {})));
+    await renderApp("/");
+    const needs = await within(await panel()).findByRole("region", { name: /Needs you/ }, { timeout: FIRST_READ_WAIT_MS * 4 });
+    expect(needs).toHaveTextContent("Add billing tables");
+    const working = within(await panel()).getByRole("region", { name: /Agents at work/ });
+    expect(working.querySelector(".skeleton")).not.toBeNull();
   });
 
   it("a step that waits for the person's answer to the agent stands under Needs you, not in the queue (KIN-481)", async () => {
@@ -191,7 +224,7 @@ describe("work list (KIN-392)", () => {
     const many = Array.from({ length: 11 }, (_, i) => item({ id: `q${i}`, taskId: `t${i + 10}`, taskTitle: `Task ${i}`, position: i + 1 }));
     serve(queues({ queue: many }));
     await renderApp("/");
-    const next = within(await panel()).getByRole("region", { name: /Next in the queue/ });
+    const next = await within(await panel()).findByRole("region", { name: /Next in the queue/ });
     await waitFor(() => expect(within(next).getAllByRole("listitem")).toHaveLength(8));
     expect(within(next).getByRole("link", { name: "And 3 more" })).toHaveAttribute("href", "/queues");
   });

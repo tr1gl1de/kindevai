@@ -327,6 +327,11 @@ html:has(.workbench) body {
 .wb-talk {
   margin-bottom: var(--space-16);
 }
+/* KIN-604: the page's files stand under the talk. While it is a placeholder they are not drawn: the conversation would
+   push them out of view as it fills in. */
+.wb-side:has(> .wb-talk > .skeleton) > .context-slot {
+  display: none;
+}
 
 /* KIN-579: beside a task of a project one manages, the choice of conversation and whom the words go to stand still at the
    head of the panel; each conversation scrolls under it by itself, so each keeps its own place. */

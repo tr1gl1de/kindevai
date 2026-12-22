@@ -7,6 +7,7 @@ import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { ChatWelcome, MessageList, type ChatMessage } from "../../ui/MessageList";
 import { Skeleton } from "../../ui/Skeleton";
+import { useCappedWait } from "../../ui/useCappedWait";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { limitHit, useDiscussion } from "../planDiscussion/api";
 import { plainText } from "../planDiscussion/plainText";
@@ -53,10 +54,14 @@ function Talk({ d, userId }: { d: TaskDetail; userId: string }) {
   // KIN-569: the cards and the chat under them come in together, so neither pushes the other down.
   const readingDecisions = useFirstDecisionsRead(d);
   const planChat = useDiscussion(d.task.id, planOpen && !!d.revision);
+  // KIN-604: the plan chat has been on screen: the history that takes its place when the work starts holds nothing back.
+  const [planShown, setPlanShown] = useState(false);
+  const holdPlan = useCappedWait(planOpen && !!d.revision && (readingDecisions || (planChat.isPending && planChat.errorUpdateCount === 0)));
   if (planOpen && d.revision) {
     // Only the first read is waited for: a failed one is pending again when the panel below reads it, and waiting for
     // that would take the panel away, which reads again, without end. The panel shows the failure and its Retry.
-    if (readingDecisions || (planChat.isPending && planChat.errorUpdateCount === 0)) return <Skeleton variant="card" />;
+    if (holdPlan) return <Skeleton variant="card" />;
+    if (!planShown) setPlanShown(true);
     return (
       <>
         {/* KIN-569: the planner's options are cards to answer, above the chat they were asked in. */}
@@ -66,7 +71,7 @@ function Talk({ d, userId }: { d: TaskDetail; userId: string }) {
     );
   }
   if (!d.revision && !WORKING.includes(d.task.state)) return <p className="muted">{t("workbench.talkNoPlan")}</p>;
-  return <History d={d} userId={userId} />;
+  return <History d={d} userId={userId} shownBefore={planShown} />;
 }
 
 interface Said {
@@ -87,7 +92,7 @@ interface Said {
  * field to write to it. KIN-430: on the shared chat parts (KIN-429), as the task chat and the plan chat — the list
  * scrolls inside the column, the composer at its bottom (Enter sends). People's and agents' words are text only.
  */
-function History({ d, userId }: { d: TaskDetail; userId: string }) {
+function History({ d, userId, shownBefore }: { d: TaskDetail; userId: string; shownBefore: boolean }) {
   const { t } = useTranslation();
   const working = WORKING.includes(d.task.state);
   const chat = useDiscussion(d.task.id, !!d.revision);
@@ -116,6 +121,16 @@ function History({ d, userId }: { d: TaskDetail; userId: string }) {
   // Every line without code (owner, 15.12.2026), in time order; a line without a time goes first, ties keep their order.
   // KIN-481: the agent's decision requests stand among them by time, each a card to answer or what became of it.
   const decisions = useDecisionLines(d, userId);
+  // KIN-604: neither read has answered for good: nothing has come and nothing has failed (retrying, or offline).
+  const unreadChat = !!d.revision && chat.data === undefined && !chat.isError;
+  const unreadNotes = notes.data === undefined && !notes.isError;
+  // One placeholder for the first reads, so nothing is put above or below what is already on screen. Not for long, and
+  // only once: after it the cards, the running turn and the field stand, with a placeholder for what is still to come.
+  const holding = useCappedWait(!shownBefore && ((unreadChat && chat.errorUpdateCount === 0) || (unreadNotes && notes.errorUpdateCount === 0)));
+  const [drawn, setDrawn] = useState(shownBefore);
+  if (!holding && !drawn) setDrawn(true);
+  const chatFailed = useLoadFailed(chat);
+  const notesFailed = useLoadFailed(notes);
   const shown: ChatMessage[] = said
     .map((x, i) => ({ ...x, text: plainText(x.text, hidden), i, ms: Date.parse(x.at) || 0 }))
     .filter((x) => x.text !== "")
@@ -153,14 +168,14 @@ function History({ d, userId }: { d: TaskDetail; userId: string }) {
       ),
     });
   }
-  const loading = (!!d.revision && chat.isPending) || notes.isPending;
-  const failed = [chat, notes].find((q) => q.isError && !q.data);
+  if (holding && !drawn) return <Skeleton variant="card" />;
+  const unread = unreadChat || unreadNotes;
+  const failed = chatFailed ? chat : notesFailed ? notes : undefined;
   return (
     <div className="chat-column wb-talk-chat">
-      {loading && nothingSaid ? (
-        <Skeleton />
-      ) : nothingSaid && <ChatWelcome title={working ? t("workbench.talkWelcome") : undefined} text={t(working ? "workbench.talkEmptyWorking" : "workbench.talkEmptyDone")} />}
+      {nothingSaid && !unread && !failed && <ChatWelcome title={working ? t("workbench.talkWelcome") : undefined} text={t(working ? "workbench.talkEmptyWorking" : "workbench.talkEmptyDone")} />}
       {shown.length > 0 && <MessageList label={t("workbench.talkHistory")} messages={shown} />}
+      {unread && <Skeleton />}
       {failed && <ErrorState message={errorMessage(t, failed.error)} onRetry={() => void failed.refetch()} />}
       {decisions.around}
       {notes.data?.canWrite && <NoteComposer taskId={d.task.id} max={notes.data.maxMessageChars} />}

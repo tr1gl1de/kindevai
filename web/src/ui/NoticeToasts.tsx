@@ -1,7 +1,8 @@
 import * as Toast from "@radix-ui/react-toast";
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ACTION_MS, VISIBLE_MS, place, type Notice, type Pinned } from "./noticeRules";
+import { ACTION_MS, VISIBLE_MS, place, type Notice } from "./noticeRules";
+import { dismissStale, retryStale } from "./stale";
 
 /** What the browser would have done with an Escape that nobody handled: ask the topmost modal dialog to close. */
 function closeTopDialog() {
@@ -18,7 +19,7 @@ function closeTopDialog() {
  */
 export default function NoticeToasts({ shown, pinned, announcer, remove }: {
   shown: Notice[];
-  pinned?: Pinned | null;
+  pinned?: boolean;
   announcer: HTMLElement;
   remove: (id: number) => void;
 }) {
@@ -77,20 +78,22 @@ export default function NoticeToasts({ shown, pinned, announcer, remove }: {
         <NoticeItem key={n.id} notice={n} onAction={() => act(n)} onFocus={onFocus} onGone={remove} />
       ))}
       <Toast.Viewport ref={ref} className="notices" aria-atomic="false" label={t("ui.notices")}>
-        {pinned && <PinnedItem notice={pinned} />}
+        {pinned && <PinnedItem />}
       </Toast.Viewport>
     </Toast.Provider>
   );
 }
 
 /** KIN-574: the pinned one. No Radix toast: it has no timer, and its Escape would be the page's for as long as it stays. */
-function PinnedItem({ notice }: { notice: Pinned }) {
+function PinnedItem() {
+  const { t } = useTranslation();
+  const message = t("app.stale");
   const item = useRef<HTMLLIElement>(null);
   // Written into the status region once it is on the page: a region that arrives with its text is not always read.
   const said = useRef<HTMLOutputElement>(null);
   useEffect(() => {
-    said.current!.textContent = notice.message;
-  }, [notice.message]);
+    said.current!.textContent = message;
+  }, [message]);
   useLayoutEffect(() => {
     const el = item.current!;
     return () => {
@@ -103,10 +106,10 @@ function PinnedItem({ notice }: { notice: Pinned }) {
   return (
     <li ref={item} className="notice">
       <output ref={said} className="notice-text" />
-      <button type="button" className="notice-action" onMouseDown={keep} onClick={notice.run}>
-        {notice.action}
+      <button type="button" className="notice-action" onMouseDown={keep} onClick={retryStale}>
+        {t("app.refresh")}
       </button>
-      <button type="button" className="notice-action notice-close" aria-label={notice.close} onMouseDown={keep} onClick={notice.dismiss}>
+      <button type="button" className="notice-action notice-close" aria-label={t("app.dismiss")} onMouseDown={keep} onClick={dismissStale}>
         ×
       </button>
     </li>

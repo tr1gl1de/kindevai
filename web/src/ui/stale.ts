@@ -12,7 +12,7 @@ interface Source {
   okAt: number;
 }
 
-let sources: readonly Source[] = [];
+const sources = new Set<Source>();
 let dismissedAt = 0;
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((l) => l());
@@ -20,7 +20,7 @@ const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => void listeners.delete(l);
 };
-const shown = () => sources.some((s) => s.okAt > dismissedAt);
+const shown = () => [...sources].some((s) => s.okAt > dismissedAt);
 
 /** Whether the app has to say that something on the screen may be out of date. */
 export const useStale = () => useSyncExternalStore(subscribe, shown);
@@ -56,10 +56,10 @@ export function useShownData<T>(q: Read<T>): T | undefined {
   useEffect(() => {
     if (!stale) return;
     const source = { okAt, retry: () => refetch({ cancelRefetch: false }) }; // two screens of one read ask once
-    sources = [...sources, source];
+    sources.add(source);
     changed();
     return () => {
-      sources = sources.filter((s) => s !== source);
+      sources.delete(source);
       changed();
     };
   }, [stale, okAt, refetch]);

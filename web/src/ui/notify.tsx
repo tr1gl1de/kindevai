@@ -1,7 +1,10 @@
 import { Component, createContext, lazy, Suspense, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { useTranslation } from "react-i18next";
+
 import { BareButton } from "./Button";
-import { MAX, type Notice, type NoticeAction, type Pinned } from "./noticeRules";
+import { MAX, type Notice, type NoticeAction } from "./noticeRules";
+import { retryStale } from "./stale";
 
 const loadToasts = () => lazy(() => import("./NoticeToasts"));
 let NoticeToasts = loadToasts();
@@ -75,8 +78,8 @@ export function useNotify() {
   return useContext(NotifyContext);
 }
 
-/** KIN-574: the notice the app holds (app/StaleNotice.tsx). */
-export const PinnedNotice = createContext<Pinned | null>(null);
+/** KIN-574: whether the app has something on the screen that may be out of date (app/StaleNotice.tsx). */
+export const PinnedNotice = createContext(false);
 
 /** Where the notices show: the page's, or a dialog's own (the page is inert while one is open). */
 export function NoticeRegion({ page = false }: { page?: boolean }) {
@@ -85,15 +88,15 @@ export function NoticeRegion({ page = false }: { page?: boolean }) {
   const [announcer, setAnnouncer] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => mount(id, page), [mount, id, page]);
   const shown = region === id ? notices : [];
-  const held = useContext(PinnedNotice);
-  const pinned = region === id ? held : null;
+  const pinned = useContext(PinnedNotice) && region === id;
+  const { t } = useTranslation();
   // Until the chunk is there, or without it: the words and the action, from the first load.
   const alone = pinned && (
     <ol className="notices">
       <li className="notice">
-        <output className="notice-text">{pinned.message}</output>
-        <BareButton className="notice-action" onMouseDown={(e) => e.preventDefault()} onClick={pinned.run}>
-          {pinned.action}
+        <output className="notice-text">{t("app.stale")}</output>
+        <BareButton className="notice-action" onMouseDown={(e) => e.preventDefault()} onClick={retryStale}>
+          {t("app.refresh")}
         </BareButton>
       </li>
     </ol>
@@ -101,7 +104,7 @@ export function NoticeRegion({ page = false }: { page?: boolean }) {
   return (
     <span ref={setAnnouncer} className="notices-host">
       {announcer && (shown.length > 0 || pinned) && (
-        <NoticesBoundary key={(pinned && failures) || 0} fallback={alone}>
+        <NoticesBoundary key={pinned ? failures : 0} fallback={alone}>
           <Suspense fallback={alone}>
             <NoticeToasts shown={shown} pinned={pinned} announcer={announcer} remove={remove} />
           </Suspense>

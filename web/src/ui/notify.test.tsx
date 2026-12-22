@@ -227,7 +227,7 @@ describe("a notice that stays (KIN-574)", () => {
 
   it("stands in one stack with the others, so neither hides the other", async () => {
     await renderWithI18n(
-      <PinnedNotice value={{ message: "Old data.", action: "Refresh", run: () => {}, close: "Dismiss", dismiss: () => {} }}>
+      <PinnedNotice value>
         <NotifyProvider>
           <Say />
         </NotifyProvider>
@@ -236,6 +236,6 @@ describe("a notice that stays (KIN-574)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Say" }));
     const undo = await screen.findByRole("button", { name: "Undo" });
     expect(document.querySelectorAll(".notices")).toHaveLength(1);
-    expect(undo.closest(".notices")).toContainElement(await screen.findByText("Old data."));
+    expect(undo.closest(".notices")).toContainElement(await screen.findByText("This may be out of date"));
   });
 });

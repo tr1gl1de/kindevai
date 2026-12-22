@@ -10,15 +10,6 @@ export interface Notice {
   message: string;
   action?: NoticeAction;
 }
-/** KIN-574: a notice that stays, at the head of the stack, until what it says is over or the person dismisses it. */
-export interface Pinned {
-  message: string;
-  action: string;
-  run: () => void;
-  /** The name of the dismiss button. */
-  close: string;
-  dismiss: () => void;
-}
 export const MAX = 3;
 export const VISIBLE_MS = 6000;
 export const ACTION_MS = 10_000;

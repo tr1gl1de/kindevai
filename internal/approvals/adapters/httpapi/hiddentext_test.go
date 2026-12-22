@@ -53,10 +53,17 @@ func TestPendingApprovalOfAPlanWithHiddenCharacters(t *testing.T) {
 	decide := map[string]any{"planRevision": 1, "planHash": hash, "comment": "new plan please"}
 
 	w, body := s.do(t, "owner", http.MethodPost, "/api/approvals/"+id+"/approve", decide)
-	if w.Code != http.StatusConflict || body["error"] != "hidden_text" || !strings.Contains(body["message"].(string), "Reject") {
+	if w.Code != http.StatusConflict || body["error"] != "hidden_text" || !strings.Contains(body["message"].(string), "request a new plan on the task page") {
 		t.Fatalf("approve = %d %v", w.Code, body)
 	}
 	pendingExecute(t, s.list(t, "owner", "?state=pending"))
+	// Refused before anybody is asked to prove who they are.
+	s.refuse.Store(true)
+	if w, body := s.do(t, "owner", http.MethodPost, "/api/approvals/"+id+"/approve", decide); w.Code != http.StatusConflict ||
+		body["error"] != "hidden_text" {
+		t.Fatalf("approve without a step-up = %d %v", w.Code, body)
+	}
+	s.refuse.Store(false)
 	if w, body := s.do(t, "owner", http.MethodPost, "/api/approvals/"+id+"/reject", decide); w.Code != http.StatusOK {
 		t.Fatalf("reject = %d %v", w.Code, body)
 	}

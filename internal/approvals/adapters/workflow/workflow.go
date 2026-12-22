@@ -54,7 +54,8 @@ func taskRef(t wf.Task) app.TaskRef {
 
 func revisionRef(r wf.PlanRevision) app.RevisionRef {
 	return app.RevisionRef{Number: r.Number(), Hash: r.Hash(), Risk: domain.Risk(r.Risk()), Plan: Snapshot(r.Plan()),
-		CreatedBy: r.CreatedBy(), CreatedAt: r.CreatedAt()}
+		CreatedBy: r.CreatedBy(), CreatedAt: r.CreatedAt(),
+		HiddenText: r.Plan().HasHiddenText()}
 }
 
 // Port implements app.Workflow on the workflow service.

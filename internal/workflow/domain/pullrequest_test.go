@@ -175,7 +175,7 @@ func TestOnlyDangerousInvisibleCharactersAreDropped(t *testing.T) {
 	t.Parallel()
 	in := "a\u202eb\u2066c\u200bd\u2060e\ufefff\u200dg\u200ch\u00adi"
 	title, _ := PullRequestText(Task{}, "s", &PullRequestDraft{Title: in})
-	if title != "abcdef\u200dg\u200chi" {
+	if title != "abcdefghi" {
 		t.Fatalf("title %q", title)
 	}
 }

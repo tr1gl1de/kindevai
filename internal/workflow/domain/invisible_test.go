@@ -177,3 +177,75 @@ func TestTitlesFeedbackAndContextKeepOnlyWhatIsSeen(t *testing.T) {
 		t.Errorf("release: %+q", body)
 	}
 }
+
+// KIN-618 review: a joiner makes "internal/au\u200dth" read as "internal/auth" and miss the policy's rule for it.
+func TestPathsThatReadAsAnotherAreRefused(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"internal/au\u200dth", "internal/au\u200cth", "a\ufe0f", "a\u2028b"} {
+		p := hiddenPlan("text")
+		p.Steps[0].Scope = []string{path}
+		var ve *ValidationError
+		if err := ValidatePlan(p, []string{"app"}); !errors.As(err, &ve) || ve.Code != "scope_path" {
+			t.Errorf("scope %+q: %v", path, err)
+		}
+		if !p.HasHiddenText() || !p.HasHiddenPaths() {
+			t.Errorf("stored scope %+q passes", path)
+		}
+		raw, err := json.Marshal(map[string]any{"verdict": "changes_requested", "summary": "s",
+			"findings": []map[string]any{{"severity": "major", "file": path, "line": 1, "message": "m"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ParseVerdict(string(raw)); err == nil {
+			t.Errorf("finding file %+q passes", path)
+		}
+	}
+	if hiddenPlan(dirty).HasHiddenPaths() {
+		t.Error("hidden text is no hidden path")
+	}
+}
+
+func TestReportLinksAreRemovedFromTheCleanedText(t *testing.T) {
+	t.Parallel()
+	for _, link := range []string{"http\u200b://evil.example/x", "https:\u00ad//evil.example/x", "ftp\u2060://evil.example/x"} {
+		if h := ParseHandoff(`{"summary":"s","report":"see ` + link + ` now"}`); strings.Contains(h.Report, "evil") {
+			t.Errorf("%+q: %+q", link, h.Report)
+		}
+	}
+}
+
+// A plan, context and title stored before reach every agent without what the person could not see; the plan's bytes
+// and hash are not touched.
+func TestPromptsAreBuiltFromTheSeenText(t *testing.T) {
+	t.Parallel()
+	p := hiddenPlan(dirty)
+	task := Task{ID: "t1", Title: dirty}
+	c := PlanningContext{IssueText: dirty, Articles: []ContextArticle{{ID: "KIN-A-1", Title: dirty, Text: dirty}}}
+	before, err := p.Hash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, got := range map[string]string{
+		"step":       StepPrompt(task, p, p.Steps[0], c, nil, false),
+		"implement":  ImplementerPrompt(ImplementerInput{Task: task, Plan: p, Step: p.Steps[0], Context: c}),
+		"review":     ReviewPrompt(ReviewInput{Task: task, Plan: p, Step: p.Steps[0], Context: c}),
+		"planner":    PlannerPrompt(PlannerInput{Task: task, Context: c}),
+		"discussion": DiscussionPrompt(DiscussionInput{Task: task, Plan: p, Context: c, Message: "m"}),
+	} {
+		if strings.ContainsAny(got, "\u3164\u00ad\U000E0070\u034f") {
+			t.Errorf("%s: %+q", name, got)
+		}
+	}
+	if after, _ := p.Hash(); after != before || !p.HasHiddenText() {
+		t.Error("the stored plan changed")
+	}
+}
+
+func TestAnswersKeepOnlyWhatIsSeen(t *testing.T) {
+	t.Parallel()
+	a := NewAnswer("a1", DiscussionMessage{}, 1, "claude", "m", dirty, AgentUsage{}, 0, "r1", t0)
+	b := NewChatAnswer("a2", ChatTurn{}, "claude", "m", dirty, AgentUsage{}, 0, t0)
+	if a.Text != visible || b.Text != visible {
+		t.Errorf("%+q %+q", a.Text, b.Text)
+	}
+}

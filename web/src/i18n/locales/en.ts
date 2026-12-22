@@ -876,7 +876,7 @@ export const en = {
     integrateWait: "Merging into dev can be approved after the task has passed verification (CI and review).",
     err_stale_revision: "A newer plan revision exists. Reload the page and review it.",
     err_already_decided: "This request was already decided. Reload the page.",
-    err_hidden_text: "This plan has hidden characters, so it cannot be approved. Reject it to get a new plan.",
+    err_hidden_text: "This plan has hidden characters, so it cannot be approved. Reject it, then request a new plan on the task page.",
     err_not_ready: "The task is not ready for this decision yet.",
     commentHintAsk: "Needed to ask for changes or to reject.",
     ask: "Ask for changes",

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // The task chat (KIN-416, KIN-417): someone with access to a task asks the agent about it in any state — why it did
@@ -73,7 +75,7 @@ func ChatAuthor(agent string) string { return "agent/" + agent }
 
 // NewChatAnswer is the answer of turn, bounded to MaxAnswerBytes.
 func NewChatAnswer(id string, turn ChatTurn, agent, model, text string, usage AgentUsage, work time.Duration, now time.Time) ChatMessage {
-	return ChatMessage{ID: id, TaskID: turn.TaskID, Role: RoleAssistant, Author: ChatAuthor(agent), Text: cutUTF8(text, MaxAnswerBytes),
+	return ChatMessage{ID: id, TaskID: turn.TaskID, Role: RoleAssistant, Author: ChatAuthor(agent), Text: cutUTF8(plaintext.Clean(text), MaxAnswerBytes),
 		TurnID: turn.ID, ReplyTo: turn.MessageID, Agent: agent, Model: model, Usage: usage, Work: max(0, work), CreatedAt: now}
 }
 

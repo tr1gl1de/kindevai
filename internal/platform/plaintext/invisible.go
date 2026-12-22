@@ -35,20 +35,47 @@ func selectable(r rune) bool {
 		(!unicode.IsLetter(r) || !unicode.In(r, unicode.Latin, unicode.Cyrillic, unicode.Greek))
 }
 
-// Clean is s without what a person cannot see. Line breaks, controls (the caller's rule), emoji, the joiners and every
-// writing system stay. A variation selector stays only as the single one of a character it can change, so selectors
-// cannot be stacked to hide data. Clean(Clean(s)) == Clean(s).
+// joinable reports whether a joiner beside r can change what is shown: a letter or mark of a writing system other than
+// Latin, Cyrillic and Greek (U+FE0F of an emoji is a mark), or a symbol, which emoji are.
+func joinable(r rune) bool {
+	if unicode.In(r, unicode.So, unicode.Sk, unicode.Sm) {
+		return true
+	}
+	return (unicode.IsLetter(r) || unicode.IsMark(r)) && !unicode.In(r, unicode.Latin, unicode.Cyrillic, unicode.Greek)
+}
+
+// Clean is s without what a person cannot see. Line breaks, controls (the caller's rule), emoji and every writing
+// system stay. A variation selector stays only as the single one of a character it can change, and a joiner only alone
+// between two characters that can use it, so neither can be stacked to hide data. Clean(Clean(s)) == Clean(s).
 func Clean(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
-	var last rune // the last rune kept
+	var last, held rune // the last rune kept, and the joiner that waits for the one after it
+	joiners := 0        // how many joiners in a row follow last
 	for i := 0; i < len(s); {
 		r, n := utf8.DecodeRuneInString(s[i:])
-		if !invisible(r) && (!unicode.Is(unicode.Variation_Selector, r) || selectable(last)) {
+		switch {
+		case invisible(r):
+		case joiner(r):
+			held = r
+			joiners++
+		case unicode.Is(unicode.Variation_Selector, r) && (joiners > 0 || !selectable(last)):
+		default:
+			if joiners == 1 && joinable(last) && joinable(r) {
+				b.WriteRune(held)
+			}
 			b.WriteString(s[i : i+n]) // the bytes as they are: invalid UTF-8 stays for the caller to refuse
-			last = r
+			last, joiners = r, 0
 		}
 		i += n
 	}
 	return b.String()
+}
+
+// HiddenInPath reports a path or key holding anything that could make it read as another one (KIN-618): all that
+// Clean drops anywhere, and every joiner, variation selector and line separator. Such a value is refused, not cleaned.
+func HiddenInPath(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool {
+		return invisible(r) || joiner(r) || r == '\u2028' || r == '\u2029' || unicode.Is(unicode.Variation_Selector, r)
+	})
 }

@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // The implementation and review loop of a plan step (KIN-35, KB KIN-A-15 "Implementation and review steps"). A step
@@ -468,7 +470,7 @@ func ParseVerdict(answer string) (Review, error) {
 			return Review{}, invalid("findings", "message_format")
 		case f.Line < 0:
 			return Review{}, invalid("findings", "line_format")
-		case f.File != "" && (!printable(f.File, 300) || hasHidden(f.File) || path.IsAbs(f.File) || strings.Contains(f.File, "\n") ||
+		case f.File != "" && (!printable(f.File, 300) || plaintext.HiddenInPath(f.File) || path.IsAbs(f.File) || strings.Contains(f.File, "\n") ||
 			slices.Contains(strings.Split(f.File, "/"), "..")):
 			return Review{}, invalid("findings", "file_format")
 		}
@@ -505,7 +507,7 @@ var urlRe = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
 
 // boundReport is at most MaxReport characters with the ellipsis of a cut (links count before the cut too).
 func boundReport(s string) string {
-	return boundText(urlRe.ReplaceAllString(s, "[…]"), MaxReport-1)
+	return boundText(urlRe.ReplaceAllString(plaintext.Clean(s), "[…]"), MaxReport-1)
 }
 
 // ParseHandoff reads the implementer's final answer leniently: the JSON object {summary, docs, openQuestions}, or

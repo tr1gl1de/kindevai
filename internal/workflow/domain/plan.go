@@ -170,13 +170,25 @@ var ErrHiddenText = errors.New("the plan has hidden characters")
 func (p Plan) HasHiddenText() bool {
 	texts := slices.Concat([]string{p.Summary}, p.Contracts, p.Docs, p.Migrations, p.Tests)
 	for _, r := range p.Repositories {
-		texts = append(texts, r.Why, r.Repository)
+		texts = append(texts, r.Why)
 	}
 	for _, s := range p.Steps {
-		texts = append(texts, s.Title, s.Key, s.Repository)
-		texts = slices.Concat(texts, s.Scope, s.Reads, s.DependsOn, s.Capabilities)
+		texts = append(texts, s.Title)
 	}
-	return slices.ContainsFunc(texts, hasHidden)
+	return slices.ContainsFunc(texts, hasHidden) || p.HasHiddenPaths()
+}
+
+// HasHiddenPaths reports a plan whose paths, keys or repositories can read as others: what it names is not what the
+// policy judged, so it never runs.
+func (p Plan) HasHiddenPaths() bool {
+	var names []string
+	for _, r := range p.Repositories {
+		names = append(names, r.Repository)
+	}
+	for _, s := range p.Steps {
+		names = slices.Concat(names, []string{s.Key, s.Repository}, s.Scope, s.Reads, s.DependsOn, s.Capabilities)
+	}
+	return slices.ContainsFunc(names, plaintext.HiddenInPath)
 }
 
 func hasHidden(s string) bool { return plaintext.Clean(s) != s }
@@ -269,7 +281,7 @@ var (
 )
 
 func validScopePath(s string) bool {
-	if s == "" || len(s) > 512 || strings.HasPrefix(s, "/") || strings.Contains(s, "\\") || !printable(s, 512) || hasHidden(s) {
+	if s == "" || len(s) > 512 || strings.HasPrefix(s, "/") || strings.Contains(s, "\\") || !printable(s, 512) || plaintext.HiddenInPath(s) {
 		return false
 	}
 	c := path.Clean(s)

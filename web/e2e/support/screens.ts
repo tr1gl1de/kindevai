@@ -319,6 +319,17 @@ async function fillRequest(page: Page) {
   await form.locator(".dialog-head h2").focus();
 }
 
+/** KIN-593: paths stored before the server checked them: only such ones, one beside a good one, one in a category that is off. */
+const suspectPaths: Screen["answer"] = {
+  path: /^\/api\/projects\/[^/]+\/risk-policy$/,
+  json: async () => ({ custom: true, rules: [
+    { category: "paths", risk: "L2", patterns: ["{deploy,infra}/**"], suspect: [{ pattern: "{deploy,infra}/**", code: "pattern_braces" }] },
+    { category: "migrations", risk: "L2", patterns: ["**/migrations/**", "db/**.sql"], suspect: [{ pattern: "db/**.sql", code: "pattern_stars" }] },
+    { category: "security", risk: "L3", patterns: ["**/auth/**"] },
+    { category: "db_schema", risk: "L0", patterns: ["a/**, b/**"], suspect: [{ pattern: "a/**, b/**", code: "pattern_comma" }] },
+  ], defaults: [], version: "v1", maxPatterns: 32 }),
+};
+
 export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
   { name: "setup-wizard", path: () => "/", signedOut: true, setupRequired: true, noMiniApp: true },
@@ -470,7 +481,8 @@ export const screens: Screen[] = [
       await page.getByRole("dialog").getByRole("checkbox").first().waitFor();
     },
   },
-  // KIN-570: categories without paths never match, so they are not waiting and cannot be switched on.
+  // KIN-570, KIN-593: categories without paths never match, so they are not waiting until they get paths again: here one
+  // with the recommended ones, one with its own (unfolded), two without.
   {
     name: "project-risk-policy-unset",
     path: (ids) => `/projects/${ids.project}/risk-policy`,
@@ -481,11 +493,30 @@ export const screens: Screen[] = [
         { category: "migrations", risk: "L2", patterns: ["**/migrations/**"] },
         { category: "security", risk: "L0", patterns: [] },
         { category: "db_schema", risk: "L0", patterns: ["**/schema.*"] },
-      ] }),
+      ], defaults: [
+        { category: "paths", risk: "L2", patterns: ["deploy/**"] },
+        { category: "migrations", risk: "L2", patterns: ["**/migrations/**"] },
+        { category: "security", risk: "L3", patterns: ["**/auth/**"] },
+        { category: "db_schema", risk: "L2", patterns: ["**/schema.*", "**/schema/**"] },
+      ], version: "v1", maxPatterns: 32 }),
     },
     open: async (page) => {
       await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
       await page.getByRole("dialog").getByRole("checkbox").first().waitFor();
+      await page.getByRole("dialog").locator("details.fold > summary").last().click();
+      await page.getByRole("dialog").getByRole("textbox").last().scrollIntoViewIfNeeded();
+    },
+  },
+  // KIN-593: stored paths that do not work as written, as they are read and in the dialog.
+  { name: "project-risk-policy-suspect", path: (ids) => `/projects/${ids.project}/risk-policy`, answer: suspectPaths },
+  {
+    name: "project-risk-policy-suspect-change",
+    path: (ids) => `/projects/${ids.project}/risk-policy`,
+    answer: suspectPaths,
+    open: async (page) => {
+      await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
+      await page.getByRole("dialog").getByRole("checkbox").first().waitFor();
+      await page.getByRole("dialog").getByRole("group").first().evaluate((e) => e.scrollIntoView());
     },
   },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.

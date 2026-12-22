@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/tr1gl1de/kindevai/internal/approvals/adapters/httpapi"
+	"github.com/tr1gl1de/kindevai/internal/approvals/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 	"github.com/tr1gl1de/kindevai/internal/platform/stepuptest"
 	wf "github.com/tr1gl1de/kindevai/internal/workflow/domain"
@@ -120,8 +121,9 @@ func TestRiskPolicyNeedsStepUp(t *testing.T) {
 		asked++
 		return inner(scope, next)
 	}
-	good := map[string]any{"rules": []map[string]any{{"category": "paths", "risk": "L3", "patterns": []string{"billing/**"}}}}
-	bad := map[string]any{"rules": []map[string]any{{"category": "paths", "risk": "L3", "patterns": []string{"../x"}}}}
+	version := domain.DefaultPolicy().Version(false)
+	good := map[string]any{"version": version, "rules": []map[string]any{{"category": "paths", "risk": "L3", "patterns": []string{"billing/**"}}}}
+	bad := map[string]any{"version": version, "rules": []map[string]any{{"category": "paths", "risk": "L3", "patterns": []string{"../x"}}}}
 	if w, _ := s.do(t, "owner", http.MethodPut, "/api/projects/p1/risk-policy", bad); w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("bad policy = %d", w.Code)
 	}
@@ -130,6 +132,10 @@ func TestRiskPolicyNeedsStepUp(t *testing.T) {
 	}
 	if w, _ := s.do(t, "alice", http.MethodPut, "/api/projects/p1/risk-policy", good); w.Code != http.StatusForbidden {
 		t.Fatalf("project admin = %d", w.Code)
+	}
+	stale := map[string]any{"version": "old", "rules": good["rules"]}
+	if w, _ := s.do(t, "owner", http.MethodPut, "/api/projects/p1/risk-policy", stale); w.Code != http.StatusConflict {
+		t.Fatalf("stale policy = %d", w.Code)
 	}
 	if asked != 0 {
 		t.Fatalf("refused changes asked for a step-up %d times", asked)

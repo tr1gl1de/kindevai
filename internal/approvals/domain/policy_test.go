@@ -31,6 +31,16 @@ func TestMatchPattern(t *testing.T) {
 		{"Dockerfile", "sub/Dockerfile", false},
 		{"*/secrets/**", "foo", false}, // only wildcards matched: not a literal prefix
 		{"**", "anything/at/all", true},
+		// KIN-593: a pattern that ends in a plain name stands for the file or for everything in the folder of that name.
+		{"internal/auth", "internal/auth/service.go", true},
+		{"internal/auth", "internal/auth/sub/x.go", true},
+		{"internal/auth", "internal/authz/x.go", false},
+		{"**/auth", "internal/auth/x.go", true},
+		{"Makefile", "Makefile", true},
+		{"Makefile", "sub/Makefile", false},
+		{"*.sql", "init.sql", true}, // the root only
+		{"*.sql", "db/init.sql", false},
+		{"docs/*", "docs/a/b.md", false}, // a wildcard at the end stays one name
 	}
 	for _, tt := range tests {
 		t.Run(tt.pattern+"|"+tt.path, func(t *testing.T) {
@@ -52,9 +62,9 @@ func TestNewPolicyValidates(t *testing.T) {
 		{"unknown category", []Rule{{Category: "misc", Risk: RiskL2}}, "rules[0].category"},
 		{"duplicate category", []Rule{{Category: CategoryPaths, Risk: RiskL1}, {Category: CategoryPaths, Risk: RiskL2}}, "rules[1].category"},
 		{"bad risk", []Rule{{Category: CategoryPaths, Risk: "L9"}}, "rules[0].risk"},
-		{"absolute pattern", []Rule{{Category: CategoryPaths, Risk: RiskL2, Patterns: []string{"/etc/**"}}}, "rules[0].patterns"},
-		{"parent pattern", []Rule{{Category: CategoryPaths, Risk: RiskL2, Patterns: []string{"../x"}}}, "rules[0].patterns"},
-		{"bad glob", []Rule{{Category: CategoryPaths, Risk: RiskL2, Patterns: []string{"a/[b"}}}, "rules[0].patterns"},
+		{"absolute pattern", []Rule{{Category: CategoryPaths, Risk: RiskL2, Patterns: []string{"a/**", "/etc/**"}}}, "rules[0].patterns[1]"},
+		{"parent pattern", []Rule{{Category: CategoryPaths, Risk: RiskL2, Patterns: []string{"../x"}}}, "rules[0].patterns[0]"},
+		{"bad glob", []Rule{{Category: CategoryPaths, Risk: RiskL2, Patterns: []string{"a/[b"}}}, "rules[0].patterns[0]"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -83,6 +93,83 @@ func TestNewPolicyNormalizes(t *testing.T) {
 	}
 	if s := p.Rule(CategorySecurity); s.Risk != RiskL0 || len(s.Patterns) != 0 {
 		t.Fatalf("missing category must be an empty L0 rule, got %+v", s)
+	}
+}
+
+// KIN-593: a path that looks right but never matches would only look protective, so a changed category refuses it, each
+// kind with its own reason. What is stored stays readable, and does not block a change elsewhere.
+func TestRevisePolicyRefusesPathsThatNeverMatch(t *testing.T) {
+	t.Parallel()
+	cyr := strings.Repeat("ж", MaxPatternLen)
+	for _, tt := range []struct{ pattern, code string }{
+		{"a/**, b/**", "pattern_comma"}, {"{a,b}/**", "pattern_braces"}, {"src/{a}/**", "pattern_braces"},
+		{"!docs/**", "pattern_negated"}, {"C:/x/**", "pattern_drive"}, {"c:x", "pattern_drive"},
+		{"docs/**.md", "pattern_stars"}, {"a**/b", "pattern_stars"}, {"a/***", "pattern_stars"},
+		{"/etc", "pattern_format"}, {"docs/", "pattern_format"}, {"a\tb", "pattern_format"},
+		{cyr + "ж", "pattern_length"}, {cyr, ""},
+		{"internal/auth", ""}, {"Makefile", ""}, {"**/*.sql", ""}, {"app/[ab]/x!", ""}, {" docs/** ", ""},
+	} {
+		_, err := DefaultPolicy().Revise([]Rule{{Category: CategoryPaths, Risk: RiskL2, Patterns: []string{"ok/**", tt.pattern}}})
+		var ve *ValidationError
+		switch {
+		case tt.code == "" && err != nil:
+			t.Errorf("%q refused: %v", tt.pattern, err)
+		case tt.code != "" && (!errors.As(err, &ve) || ve.Code != tt.code || ve.Field != "rules[0].patterns[1]"):
+			t.Errorf("%q = %v, want %s", tt.pattern, err, tt.code)
+		}
+	}
+
+	old := []Rule{{Category: CategoryPaths, Risk: RiskL2, Patterns: []string{"{a,b}/**", "z/**"}},
+		{Category: CategorySecurity, Risk: RiskL3, Patterns: []string{"**/auth/**"}}}
+	stored, err := NewPolicy(old)
+	if err != nil {
+		t.Fatalf("a stored policy must stay readable: %v", err)
+	}
+	next := []Rule{{Category: CategoryPaths, Risk: RiskL0, Patterns: []string{"z/**", "{a,b}/**"}},
+		{Category: CategorySecurity, Risk: RiskL3, Patterns: []string{"**/login/**"}}}
+	if _, err := stored.Revise(next); err != nil {
+		t.Fatalf("an untouched list blocks another category: %v", err)
+	}
+	next[0].Patterns = append(next[0].Patterns, "new/**")
+	if _, err := stored.Revise(next); err == nil {
+		t.Fatal("a changed list keeps a path that never matches")
+	}
+}
+
+// KIN-593: a path stored before the check came stays in force as it is, and is named with what is wrong with it.
+func TestRuleNamesItsSuspectPatterns(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		patterns []string
+		want     []SuspectPattern
+	}{
+		{[]string{"a/**", "internal/auth"}, nil},
+		{[]string{"{a,b}/**", "!docs/**"}, []SuspectPattern{{"!docs/**", "pattern_negated"}, {"{a,b}/**", "pattern_braces"}}},
+		{[]string{"a/**, b/**", "c/**"}, []SuspectPattern{{"a/**, b/**", "pattern_comma"}}},
+		{[]string{"docs/**.md"}, []SuspectPattern{{"docs/**.md", "pattern_stars"}}},
+	} {
+		p, err := NewPolicy([]Rule{{Category: CategoryPaths, Risk: RiskL2, Patterns: tt.patterns}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Rule(CategoryPaths).Suspect(); !slices.Equal(got, tt.want) {
+			t.Errorf("%q: suspect = %v, want %v", tt.patterns, got, tt.want)
+		}
+	}
+	for _, r := range DefaultPolicy().Rules {
+		if got := r.Suspect(); got != nil {
+			t.Errorf("a recommended path is suspect: %v", got)
+		}
+	}
+}
+
+func TestPolicyVersion(t *testing.T) {
+	t.Parallel()
+	d := DefaultPolicy()
+	other := DefaultPolicy()
+	other.Rules[0].Risk = RiskL0
+	if d.Version(false) != DefaultPolicy().Version(false) || d.Version(false) == d.Version(true) || d.Version(true) == other.Version(true) {
+		t.Fatal("the version must tell the rules, and the defaults from a copy of them")
 	}
 }
 

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { Approval, ApprovalDetail, DecisionRequest, RiskPolicy, RiskRule } from "../../api/types";
+import type { Approval, ApprovalDetail, DecisionRequest, RiskPolicy } from "../../api/types";
 
 export type ApprovalFilter = "pending" | "decided" | "all";
 
@@ -50,7 +50,7 @@ export function useRiskPolicy(projectId: string) {
 export function useSaveRiskPolicy(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (rules: RiskRule[]) => api<RiskPolicy>("PUT", policyPath(projectId), { rules }),
+    mutationFn: (body: Pick<RiskPolicy, "version" | "rules">) => api<RiskPolicy>("PUT", policyPath(projectId), body),
     onSuccess: (p) => qc.setQueryData(keys.policy(projectId), p),
   });
 }

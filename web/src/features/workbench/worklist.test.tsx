@@ -70,7 +70,7 @@ describe("work list (KIN-392)", () => {
 
   it("a step that waits for the person's answer to the agent stands under Needs you, not in the queue (KIN-481)", async () => {
     restore = stubViewport(1440);
-    serve(queues({ queue: [item({ id: "q4", taskId: "t4", taskTitle: "Move invoices", status: "waiting", waitReason: "decision" }),
+    serve(queues({ queue: [item({ id: "q4", taskId: "t4", taskTitle: "Move invoices", status: "waiting", waitReason: "decision", canWork: true }),
       item({ id: "q3", taskId: "t3", taskTitle: "Retry captures", position: 1 })] }));
     await renderApp("/");
     const p = await panel();
@@ -82,7 +82,7 @@ describe("work list (KIN-392)", () => {
 
   it("a task whose agent asked a question is one row under Needs you, about the question, not a machine (KIN-568)", async () => {
     restore = stubViewport(1440);
-    serve(queues({ queue: [item({ id: "q4", taskId: "t4", taskTitle: "Move invoices", status: "waiting", waitReason: "decision" })] }));
+    serve(queues({ queue: [item({ id: "q4", taskId: "t4", taskTitle: "Move invoices", status: "waiting", waitReason: "decision", canWork: true })] }));
     server.use(http.get("/api/blockers", () => json({ generatedAt: "2026-12-15T10:00:00Z", truncated: false,
       summary: { total: 1, mine: 1, byKind: { decision: 1 }, byWho: { owner: 1 } },
       blockers: [{ id: "decision/t4", kind: "decision", projectId: "p2", projectName: "Beta", title: "Move invoices", taskId: "t4",
@@ -95,6 +95,43 @@ describe("work list (KIN-392)", () => {
     expect(row).toHaveAttribute("href", "/tasks/t4");
     expect(within(needs).getAllByRole("link", { name: /Move invoices/ })).toHaveLength(1);
     expect(needs).not.toHaveTextContent(/Blocked|machine/);
+  });
+
+  // KIN-591: the queue carries every question of the projects one sees; "Needs you" takes only those one may answer.
+  const question = item({ id: "q4", taskId: "t4", taskTitle: "Move invoices", status: "waiting", waitReason: "decision" });
+  const blocker = { id: "decision/t4", kind: "decision", projectId: "p2", projectName: "Beta", title: "Move invoices", taskId: "t4",
+    since: "2026-12-15T10:00:00Z", who: { kind: "task_worker" }, action: "answer_decision", where: { href: "/tasks/t4" },
+    impact: 1, actionable: true, mine: true };
+  it.each([
+    ["the Owner", owner, true],
+    ["a member who may answer", { ...owner, id: "u2", login: "alice", role: "user" as const }, true],
+    ["a member who may not answer", { ...owner, id: "u2", login: "alice", role: "user" as const }, false],
+  ])("shows the agent's question to %s in one place (KIN-591)", async (_who, me, may) => {
+    restore = stubViewport(1440);
+    serve(queues({ queue: [{ ...question, canWork: may }] }));
+    server.use(
+      http.get("/api/auth/me", () => json(me)),
+      http.get("/api/blockers", () => json({ generatedAt: "2026-12-15T10:00:00Z", truncated: false,
+        summary: { total: 1, mine: may ? 1 : 0, byKind: { decision: 1 }, byWho: { task_worker: 1 } }, blockers: may ? [blocker] : [] })),
+    );
+    await renderApp("/");
+    const p = await panel();
+    const needs = await within(p).findByRole("region", { name: /Needs you/ });
+    const next = within(p).getByRole("region", { name: /Next in the queue/ });
+    const [there, elsewhere] = may ? [needs, next] : [next, needs];
+    await within(there).findByRole("link", { name: /Move invoices/ });
+    expect(within(there).getAllByRole("link", { name: /Move invoices/ })).toHaveLength(1);
+    expect(within(elsewhere).queryByRole("link", { name: /Move invoices/ })).toBeNull();
+    expect(needs.textContent.includes("Waits for your decision")).toBe(may);
+  });
+
+  it("keeps a question one may answer under Needs you while the blockers cannot be read (KIN-591)", async () => {
+    restore = stubViewport(1440);
+    serve(queues({ queue: [{ ...question, canWork: true }] }));
+    server.use(http.get("/api/blockers", () => apiError(500, "internal")));
+    await renderApp("/");
+    const needs = await within(await panel()).findByRole("region", { name: /Needs you/ });
+    expect(await within(needs).findByRole("link", { name: /Move invoices.*Waits for your decision/ })).toBeInTheDocument();
   });
 
   it("filters by project and remembers it", async () => {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
@@ -72,10 +73,15 @@ func (s *Service) mayStart(ctx context.Context, p auth.Principal, projectID stri
 }
 
 func (s *Service) workRefusal(ctx context.Context, p auth.Principal, role string, t domain.Task) (WorkRefusal, error) {
+	return refuseWork(p, role, t, func() (Starter, error) { return s.Access.Starter(ctx, t.ProjectID, p.UserID) })
+}
+
+// refuseWork is the rule of workRefusal; standing is asked only of somebody who is no manager.
+func refuseWork(p auth.Principal, role string, t domain.Task, standing func() (Starter, error)) (WorkRefusal, error) {
 	if isManager(p, role) {
 		return "", nil
 	}
-	who, err := s.Access.Starter(ctx, t.ProjectID, p.UserID)
+	who, err := standing()
 	switch {
 	case err != nil:
 		return "", err
@@ -89,23 +95,53 @@ func (s *Service) workRefusal(ctx context.Context, p auth.Principal, role string
 
 // mayWork: the managers, and the member who created the task while they may start agents.
 func (s *Service) mayWork(ctx context.Context, p auth.Principal, t domain.Task) error {
-	v, err := s.visible(ctx, p)
-	if err != nil {
-		return err
+	return s.workCheck(ctx, p)(t)
+}
+
+// workCheck is mayWork for one caller over many tasks: the caller's projects are read once, their standing once per
+// project.
+func (s *Service) workCheck(ctx context.Context, p auth.Principal) func(domain.Task) error {
+	visible := sync.OnceValues(func() (map[string]string, error) { return s.visible(ctx, p) })
+	standings := map[string]func() (Starter, error){}
+	return func(t domain.Task) error {
+		v, err := visible()
+		if err != nil {
+			return err
+		}
+		role, ok := v[t.ProjectID]
+		if !ok {
+			return domain.ErrNotFound
+		}
+		standing := standings[t.ProjectID]
+		if standing == nil {
+			standing = sync.OnceValues(func() (Starter, error) { return s.Access.Starter(ctx, t.ProjectID, p.UserID) })
+			standings[t.ProjectID] = standing
+		}
+		switch why, err := refuseWork(p, role, t, standing); {
+		case err != nil:
+			return err
+		case why == RefusedStartsOff:
+			return ErrMemberStartsOff
+		case why != "":
+			return ErrNotYourTask
+		}
+		return nil
 	}
-	role, ok := v[t.ProjectID]
-	if !ok {
-		return domain.ErrNotFound
+}
+
+// MayAnswer reports, by task id, the tasks whose agent's question p may answer: the rule AnswerDecision enforces
+// (KIN-591). Of a task only ID, ProjectID and CreatedBy are read.
+func (s *Service) MayAnswer(ctx context.Context, p auth.Principal, tasks []domain.Task) (map[string]bool, error) {
+	check, out := s.workCheck(ctx, p), make(map[string]bool, len(tasks))
+	for _, t := range tasks {
+		switch err := check(t); {
+		case err == nil:
+			out[t.ID] = true
+		case !errors.Is(err, ErrForbidden) && !errors.Is(err, domain.ErrNotFound):
+			return nil, err
+		}
 	}
-	switch why, err := s.workRefusal(ctx, p, role, t); {
-	case err != nil:
-		return err
-	case why == RefusedStartsOff:
-		return ErrMemberStartsOff
-	case why != "":
-		return ErrNotYourTask
-	}
-	return nil
+	return out, nil
 }
 
 // mayStop: the managers, and the member who created the task, also after the Owner stopped members' starts.

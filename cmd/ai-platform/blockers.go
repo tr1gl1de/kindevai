@@ -19,7 +19,7 @@ import (
 func wireBlockers(d *sql.DB, trk *trackerModule, apv *approvalsModule, runners workflowapp.RunnerDirectory) *trackerhttp.BlockersHandler {
 	b := &trackerapp.Blockers{Repo: trackerdb.New(d), Projects: trk.Projects, People: trk.Projects, Now: trk.Service.Now,
 		Work: trackerwf.Blockers{Tasks: &workflowapp.TaskBlockers{Service: apv.Workflow, Repo: workflowdb.New(d),
-			Runners: runners, Approvals: approvalswf.Pending{Svc: apv.Approvals}}}}
+			Runners: runners, Approvals: approvalswf.Pending{Svc: apv.Approvals}}, Rights: apv.Workflow}}
 	trk.Service.Blockers = b
 	return &trackerhttp.BlockersHandler{Blockers: b, Handler: trk.API}
 }

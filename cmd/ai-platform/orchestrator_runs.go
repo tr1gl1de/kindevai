@@ -87,9 +87,23 @@ func (p orchestratorPlacer) Place(ctx context.Context, r orchapp.PlaceRequest) (
 	pl, ok, err := p.wf.PlaceOneOff(ctx, workflowapp.OneOffRun{ProjectID: r.ProjectID, StepID: r.StepID, Fence: r.Fence,
 		Prompt: r.Prompt, Resume: r.Session.ID, ResumeRunner: r.Session.RunnerID, ResumeAgent: r.Session.Agent})
 	if err != nil || !ok {
-		return orchapp.Placement{}, false, err
+		return orchapp.Placement{Wait: orchestratorWait(pl.Waiting)}, false, err
 	}
 	return orchapp.Placement{RunnerID: pl.RunnerID, Agent: pl.Agent, Timeout: time.Duration(pl.Timeout) * time.Second}, true, nil
+}
+
+// orchestratorWait maps the workflow's wait code onto the chat's (KIN-576). A CLI at its usage limit or logged out is a
+// CLI that cannot answer now: no_agent.
+func orchestratorWait(w workflowdomain.ChatWait) orchdomain.WaitReason {
+	switch w {
+	case workflowdomain.ChatWaitNoRunner:
+		return orchdomain.WaitNoRunner
+	case workflowdomain.ChatWaitBusy:
+		return orchdomain.WaitRunnersBusy
+	case workflowdomain.ChatWaitNoAgent, workflowdomain.ChatWaitCLILimit:
+		return orchdomain.WaitNoAgent
+	}
+	return ""
 }
 
 func (p orchestratorPlacer) Cancel(ctx context.Context, runnerID, stepID string, fence int64, reason string) error {

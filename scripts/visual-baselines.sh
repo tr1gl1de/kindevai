@@ -20,7 +20,7 @@ if [[ -z "$run" ]]; then
     --jq '[.[] | select(.event != "pull_request" and (.conclusion == "success" or .conclusion == "failure"))][0]
       | select(.) | "\(.databaseId) \(.headSha)"') || true
   [[ -n "${run:-}" ]] || { echo "no finished Visual run on dev" >&2; exit 1; }
-  # The run may be red because of its other job (the demo flow): only the screenshots matter here.
+  # Only the screenshots matter here, whatever else the run is red for.
   if [[ "$(gh run view "$run" --json jobs --jq '[.jobs[] | select(.name == "visual") | .conclusion] | first // ""')" == success ]]; then
     echo "the screenshots passed in the newest Visual run on dev ($run, ${sha:0:7}): the baselines are up to date"
     exit 0

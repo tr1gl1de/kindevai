@@ -1,0 +1,57 @@
+name: Demo flow
+# KIN-183/KIN-184: the end-to-end flows (make test-demo-flow, web/e2e/*.flow.ts) on their own fresh demo seed.
+#
+# Off the PR path, never a merge condition (KIN-293): after a merge into dev, by hand, and once when a PR gets the label
+# `visual`. KIN-615: a newer push does not cancel a running flow run (merges arrive faster than it finishes, so none
+# ever did). It waits, and only the newest waiting run is kept.
+on:
+  push:
+    branches: [dev]
+    paths:
+      - "web/**"
+      - "cmd/**"
+      - "internal/**"
+      - "go.mod"
+      - "go.sum"
+      - "Makefile"
+      - ".github/workflows/demo-flow.yml"
+  pull_request:
+    branches: [dev, main]
+    types: [labeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The label is part of the group: a run that another label starts skips its job and must not take the waiting place.
+concurrency:
+  group: demo-flow-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: false
+
+jobs:
+  demo-flow:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'visual'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - name: Investor demo flow
+        run: make test-demo-flow
+      - name: Upload the demo flow report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-flow-report
+          path: |
+            web/playwright-report/demo-flow
+            web/test-results/demo-flow
+          retention-days: 14

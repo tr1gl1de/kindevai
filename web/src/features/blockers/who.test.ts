@@ -27,4 +27,18 @@ describe("a board card's blocker line", () => {
     expect(cardBlockerLine(en, undefined)).toBe("");
     expect(cardBlockerLine(await tFor("ru"), [plan])).toBe("План ждёт одобрения · Кто действует: Владелец");
   });
+
+  // KIN-591: a question is answered by the Owner, a project admin or the task's author, not by the Owner alone.
+  it("says who may answer the agent's question", async () => {
+    const asked: CardBlocker = { kind: "decision", since, who: { kind: "task_worker" }, action: "answer_decision" };
+    expect(cardBlockerLine(await tFor("en"), [asked]))
+      .toContain("Who acts: The Owner, a project admin or the task's author if allowed to start agents");
+    expect(cardBlockerLine(await tFor("ru"), [asked]))
+      .toContain("Кто действует: Владелец, администратор проекта или автор задачи, если ему разрешено запускать агентов");
+  });
+
+  it("does not call the question the Owner's decision in the queue's wait label (KIN-591)", async () => {
+    expect((await tFor("en"))("queues.wait_decision")).toBe("Waits for a decision");
+    expect((await tFor("ru"))("queues.wait_decision")).toBe("Ждёт решения");
+  });
 });

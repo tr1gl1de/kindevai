@@ -19,11 +19,12 @@ type placer struct {
 	ready   bool
 	err     error
 	cancels []string
+	wait    domain.WaitReason // why it is not ready
 }
 
 func (p *placer) Place(_ context.Context, r app.PlaceRequest) (app.Placement, bool, error) {
 	if p.err != nil || !p.ready {
-		return app.Placement{}, false, p.err
+		return app.Placement{Wait: p.wait}, false, p.err
 	}
 	p.reqs = append(p.reqs, r)
 	return app.Placement{RunnerID: "r1", Agent: "claude", Timeout: time.Minute}, true, nil

@@ -204,7 +204,7 @@ const asks: Screen["answer"] = {
     const body = (await get(path)) as { blockers: { taskId?: string; title: string }[] };
     const first = body.blockers.find((b) => b.taskId)!;
     const question = {
-      ...first, id: "decision/demo", kind: "decision", taskState: "BLOCKED", who: { kind: "owner" }, action: "answer_decision", actionable: true, mine: true,
+      ...first, id: "decision/demo", kind: "decision", taskState: "BLOCKED", who: { kind: "task_worker" }, action: "answer_decision", actionable: true, mine: true,
       where: { href: `/tasks/${first.taskId}` }, since: "2026-12-01T08:20:00Z", impact: 1,
       detail: "Хранить токен карты у нас или только у провайдера? От этого зависит миграция базы данных и срок выпуска оплаты в мобильном приложении.",
     };

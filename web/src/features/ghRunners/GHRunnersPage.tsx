@@ -24,7 +24,7 @@ import { MissingRunnerRight } from "../integrations/RunnerRight";
 import { useRunners } from "../runners/queries";
 import { useGHRunners, useGHRunnersBulk } from "./api";
 import { ACTUAL_STATES, filterRunners, ONLINE_STATES, type Filters } from "./model";
-import { desiredLabel, opErrorMessage, ReasonLabel, reasonTexts, ResourcesCell, StateBadge } from "./parts";
+import { desiredLabel, opErrorMessage, ReasonLabel, reasonTexts, ResourcesCell, shownReason, StateBadge, suspendedAccount } from "./parts";
 import { useShownData } from "../../ui/errors";
 import { closeWhenRefused, isRefused } from "../../ui/refusal";
 import "./ghRunners.css";
@@ -257,13 +257,23 @@ function StateCell({ r }: { r: GHRunner }) {
   return (
     <>
       <StateBadge state={r.actual} />
-      {r.registration === "lost" && <Badge tone="danger">{t("ghRunners.registration_lost")}</Badge>}
+      {/* KIN-619: a second state is marked, so the list's row makes room for it instead of cutting it. */}
+      {r.registration === "lost" && (
+        <span className="gh-second-state">
+          <Badge tone="danger">{t("ghRunners.registration_lost")}</Badge>
+        </span>
+      )}
+      {r.installationSuspended && (
+        <span className="gh-second-state">
+          <Badge tone="warning">{t("ghRunners.appSuspended")}</Badge>
+        </span>
+      )}
       {r.operation && (
         <span className="gh-sub">{t("ghRunners.operationRunning", { op: t(`ghRunners.op_${r.operation.op}`, { defaultValue: r.operation.op }) })}</span>
       )}
-      {r.reason && (
+      {shownReason(r) && (
         <span className="gh-sub">
-          <ReasonLabel reason={r.reason} />
+          <ReasonLabel reason={shownReason(r)!} />
         </span>
       )}
       {r.reason === "public_repository" && <span className="muted gh-sub">{reasonTexts(t, i18n.language, r.reason)?.resume}</span>}
@@ -277,10 +287,13 @@ function StateCell({ r }: { r: GHRunner }) {
 /** What a row has no room for: why the runner stands still and what brings it back, what is wanted, GitHub's side. */
 function RunnerDetails({ r }: { r: GHRunner }) {
   const { t, i18n } = useTranslation();
-  const texts = reasonTexts(t, i18n.language, r.reason);
+  const texts = reasonTexts(t, i18n.language, shownReason(r));
   return (
     <DescriptionList
       items={[
+        ...(r.installationSuspended
+          ? [{ key: "suspended", label: t("ghRunners.howToResume"), value: t("ghRunners.suspendedResume", { account: suspendedAccount(r) }) }]
+          : []),
         ...(texts
           ? [
               { key: "reason", label: t("ghRunners.colReason"), value: <ReasonLabel reason={r.reason} /> },
@@ -423,7 +436,11 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
       {confirm && (
         <ConfirmDialog
           title={t(`ghRunners.bulk${keyOf(confirm)}Title`, { count: picked.length })}
-          text={t(`ghRunners.bulk${keyOf(confirm)}Text`)}
+          text={[
+            t(`ghRunners.bulk${keyOf(confirm)}Text`),
+            // KIN-619: GitHub refuses the removal of a registration while the App is suspended.
+            ...(confirm === "remove" && picked.some((r) => r.installationSuspended) ? [t("ghRunners.bulkRemoveSuspendedNote")] : []),
+          ].join(" ")}
           confirmLabel={t(`ghRunners.bulk${keyOf(confirm)}`)}
           cancelLabel={t("ghRunners.cancel")}
           tone={confirm === "start" ? "primary" : "danger"}

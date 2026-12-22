@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // MaxChangedPathLen bounds one reported path (bytes).
@@ -23,7 +25,7 @@ func ValidChangedPath(p string) bool {
 
 // DisplayPath is a reported path safe to store and show: valid paths cleaned, anything else quoted and shortened.
 func DisplayPath(p string) string {
-	if ValidChangedPath(p) {
+	if ValidChangedPath(p) && !plaintext.HiddenInPath(p) {
 		return path.Clean(p)
 	}
 	if len(p) > 200 {

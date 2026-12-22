@@ -22,6 +22,8 @@ var (
 	ErrForbidden = errors.New("forbidden")
 	// ErrStaleRevision: the plan revision/hash is not the one the approval binds to, or a newer revision exists.
 	ErrStaleRevision = errors.New("plan revision is not current")
+	// ErrHiddenText: the plan has characters the Owner cannot see (KIN-618); only a rejection is possible.
+	ErrHiddenText = errors.New("the plan has hidden characters")
 	// ErrAlreadyDecided: the approval was approved or rejected before.
 	ErrAlreadyDecided = errors.New("approval already decided")
 	// ErrNotReady: the task is not in a state where this approval can take effect (e.g. integrate_dev before

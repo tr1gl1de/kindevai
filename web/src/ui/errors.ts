@@ -65,6 +65,7 @@ export function errorMessage(t: TFunction, e: unknown): string {
     case "invalid_transition":
       return t("runners.invalid_transition");
     case "stale_revision":
+    case "hidden_text": // KIN-618: a plan stored with characters nobody can see
     case "already_decided":
     case "not_ready":
       return t(`approvals.err_${e.code}`);

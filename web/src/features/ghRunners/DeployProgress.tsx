@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { GHRunner } from "../../api/types";
+import { Badge } from "../../ui/Badge";
 import { buttonClass } from "../../ui/Button";
 import { errorMessage } from "../../ui/errors";
 import { ErrorState } from "../../ui/feedback";
@@ -10,7 +11,7 @@ import { ciQueuedIcon, errorIcon, ghRunnersIcon, successIcon } from "../../ui/ic
 import { StepPanel } from "../../ui/Wizard";
 import { useGHRunners } from "./api";
 import { ONLINE_STATES } from "./model";
-import { ReasonLabel, StateBadge } from "./parts";
+import { ReasonLabel, shownReason, StateBadge } from "./parts";
 import { RunsOn } from "./RunsOn";
 
 /** How long readiness may take before the page suggests what to check (image pull, registration). */
@@ -70,6 +71,7 @@ export function DeployProgress({ ids, at, labels, scheduleFailed, lostAnswer }: 
               <div className="gh-progress-head">
                 {r ? <Link className="tap-link" to={`/github-runners/${encodeURIComponent(id)}`}>{r.name}</Link> : <span>{id}</span>}
                 {r && <StateBadge state={r.actual} />}
+                {r?.installationSuspended && <Badge tone="warning">{t("ghRunners.appSuspended")}</Badge>}
               </div>
               <ol className="plain-list gh-checks">
                 <CheckItem state="done" label={t("ghDeploy.check_created")} />
@@ -77,9 +79,9 @@ export function DeployProgress({ ids, at, labels, scheduleFailed, lostAnswer }: 
                 <CheckItem state={s.registered} label={t("ghDeploy.check_registered")} />
                 <CheckItem state={s.ready ? "done" : s.started === "failed" || s.registered === "failed" ? "failed" : "pending"} label={t("ghDeploy.check_ready")} />
               </ol>
-              {r?.reason && (
+              {r && shownReason(r) && (
                 <p className="muted small">
-                  <ReasonLabel reason={r.reason} />
+                  <ReasonLabel reason={shownReason(r)!} />
                   {r.reasonDetail ? ` · ${r.reasonDetail}` : ""}
                 </p>
               )}

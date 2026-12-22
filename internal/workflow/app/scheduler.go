@@ -374,6 +374,13 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
+		// KIN-618: a run of a plan stored before, whose paths read as others, claims nothing more and says why.
+		if rev.Plan().HasHiddenPaths() {
+			return s.applyExecution(ctx, e, func(_ context.Context, e *domain.Execution, now time.Time) error {
+				e.Refuse(domain.HiddenPathsReason, now)
+				return nil
+			})
+		}
 		caps := map[string]domain.PlanStep{}
 		for _, ps := range rev.Plan().Steps {
 			caps[ps.Key] = placeable(ps)

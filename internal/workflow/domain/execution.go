@@ -610,6 +610,24 @@ func (e *Execution) Fail(stepID, runnerID string, fence int64, msg string, now t
 	return nil
 }
 
+// HiddenPathsReason is why a run of a plan stored before KIN-618 stops.
+const HiddenPathsReason = "the plan's paths hold hidden characters, so it is not run: request a new plan on the task page"
+
+// Refuse fails a running execution before its next step is claimed: every step that could still be claimed fails with
+// why. Steps already at work are cancelled like those of any failed execution.
+func (e *Execution) Refuse(why string, now time.Time) {
+	if e.State != ExecutionRunning {
+		return
+	}
+	for i := range e.Steps {
+		if s := &e.Steps[i]; s.State == StepReady || s.State == StepWaiting {
+			s.move(StepFailed)
+			s.Reason = why
+		}
+	}
+	e.finish(ExecutionFailed, why, now)
+}
+
 // failAttempt ends the step's attempt as failed and retries the step within maxAttempts, else fails the execution.
 func (e *Execution) failAttempt(s *Step, msg string, now time.Time, maxAttempts int) {
 	s.finishAttempt(AttemptFailed, msg, now)

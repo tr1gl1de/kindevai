@@ -33,8 +33,8 @@ func TestNoticeKeepsFreeTextUntrustedAndBounded(t *testing.T) {
 	}
 	hidden := "ab\u202e\u2066\u200bc\u200e\ufeff\u2060\u061c d\u200c\u200de"
 	h, hd := TaskNotice(NoticeTaskFailed, "t1", 0, hidden, hidden).Params.Untrusted, RunFailedNotice(FailAgent, hidden, false).Params.Untrusted
-	for _, got := range []string{h.Title, h.Summary, hd.Detail} { // bidi and zero-width go, the joiners scripts need stay
-		if got != "abc d\u200c\u200de" {
+	for _, got := range []string{h.Title, h.Summary, hd.Detail} { // bidi, zero-width and joiners that join nothing go
+		if got != "abc de" {
 			t.Errorf("hidden characters: %+q", got)
 		}
 	}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { boardFixture } from "./fixtures";
+import type { CardBlocker, IssueCard } from "../../../api/types";
+import { boardFixture, card } from "./fixtures";
 import {
   activeFilterCount,
   boardPath,
@@ -7,6 +8,7 @@ import {
   keyboardStep,
   moveRequest,
   moveTo,
+  needsPerson,
   readFilters,
   wipState,
   writeFilters,
@@ -99,5 +101,42 @@ describe("wipState", () => {
     expect(wipState({ count: 1, wipLimit: 1 })).toBe("at");
     expect(wipState({ count: 0, wipLimit: 1 })).toBe("under");
     expect(wipState({ count: 9 })).toBe("none");
+  });
+});
+
+// KIN-586: which cards wait for a person — by who lifts the blocker and by the task's state.
+describe("needsPerson", () => {
+  const hold = (kind: CardBlocker["kind"], who: CardBlocker["who"]["kind"]): CardBlocker => ({ kind, since: "", who: { kind: who }, action: "wait" });
+  const cases: [string, Partial<IssueCard>, boolean][] = [
+    ["nothing holds it", {}, false],
+    ["the Owner approves the plan", { blockers: [hold("approval_plan", "owner")] }, true],
+    ["a task worker answers a question", { blockers: [hold("decision", "task_worker")] }, true],
+    ["a project admin retries a failure", { blockers: [hold("failed", "role")] }, true],
+    ["a note somebody has to settle", { blockers: [hold("manual", "user")] }, true],
+    ["a note on an unassigned card", { blockers: [hold("manual", "issue")] }, true],
+    ["a note on the agent's card", { blockers: [hold("manual", "agent")] }, true],
+    ["another card, assigned to a person", { blockers: [hold("dependency", "user")] }, false],
+    ["another card, with the agent", { blockers: [hold("dependency", "agent")] }, false],
+    ["another card, unassigned", { blockers: [hold("dependency", "issue")] }, false],
+    ["a limit that ends by itself", { blockers: [hold("cli_limit", "system")] }, false],
+    ["a dependency and a question", { blockers: [hold("dependency", "user"), hold("decision", "task_worker")] }, true],
+    // What the server really sends (tracker/app blockerRules): a person has to start a machine; a limit, the network and
+    // a queue end by themselves, unless the server says the Owner must look.
+    ["a machine that is offline", { blockers: [hold("runner_offline", "owner")] }, true],
+    ["a machine that is disabled", { blockers: [hold("runner_disabled", "owner")] }, true],
+    ["machines at their limit", { blockers: [hold("runners_at_limit", "system")] }, false],
+    ["the network", { blockers: [hold("network", "system")] }, false],
+    ["planning that is queued", { blockers: [hold("planning_queued", "system")] }, false],
+    ["a CLI limit only the Owner can lift", { blockers: [hold("cli_limit", "owner")] }, true],
+    ["running work", { task: { id: "t", state: "RUNNING" } }, false],
+    ["checks running", { task: { id: "t", state: "VERIFYING" } }, false],
+    ["a plan awaiting approval", { task: { id: "t", state: "AWAITING_APPROVAL" } }, true],
+    ["blocked on an approval", { task: { id: "t", state: "BLOCKED", blockReason: "approval" } }, true],
+    ["blocked on a decision", { task: { id: "t", state: "BLOCKED", blockReason: "decision" } }, true],
+    ["blocked on a runner", { task: { id: "t", state: "BLOCKED", blockReason: "runner" } }, false],
+    ["a failure the board reports no blocker for", { task: { id: "t", state: "FAILED" } }, false],
+  ];
+  it.each(cases)("%s", (_, over, want) => {
+    expect(needsPerson(card({ id: "c1", columnId: "todo", ...over }))).toBe(want);
   });
 });

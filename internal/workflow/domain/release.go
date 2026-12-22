@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // ReleaseEntry is a task whose merge the release pull request carries (KIN-292).
@@ -58,11 +60,11 @@ func codeSpan(s string) string {
 		switch {
 		case r == '`':
 			return '\''
-		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == ' ' || r == ' ':
+		case unicode.IsControl(r) || r == ' ' || r == ' ':
 			return ' '
 		}
 		return r
-	}, s)
+	}, plaintext.Clean(s))
 	s = strings.Join(strings.Fields(s), " ")
 	if r := []rune(s); len(r) > MaxTitleLen {
 		s = string(r[:MaxTitleLen]) + "…"

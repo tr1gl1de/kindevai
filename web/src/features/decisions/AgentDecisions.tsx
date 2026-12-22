@@ -1,3 +1,4 @@
+import { useCappedWait } from "../../ui/useCappedWait";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -37,9 +38,6 @@ const isLive = (state: string) => WORKING.includes(state) || PLANNING.includes(s
 /** The talk in the right panel draws the task's requests (workbench/TaskTalk): the page leaves the news to it. */
 export const talkHasDecisions = (d: TaskDetail) => !!d.revision || WORKING.includes(d.task.state);
 
-/** The longest a working task's screen waits for the first read before it is drawn without the cards. */
-export const FIRST_READ_WAIT_MS = 1500;
-
 /**
  * KIN-569: the first read of the requests has not come back yet. A screen that puts their cards first waits for it, so
  * the cards do not push the page down a moment later. Only a task that can have a request is waited for, and not for
@@ -49,13 +47,7 @@ export function useFirstDecisionsRead(d: TaskDetail): boolean {
   const live = isLive(d.task.state);
   const q = useTaskDecisions(d.task.id, live);
   const waiting = live && q.isPending && q.errorUpdateCount === 0;
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = window.setTimeout(() => setLate(true), FIRST_READ_WAIT_MS);
-    return () => window.clearTimeout(timer);
-  }, [waiting]);
-  return waiting && !late;
+  return useCappedWait(waiting);
 }
 
 /**

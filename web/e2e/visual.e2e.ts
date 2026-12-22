@@ -26,7 +26,9 @@ for (const s of screens) {
       await page.goto(s.path(ids()) + (variant.miniApp ? miniAppFragment(variant) : ""));
       await settle(page);
       const shift = await layoutShift(page);
-      expect.soft(shift.total, `layout shift while loading: ${shift.worst.join("; ")}`).toBeLessThanOrEqual(0.1);
+      // KIN-604: the task page beside its two panels holds tighter: the work list and the talk come in whole.
+      const limit = variant.viewport.width === 1440 && (s.name === "task-chat" || s.name === "task-decision") ? 0.03 : 0.1;
+      expect.soft(shift.total, `layout shift while loading: ${shift.worst.join("; ")}`).toBeLessThanOrEqual(limit);
       if (s.open) {
         await s.open(page);
         await settle(page);

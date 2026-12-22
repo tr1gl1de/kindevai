@@ -201,6 +201,7 @@ test("on a phone the discussion opens at its end and the file row is whole when 
   await signIn(page);
   await page.goto("/approvals");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.locator("a[href*='/approvals/']").first()).toBeVisible(); // the list comes after the heading
   const hrefs = [...new Set(await page.locator("a[href*='/approvals/']").evaluateAll((a) => a.map((x) => x.getAttribute("href")!)))];
   let href = "";
   for (const h of hrefs) {

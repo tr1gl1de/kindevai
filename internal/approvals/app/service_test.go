@@ -618,7 +618,7 @@ func TestResetPolicyReturnsTheProjectToTheDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	v, err := e.svc.ResetPolicy(ctx, owner, "p1", saved.Version)
+	v, err := e.svc.ResetPolicy(ctx, owner, "p1", saved.Version, defaultVersion)
 	if err != nil || v.Custom || v.Version != defaultVersion {
 		t.Fatalf("reset = %+v, %v", v, err)
 	}
@@ -637,7 +637,7 @@ func TestResetPolicyReturnsTheProjectToTheDefaults(t *testing.T) {
 
 	// Following the defaults already: nothing to drop, nothing to record.
 	n := len(e.audit.entries)
-	if v, err = e.svc.ResetPolicy(ctx, owner, "p1", defaultVersion); err != nil || v.Custom || len(e.audit.entries) != n {
+	if v, err = e.svc.ResetPolicy(ctx, owner, "p1", defaultVersion, defaultVersion); err != nil || v.Custom || len(e.audit.entries) != n {
 		t.Fatalf("second reset = %+v, %v, %d entries", v, err, len(e.audit.entries))
 	}
 }
@@ -653,22 +653,44 @@ func TestResetPolicyRefusesWhatSavingRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []auth.Principal{admin, member} {
-		if _, err := e.svc.ResetPolicy(ctx, p, "p1", saved.Version); !errors.Is(err, domain.ErrForbidden) {
+		if _, err := e.svc.ResetPolicy(ctx, p, "p1", saved.Version, defaultVersion); !errors.Is(err, domain.ErrForbidden) {
 			t.Fatalf("%s reset = %v", p.Login, err)
 		}
 	}
 	var ve *domain.ValidationError
-	if err := e.svc.CheckResetPolicy(ctx, owner, "p1", ""); !errors.As(err, &ve) || ve.Field != "version" {
+	if err := e.svc.CheckResetPolicy(ctx, owner, "p1", "", defaultVersion); !errors.As(err, &ve) || ve.Field != "version" {
 		t.Fatalf("no version = %v", err)
 	}
-	if err := e.svc.CheckResetPolicy(ctx, owner, "p1", defaultVersion); !errors.Is(err, domain.ErrPolicyChanged) {
+	if err := e.svc.CheckResetPolicy(ctx, owner, "p1", defaultVersion, defaultVersion); !errors.Is(err, domain.ErrPolicyChanged) {
 		t.Fatalf("stale check = %v", err)
 	}
-	if _, err := e.svc.ResetPolicy(ctx, owner, "p1", defaultVersion); !errors.Is(err, domain.ErrPolicyChanged) {
+	if _, err := e.svc.ResetPolicy(ctx, owner, "p1", defaultVersion, defaultVersion); !errors.Is(err, domain.ErrPolicyChanged) {
 		t.Fatalf("stale reset = %v", err)
 	}
-	if _, err := e.svc.ResetPolicy(ctx, owner, "p9", saved.Version); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := e.svc.ResetPolicy(ctx, owner, "p9", saved.Version, defaultVersion); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("unknown project = %v", err)
+	}
+	if v, err := e.svc.Policy(ctx, owner, "p1"); err != nil || !v.Custom {
+		t.Fatalf("rules lost = %+v, %v", v, err)
+	}
+}
+
+// KIN-597: the dialog showed the defaults of one version of the server; a reset onto other defaults is refused.
+func TestResetPolicyRefusesDefaultsThePersonDidNotSee(t *testing.T) {
+	t.Parallel()
+	e := newEnv()
+	ctx := t.Context()
+	saved, err := e.svc.SetPolicy(ctx, owner, "p1", defaultVersion,
+		[]domain.Rule{{Category: domain.CategoryPaths, Risk: domain.RiskL3, Patterns: []string{"billing/**"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.ResetPolicy(ctx, owner, "p1", saved.Version, "older"); !errors.Is(err, domain.ErrPolicyChanged) {
+		t.Fatalf("other defaults = %v", err)
+	}
+	var ve *domain.ValidationError
+	if err := e.svc.CheckResetPolicy(ctx, owner, "p1", saved.Version, ""); !errors.As(err, &ve) || ve.Field != "defaultsVersion" {
+		t.Fatalf("no defaults version = %v", err)
 	}
 	if v, err := e.svc.Policy(ctx, owner, "p1"); err != nil || !v.Custom {
 		t.Fatalf("rules lost = %+v, %v", v, err)

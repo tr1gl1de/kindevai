@@ -19,6 +19,23 @@
 .policy-changes p {
   margin: 0;
 }
+.policy-notice {
+  display: flex;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  border-radius: var(--radius);
+}
+.policy-notice > svg {
+  flex: none;
+}
+.policy-notice > div {
+  display: grid;
+  gap: var(--gap-head);
+  min-width: 0;
+}
+.policy-notice p {
+  margin: 0;
+}
 .policy-paths {
   list-style: none;
   margin: 0;

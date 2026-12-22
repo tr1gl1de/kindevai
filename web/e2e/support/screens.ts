@@ -327,7 +327,7 @@ const suspectPaths: Screen["answer"] = {
     { category: "migrations", risk: "L2", patterns: ["**/migrations/**", "db/**.sql"], suspect: [{ pattern: "db/**.sql", code: "pattern_stars" }] },
     { category: "security", risk: "L3", patterns: ["**/auth/**"] },
     { category: "db_schema", risk: "L0", patterns: ["a/**, b/**"], suspect: [{ pattern: "a/**, b/**", code: "pattern_comma" }] },
-  ], defaults: [], version: "v1", maxPatterns: 32 }),
+  ], defaults: [], version: "v1", maxPatterns: 32, defaultsVersion: "d1" }),
 };
 
 async function openProjectSide(page: Page) {
@@ -505,7 +505,7 @@ export const screens: Screen[] = [
         { category: "migrations", risk: "L2", patterns: ["**/migrations/**"] },
         { category: "security", risk: "L3", patterns: ["**/auth/**"] },
         { category: "db_schema", risk: "L2", patterns: ["**/schema.*", "**/schema/**"] },
-      ], version: "v1", maxPatterns: 32 }),
+      ], version: "v1", maxPatterns: 32, defaultsVersion: "d1" }),
     },
     open: async (page) => {
       await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
@@ -542,7 +542,7 @@ export const screens: Screen[] = [
         { category: "migrations", risk: "L2", patterns: ["**/migrations/**", "**/*.sql"] },
         { category: "security", risk: "L3", patterns: ["**/auth/**", "**/crypto/**", "**/secrets/**"] },
         { category: "db_schema", risk: "L2", patterns: ["**/schema.*"] },
-      ], version: "v1", maxPatterns: 32 }),
+      ], version: "v1", maxPatterns: 32, defaultsVersion: "d1" }),
     },
     open: async (page) => {
       await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();

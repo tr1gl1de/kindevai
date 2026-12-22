@@ -977,17 +977,31 @@ func (s *Service) readForChange(ctx context.Context, p auth.Principal, projectID
 }
 
 // CheckResetPolicy refuses a reset before a step-up for the same reasons ResetPolicy would.
-func (s *Service) CheckResetPolicy(ctx context.Context, p auth.Principal, projectID, version string) error {
-	_, _, err := s.readForChange(ctx, p, projectID, version)
+func (s *Service) CheckResetPolicy(ctx context.Context, p auth.Principal, projectID, version, defaultsVersion string) error {
+	_, _, err := s.readForReset(ctx, p, projectID, version, defaultsVersion)
 	return err
 }
 
+// readForReset is readForChange, and the caller saw the defaults the reset brings: an upgrade may have changed them since.
+func (s *Service) readForReset(ctx context.Context, p auth.Principal, projectID, version, defaultsVersion string) (domain.Policy, bool, error) {
+	pol, custom, err := s.readForChange(ctx, p, projectID, version)
+	switch {
+	case err != nil:
+	case defaultsVersion == "":
+		err = &domain.ValidationError{Field: "defaultsVersion", Code: "required"}
+	case defaultsVersion != domain.DefaultPolicy().Version(false):
+		err = domain.ErrPolicyChanged
+	}
+	return pol, custom, err
+}
+
 // ResetPolicy drops the project's own rules, so it follows DefaultPolicy again, also as that changes (KIN-597). Same
-// right and version check as SetPolicy. Approvals already requested are not touched.
-func (s *Service) ResetPolicy(ctx context.Context, p auth.Principal, projectID, version string) (PolicyView, error) {
+// right and version check as SetPolicy. The reset itself touches no approval; as after a save, refreshPending rates a waiting
+// merge request by the rules then in force at the next look at its merge.
+func (s *Service) ResetPolicy(ctx context.Context, p auth.Principal, projectID, version, defaultsVersion string) (PolicyView, error) {
 	next := domain.DefaultPolicy()
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
-		prev, custom, err := s.readForChange(ctx, p, projectID, version)
+		prev, custom, err := s.readForReset(ctx, p, projectID, version, defaultsVersion)
 		if err != nil || !custom {
 			return err
 		}

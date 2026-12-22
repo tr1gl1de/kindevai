@@ -24,4 +24,4 @@ export const useSaveRiskPolicy = (projectId: string) =>
 
 /** Back to the default rules (KIN-597), based on the same version as a save. */
 export const useResetRiskPolicy = (projectId: string) =>
-  useChange(projectId, (body: Pick<RiskPolicy, "version">) => api<RiskPolicy>("POST", `${policyPath(projectId)}/reset`, body));
+  useChange(projectId, (body: Pick<RiskPolicy, "version" | "defaultsVersion">) => api<RiskPolicy>("POST", `${policyPath(projectId)}/reset`, body));

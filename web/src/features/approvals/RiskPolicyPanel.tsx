@@ -176,7 +176,7 @@ function PolicyForm({ projectId, policy, reload, onDone }: {
   async function backToDefaults() {
     setError(undefined);
     try {
-      await reset.mutateAsync({ version: base.version });
+      await reset.mutateAsync({ version: base.version, defaultsVersion: base.defaultsVersion });
       notify(t("riskPolicy.resetDone"));
       onDone();
     } catch (err) {

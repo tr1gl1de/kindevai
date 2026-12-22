@@ -612,7 +612,7 @@ describe("project risk policy", () => {
     { category: "security", risk: "L3", patterns: ["**/auth/**", "**/vault/**"] },
     { category: "db_schema", risk: "L2", patterns: ["**/schema.*"] },
   ];
-  const served = { defaults, version: "v1", maxPatterns: 32 };
+  const served = { defaults, version: "v1", maxPatterns: 32, defaultsVersion: "d1" };
   const policy: RiskPolicy = {
     custom: false,
     ...served,
@@ -751,9 +751,9 @@ describe("project risk policy", () => {
       await user.click(within(dialog).getByRole("button", { name: "Return to the default rules" }));
       return screen.getByRole("alertdialog", { name: "Return to the default rules?" });
     }
-    const changesOf = (ask: HTMLElement) =>
-      within(within(ask).getByRole("list", { name: "What changes" })).getAllByRole("listitem")
-        .filter((x) => x.parentElement?.getAttribute("aria-labelledby")).map((x) => x.textContent);
+    const itemsOf = (ask: HTMLElement, name: string) =>
+      [...within(ask).getByRole("list", { name }).children].map((x) => x.textContent);
+    const goneOf = (ask: HTMLElement) => itemsOf(ask, "Some of what waits for you now may stop waiting.");
 
     /** Collects the versions reset. */
     function resets() {
@@ -773,14 +773,15 @@ describe("project risk policy", () => {
       const user = userEvent.setup();
       const dialog = await openForm(user);
       const ask = await openReset(user, dialog);
-      expect(changesOf(ask)).toEqual([
-        "PathsNo longer watched:billing/**Added:ops/*.yml",
+      // What goes stands first, under the warning; what comes after it.
+      expect(goneOf(ask)).toEqual(["PathsNo longer watched:billing/**"]);
+      expect(itemsOf(ask, "What else changes")).toEqual([
+        "PathsAdded:ops/*.yml",
         "MigrationsDoes not wait → Waits for you",
         "Sign-in and securityApproving a change here will need its own identity confirmation every time.",
       ]);
-      expect(ask).toHaveTextContent("Some of what waits for you now may stop waiting.");
-      expect(ask).toHaveTextContent("Requests that already wait for you stay: you still decide them.");
-      expect(ask).toHaveTextContent("A plan already made keeps the risk it was rated at.");
+      expect(ask).toHaveTextContent("Waiting requests stay for you to decide.");
+      expect(ask).toHaveTextContent("a waiting merge request can change its risk, reasons and identity check.");
       expect(ask).not.toHaveTextContent("not saved");
       await expectAccessible(ask);
       await user.click(within(ask).getByRole("button", { name: "Cancel" }));
@@ -796,7 +797,7 @@ describe("project risk policy", () => {
       const ask = await openReset(user, dialog);
       await user.click(within(ask).getByRole("button", { name: "Return to the default rules" }));
       await expectStatus("The project follows the default rules again.");
-      expect(sent).toEqual([{ version: "v1" }]);
+      expect(sent).toEqual([{ version: "v1", defaultsVersion: "d1" }]);
       expect(dialog).not.toBeInTheDocument();
       expect(screen.getByText("The default rules apply to this project.")).toBeInTheDocument();
     });
@@ -807,6 +808,7 @@ describe("project risk policy", () => {
       const ask = await openReset(user, await openForm(user));
       expect(ask).toHaveTextContent("Nothing that waits for you by these rules stops waiting.");
       expect(ask).not.toHaveTextContent("may stop waiting");
+      expect(within(ask).getByRole("list", { name: "What else changes" })).toBeInTheDocument();
     });
 
     it("says so when the own rules equal the defaults", async () => {
@@ -840,7 +842,7 @@ describe("project risk policy", () => {
 
     it("does not overwrite a change made on another device, and shows the rules as they are now", async () => {
       stored(own);
-      const theirs: RiskPolicy = { ...own, version: "v2", rules: own.rules.map((r, i) => (i === 0 ? { ...r, patterns: ["web/**"] } : r)) };
+      const theirs: RiskPolicy = { ...own, version: "v2", defaultsVersion: "d2", rules: own.rules.map((r, i) => (i === 0 ? { ...r, patterns: ["web/**"] } : r)) };
       const sent: unknown[] = [];
       server.use(
         http.post("/api/projects/p1/risk-policy/reset", async ({ request }) => {
@@ -855,17 +857,18 @@ describe("project risk policy", () => {
       server.use(http.get("/api/projects/p1/risk-policy", () => json(theirs)));
       await user.click(within(ask).getByRole("button", { name: "Return to the default rules" }));
       const notice = await within(dialog).findByRole("alert");
-      expect(notice).toHaveTextContent(/^Nothing was reset: the rules were changed meanwhile\./);
+      expect(notice).toHaveTextContent(/^Nothing was reset: the rules or the default rules were changed meanwhile\./);
       await waitFor(() => expect(notice).toHaveFocus());
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
       // Not before the current rules are read.
       expect(within(dialog).queryByRole("button", { name: "Return to the default rules" })).not.toBeInTheDocument();
       await user.click(within(notice).getByRole("button", { name: "Load the current rules" }));
       ask = await openReset(user, dialog);
-      expect(changesOf(ask)[0]).toBe("PathsNo longer watched:web/**Added:infra/**ops/*.yml");
+      expect(goneOf(ask)).toEqual(["PathsNo longer watched:web/**"]);
+      expect(itemsOf(ask, "What else changes")[0]).toBe("PathsAdded:infra/**ops/*.yml");
       await user.click(within(ask).getByRole("button", { name: "Return to the default rules" }));
       await expectStatus("The project follows the default rules again.");
-      expect(sent).toEqual([{ version: "v1" }, { version: "v2" }]);
+      expect(sent).toEqual([{ version: "v1", defaultsVersion: "d1" }, { version: "v2", defaultsVersion: "d2" }]);
     });
 
     it("says in the dialog why a reset failed", async () => {

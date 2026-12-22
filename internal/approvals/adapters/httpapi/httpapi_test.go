@@ -538,11 +538,18 @@ func TestRiskPolicyResetAPI(t *testing.T) {
 		t.Fatal("no open request to keep")
 	}
 
-	in := map[string]any{"version": version}
+	if body["defaultsVersion"] == "" || body["defaultsVersion"] == nil {
+		t.Fatalf("no defaultsVersion: %v", body)
+	}
+	in := map[string]any{"version": version, "defaultsVersion": body["defaultsVersion"]}
+	other := map[string]any{"version": version, "defaultsVersion": "older"}
+	if w, body := s.do(t, "owner", http.MethodPost, path+"/reset", other); w.Code != http.StatusConflict || body["error"] != "policy_changed" {
+		t.Fatalf("other defaults = %d %v", w.Code, body)
+	}
 	if w, _ := s.do(t, "alice", http.MethodPost, path+"/reset", in); w.Code != http.StatusForbidden {
 		t.Fatalf("project admin reset = %d", w.Code)
 	}
-	if w, body := s.do(t, "owner", http.MethodPost, path+"/reset", map[string]any{"version": "old"}); w.Code != http.StatusConflict || body["error"] != "policy_changed" {
+	if w, body := s.do(t, "owner", http.MethodPost, path+"/reset", map[string]any{"version": "old", "defaultsVersion": in["defaultsVersion"]}); w.Code != http.StatusConflict || body["error"] != "policy_changed" {
 		t.Fatalf("stale reset = %d %v", w.Code, body)
 	}
 	s.refuse.Store(true)

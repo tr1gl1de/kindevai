@@ -1,6 +1,7 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { RiskRule } from "../../api/types";
+import { ToneIcon } from "../../ui/Badge";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { mayStopWaiting, resetChanges, type RuleChange } from "./risk";
 
@@ -18,6 +19,20 @@ export function ResetRulesDialog({ rules, defaults, unsaved, busy, onConfirm, on
   const { t } = useTranslation();
   const id = useId();
   const changes = resetChanges(rules, defaults);
+  const loses = mayStopWaiting(changes);
+  // What goes comes first: it is what the Owner has to notice. The rest only adds, or changes how a change is approved.
+  const gone = changes.filter((c) => c.removed.length > 0 || (c.waited && !c.waits));
+  const rest = changes.filter((c) => c.added.length > 0 || c.confirmation || (!c.waited && c.waits));
+  const goneList = gone.length > 0 && (
+    <ul className="policy-changes" aria-labelledby={`${id}-gone`}>
+      {gone.map((c) => (
+        <Category key={c.category} name={c.category}>
+          {c.waited && !c.waits && <State change={c} />}
+          <Paths label={t("riskPolicy.resetRemoved")} paths={c.removed} />
+        </Category>
+      ))}
+    </ul>
+  );
   return (
     <ConfirmDialog
       title={t("riskPolicy.resetTitle")}
@@ -28,23 +43,40 @@ export function ResetRulesDialog({ rules, defaults, unsaved, busy, onConfirm, on
       onConfirm={onConfirm}
       onCancel={onCancel}
     >
-      {/* The text scrolls on a phone and has no control of its own: it takes the focus, so a keyboard can read it all. */}
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable text must be reachable by keyboard (WCAG 2.1.1) */}
       <section className="stack" tabIndex={0} aria-label={t("riskPolicy.resetChanges")}>
-        {unsaved && <p className="warning">{t("riskPolicy.resetUnsaved")}</p>}
+        {unsaved && (
+          <Warning>
+            <p>{t("riskPolicy.resetUnsaved")}</p>
+          </Warning>
+        )}
         {changes.length === 0 ? (
           <p>{t("riskPolicy.resetSame")}</p>
+        ) : loses ? (
+          <Warning>
+            <p id={`${id}-gone`}>
+              <strong>{t("riskPolicy.resetLoses")}</strong>
+            </p>
+            {goneList}
+          </Warning>
         ) : (
           <>
-            <p className={mayStopWaiting(changes) ? "warning" : undefined}>
-              {t(mayStopWaiting(changes) ? "riskPolicy.resetLoses" : "riskPolicy.resetKeeps")}
+            <p id={`${id}-gone`}>{t("riskPolicy.resetKeeps")}</p>
+            {goneList}
+          </>
+        )}
+        {rest.length > 0 && (
+          <>
+            <p id={`${id}-rest`}>
+              <strong>{t("riskPolicy.resetElse")}</strong>
             </p>
-            <p id={id}>
-              <strong>{t("riskPolicy.resetChanges")}</strong>
-            </p>
-            <ul className="policy-changes" aria-labelledby={id}>
-              {changes.map((c) => (
-                <Change key={c.category} change={c} />
+            <ul className="policy-changes" aria-labelledby={`${id}-rest`}>
+              {rest.map((c) => (
+                <Category key={c.category} name={c.category}>
+                  {!c.waited && c.waits && <State change={c} />}
+                  {c.confirmation && <p>{t(`riskPolicy.resetConfirm_${c.confirmation}`)}</p>}
+                  <Paths label={t("riskPolicy.resetAdded")} paths={c.added} />
+                </Category>
               ))}
             </ul>
           </>
@@ -55,23 +87,35 @@ export function ResetRulesDialog({ rules, defaults, unsaved, busy, onConfirm, on
   );
 }
 
-function Change({ change: c }: { change: RuleChange }) {
+/** The app's warning notice: its ground and its icon. */
+function Warning({ children }: { children: ReactNode }) {
+  return (
+    <div className="policy-notice warn-surface">
+      <ToneIcon tone="warning" className="policy-notice-icon" />
+      <div>{children}</div>
+    </div>
+  );
+}
+
+function Category({ name, children }: { name: RuleChange["category"]; children: ReactNode }) {
   const { t } = useTranslation();
-  const state = (waits: boolean) => t(waits ? "riskPolicy.waits" : "riskPolicy.passes");
   return (
     <li>
       <p>
-        <strong>{t(`approvals.category_${c.category}`)}</strong>
+        <strong>{t(`approvals.category_${name}`)}</strong>
       </p>
-      {c.waited !== c.waits && (
-        <p>
-          {state(c.waited)} → {state(c.waits)}
-        </p>
-      )}
-      {c.confirmation && <p>{t(`riskPolicy.resetConfirm_${c.confirmation}`)}</p>}
-      <Paths label={t("riskPolicy.resetRemoved")} paths={c.removed} />
-      <Paths label={t("riskPolicy.resetAdded")} paths={c.added} />
+      {children}
     </li>
+  );
+}
+
+function State({ change: c }: { change: RuleChange }) {
+  const { t } = useTranslation();
+  const state = (waits: boolean) => t(waits ? "riskPolicy.waits" : "riskPolicy.passes");
+  return (
+    <p>
+      {state(c.waited)} → {state(c.waits)}
+    </p>
   );
 }
 

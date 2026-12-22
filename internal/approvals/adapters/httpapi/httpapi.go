@@ -186,6 +186,8 @@ type PolicyView struct {
 	// Version names these rules; a PUT sends it back and gets 409 policy_changed once they are no longer in force.
 	Version     string `json:"version"`
 	MaxPatterns int    `json:"maxPatterns"`
+	// DefaultsVersion names Defaults; a reset sends it back.
+	DefaultsVersion string `json:"defaultsVersion"`
 }
 
 // PolicyRequest is the body of PUT /api/projects/{id}/risk-policy.
@@ -448,7 +450,8 @@ func approvalScope(a domain.Approval) string {
 
 func policyView(v app.PolicyView) PolicyView {
 	return PolicyView{Custom: v.Custom, Rules: ruleViews(v.Policy), Defaults: ruleViews(domain.DefaultPolicy()),
-		Version: v.Version, MaxPatterns: domain.MaxPatterns}
+		Version: v.Version, MaxPatterns: domain.MaxPatterns,
+		DefaultsVersion: domain.DefaultPolicy().Version(false)}
 }
 
 func ruleViews(p domain.Policy) []RuleView {
@@ -507,6 +510,8 @@ func (h *Handler) setPolicy(w http.ResponseWriter, r *http.Request) {
 // PolicyResetRequest is the body of POST /api/projects/{id}/risk-policy/reset.
 type PolicyResetRequest struct {
 	Version string `json:"version"`
+	// DefaultsVersion is the view's: the defaults the person was shown.
+	DefaultsVersion string `json:"defaultsVersion"`
 }
 
 // resetPolicy returns the project to the default rules, confirmed like a change of them (KIN-597).
@@ -520,12 +525,12 @@ func (h *Handler) resetPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if err := h.Service.CheckResetPolicy(r.Context(), p, id, req.Version); err != nil { // before the step-up
+	if err := h.Service.CheckResetPolicy(r.Context(), p, id, req.Version, req.DefaultsVersion); err != nil { // before the step-up
 		h.fail(w, err)
 		return
 	}
 	h.confirmed(w, r, RiskPolicyScope(id), func(w http.ResponseWriter, r *http.Request) {
-		v, err := h.Service.ResetPolicy(r.Context(), p, id, req.Version)
+		v, err := h.Service.ResetPolicy(r.Context(), p, id, req.Version, req.DefaultsVersion)
 		if err != nil {
 			h.fail(w, err)
 			return

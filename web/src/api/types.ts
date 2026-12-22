@@ -998,12 +998,20 @@ export interface RiskRule {
   category: RiskCategory;
   risk: RiskLevel;
   patterns: string[];
+  /** Stored paths that do not work as written, each with the validation code a changed list is refused with (KIN-593). */
+  suspect?: { pattern: string; code: string }[];
 }
 
-/** GET/PUT /api/projects/{id}/risk-policy; custom is false while the default policy applies. */
+/** GET/PUT /api/projects/{id}/risk-policy; custom is false while the default policy applies. A PUT sends version and rules. */
 export interface RiskPolicy {
   custom: boolean;
   rules: RiskRule[];
+  /** The recommended rules, whatever the project has of its own (KIN-593). */
+  defaults: RiskRule[];
+  /** Names these rules: a PUT sends it back, and is refused with 409 policy_changed once others are in force. */
+  version: string;
+  /** How many paths a category may have. */
+  maxPatterns: number;
 }
 
 // Agent autonomy (KIN-291).
@@ -3506,7 +3514,7 @@ export interface OrchestratorAction {
   type: string;
   /** `pending_confirmation`: waits for a tap (confirm runs it as the person who taps, dismiss drops it). */
   status: "accepted" | "rejected" | "applied" | "failed" | "pending_confirmation" | "dismissed";
-  /** A code (`forbidden`, `malformed`, `task_not_in_project`, `execute_failed`, `not_interruptible`, `rate_limited`), not words. */
+  /** A code (`forbidden`, `malformed`, `task_not_in_project`, `execute_failed`, `not_interruptible`, `rate_limited`, `interrupted`), not words. */
   reason?: string;
   payloadHash: string;
   payload: string;

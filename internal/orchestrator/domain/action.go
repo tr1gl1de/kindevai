@@ -37,6 +37,23 @@ func ActionTypes() []ActionType {
 		ActionPauseTask, ActionResumeTask, ActionAnswer}
 }
 
+// Repeatable reports whether an action that may have run already can run again, on the same id and within the request key's
+// window, without doing harm. True only where the executor proves it:
+//   - create_task and note_task are keyed by the action's id: the repeat finds the task or the note of the first try, and a
+//     task is planned only while nobody planned it;
+//   - answer does nothing.
+//
+// The others act on whatever state the task is in when they run, so a repeat can undo what a person did since: pause a
+// task they resumed, put back a plan or an order they replaced, stop an attempt or cancel a task they started again. An
+// unknown type is not repeatable.
+func (t ActionType) Repeatable() bool {
+	switch t {
+	case ActionCreateTask, ActionNoteTask, ActionAnswer:
+		return true
+	}
+	return false
+}
+
 // Limits of an action's fields.
 const (
 	MaxTitleLen   = 200

@@ -9,7 +9,7 @@ text, a button, a fix with a clear result.
 ## Before you start
 
 - [ ] The project has [a repository with a test command](first-project.md).
-- [ ] [A machine](runners.md) is **Online**, approved for this project, its [IP address is confirmed](network.md#ipv4) and
+- [ ] [A machine](runners.md) is **Online**, approved for this project and
       the agent is [signed in](cli-login.md).
 - [ ] The repository has automatic checks on pull requests.
 

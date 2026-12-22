@@ -71,8 +71,8 @@ export function MachineStep({ machine, projectId, done, enrollment }: {
     </p>
   );
   if (done) return open;
-  const first = stepsOf(runner, check).find((s) => s.step !== "cli" && s.state !== "done")?.step;
-  switch (first) {
+  const first = stepsOf(runner, check).find((s) => s.step !== "cli" && s.state !== "done");
+  switch (first?.step) {
     case "approve":
       return (
         <>
@@ -100,9 +100,11 @@ export function MachineStep({ machine, projectId, done, enrollment }: {
         </>
       );
     case "ipv4":
+      // Just approved: the list of checks does not have the machine yet, and a new one starts with the check off.
+      if (!check) return <Waiting>{t("setupGuide.checkingMachine")}</Waiting>;
       return (
         <>
-          <p>{t("setupGuide.ipv4Why")}</p>
+          <p>{t(first.state === "todo" ? "setupGuide.ipv4Why" : "machines.ipv4Waiting")}</p>
           <EgressCheckSection runner={runner} headingLevel={3} />
           <Trouble docs="network/#ipv4" causes={[t("setupGuide.cause_ipv4Unknown"), t("setupGuide.cause_ipv4Changes")]} />
         </>

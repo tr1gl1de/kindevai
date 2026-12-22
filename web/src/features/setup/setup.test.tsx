@@ -305,7 +305,7 @@ describe("the guide to the first task (KIN-282)", () => {
     expect(screen.queryByRole("button", { name: /Connect under the new name/ })).not.toBeInTheDocument();
   });
 
-  it("leads a machine from the command to ready: approval, its IPv4, then the CLI", async () => {
+  it("leads a machine from the command to ready: approval, then the CLI, with no IPv4 step (KIN-571)", async () => {
     const state = panel(connected);
     let approved: unknown;
     server.use(
@@ -318,10 +318,6 @@ describe("the guide to the first task (KIN-282)", () => {
         state.runners = [runner({ clis: [cli("signed_out")] as Runner["clis"] })];
         state.checks = [check("undecided")];
         return json(state.runners[0]);
-      }),
-      http.put("/api/network/runner-checks/m1", () => {
-        state.checks = [check("skip")];
-        return json(state.checks[0]);
       }),
     );
     await renderApp("/setup");
@@ -341,14 +337,10 @@ describe("the guide to the first task (KIN-282)", () => {
     expect(screen.getByRole("checkbox", { name: "Shop" })).toBeChecked(); // the guide's project
     await user.click(screen.getByRole("button", { name: "Approve machine" }));
 
-    // KIN-289: online, but without a choice about its address the step is not done.
-    expect(await screen.findByRole("region", { name: "Public IPv4 for AI" }, { timeout: 8000 })).toBeInTheDocument();
+    expect(await screen.findByText("Done! This step is complete.", undefined, { timeout: 8000 })).toBeInTheDocument();
     expect(approved).toEqual({ projectIds: ["p1"] });
     expect(screen.queryByText("secret-token")).not.toBeInTheDocument();
-    expect(toggle(/Add a machine/)).toHaveTextContent("To do");
-    await user.click(await screen.findByRole("checkbox", { name: /Skip the IPv4 check/ }));
-    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Skip/ }));
-    expect(await screen.findByText("Done! This step is complete.", undefined, { timeout: 8000 })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Public IPv4 for AI" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Continue" }));
     const clis = await screen.findByRole("region", { name: "AI CLIs" });
@@ -356,6 +348,28 @@ describe("the guide to the first task (KIN-282)", () => {
     state.runners = [runner()];
     await waitFor(() => expect(toggle(/AI program signed in/)).toBeInTheDocument(), { timeout: 8000 });
     expect(within(row(/AI program signed in/)).getByText("Claude Code", { selector: ".setup-fact" })).toBeInTheDocument();
+  });
+
+  it("shows the address card for a machine whose IPv4 check does not pass", async () => {
+    panel({ ...connected, runners: [runner()], checks: [{ ...check("check"), state: "failed", code: "egress_ip_mismatch", expectedIpv4: "198.51.100.1" }] });
+    await renderApp("/setup?step=machine");
+    expect(await screen.findByText(/The IPv4 check you turned on for this machine does not pass yet/)).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Public IPv4 for AI" })).toBeInTheDocument();
+  });
+
+  it("says that it waits for the address, not that AI is paused, while a check that is on has no result", async () => {
+    panel({ ...connected, runners: [runner()], checks: [check("check")] });
+    await renderApp("/setup?step=machine");
+    expect(await screen.findByText("The IPv4 check is on. Waiting for this machine to report its address.")).toBeInTheDocument();
+    expect(screen.queryByText(/does not pass yet/)).not.toBeInTheDocument();
+  });
+
+  it("shows no address card for a machine just approved, whose check is not loaded yet", async () => {
+    panel({ ...connected, runners: [runner()], checks: [] });
+    await renderApp("/setup?step=machine");
+    expect(await screen.findByText("Checking the machine…")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Public IPv4 for AI" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/IPv4/)).not.toBeInTheDocument();
   });
 
   it("keeps the one-time token on screen when a background poll fails", async () => {

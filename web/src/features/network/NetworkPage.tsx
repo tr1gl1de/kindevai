@@ -8,7 +8,7 @@ import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { EmptyState, ErrorState, FormAlert, Loading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { useListMotion } from "../../ui/motion/useListMotion";
 import { useNotify } from "../../ui/notify";
 import { PageHeader } from "../../ui/PageHeader";
@@ -26,6 +26,7 @@ import { Rules } from "./Rules";
 export function NetworkPage() {
   const { t } = useTranslation();
   const profiles = useNetworkProfiles();
+  const failed = useLoadFailed(profiles);
   const runners = useRunners();
   const loading = useFirstLoad(profiles, runners, useProjects(), useNetworkAssignments(), useNetworkTests());
   const [editing, setEditing] = useState<NetworkProfile | "new" | null>(null);
@@ -37,14 +38,14 @@ export function NetworkPage() {
   const none = profiles.data?.length === 0;
   return (
     <>
-      <PageHeader title={t("network.title")} action={profiles.isSuccess && !loading && !none && create} />
+      <PageHeader title={t("network.title")} action={profiles.data && !loading && !none && create} />
       <p className="muted">
         {t("network.intro")} <Link to="/machines">{t("network.introMachines")}</Link>
       </p>
       {!loading && <EgressCheckNotice runners={runners.data ?? []} />}
-      {profiles.isError ? (
+      {failed ? (
         <ErrorState message={errorMessage(t, profiles.error)} onRetry={() => void profiles.refetch()} />
-      ) : profiles.isPending || loading ? (
+      ) : !profiles.data || loading ? (
         <Loading />
       ) : (
         <>

@@ -7,7 +7,7 @@ import { Card } from "../../ui/Card";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { DescriptionList, type DescriptionItem } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { StatTile, StatTiles } from "../../ui/StatTile";
@@ -127,6 +127,7 @@ function SetUp({ project, owner, manages }: { project: Project; owner: boolean; 
 }
 
 function RecentTasks({ project, tasks }: { project: Project; tasks: ReturnType<typeof useTasks> }) {
+  const tasksFailed = useLoadFailed(tasks);
   const { t } = useTranslation();
   const list = tasks.data?.tasks;
   const recent = list && [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, RECENT);
@@ -157,7 +158,7 @@ function RecentTasks({ project, tasks }: { project: Project; tasks: ReturnType<t
         rowKey={(x) => x.id}
         rowHref={(x) => `/tasks/${encodeURIComponent(x.id)}`}
         listBelow={RECENT_LIST_BELOW}
-        error={tasks.isError ? <ErrorState message={errorMessage(t, tasks.error)} onRetry={() => void tasks.refetch()} /> : undefined}
+        error={tasksFailed ? <ErrorState message={errorMessage(t, tasks.error)} onRetry={() => void tasks.refetch()} /> : undefined}
         empty={<EmptyState title={t("projectPage.noTasks")} mood="none" level={3} />}
       />
     </Card>

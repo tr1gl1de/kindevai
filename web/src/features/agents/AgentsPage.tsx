@@ -11,7 +11,7 @@ import { Name } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { formatDateTime, formatDuration } from "../../ui/format";
 import { Intro } from "../../ui/Intro";
 import { useNotify } from "../../ui/notify";
@@ -31,14 +31,15 @@ import "./agents.css";
 export function AgentsPage() {
   const { t } = useTranslation();
   const settings = useAgentSettings();
+  const failed = useLoadFailed(settings);
   const loading = useFirstLoad(settings, useRunners(), useDiscussionLimits());
   return (
     <>
       <PageHeading>{t("agents.title")}</PageHeading>
       <p className="muted">{t("agents.intro")}</p>
-      {settings.isError ? (
+      {failed ? (
         <ErrorState message={errorMessage(t, settings.error)} onRetry={() => void settings.refetch()} />
-      ) : settings.isPending || loading ? (
+      ) : !settings.data || loading ? (
         <Loading />
       ) : (
         <>

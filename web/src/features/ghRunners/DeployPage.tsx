@@ -16,7 +16,7 @@ import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
 import { ghRunnersIcon } from "../../ui/icons";
 import { PageHeader } from "../../ui/PageHeader";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { SelectField, TextField } from "../../ui/Field";
 import { useFieldErrors } from "../../ui/form";
 import { Intro } from "../../ui/Intro";
@@ -177,8 +177,9 @@ const usable = (rs: Runner[]) => rs.filter((r) => r.status === "approved");
 function ServerStep({ form, set, error, register }: { form: DeployForm; set: Setter; error?: string; register: (el: HTMLElement | null) => void }) {
   const { t } = useTranslation();
   const nodes = useRunners();
+  const failed = useLoadFailed(nodes);
   if (nodes.isPending) return <Skeleton lines={3} />;
-  if (nodes.isError) return <ErrorState message={errorMessage(t, nodes.error)} onRetry={() => void nodes.refetch()} />;
+  if (failed || !nodes.data) return <ErrorState message={errorMessage(t, nodes.error)} onRetry={() => void nodes.refetch()} />;
   const list = usable(nodes.data);
   if (list.length === 0) {
     return (
@@ -298,6 +299,7 @@ function RepositoryStep({ form, set, error, register }: { form: DeployForm; set:
   // Paging restarts with every new search: the count belongs to the query it was raised for.
   const [paging, setPaging] = useState({ query: "", shown: REPO_PAGE });
   const repos = useRepositories(deferred);
+  const reposFailed = useLoadFailed(repos);
   const refresh = useRefreshRepositories();
   const [refreshed, setRefreshed] = useState(false);
   const all = repos.data;
@@ -322,7 +324,7 @@ function RepositoryStep({ form, set, error, register }: { form: DeployForm; set:
       {refresh.isError && <FormAlert message={opErrorMessage(t, refresh.error)} />}
       {repos.isPending ? (
         <Skeleton lines={4} />
-      ) : repos.isError ? (
+      ) : reposFailed ? (
         <ErrorState message={errorMessage(t, repos.error)} onRetry={() => void repos.refetch()} />
       ) : all && all.length === 0 && !deferred ? (
         <div className="warning gh-no-repos">

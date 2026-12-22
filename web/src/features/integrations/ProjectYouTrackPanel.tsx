@@ -9,7 +9,7 @@ import { Checkbox } from "../../ui/Choice";
 import { TextField } from "../../ui/Field";
 import { FormDialog } from "../../ui/FormDialog";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
@@ -44,6 +44,8 @@ export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; i
   const { t, i18n } = useTranslation();
   const data = useProjectYouTrack(project.id);
   const link = useProjectIntegrations(project.id, isOwner);
+  const failed = useLoadFailed(data);
+  const linkFailed = useLoadFailed(link);
   const [open, setOpen] = useState<Form>();
   const close = () => setOpen(undefined);
   const manages = isOwner || project.myRole === "owner" || project.myRole === "project_admin";
@@ -56,21 +58,21 @@ export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; i
   return (
     <Section title={t("intake.projectTitle")}>
       {(data.isPending || (isOwner && link.isPending)) && <Loading />}
-      {data.isError && <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />}
-      {isOwner && link.isError && <ErrorState message={errorMessage(t, link.error)} onRetry={() => void link.refetch()} />}
-      {data.isSuccess && !data.data.connected && <p className="muted">{t("intake.notConnected")}</p>}
-      {data.isSuccess && data.data.connected && !binding && <p className="muted">{t("intake.notBound")}</p>}
+      {failed && <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />}
+      {isOwner && linkFailed && <ErrorState message={errorMessage(t, link.error)} onRetry={() => void link.refetch()} />}
+      {data.data && !data.data.connected && <p className="muted">{t("intake.notConnected")}</p>}
+      {data.data?.connected && !binding && <p className="muted">{t("intake.notBound")}</p>}
       {binding && <LocalTrackerNote project={project} />}
       {binding && <WaitingNote waiting={data.data?.waiting} binding={binding} />}
       <div className="system-rows">
-        {isOwner && link.isSuccess && (
+        {isOwner && link.data && (
           <Row title={t("integrations.youtrackProject")} action={change("project", t("integrations.changeYoutrackProject"))}>
             {link.data.youtrackProject || t("integrations.noYoutrackProject")}
             {link.data.youtrackProject && link.data.boardAccess && <span className="muted"> · {t("integrations.boardAccess")}: {t(`integrations.boardAccess_${link.data.boardAccess}`)}</span>}
             {link.data.youtrackLink === "missing" && <span className="warning"> {t("integrations.youtrackUnknown", { shortName: link.data.youtrackProject })}</span>}
           </Row>
         )}
-        {data.isSuccess && binding && (
+        {data.data && binding && (
           <>
             <Row title={t("intake.triggerTag")} action={isOwner && change("tag", t("intake.changeTag"))}>
               {t("intake.boundTo", { shortName: binding.shortName, tag: binding.triggerTag })}
@@ -98,8 +100,8 @@ export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; i
           </>
         )}
       </div>
-      {data.isSuccess && binding && <Recent data={data.data} />}
-      {open === "project" && link.isSuccess && <YouTrackBinding project={project} current={link.data.youtrackProject} access={link.data.youtrackProject ? link.data.boardAccess || "owner" : undefined} onDone={close} />}
+      {data.data && binding && <Recent data={data.data} />}
+      {open === "project" && link.data && <YouTrackBinding project={project} current={link.data.youtrackProject} access={link.data.youtrackProject ? link.data.boardAccess || "owner" : undefined} onDone={close} />}
       {binding && open === "tag" && <TriggerTag project={project} current={binding.triggerTag} onDone={close} />}
       {binding && open === "states" && <StateMap project={project} states={binding.states ?? {}} onDone={close} />}
       {binding && open === "run" && <RunIssue project={project} shortName={binding.shortName} onDone={close} />}

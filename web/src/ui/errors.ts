@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
-import { isApiError } from "../api/client";
+import { useEffect } from "react";
+import { ApiError, isApiError } from "../api/client";
 import { coreErrorMessage } from "./coreErrors";
 
 /** Human message for a failed request that is not tied to a field. Code of the first visit uses `ui/coreErrors`. */
@@ -133,4 +134,50 @@ const validationKeys = new Set([
 export function validationMessage(t: TFunction, code: string | undefined): string | undefined {
   if (!code || !validationKeys.has(code)) return undefined;
   return t(`validation.${code}` as "validation.login_format");
+}
+
+/**
+ * KIN-574: a read that fails in the background leaves what was read before on the screen. This half is in the app's screens' shared
+ * chunk; the notice itself is app/StaleNotice.tsx.
+ */
+type Retry = () => unknown;
+
+let sources: readonly Retry[] = [];
+const listeners = new Set<() => void>();
+const set = (next: readonly Retry[]) => {
+  sources = next;
+  listeners.forEach((l) => l());
+};
+export const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => void listeners.delete(l);
+};
+export const staleSources = () => sources;
+
+interface Read {
+  isError: boolean;
+  data: unknown;
+  error: unknown;
+  refetch: (options?: { cancelRefetch?: boolean }) => unknown;
+}
+
+/** The server said no (a lost session, no right, no such object), not that it could not answer now. */
+const refused = (e: unknown) => e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 429;
+
+/**
+ * Whether the screen has nothing it may show for this read: it failed before it answered once, or the server refuses it
+ * now. Otherwise a failure is the network's or the server's: what was read stays, and the app says it may be out of date
+ * (`notice`: false where what was read is nobody's data).
+ */
+export function useLoadFailed(q: Read, notice = true): boolean {
+  const failed = q.isError && (q.data === undefined || refused(q.error));
+  const stale = notice && q.isError && !failed;
+  const { refetch } = q;
+  useEffect(() => {
+    if (!stale) return;
+    const retry = () => refetch({ cancelRefetch: false }); // two screens of one read ask once
+    set([...sources, retry]);
+    return () => set(sources.filter((x) => x !== retry));
+  }, [stale, refetch]);
+  return failed;
 }

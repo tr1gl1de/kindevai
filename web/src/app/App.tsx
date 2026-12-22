@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { LoginPage } from "../features/identity/LoginPage";
@@ -19,6 +19,8 @@ import { startTarget, type TelegramLaunch } from "../features/telegram/webapp";
 import { useWorkbenchFlag } from "../features/workbench/flag";
 import { useMediaQuery } from "../ui/useMediaQuery";
 
+// KIN-574: "this may be out of date"; a chunk that does not load costs the notice only.
+const StaleNotice = lazy(() => import("./StaleNotice").catch(() => ({ default: () => null })));
 const AcceptInvitePage = page(() => import("../features/identity/AcceptInvitePage"), "AcceptInvitePage");
 const RecoverPage = page(() => import("../features/identity/RecoverPage"), "RecoverPage");
 const SetupWizard = page(() => import("../features/identity/SetupWizard"), "SetupWizard");
@@ -111,6 +113,9 @@ export function App({ telegram = null }: { telegram?: TelegramLaunch | null }) {
     <TelegramContext.Provider value={telegram}>
       <NotifyProvider>
         <StepUpHost />
+        <Suspense fallback={null}>
+          <StaleNotice />
+        </Suspense>
         <ChunkErrorBoundary>
           <Suspense fallback={<Waiting />}>
             <Gate />
@@ -151,7 +156,8 @@ function Gate() {
   if (setup.isPending || (setup.data?.setupRequired === false && me.isPending)) {
     return <Waiting />;
   }
-  const failed = setup.isError ? setup : me.isError ? me : null;
+  // KIN-574: what was read once stays when reading it again fails; signed out is an answer too.
+  const failed = setup.isError && !setup.data ? setup : me.isError && me.data === undefined ? me : null;
   if (failed) {
     return (
       <main id="main" className="center">

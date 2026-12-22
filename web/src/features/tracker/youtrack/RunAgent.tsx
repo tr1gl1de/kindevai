@@ -147,7 +147,7 @@ function RunForm({ projectId, issue, label, onStarted, onClose }: { projectId: s
       <RepositoryField projectId={projectId} value={repository} error={wrong.repository} onChange={setRepository} />
       {choices.isPending ? (
         <Skeleton variant="text" />
-      ) : choices.isSuccess ? (
+      ) : choices.data ? (
         <RadioGroup legend={t("youtrackIssues.tool")} hint={t("youtrackIssues.toolHint")} error={wrong.agent} name="agent" ref={agentGroup}
           value={chosen || PROJECT_DEFAULT} onValueChange={(v) => setAgent(v === PROJECT_DEFAULT ? "" : v)}>
           <Radio value={PROJECT_DEFAULT}>

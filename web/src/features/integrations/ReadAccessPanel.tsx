@@ -9,7 +9,7 @@ import { DataTable, type Column } from "../../ui/DataTable";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { Intro } from "../../ui/Intro";
 import { ErrorState, FormAlert } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { docsUrl } from "../runners/install";
@@ -25,9 +25,10 @@ type Runner = ReadAccess["runners"][number];
 export function ReadAccessPanel({ projectId }: { projectId: string }) {
   const { t, i18n } = useTranslation();
   const q = useReadAccess(projectId);
+  const failed = useLoadFailed(q);
   const [asking, setAsking] = useState(false);
   const a = q.data;
-  if (q.isError) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  if (failed) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
   if (!a || (a.repositories < 2 && !a.enabled)) return null;
   return (
     <Section

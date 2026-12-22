@@ -81,6 +81,8 @@ export const en = {
     loading: "Loading…",
     unreachable: "Cannot reach the Kindevai server. Check that it is running and try again.",
     retry: "Try again",
+    stale: "This may be out of date",
+    refresh: "Refresh",
     errorTitle: "This could not be loaded",
     loadFailed: "This page could not be loaded. The app may have been updated: reload to continue.",
     reload: "Reload",

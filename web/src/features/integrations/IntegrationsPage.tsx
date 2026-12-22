@@ -4,7 +4,7 @@ import { Link, useLocation } from "react-router";
 import { buttonClass } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { ErrorState, Loading, PageHeading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useProjects } from "../projects/api";
 import { useSetupGuide } from "../setup/guide";
@@ -28,6 +28,7 @@ export function IntegrationsPage() {
 function Settings() {
   const { t } = useTranslation();
   const integrations = useIntegrations();
+  const failed = useLoadFailed(integrations);
   const { hash } = useLocation();
   const loading = useFirstLoad(
     integrations,
@@ -51,7 +52,7 @@ function Settings() {
       ) : (
         <>
           <div className="systems">
-            {integrations.isError ? (
+            {failed || !integrations.data ? (
               <ErrorState message={errorMessage(t, integrations.error)} onRetry={() => void integrations.refetch()} />
             ) : (
               <>

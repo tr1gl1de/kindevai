@@ -60,7 +60,7 @@ export function AnalysisDialog({ alert, onClose }: { alert: Alert; onClose: () =
   let body;
   if (preview.isPending) {
     body = <p className="muted">{t("alerts.analysisLoading")}</p>;
-  } else if (preview.isError) {
+  } else if (!preview.data) {
     body = <FormAlert message={errorMessage(t, preview.error)} />;
   } else {
     const d = preview.data;

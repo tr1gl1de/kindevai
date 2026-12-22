@@ -17,7 +17,7 @@ import { ContextPanelSlotContext } from "../../ui/ContextPanelSlot";
 import { plainText } from "../planDiscussion/plainText";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { ErrorState, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { Tabs } from "../../ui/Tabs";
@@ -53,6 +53,7 @@ export function TaskDesk({ isOwner }: { isOwner: boolean }) {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const q = useTask(id);
+  const failed = useLoadFailed(q);
   const { hash, search } = useLocation();
   // No right panel (narrower than 1024 px, the Mini App): the talk is a screen of its own, one button away.
   const talkScreen = useTalkScreen();
@@ -71,7 +72,7 @@ export function TaskDesk({ isOwner }: { isOwner: boolean }) {
       </>
     );
   }
-  if (q.isError) return <PageError title={t("tasks.detailTitle")} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  if (failed || !q.data) return <PageError title={t("tasks.detailTitle")} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
   return <Desk d={q.data} isOwner={isOwner} talkScreen={talkScreen} />;
 }
 

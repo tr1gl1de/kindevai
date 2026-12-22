@@ -4,7 +4,7 @@ import type { Project } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { ErrorState, Loading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { AddRepositories } from "./AddRepositories";
 import { useProjectIntegrations } from "./api";
 import { RepositoryList } from "./RepositoryList";
@@ -17,6 +17,7 @@ import "./integrations.css";
 export function ProjectIntegrationsPanel({ project }: { project: Project }) {
   const { t } = useTranslation();
   const data = useProjectIntegrations(project.id);
+  const failed = useLoadFailed(data);
   const [adding, setAdding] = useState(false);
   return (
     <Section
@@ -29,8 +30,8 @@ export function ProjectIntegrationsPanel({ project }: { project: Project }) {
       }
     >
       {data.isPending && <Loading />}
-      {data.isError && <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />}
-      {data.isSuccess && <RepositoryList project={project} repositories={data.data.repositories} />}
+      {failed && <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />}
+      {data.data && <RepositoryList project={project} repositories={data.data.repositories} />}
       {adding && <AddRepositories project={project} registered={data.data?.repositories ?? []} onDone={() => setAdding(false)} />}
     </Section>
   );

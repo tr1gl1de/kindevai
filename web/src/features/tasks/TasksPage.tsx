@@ -12,7 +12,7 @@ import { integrationsIcon, projectsIcon } from "../../ui/icons";
 import { Intro } from "../../ui/Intro";
 import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { useUrlParams } from "../../ui/useUrlParams";
 import { useMe } from "../identity/api";
 import { useProjects } from "../projects/api";
@@ -42,6 +42,7 @@ export function TasksPage() {
   const state = rawState === ALL || (taskStates as string[]).includes(rawState) ? (rawState as TaskState | typeof ALL) : "";
   const projects = useProjects();
   const list = useTasks({ projectId, state: state === ALL ? "" : state || ACTIVE });
+  const listFailed = useLoadFailed(list);
   // No active task: is this the very first one, or are the others finished?
   const noActive = state === "" && list.data?.tasks.length === 0;
   const every = useTasks({ projectId, state: "" }, false, noActive);
@@ -118,7 +119,7 @@ export function TasksPage() {
       </FilterBar>}
       {list.isPending || (noActive && every.isLoading) ? (
         <Skeleton variant="table" columns={4} />
-      ) : list.isError ? (
+      ) : listFailed || !list.data ? (
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
       ) : (
         <>

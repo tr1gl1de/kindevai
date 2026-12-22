@@ -7,7 +7,7 @@ import type { TaskDetail } from "../../api/types";
 import { Tabs } from "../../ui/Tabs";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { ErrorState, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { activityIcon, chatIcon, infoIcon, planIcon, stepsIcon } from "../../ui/icons";
 import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { page } from "../../app/page";
@@ -41,6 +41,7 @@ export function TaskPage({ isOwner }: { isOwner: boolean }) {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const q = useTask(id);
+  const failed = useLoadFailed(q);
 
   const back = { to: "/tasks", label: t("tasks.back") };
   if (q.isPending) return <PageSkeleton back={back} title={t("tasks.detailTitle")} />;
@@ -61,7 +62,7 @@ export function TaskPage({ isOwner }: { isOwner: boolean }) {
       </>
     );
   }
-  if (q.isError) {
+  if (failed || !q.data) {
     return <PageError title={t("tasks.detailTitle")} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
   }
   return <TaskCard d={q.data} isOwner={isOwner} />;

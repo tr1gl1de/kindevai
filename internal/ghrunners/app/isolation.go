@@ -132,7 +132,7 @@ func (s *Service) HandleDeleteRunner(ctx context.Context, d messaging.Delivery) 
 		return err
 	}
 	if repo.Gone { // the App does not reach it any more, or it was deleted: the registration may stay on GitHub
-		return s.githubFailed(ctx, domain.Runner{ID: p.RunnerID, Name: p.Name, Repo: repo}, "runner_delete", protocol.TokenCodeRepoUnavailable)
+		return s.githubFailed(ctx, domain.Runner{ID: p.RunnerID, Name: p.Name, Repo: repo}, "runner_delete", protocol.TokenCodeRepoUnavailable, nil)
 	}
 	// The id came from the agent (the runner's .runner file, which a workflow could rewrite): delete only a runner
 	// GitHub lists under this runner's own name, never another runner of the repository.
@@ -156,7 +156,7 @@ func (s *Service) HandleDeleteRunner(ctx context.Context, d messaging.Delivery) 
 	}
 	s.logger().Warn("a removed runner's GitHub registration could not be deleted", "runner", p.RunnerID,
 		"githubRunnerId", p.GitHubRunnerID, "err", err)
-	return s.githubFailed(ctx, domain.Runner{ID: p.RunnerID, Name: p.Name, Repo: repo}, "runner_delete", failureCode(err))
+	return s.githubFailed(ctx, domain.Runner{ID: p.RunnerID, Name: p.Name, Repo: repo}, "runner_delete", failureCode(err), err)
 }
 
 // AutoReregisterQuiet is the least time between two automatic reregisters of one runner (no loop when the
@@ -172,7 +172,7 @@ func (s *Service) reregisterLost(ctx context.Context, id string) error {
 		return err
 	}
 	now := s.Now()
-	if r.Removed() || r.Registration != domain.RegistrationRegistered || r.Locked(now) || r.Repo.Gone {
+	if r.Removed() || r.Registration != domain.RegistrationRegistered || r.Locked(now) || r.Repo.Gone || s.Suspended(r.Repo) {
 		return nil
 	}
 	s.mu.Lock()

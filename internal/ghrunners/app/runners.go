@@ -147,6 +147,9 @@ func (s *Service) Deploy(ctx context.Context, actor auth.Principal, in DeployInp
 		} else if err != nil {
 			return err
 		}
+		if s.Suspended(repo) {
+			return domain.ErrInstallationSuspended
+		}
 		now := s.Now()
 		for _, nodeID := range nodes {
 			existing, err := s.Repo.Runners(ctx, nodeID)
@@ -355,6 +358,10 @@ func (s *Service) operateAs(ctx context.Context, actor auditapp.Actor, id, op st
 	if err != nil {
 		return domain.Runner{}, err
 	}
+	// Reregistering drops the registration the runner has, and no new one can be made meanwhile.
+	if op == domain.OpReregister && s.Suspended(r.Repo) {
+		return domain.Runner{}, domain.ErrInstallationSuspended
+	}
 	actionID := strings.ToLower(s.NewID())
 	changed, err := r.BeginConfirmed(op, actionID, s.Now(), confirmPublicDind)
 	if err != nil {
@@ -531,6 +538,7 @@ func (s *Service) ServedRepositories(ctx context.Context) ([]domain.Repository, 
 // AppReplaced gives every repository, and the runners in it, the installation of the GitHub App that takes over (0: not known
 // yet), in the caller's transaction (KIN-613): the replaced App's installation never meets the new key.
 func (s *Service) AppReplaced(ctx context.Context, installationOn func(fullName string) int64) error {
+	s.setSuspended(nil) // the replaced App's; the switch queues a sync that reads the new one's
 	repos, err := s.Repo.Repositories(ctx)
 	if err != nil {
 		return err

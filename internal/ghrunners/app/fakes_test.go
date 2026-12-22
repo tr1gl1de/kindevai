@@ -304,15 +304,17 @@ func (f *fakeAudit) count(kind string) int {
 }
 
 type fakeGitHub struct {
-	mu      sync.Mutex
-	repos   []domain.Repository
-	runners map[int64][]GitHubRunner
-	token   string
-	err     error
-	app     int64
-	appErr  error
-	labels  map[int64][]string
-	calls   []string
+	mu    sync.Mutex
+	repos []domain.Repository
+	// suspended are the installations Repositories reports as suspended (KIN-619).
+	suspended domain.Suspensions
+	runners   map[int64][]GitHubRunner
+	token     string
+	err       error
+	app       int64
+	appErr    error
+	labels    map[int64][]string
+	calls     []string
 }
 
 func (f *fakeGitHub) call(name string) error {
@@ -324,11 +326,11 @@ func (f *fakeGitHub) call(name string) error {
 
 func (f *fakeGitHub) App(context.Context) (int64, error) { return f.app, f.appErr }
 
-func (f *fakeGitHub) Repositories(context.Context) ([]domain.Repository, error) {
+func (f *fakeGitHub) Repositories(context.Context) ([]domain.Repository, domain.Suspensions, error) {
 	if err := f.call("repositories"); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return slices.Clone(f.repos), nil
+	return slices.Clone(f.repos), f.suspended, nil
 }
 
 func (f *fakeGitHub) Runners(_ context.Context, repo domain.Repository) ([]GitHubRunner, error) {

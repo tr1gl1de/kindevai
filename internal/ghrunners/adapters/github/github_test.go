@@ -80,7 +80,7 @@ func TestRepositoriesAndTokens(t *testing.T) {
 	t.Parallel()
 	api := &fakeAPI{}
 	a := adapter(api, nil)
-	rs, err := a.Repositories(t.Context())
+	rs, _, err := a.Repositories(t.Context())
 	if err != nil || len(rs) != 1 || rs[0] != (domain.Repository{ID: 42, InstallationID: 5, FullName: "acme/app", Private: true}) {
 		t.Fatalf("repositories %+v %v", rs, err)
 	}
@@ -123,6 +123,8 @@ func TestErrorMapping(t *testing.T) {
 		want error
 	}{
 		{idomain.ErrGitHubPermissionMissing, app.ErrGitHubPermission},
+		{idomain.ErrGitHubSuspended, app.ErrGitHubSuspended},
+		{idomain.ErrGitHubSuspended, app.ErrGitHubPermission},
 		{idomain.ErrGitHubRateLimited, app.ErrGitHubRateLimited},
 		{idomain.ErrGitHubUnavailable, app.ErrGitHubUnavailable},
 		{messaging.Permanent(idomain.ErrGitHubAnswerTooLarge), app.ErrGitHubAnswerTooLarge},
@@ -135,7 +137,7 @@ func TestErrorMapping(t *testing.T) {
 			t.Errorf("%v -> %v: wrong kind", c.err, err)
 		}
 	}
-	if _, err := adapter(&fakeAPI{}, idomain.ErrNotConfigured).Repositories(t.Context()); !errors.Is(err, app.ErrGitHubNotSetUp) {
+	if _, _, err := adapter(&fakeAPI{}, idomain.ErrNotConfigured).Repositories(t.Context()); !errors.Is(err, app.ErrGitHubNotSetUp) {
 		t.Fatalf("not configured: %v", err)
 	}
 	if err := adapter(&fakeAPI{}, nil).RemoveLabels(t.Context(), domain.Repository{FullName: "bad"}, 1); !errors.Is(err, app.ErrGitHubNotFound) {

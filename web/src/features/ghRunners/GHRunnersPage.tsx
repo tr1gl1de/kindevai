@@ -24,7 +24,7 @@ import { MissingRunnerRight } from "../integrations/RunnerRight";
 import { useRunners } from "../runners/queries";
 import { useGHRunners, useGHRunnersBulk } from "./api";
 import { ACTUAL_STATES, filterRunners, ONLINE_STATES, type Filters } from "./model";
-import { desiredLabel, opErrorMessage, ReasonLabel, reasonTexts, ResourcesCell, StateBadge } from "./parts";
+import { desiredLabel, opErrorMessage, ReasonLabel, reasonTexts, ResourcesCell, shownReason, StateBadge, suspendedAccount } from "./parts";
 import { useShownData } from "../../ui/errors";
 import { closeWhenRefused, isRefused } from "../../ui/refusal";
 import "./ghRunners.css";
@@ -258,12 +258,13 @@ function StateCell({ r }: { r: GHRunner }) {
     <>
       <StateBadge state={r.actual} />
       {r.registration === "lost" && <Badge tone="danger">{t("ghRunners.registration_lost")}</Badge>}
+      {r.installationSuspended && <Badge tone="warning">{t("ghRunners.appSuspended")}</Badge>}
       {r.operation && (
         <span className="gh-sub">{t("ghRunners.operationRunning", { op: t(`ghRunners.op_${r.operation.op}`, { defaultValue: r.operation.op }) })}</span>
       )}
-      {r.reason && (
+      {shownReason(r) && (
         <span className="gh-sub">
-          <ReasonLabel reason={r.reason} />
+          <ReasonLabel reason={shownReason(r)!} />
         </span>
       )}
       {r.reason === "public_repository" && <span className="muted gh-sub">{reasonTexts(t, i18n.language, r.reason)?.resume}</span>}
@@ -277,10 +278,13 @@ function StateCell({ r }: { r: GHRunner }) {
 /** What a row has no room for: why the runner stands still and what brings it back, what is wanted, GitHub's side. */
 function RunnerDetails({ r }: { r: GHRunner }) {
   const { t, i18n } = useTranslation();
-  const texts = reasonTexts(t, i18n.language, r.reason);
+  const texts = reasonTexts(t, i18n.language, shownReason(r));
   return (
     <DescriptionList
       items={[
+        ...(r.installationSuspended
+          ? [{ key: "suspended", label: t("ghRunners.howToResume"), value: t("ghRunners.suspendedResume", { account: suspendedAccount(r) }) }]
+          : []),
         ...(texts
           ? [
               { key: "reason", label: t("ghRunners.colReason"), value: <ReasonLabel reason={r.reason} /> },

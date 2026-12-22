@@ -48,6 +48,8 @@ func mapErr(err error) error {
 		return nil
 	case errors.Is(err, idomain.ErrNotConfigured):
 		return app.ErrGitHubNotSetUp
+	case errors.Is(err, idomain.ErrGitHubSuspended):
+		return fmt.Errorf("%w: %w", app.ErrGitHubSuspended, err)
 	case errors.Is(err, idomain.ErrGitHubPermissionMissing), errors.Is(err, idomain.ErrGitHubForbidden),
 		errors.Is(err, idomain.ErrGitHubUnauthorized):
 		return fmt.Errorf("%w: %w", app.ErrGitHubPermission, err)
@@ -78,28 +80,39 @@ func (a *Adapter) App(ctx context.Context) (int64, error) {
 	return creds.AppID, err
 }
 
-// Repositories implements app.GitHub: every installation's repositories.
-func (a *Adapter) Repositories(ctx context.Context) ([]domain.Repository, error) {
+// Repositories implements app.GitHub: every installation's repositories. A suspended installation is returned apart
+// instead of failing the listing (KIN-619); any other failure fails it.
+func (a *Adapter) Repositories(ctx context.Context) ([]domain.Repository, domain.Suspensions, error) {
 	creds, err := a.Credentials(ctx)
 	if err != nil {
-		return nil, mapErr(err)
+		return nil, nil, mapErr(err)
 	}
 	insts, err := a.API.Installations(ctx, creds)
 	if err != nil {
-		return nil, mapErr(err)
+		return nil, nil, mapErr(err)
 	}
 	var out []domain.Repository
+	var suspended domain.Suspensions
 	for _, inst := range insts {
-		rs, err := a.API.InstallationRepositories(ctx, creds, inst.ID, "")
+		var rs []idomain.InstalledRepository
+		var err error
+		if !inst.Suspended {
+			rs, err = a.API.InstallationRepositories(ctx, creds, inst.ID, "")
+		}
+		// Suspended since the installations were listed: GitHub says so in its refusal.
+		if inst.Suspended || errors.Is(err, idomain.ErrGitHubSuspended) {
+			suspended = append(suspended, domain.Suspension{InstallationID: inst.ID, Account: inst.Account})
+			continue
+		}
 		if err != nil {
-			return nil, mapErr(err)
+			return nil, nil, mapErr(err)
 		}
 		for _, r := range rs {
 			out = append(out, domain.Repository{ID: r.ID, InstallationID: inst.ID, FullName: r.FullName,
 				Private: r.Private, Archived: r.Archived})
 		}
 	}
-	return out, nil
+	return out, suspended, nil
 }
 
 // token returns the runner-only installation token of the repository with its owner and name.

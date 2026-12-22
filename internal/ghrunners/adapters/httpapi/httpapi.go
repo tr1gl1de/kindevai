@@ -108,6 +108,9 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		conflict("node_unavailable", "the node is not approved")
 	case errors.Is(err, domain.ErrRepoUnavailable):
 		conflict("repo_unavailable", "the repository is not available to the GitHub App")
+	case errors.Is(err, domain.ErrInstallationSuspended):
+		conflict("installation_suspended", "the repository's account has suspended the GitHub App; an owner of the "+
+			"account has to unsuspend it on GitHub")
 	case errors.Is(err, domain.ErrInvalidState):
 		conflict("invalid_state", "not possible in the runner's state")
 	case errors.Is(err, domain.ErrNodeOffline):
@@ -183,15 +186,18 @@ type OperationView struct {
 
 // RunnerView is a runner as the Owner sees it.
 type RunnerView struct {
-	ID             string   `json:"id"`
-	NodeID         string   `json:"nodeId"`
-	Name           string   `json:"name"`
-	RepositoryID   int64    `json:"repositoryId"`
-	Repository     string   `json:"repository"`
-	RepositoryGone bool     `json:"repositoryGone"`
-	Labels         []string `json:"labels"`
-	Image          string   `json:"image"`
-	DockerMode     string   `json:"dockerMode"`
+	ID             string `json:"id"`
+	NodeID         string `json:"nodeId"`
+	Name           string `json:"name"`
+	RepositoryID   int64  `json:"repositoryId"`
+	Repository     string `json:"repository"`
+	RepositoryGone bool   `json:"repositoryGone"`
+	// InstallationSuspended: the repository's account has suspended the GitHub App (KIN-619); until it lifts that,
+	// Kindevai cannot manage the runner on GitHub.
+	InstallationSuspended bool     `json:"installationSuspended"`
+	Labels                []string `json:"labels"`
+	Image                 string   `json:"image"`
+	DockerMode            string   `json:"dockerMode"`
 	// TrustedHostSocket: the Owner's trusted opt-in (host-socket). ResourceGuarantee is false then: containers the
 	// job starts through the host socket are outside the runner's limits (the UI warns, KIN-217).
 	TrustedHostSocket bool            `json:"trustedHostSocket"`
@@ -236,11 +242,16 @@ func view(x domain.Runner, now time.Time) RunnerView {
 	return v
 }
 
+func (h *Handler) view(x domain.Runner) RunnerView {
+	v := view(x, h.Service.Now())
+	v.InstallationSuspended = h.Service.Suspended(x.Repo)
+	return v
+}
+
 func (h *Handler) views(rs []domain.Runner) []RunnerView {
-	now := h.Service.Now()
 	out := make([]RunnerView, 0, len(rs))
 	for _, x := range rs {
-		out = append(out, view(x, now))
+		out = append(out, h.view(x))
 	}
 	return out
 }
@@ -268,7 +279,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, view(x, h.Service.Now()))
+	httpx.WriteJSON(w, http.StatusOK, h.view(x))
 }
 
 // DeployRequest deploys Count runners of one repository on each node; zero spec fields take the defaults.
@@ -363,7 +374,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, view(x, h.Service.Now()))
+	httpx.WriteJSON(w, http.StatusOK, h.view(x))
 }
 
 func (h *Handler) runOp(w http.ResponseWriter, r *http.Request, p auth.Principal, id, op string) {
@@ -376,7 +387,7 @@ func (h *Handler) runOpConfirmed(w http.ResponseWriter, r *http.Request, p auth.
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusAccepted, view(x, h.Service.Now()))
+	httpx.WriteJSON(w, http.StatusAccepted, h.view(x))
 }
 
 func (h *Handler) remove(w http.ResponseWriter, r *http.Request) {
@@ -485,6 +496,8 @@ func bulkCode(err error) string {
 		return "public_repository"
 	case errors.Is(err, domain.ErrRepoUnavailable):
 		return "repo_unavailable"
+	case errors.Is(err, domain.ErrInstallationSuspended):
+		return "installation_suspended"
 	}
 	return "failed"
 }
@@ -853,5 +866,5 @@ func (h *Handler) setRunnerSchedule(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, view(x, h.Service.Now()))
+	httpx.WriteJSON(w, http.StatusOK, h.view(x))
 }

@@ -88,7 +88,8 @@ const PAIRS: [string, string[], number][] = [
   ["--control", SURFACES, UI], // KIN-186: checked checkboxes, radios and range thumbs (accent-color)
   ["--danger", SURFACES, UI], // invalid inputs, failed-state badge borders, critical threshold
   ["--warn-border", SURFACES, UI], // warn badges/cards, warning threshold
-  ["--border-strong", SURFACES, UI], // field boundaries, chart axes
+  ["--border-strong", SURFACES, UI], // chart axes, avatars, tags
+  ["--field-edge", SURFACES, UI], // KIN-567: the edge of a field and of a box, the fill of a chart and a meter
   ["--success", SURFACES, UI], // success badge icons and borders (KIN-120); the badge text names the state
   ["--info", SURFACES, UI], // info badge icons and borders (KIN-120)
   ["--warn-text", ["--warn-bg"], TEXT], // text on warning surfaces (KIN-114)
@@ -190,14 +191,17 @@ const varsIn = (value: string) => [...value.matchAll(/var\((--[\w-]+)/g)].map((m
  */
 const MIXES: Record<string, { of: string; text: string[] }> = {
   "--action-fill": { of: "--text", text: ["--text", "--muted"] },
-  "--state-selected": { of: "--primary", text: ["--text"] },
-  "--state-hover": { of: "--text", text: ["--text"] },
+  "--state-selected": { of: "--primary", text: ["--text", "--muted"] },
+  "--state-hover": { of: "--text", text: ["--text", "--muted"] },
+  "--state-press": { of: "--text", text: ["--text"] },
 };
 
 const declared = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]!));
-const paired = (fg: string, bg: string) => PAIRS.some(([f, bgs]) => f === fg && bgs.includes(bg)) || !!MIXES[bg]?.text.includes(fg);
+// --warn-tint is --warn-bg in light and a mix over the surface in dark; its text is computed below.
+const WARN_TINT = ["--warn-text", "--warn-muted", "--warn-link"];
+const paired = (fg: string, bg: string) => (bg === "--warn-tint" && WARN_TINT.includes(fg)) || PAIRS.some(([f, bgs]) => f === fg && bgs.includes(bg)) || !!MIXES[bg]?.text.includes(fg);
 
-describe.each(Object.entries(themes))("%s theme, mixed fills (KIN-567)", (_, t) => {
+describe.each(Object.entries(themes))("%s theme, mixed fills (KIN-567)", (theme, t) => {
   const share = (token: string) => {
     const m = new RegExp(`${token}: color-mix\\(in srgb, var\\((--[\\w-]+)\\) (\\d+)%, transparent\\)`).exec(css);
     if (!m) throw new Error(`${token} is not a color-mix over transparent`);
@@ -214,6 +218,21 @@ describe.each(Object.entries(themes))("%s theme, mixed fills (KIN-567)", (_, t) 
     const hovered = over(t["--text"]!, share("--state-hover").part, filled);
     // Muted words on a track (a segment not chosen) turn to --text under the pointer, so only --text meets the veil.
     for (const bg of fg === "--muted" ? [filled] : [filled, hovered]) expect(ratio(t[fg]!, bg)).toBeGreaterThanOrEqual(TEXT);
+  });
+
+  it.each(SURFACES)("the ring of a toggle that is on has 3:1, with a margin, on its fill over %s", (ground) => {
+    expect(ratio(t["--muted"]!, over(t["--text"]!, share("--action-fill").part, t[ground]!))).toBeGreaterThanOrEqual(UI * 1.4);
+  });
+
+  it.each(WARN_TINT)("%s on a warning badge has 4.5:1", (fg) => {
+    const part = Number(/--warn-tint: color-mix\(in srgb, var\(--warn-border\) (\d+)%, var\(--surface\)\)/.exec(css)![1]) / 100;
+    const ground = theme === "light" ? t["--warn-bg"]! : over(t["--warn-border"]!, part, t["--surface"]!);
+    expect(ratio(t[fg]!, ground)).toBeGreaterThanOrEqual(TEXT);
+  });
+
+  it("the word on a raised thumb has 4.5:1", () => {
+    const m = /--thumb-raised: color-mix\(in srgb, var\(--text\) (\d+)%, var\(--surface\)\)/.exec(css)!;
+    for (const thumb of [t["--surface"]!, over(t["--text"]!, Number(m[1]) / 100, t["--surface"]!)]) expect(ratio(t["--text"]!, thumb)).toBeGreaterThanOrEqual(TEXT);
   });
 
   it.each(SURFACES)("the mark of what is chosen has 3:1 on the selected tint and on the track over %s", (ground) => {

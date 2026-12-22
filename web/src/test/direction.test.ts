@@ -42,22 +42,45 @@ describe("one main button (criterion 2)", () => {
   });
 });
 
+const FORCED = "(forced-colors: active)";
+const NAV = ":is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .project-tree) a";
+
 describe("selected is not hovered (criterion 3)", () => {
-  const NAV = ":is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .wb-rail, .project-tree) a";
   it.each([
-    ["a row of a list, the menu and the rail", `${NAV}:hover`, `${NAV}[aria-current]`, `${NAV}[aria-current]::before`],
-    ["a search result", `${NAV}:hover`, '.palette-row[aria-selected="true"]', '.palette-row[aria-selected="true"]::before'],
-    ["a task's tab", ".wb-tab:hover", ".wb-tab[data-current]", ".wb-tab[data-current]::after"],
+    ["a row of a list and the menu", ":is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .wb-rail, .project-tree) a:hover", `${NAV}[aria-current]`, `${NAV}[aria-current]::before`],
+    ["a search result", ":is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .wb-rail, .project-tree) a:hover", '.palette-row[aria-selected="true"]', '.palette-row[aria-selected="true"]::before'],
   ])("%s: another background and a mark", (_, hover, selected, mark) => {
     expect(decl(hover, "background")).toBe("var(--state-hover)");
     expect(decl(selected, "background")).toBe("var(--state-selected)");
     expect([decl(mark, "background"), decl(mark, "position"), decl(mark, "content")]).toEqual(["var(--accent)", "absolute", '""']);
   });
 
-  it("a segment: the selected tint and a ring", () => {
-    expect(decl(".segments label:has(:checked)::before", "background-image")).toBe("var(--state-selected-layer)");
-    expect(decl(":root", "--state-selected-layer")).toBe("linear-gradient(var(--state-selected), var(--state-selected))");
-    expect(decl(".segments label:has(:checked)::before", "box-shadow")).toMatch(/^inset 0 0 0 .*var\(--accent\)$/);
+  // Round two: the row a person is on is the one strong place of a screen. What stands around it is neutral, and its second
+  // sign is a heavier word or a raised shape.
+  it.each([
+    ["the rail", ".wb-rail a[aria-current]", ".wb-rail a[aria-current]"],
+    ["an open task's tab", ".wb-tab[data-current]", ".wb-tab[data-current] a"],
+  ])("%s: the ordinary fill and a heavier word, no Honey", (_, place, word) => {
+    expect(decl(place, "background")).toBe("var(--action-fill)");
+    expect(decl(word, "font-weight")).toBe("var(--weight-strong)");
+    expect(decl(`${place}::before`, "background") ?? decl(`${place}::after`, "background")).toBeUndefined();
+  });
+
+  it("gives the selected tint to rows only", () => {
+    const tinted = all.filter((r) => /--state-selected\b/.test(`${r.decls.background} ${r.decls["background-color"]} ${r.decls["background-image"]}`));
+    expect(tinted.flatMap((r) => r.selectors).filter((s) => /segment|\.tab\b|wb-tab|wb-rail|\.button/.test(s))).toEqual([]);
+  });
+
+  it("a page's tab: the bar in the text colour", () => {
+    expect(decl(".tab::after", "background")).toBe("var(--text)");
+  });
+
+  it.each([
+    ["a segment", ".segments label:has(:checked)::before"],
+    ["a switch of the header", '.button-track > .button[aria-pressed="true"]'],
+  ])("%s: a raised neutral thumb", (_, thumb) => {
+    expect([decl(thumb, "background"), decl(thumb, "box-shadow")]).toEqual(["var(--thumb)", "var(--shadow-thumb)"]);
+    expect(decl(".segments label:has(:checked)", "font-weight")).toBe("var(--weight-strong)");
   });
 
   it("a segment's radio covers it, so a click on the control reaches the control", () => {
@@ -66,19 +89,24 @@ describe("selected is not hovered (criterion 3)", () => {
 
   it("a toggle that is on: a fill the hover does not have, and a ring", () => {
     expect(decl('.button[aria-pressed="true"]', "background")).toBe("var(--action-fill)");
-    expect(decl('.button[aria-pressed="true"]', "box-shadow")).toMatch(/^inset 0 0 0 .*var\(--border-strong\)$/);
+    expect(decl('.button[aria-pressed="true"]', "box-shadow")).toMatch(/^inset 0 0 0 .*var\(--muted\)$/);
   });
 
   it("no feature sheet draws a selected row of its own in these places", () => {
-    const own = all.filter((r) => r.selectors.some((s) => /^\.wb-(rows|rail) a(:hover|\[aria-current\])$/.test(s)));
+    const own = all.filter((r) => r.selectors.some((s) => /^\.wb-rows a(:hover|\[aria-current\])$/.test(s)));
     expect(own).toEqual([]);
     const bent = all.filter((r) => /^inset 3px 0 0 .*var\(--accent\)$/.test(r.decls["box-shadow"] ?? ""));
     expect(bent.flatMap((r) => r.selectors)).toEqual([]);
   });
 
   it("keeps the marks where forced colours remove backgrounds", () => {
-    expect(decl(`${NAV}[aria-current]::before`, "background", "(forced-colors: active)")).toBe("Highlight");
-    expect(decl(".segments label:has(:checked)::before", "outline", "(forced-colors: active)")).toMatch(/Highlight/);
+    expect(decl(`${NAV}[aria-current]::before`, "background", FORCED)).toBe("Highlight");
+    expect(decl(".segments label:has(:checked)::before", "outline", FORCED)).toMatch(/Highlight/);
+    expect(decl(".wb-rail a[aria-current]:not(:focus-visible)", "outline", FORCED)).toMatch(/Highlight/);
+    expect(decl(".wb-tab[data-current]", "outline", FORCED)).toMatch(/Highlight/);
+    // Never in place of the focus ring, which is an outline too.
+    expect(decl('.button[aria-pressed="true"]:not(:focus-visible)', "outline", FORCED)).toMatch(/Highlight/);
+    expect(decl('.button[aria-pressed="true"]', "border-color", FORCED)).toBe("Highlight");
   });
 });
 
@@ -104,6 +132,39 @@ describe("roles of actions and fields (criterion 5)", () => {
     expect(decl(".button", "border-radius")).toBe("var(--radius-action)");
     for (const field of ["input", "select", "textarea", ".combobox-trigger"]) expect([field, decl(field, "border-radius")]).toEqual([field, "var(--radius-field)"]);
     expect(decl(".card", "border-radius")).toBe("var(--radius-surface)");
+  });
+});
+
+describe("fields, links, amounts and rhythm (round two)", () => {
+  it("draws a field on the surface's own ground with the light edge, stronger under the pointer", () => {
+    for (const f of ["input", "select", "textarea", ".combobox-trigger"])
+      expect([f, decl(f, "background") ?? decl(f, "background-color"), decl(f, "border")]).toEqual([f, "var(--surface)", "var(--control-border) solid var(--field-edge)"]);
+    expect(decl('.combobox-trigger:hover:not(:disabled, [aria-invalid="true"])', "border-color")).toBe("var(--muted)");
+  });
+
+  it("gives a one-line select the browser's arrow back in forced colours", () => {
+    const select = "select:where(:not([multiple])):where(:not([size]))";
+    expect(decl(select, "appearance")).toBe("none");
+    expect([decl(select, "appearance", FORCED), decl(select, "background-image", FORCED)]).toEqual(["auto", "none"]);
+  });
+
+  it("sets the title of a thing in a list in the text colour, its line only under the pointer and in the focus", () => {
+    for (const s of [".row-link", ".queue-item-title", ".project-link"]) expect([s, decl(s, "color"), decl(s, "font-weight")]).toEqual([s, "var(--text)", "var(--weight-label)"]);
+    const quiet = all.filter((r) => r.decls["text-decoration"] === "none" && r.selectors.some((s) => s.includes(".overview-list-title")));
+    expect(quiet).toHaveLength(1);
+    expect(quiet[0]!.selectors.every((s) => s.endsWith(":not(:hover, :focus-visible)"))).toBe(true);
+  });
+
+  it("draws an amount that is neither good nor bad in --chart, never in the accent", () => {
+    expect(decl(":root", "--chart")).toBe("var(--field-edge)");
+    expect([decl(".chart-column", "fill"), decl(".chart-line", "stroke"), decl(".meter", "--meter-fill")]).toEqual(["var(--chart)", "var(--chart)", "var(--chart)"]);
+  });
+
+  it("spaces headings and sentences by role, and a stack by its gap alone", () => {
+    for (const h of ["h2", "h3", "h4"]) expect([h, decl(h, "margin-block"), decl(`${h}:where(:first-child)`, "margin-block-start")]).toEqual([h, "var(--gap-section) var(--gap-head)", "0"]);
+    expect(decl("p", "margin-block")).toBe("var(--gap-text)");
+    expect(decl(".stack > :where(*)", "margin-block")).toBe("0");
+    expect(decl(".card:has(> details:only-child)", "padding-block")).toBe("0");
   });
 });
 

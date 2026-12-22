@@ -52,11 +52,11 @@
 :is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .wb-rail, .project-tree) a:hover {
   background: var(--state-hover);
 }
-:is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .wb-rail, .project-tree) a[aria-current],
+:is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .project-tree) a[aria-current],
 .palette-row[aria-selected="true"] {
   background: var(--state-selected);
 }
-:is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .wb-rail, .project-tree) a[aria-current]::before,
+:is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .project-tree) a[aria-current]::before,
 .palette-row[aria-selected="true"]::before {
   content: "";
   position: absolute;
@@ -66,8 +66,21 @@
   border-radius: var(--radius-full);
   background: var(--accent);
 }
+/* KIN-567: the rail says which section, the row beside it says where in it. So the rail stays quiet: the ordinary fill and
+   its word in strong. */
+.wb-rail a[aria-current] {
+  background: var(--action-fill);
+  font-weight: var(--weight-strong);
+}
+.wb-rail a[aria-current] > .nav-icon {
+  color: inherit;
+}
 @media (forced-colors: active) {
-  :is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .wb-rail, .project-tree) a[aria-current]::before,
+  .wb-rail a[aria-current]:not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  :is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .project-tree) a[aria-current]::before,
   .palette-row[aria-selected="true"]::before {
     background: Highlight;
   }

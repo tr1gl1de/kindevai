@@ -53,11 +53,6 @@ html:has(.workbench) body {
   gap: var(--space-8);
   margin-left: auto;
 }
-.wb-toggles {
-  display: flex;
-  gap: var(--space-4);
-}
-
 .wb-rail {
   grid-area: rail;
   position: relative;
@@ -166,11 +161,11 @@ html:has(.workbench) body {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-24) var(--space-32);
+  padding: var(--space-16) var(--space-32) var(--space-32);
 }
 
-/* The open tasks at the top of the centre panel; the current one takes the selected tint and the accent mark under its
-   name, as a tab does (tabs.css). */
+/* The open tasks at the top of the centre panel; the current one takes the ordinary fill and its name in strong.
+   The row in the list beside them has the Honey: one strong place on a screen (KIN-567). */
 .wb-tabs {
   display: flex;
   align-items: center;
@@ -198,19 +193,16 @@ html:has(.workbench) body {
   background: var(--state-hover);
 }
 .wb-tab[data-current] {
-  background: var(--state-selected);
+  background: var(--action-fill);
 }
-.wb-tab[data-current]::after {
-  content: "";
-  position: absolute;
-  inset: auto var(--space-12) 0;
-  height: var(--mark);
-  border-radius: var(--radius-full) var(--radius-full) 0 0;
-  background: var(--accent);
+.wb-tab[data-current] a {
+  color: var(--text);
+  font-weight: var(--weight-strong);
 }
 @media (forced-colors: active) {
-  .wb-tab[data-current]::after {
-    background: Highlight;
+  .wb-tab[data-current] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
 .wb-tab a {
@@ -218,9 +210,9 @@ html:has(.workbench) body {
   align-items: center;
   gap: var(--space-8);
   min-width: 0;
-  min-height: 40px;
+  min-height: 36px;
   padding: 0 var(--space-12);
-  color: var(--text);
+  color: var(--muted);
   text-decoration: none;
 }
 .wb-tab-close {
@@ -248,7 +240,10 @@ html:has(.workbench) body {
   line-height: var(--leading-caption);
 }
 .wb-status a {
-  color: var(--text);
+  color: inherit;
+}
+.wb-status a:not(:hover, :focus-visible) {
+  text-decoration: none;
 }
 /* KIN-401: the way back to the old view, apart from the status links. */
 .wb-status a.wb-status-back {
@@ -340,10 +335,11 @@ html:has(.workbench) body {
 
 /* The desk's parts stand at one even distance; their own page margins do not add up. */
 .wb-desk {
-  gap: var(--space-24);
+  gap: var(--gap-section);
   max-width: 960px; /* at 1920 px a form field or a line of the decision stays readable */
 }
-.wb-desk > * {
+.wb-desk > *,
+.wb-desk > .task-header {
   margin-block: 0;
 }
 .wb-desk > section > h2:first-child {
@@ -361,7 +357,6 @@ html:has(.workbench) body {
 }
 .wb-tab-mark {
   flex: none;
-  color: var(--accent);
 }
 /* The card is as wide as the parts around it; its sentences keep the measure. */
 .wb-decision p {

@@ -13,6 +13,7 @@ Two densities, one set of tokens (`web/src/styles/tokens.css`). Russian: [densit
 | `--control-pad` (button side padding) | 16 px | 12 px |
 | `--card-pad` | 16 px | 12 px |
 | `--stack-gap` (form and card grid gap) | 16 px | 8 px |
+| `--gap-section` / `--gap-head` / `--gap-text` (vertical rhythm, KIN-567) | 24 / 8 / 12 px | the same |
 | h1 / h2 / h3 | 32 / 24 / 20 px | 24 / 20 / 16 px |
 
 Rules:
@@ -21,7 +22,7 @@ Rules:
 - Never in the Telegram Mini App, also in Telegram Desktop with a mouse: the app sets `data-tg` on the root when launched from Telegram, and compact is scoped to `:root:not([data-tg])`.
 - 32 px stays above the WCAG 2.5.8 minimum of 24 px; focus rings (drawn inside the box, negative offset) fit at 32 px and contrast does not change.
 - Every control height reads `--control-h`: buttons, fields, tabs, the tab bar, segmented, switch, menu items, sliders, wizard steps, feedback rows, list rows, tree rows, folds, project links, the notice action.
-- Deliberate exceptions that keep `--tap`: text links of the page (`.tap-link`), the touch-only rules in `base.css` and the `details-toggle` rule in `data-table.css` (already inside coarse/narrow media), the breadcrumb and notice-action widths, the 44 px hit-area pseudo-element of a check/radio (`controls.css`), the narrow-phone icon button and the learn-more summary padding (coarse/narrow media only).
+- Deliberate exceptions that keep `--tap`: the touch-only rules in `base.css` and the `details-toggle` rule in `data-table.css` (already inside coarse/narrow media), the breadcrumb and notice-action widths, the 44 px hit-area pseudo-element of a check/radio (`controls.css`), the narrow-phone icon button and the learn-more summary padding (coarse/narrow media only).
 - Headings: on viewports under 768 px h1 is 28 px (KIN-353); compact sets it to 24 px wherever it applies.
 - Compact means rows over tiles and fewer nested cards: that is a layout choice of the page, not a token.
 - Atoms read `--control-h`, `--control-pad`, `--card-pad` and `--stack-gap`, never a bare step, for these.

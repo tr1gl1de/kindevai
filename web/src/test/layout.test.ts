@@ -456,7 +456,7 @@ describe("atoms (KIN-485)", () => {
     }
   });
 
-  it("gives the main key a lip and fields a well; only floating layers cast a shadow, cards stay flat", () => {
+  it("gives the main key a lip; only floating layers cast a shadow, cards stay flat", () => {
     expect(decl(".button", "box-shadow")).toBeUndefined();
     expect(decl(".button.primary", "box-shadow")).toBe("var(--shadow-lip)");
     expect(decl(".button:active:not(:disabled)", "box-shadow")).toBe("none");
@@ -471,7 +471,7 @@ describe("atoms (KIN-485)", () => {
       expect(decl(`.tone-${tone}`, "background-color")).toBe(`color-mix(in srgb, var(--${tone}) var(--tint), transparent)`);
       expect(decl(`.tone-${tone}`, "color")).toBeUndefined();
     }
-    expect(decl(".tone-warning", "background-color")).toBe("color-mix(in srgb, var(--warn-border) var(--tint), transparent)");
+    expect(decl(".tone-warning", "background-color")).toBe("var(--warn-tint)"); // KIN-567: with its own text roles
   });
 
   it("shows the tooltip in reverse: page colour on text colour (the --bg on --text pair)", () => {

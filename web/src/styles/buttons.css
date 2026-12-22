@@ -73,12 +73,38 @@
 .button.ghost:active:not(:disabled) {
   background-color: var(--state-press);
 }
-/* A toggle that is on: the ordinary fill and a ring. Neutral, not Honey: it says "on", not "you are here", and may stay on
-   for good (the shell's panels). */
+/* A toggle that is on: the ordinary fill and a ring. Neutral, not Honey: it says "on", not "you are here". */
 .button[aria-pressed="true"] {
   background: var(--action-fill);
   color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--border-strong);
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
+/* Switches side by side (the workbench's two panels; KIN-567): one track, as tall and as quiet as the button beside it; what
+   is on lies raised on it, as a chosen segment does. */
+.button-track {
+  display: flex;
+  gap: var(--hairline);
+  padding: var(--hairline);
+  border-radius: var(--radius-action);
+  background: var(--action-fill);
+}
+.button-track > .button:not([aria-pressed="true"]) {
+  color: var(--muted);
+}
+.button-track > .button[aria-pressed="true"] {
+  background: var(--thumb);
+  box-shadow: var(--shadow-thumb);
+}
+/* Forced colours drop the fill and the ring. The outline is inside and only while the focus does not need it: then the
+   frame alone says "on" and the focus ring stands around it. */
+@media (forced-colors: active) {
+  .button[aria-pressed="true"] {
+    border-color: Highlight;
+  }
+  .button[aria-pressed="true"]:not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
 }
 .button:disabled {
   opacity: var(--disabled-opacity);

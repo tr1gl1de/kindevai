@@ -15,6 +15,24 @@
 .card .card {
   border-radius: var(--radius-sm);
 }
+/* The padding alone is the room at a card's edges. */
+.card > :where(:first-child) {
+  margin-block-start: 0;
+}
+.card > :where(:last-child) {
+  margin-block-end: 0;
+}
+/* A card that only folds is a row: its title is the whole target, one control and a little air tall. */
+.card:has(> details:only-child) {
+  padding-block: 0;
+}
+.card > details:only-child > summary {
+  padding-block: var(--space-12);
+  cursor: pointer;
+}
+.card > details:only-child[open] {
+  padding-block-end: var(--card-pad);
+}
 /* KIN-485: cards lie flat and still (KIN-161's hover lift is gone: a card is not a button, and a lift on every card is a
    template, not feedback). What a card holds answers the pointer. */
 .card h2 {
@@ -94,8 +112,8 @@
 .delta-bad .delta-arrow {
   color: var(--danger);
 }
-/* A choice of one from a few, all in view (KIN-158; KIN-567): one track with the corner of a field, the chosen place marked
-   on it by the selected tint and a ring. The radios are for the keyboard and a screen reader. A place is the full height of
+/* A choice of one from a few, all in view (KIN-158; KIN-567): one track with the corner of a field, the chosen place a
+   raised thumb with its word in strong. The radios are for the keyboard and a screen reader. A place is the full height of
    the track, so it is a whole target; what is drawn is set in by a hairline (::before). */
 .segmented {
   min-width: 0;
@@ -120,6 +138,7 @@
   flex: 1 0 auto;
   align-items: center;
   justify-content: center;
+  min-width: var(--control-h);
   gap: var(--space-8);
   min-height: var(--control-h);
   padding: 0 var(--control-pad);
@@ -127,7 +146,7 @@
   color: var(--muted);
   font-size: var(--size-control);
   line-height: var(--leading-control);
-  font-weight: var(--weight-label);
+  font-weight: var(--weight-quiet);
   cursor: pointer;
   white-space: nowrap;
   transition: color var(--motion-fast) var(--ease-enter);
@@ -152,6 +171,7 @@
 }
 .segments label:has(:checked) {
   color: var(--text);
+  font-weight: var(--weight-strong); /* the sign beside the shape */
 }
 .segments label:hover {
   color: var(--text);
@@ -159,11 +179,9 @@
 .segments label:hover:not(:has(:checked, :disabled))::before {
   background: var(--state-hover);
 }
-/* On the surface, not on the track: the tint keeps its colour and the place stands out. */
 .segments label:has(:checked)::before {
-  background-color: var(--surface);
-  background-image: var(--state-selected-layer);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--thumb);
+  box-shadow: var(--shadow-thumb);
 }
 .segments label:has(:disabled) {
   color: var(--muted);
@@ -193,7 +211,6 @@
   gap: var(--space-8) var(--space-16);
 }
 .project-link {
-  font-weight: 600;
   min-height: var(--control-h);
   display: inline-flex;
   align-items: center;

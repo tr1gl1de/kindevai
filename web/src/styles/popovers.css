@@ -95,15 +95,14 @@
   line-height: var(--leading-control);
   text-align: left;
   color: var(--text);
-  background: var(--bg);
-  border: var(--control-border) solid var(--border-strong);
+  background: var(--surface);
+  border: var(--control-border) solid var(--field-edge);
   border-radius: var(--radius-field); /* a field, as input and select are (forms.css) */
-  box-shadow: var(--shadow-well);
   cursor: pointer;
   transition: border-color var(--motion-fast) var(--ease-enter);
 }
 .combobox-trigger:hover:not(:disabled, [aria-invalid="true"]) {
-  border-color: var(--text);
+  border-color: var(--muted);
 }
 /* A long name is cut at the end, the chevron stays. */
 .combobox-trigger > span {

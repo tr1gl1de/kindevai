@@ -131,7 +131,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         <DemoBadge />
         <div className="wb-top-end">
           <Search owner={owner} />
-          <div className="wb-toggles">
+          <div className="wb-toggles button-track">
             <IconButton id="wb-toggle-left" label={t("workbench.toggleLeft")} size="sm" aria-pressed={showLeft} aria-controls={showLeft ? "wb-left" : undefined}
               icon={<Icon of={leftPanelIcon} size={16} />} onClick={() => openLeft(!showLeft)} />
             <IconButton id="wb-toggle-right" label={t("workbench.toggleRight")} size="sm" aria-pressed={showRight} aria-controls={showRight ? "wb-right" : undefined}

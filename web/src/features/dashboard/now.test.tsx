@@ -48,7 +48,7 @@ describe("waiting for you", () => {
       http.get("/api/alerts", () => json([alert()])),
     );
 
-  it("lists approvals, blocked tasks and alerts with one primary button, on the first", async () => {
+  it("lists approvals, blocked tasks and alerts, each with the same quiet button", async () => {
     serve();
     const { container } = await renderApp("/");
     const card = await region("Waiting for you · 3");
@@ -61,7 +61,9 @@ describe("waiting for you", () => {
     expect(rows[1]).toHaveTextContent(/^Fix VAT exportThe agent's work failed · Web · /);
     expect(within(rows[1]!).getByRole("link", { name: "Open: Fix VAT export" })).toHaveAttribute("href", "/tasks/t2");
     expect(rows[2]).toHaveTextContent("Machine build-01 is unreachable (no heartbeats)");
-    expect([...document.querySelectorAll("main .button.primary")]).toEqual([first]);
+    // KIN-567: the order says what comes first, not a louder button.
+    expect(document.querySelectorAll("main .button.primary")).toHaveLength(0);
+    expect(within(card).getAllByRole("link").filter((a) => a.classList.contains("button")).map((a) => a.className)).toEqual(Array(3).fill(first.className));
     // The lists behind it, with what waits in each (one task with two requests is one decision).
     expect(within(card).getByRole("link", { name: "Decisions: 1" })).toHaveAttribute("href", "/approvals");
     expect(within(card).getByRole("link", { name: "Blockers: 1 of 4" })).toHaveAttribute("href", "/blockers?mine=1");

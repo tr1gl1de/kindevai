@@ -44,7 +44,10 @@
   stroke-width: 1;
 }
 .chart-column {
-  fill: var(--accent);
+  fill: var(--chart);
+}
+.chart-column.peak {
+  fill: var(--accent); /* the one the caption names */
 }
 .chart-column.active {
   fill: var(--text); /* the hovered one; its value is in the tooltip and the table */
@@ -81,7 +84,7 @@
 }
 .chart-line {
   fill: none;
-  stroke: var(--accent);
+  stroke: var(--chart);
   stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
@@ -96,6 +99,6 @@
   height: 8px;
   margin: calc(-1 * var(--space-4)) 0 0 calc(-1 * var(--space-4));
   border-radius: var(--radius-full);
-  background: var(--accent);
+  background: var(--text);
   box-shadow: 0 0 0 2px var(--surface);
 }

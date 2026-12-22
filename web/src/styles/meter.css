@@ -1,8 +1,8 @@
-/* Meter (KIN-143, shared with the Overview of KIN-158): a ratio against a limit. The fill carries the tone (the Badge
-   tones: success → warning → danger; the amber accent would read as a warning) over a lighter track of the same
-   colour (dataviz meter); text keeps the text inks, never the tone. */
+/* Meter (KIN-143, shared with the Overview of KIN-158): a ratio against a limit. Within its limits the fill is
+   the calm --chart; it takes a tone (warning, danger) when the value asks for a look (KIN-567), over a lighter track of
+   the same colour (dataviz meter); text keeps the text inks, never the tone. */
 .meter {
-  --meter-fill: var(--success);
+  --meter-fill: var(--chart);
   display: grid;
   gap: var(--space-4);
   min-width: 0;
@@ -38,7 +38,7 @@
   white-space: nowrap;
 }
 .meter-track {
-  --fill: var(--meter-fill, var(--control)); /* a bar outside a Meter (an upload) has the control colour */
+  --fill: var(--meter-fill, var(--chart)); /* a bar outside a Meter (an upload) is as calm */
   --meter-track: color-mix(in srgb, var(--fill) 22%, var(--surface));
   appearance: none;
   display: block;

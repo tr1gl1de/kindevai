@@ -205,7 +205,7 @@ p.overview-facts {
   height: 100%;
   min-width: 4px;
   border-radius: var(--radius-full);
-  background: var(--accent);
+  background: var(--chart);
 }
 
 /* Agent hours per day: columns in the accent hue on a baseline, 2 px surface gaps between them. KIN-185: the plot
@@ -258,7 +258,7 @@ p.overview-facts {
   background: var(--danger);
 }
 .activity-approval_requested .activity-dot {
-  background: var(--warn-border);
+  background: var(--primary); /* a decoration: the words beside it name the event */
 }
 .activity-subject {
   grid-column: 1 / -1;

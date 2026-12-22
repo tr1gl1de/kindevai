@@ -44,6 +44,10 @@ p:has(> .button + .button),
   gap: var(--space-8);
   min-width: 0;
 }
+/* The gap alone parts the things of a stack. */
+.stack > :where(*) {
+  margin-block: 0;
+}
 /* An item of a list of work (Waiting for you, Blockers, the queues): its lines bring no margins of their own. */
 .item {
   display: grid;

@@ -3,11 +3,12 @@ form {
   display: grid;
   gap: var(--stack-gap);
 }
-/* Text links of the page are touch targets too (WCAG 2.5.8, the KIN-163 rule): at least --tap (44 px) tall. */
+/* A link that stands alone: a target of --tap (44 px) for a finger (WCAG 2.5.8, the KIN-163 rule; in base.css), of a small
+   button for a mouse. */
 .tap-link {
   display: inline-flex;
   align-items: center;
-  min-height: var(--tap);
+  min-height: var(--control-h-sm);
 }
 .form-card {
   margin: var(--space-16) 0;
@@ -19,7 +20,8 @@ form {
 .field label {
   font-weight: var(--weight-label);
 }
-/* KIN-485: a field is a well, set a little into its surface; its text is the control step, so a compact field is 32 px. */
+/* KIN-567: a field is a clean sheet with a light edge: the surface's own ground, the edge stronger under the pointer and in
+   the focus. A field that cannot be used is a flat grey shape without that edge. Its text is the control step. */
 input,
 select,
 textarea {
@@ -27,26 +29,25 @@ textarea {
   font-size: var(--size-control);
   line-height: var(--leading-control);
   color: var(--text);
-  background: var(--bg);
+  background: var(--surface);
   min-height: var(--control-h);
   padding: var(--control-pad-y) var(--space-12);
-  border: var(--control-border) solid var(--border-strong);
+  border: var(--control-border) solid var(--field-edge);
   border-radius: var(--radius-field); /* never a pill: a pill is an action (KIN-567) */
   width: 100%;
   transition:
     border-color var(--motion-fast) var(--ease-enter),
     box-shadow var(--motion-fast) var(--ease-enter);
 }
-/* :where keeps this as weak as `input`: boxes, sliders and file pickers have no well. */
-input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"])),
-select,
-textarea {
-  box-shadow: var(--shadow-well);
-}
 input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"])):hover:not(:disabled, :focus, [aria-invalid="true"]),
 select:hover:not(:disabled, :focus, [aria-invalid="true"]),
 textarea:hover:not(:disabled, :focus, [aria-invalid="true"]) {
-  border-color: var(--text);
+  border-color: var(--muted);
+}
+input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"])):focus,
+select:focus,
+textarea:focus {
+  border-color: var(--focus);
 }
 /* A one-line select draws its text at the font's own height, whatever its line height: it is centred in the floor with
    no padding, so it is --control-h tall and a larger font still grows it instead of being cut. */
@@ -61,6 +62,13 @@ select:where(:not([multiple])):where(:not([size])) {
   background-position: right var(--space-12) center;
   background-size: 10px 5px;
   background-repeat: no-repeat;
+}
+/* Forced colours drop the drawn arrow: the browser's own comes back. */
+@media (forced-colors: active) {
+  select:where(:not([multiple])):where(:not([size])) {
+    appearance: auto;
+    background-image: none;
+  }
 }
 /* A box of several lines keeps room above its first line, also in compact density. */
 textarea,
@@ -85,8 +93,11 @@ textarea[aria-invalid="true"] {
 input:not([type="checkbox"], [type="radio"]):disabled,
 select:disabled,
 textarea:disabled {
-  opacity: var(--disabled-opacity);
+  border-color: transparent;
+  background-color: var(--action-fill);
+  color: var(--muted);
   box-shadow: none;
+  opacity: 1; /* Safari fades it itself */
   cursor: not-allowed;
 }
 /* A secret that is not a password field (KIN-383, ui/SecretField). Browsers without text-security blur it instead. */

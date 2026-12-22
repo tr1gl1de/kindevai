@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // Risk is the autonomy/risk level of a plan (KIN-A-14 "Риски").
@@ -135,6 +137,62 @@ func (s PlanStep) StepRole() string {
 	return s.Role
 }
 
+// Cleaned is the plan with what a person cannot see dropped from its texts (KIN-618): what the Owner reads is what the
+// agent gets. Keys, repositories, capabilities and paths are left as they are: ValidatePlan refuses them.
+// Never applied to a stored revision, whose bytes are what its hash binds.
+func (p Plan) Cleaned() Plan {
+	clean := func(s string) string { return strings.TrimSpace(plaintext.Clean(s)) }
+	list := func(xs []string) []string {
+		out := slices.Clone(xs)
+		for i := range out {
+			out[i] = clean(out[i])
+		}
+		return out
+	}
+	p.Summary = clean(p.Summary)
+	p.Contracts, p.Docs, p.Migrations, p.Tests = list(p.Contracts), list(p.Docs), list(p.Migrations), list(p.Tests)
+	p.Repositories = slices.Clone(p.Repositories)
+	for i := range p.Repositories {
+		p.Repositories[i].Why = clean(p.Repositories[i].Why)
+	}
+	p.Steps = slices.Clone(p.Steps)
+	for i := range p.Steps {
+		p.Steps[i].Title = clean(p.Steps[i].Title)
+	}
+	return p
+}
+
+// ErrHiddenText: the plan holds characters its reader cannot see; it is rejected for a new one, never approved.
+var ErrHiddenText = errors.New("the plan has hidden characters")
+
+// HasHiddenText reports a plan with characters a person cannot see: one stored before KIN-618, which may still be
+// rejected but not approved.
+func (p Plan) HasHiddenText() bool {
+	texts := slices.Concat([]string{p.Summary}, p.Contracts, p.Docs, p.Migrations, p.Tests)
+	for _, r := range p.Repositories {
+		texts = append(texts, r.Why)
+	}
+	for _, s := range p.Steps {
+		texts = append(texts, s.Title)
+	}
+	return slices.ContainsFunc(texts, hasHidden) || p.HasHiddenPaths()
+}
+
+// HasHiddenPaths reports a plan whose paths, keys or repositories can read as others: what it names is not what the
+// policy judged, so it never runs.
+func (p Plan) HasHiddenPaths() bool {
+	var names []string
+	for _, r := range p.Repositories {
+		names = append(names, r.Repository)
+	}
+	for _, s := range p.Steps {
+		names = slices.Concat(names, []string{s.Key, s.Repository}, s.Scope, s.Reads, s.DependsOn, s.Capabilities)
+	}
+	return slices.ContainsFunc(names, plaintext.HiddenInPath)
+}
+
+func hasHidden(s string) bool { return plaintext.Clean(s) != s }
+
 func normSet(xs []string) []string {
 	out := make([]string, 0, len(xs))
 	for _, x := range xs {
@@ -223,7 +281,7 @@ var (
 )
 
 func validScopePath(s string) bool {
-	if s == "" || len(s) > 512 || strings.HasPrefix(s, "/") || strings.Contains(s, "\\") || !printable(s, 512) {
+	if s == "" || len(s) > 512 || strings.HasPrefix(s, "/") || strings.Contains(s, "\\") || !printable(s, 512) || plaintext.HiddenInPath(s) {
 		return false
 	}
 	c := path.Clean(s)
@@ -233,7 +291,7 @@ func validScopePath(s string) bool {
 // ValidatePlan checks the normalized plan: step fields, unique keys, dependencies that exist and are not the step
 // itself, no cycles, every repository among the project's repositories and maxParallel within 1..MaxParallelLimit.
 func ValidatePlan(p Plan, projectRepos []string) error {
-	n := p.Normalize()
+	n := p.Cleaned().Normalize()
 	switch {
 	case !n.Risk.Valid():
 		return invalid("risk", "risk_level")
@@ -375,7 +433,7 @@ func NewPlanRevision(taskID string, number int, p Plan, risk Risk, projectRepos 
 	if !risk.Valid() || !risk.AtLeast(p.Risk) {
 		return PlanRevision{}, invalid("risk", "risk_below_proposed")
 	}
-	n := p.Normalize()
+	n := p.Cleaned().Normalize()
 	h, err := n.Hash()
 	if err != nil {
 		return PlanRevision{}, err

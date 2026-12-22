@@ -23,6 +23,8 @@ func translate(err error) error {
 		return errors.Join(domain.ErrNotFound, err)
 	case errors.Is(err, wf.ErrStaleRevision), errors.Is(err, wf.ErrStaleFence):
 		return errors.Join(domain.ErrStaleRevision, err)
+	case errors.Is(err, wf.ErrHiddenText):
+		return errors.Join(domain.ErrHiddenText, err)
 	case errors.Is(err, wf.ErrReworkBudgetExhausted):
 		return errors.Join(domain.ErrReworkExhausted, err)
 	case errors.Is(err, wf.ErrInvalidTransition), errors.Is(err, wf.ErrAttemptUnknown):
@@ -52,7 +54,8 @@ func taskRef(t wf.Task) app.TaskRef {
 
 func revisionRef(r wf.PlanRevision) app.RevisionRef {
 	return app.RevisionRef{Number: r.Number(), Hash: r.Hash(), Risk: domain.Risk(r.Risk()), Plan: Snapshot(r.Plan()),
-		CreatedBy: r.CreatedBy(), CreatedAt: r.CreatedAt()}
+		CreatedBy: r.CreatedBy(), CreatedAt: r.CreatedAt(),
+		HiddenText: r.Plan().HasHiddenText()}
 }
 
 // Port implements app.Workflow on the workflow service.

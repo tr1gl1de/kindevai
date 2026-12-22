@@ -15,6 +15,7 @@ import (
 // fakePolicy keeps the planner's risk, or raises it to raise; lower returns a level below the proposal (a broken
 // policy) to prove the workflow refuses it.
 type fakePolicy struct {
+	saw   domain.Plan // the last plan it judged
 	raise domain.Risk
 	lower bool
 }
@@ -23,6 +24,7 @@ func (f *fakePolicy) EffectiveRisk(_ context.Context, projectID string, p domain
 	if projectID == "" {
 		return "", errors.New("no project")
 	}
+	f.saw = p
 	switch {
 	case f.lower:
 		return domain.RiskL0, nil

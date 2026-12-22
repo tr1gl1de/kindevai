@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // The text of a step's commits and pull request (KIN-438, KB KIN-A-20): the implementer writes it, following the
@@ -60,43 +62,28 @@ func WorkTitle(t Task, stepTitle string) string {
 	return oneLine(title)
 }
 
-// invisible reports the characters dropped from untrusted text: bidi controls (they reorder what a reviewer reads),
-// zero-width space, word joiner and BOM (they hide text, and inert adds the zero-width space itself, so dropping it
-// first keeps the bounding idempotent). Joiners that writing systems and emoji need (U+200C, U+200D) stay.
-func invisible(r rune) bool {
-	switch {
-	case r == '\u061c', r == '\u200e', r == '\u200f', r >= '\u202a' && r <= '\u202e', r >= '\u2066' && r <= '\u2069',
-		r == '\u200b', r == '\u2060', r == '\ufeff':
-		return true
-	}
-	return false
-}
-
 // isBreak reports a control character or a line/paragraph separator.
 func isBreak(r rune) bool { return unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp) }
 
 // oneLine is untrusted text as one inert line of at most MaxPullRequestTitle characters.
 func oneLine(s string) string {
 	s = strings.Map(func(r rune) rune {
-		switch {
-		case invisible(r):
-			return -1
-		case isBreak(r):
+		if isBreak(r) {
 			return ' '
 		}
 		return r
-	}, s)
+	}, plaintext.Clean(s))
 	return cutTo(inert(strings.Join(strings.Fields(s), " ")), MaxPullRequestTitle)
 }
 
 // textBlock is untrusted Markdown of several lines (newlines and tabs kept), made inert, of at most n characters.
 func textBlock(s string, n int) string {
 	s = strings.Map(func(r rune) rune {
-		if invisible(r) || r != '\n' && r != '\t' && isBreak(r) {
+		if r != '\n' && r != '\t' && isBreak(r) {
 			return -1
 		}
 		return r
-	}, strings.ReplaceAll(s, "\r\n", "\n"))
+	}, plaintext.Clean(strings.ReplaceAll(s, "\r\n", "\n")))
 	return cutTo(inertMarkdown(strings.TrimSpace(s)), n)
 }
 

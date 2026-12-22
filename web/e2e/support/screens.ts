@@ -33,6 +33,16 @@ export interface Screen {
   answer?: { path: RegExp; json: (get: (path: string) => Promise<unknown>, path: string) => Promise<unknown> };
 }
 
+/** The deploy form with a repository chosen and `count` runners (KIN-588). */
+async function deployForm(page: Page, count: number) {
+  await page.locator(".gh-deploy [role=combobox][aria-expanded]").click();
+  await page.locator(".combobox-option").first().click();
+  const exact = page.locator(".gh-deploy-fields input[type=number]").first();
+  await exact.fill(String(count));
+  await exact.press("Tab");
+  await page.locator(".gh-summary-panel").getByRole("progressbar").first().waitFor();
+}
+
 const thoughts = `The payout is computed in the account currency, so the conversion belongs in settle(), before the fee.
 
 There are two callers: the nightly job and the manual payout. Both pass the merchant, so the currency is known.
@@ -989,8 +999,35 @@ export const screens: Screen[] = [
     },
   },
   { name: "github-runner", path: () => "/github-runners/demoghbuild2aaae" },
-  // KIN-220: the deploy wizard's first step on build-01 (size, load, allocation, budget) and its policy editor.
+  // KIN-588: the deploy form on build-01 as it opens, filled, with a plan that does not fit, with "Advanced" open on the
+  // machine's Docker without the trust it needs, and the progress after a start (answered here: nothing is created).
   { name: "github-runners-deploy", path: (ids) => `/github-runners/new?server=${ids.runner}` },
+  { name: "github-runners-deploy-filled", path: (ids) => `/github-runners/new?server=${ids.runner}`, open: (page) => deployForm(page, 3) },
+  { name: "github-runners-deploy-over", path: (ids) => `/github-runners/new?server=${ids.runner}`, open: (page) => deployForm(page, 16) },
+  {
+    name: "github-runners-deploy-refused",
+    path: (ids) => `/github-runners/new?server=${ids.runner}`,
+    open: async (page) => {
+      await deployForm(page, 1);
+      await page.locator(".gh-advanced > summary").click();
+      await page.locator(".gh-advanced [role=radio][value=host-socket]").click();
+      await page.locator(".gh-deploy-actions button[type=submit]").click();
+      await page.locator(".gh-host-socket [aria-invalid=true]").waitFor();
+    },
+  },
+  {
+    name: "github-runners-deploy-progress",
+    path: (ids) => `/github-runners/new?server=${ids.runner}`,
+    open: async (page) => {
+      await page.route("**/api/ghrunners", async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        await route.fulfill({ status: 201, json: { runners: [{ id: "demoghbuild2aaab" }, { id: "demoghbuild2aaac" }] } });
+      });
+      await deployForm(page, 2);
+      await page.locator(".gh-deploy-actions button[type=submit]").click();
+      await page.locator(".gh-progress-list li").first().waitFor();
+    },
+  },
   { name: "server-policy", path: (ids) => `/machines/${ids.runner}/policy` },
   // KIN-587: thresholds someone set before (the demo has the standard ones): "Advanced" open, then what it asks before
   // returning the standard ones, and a save that a stored value holds back.

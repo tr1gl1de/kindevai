@@ -212,51 +212,91 @@
   min-width: var(--tap);
 }
 
-/* KIN-220: deploy wizard, per-runner settings, schedule editor and the server policy editor. Brand tokens only. */
-/* The way to add a machine belongs to the field above it. */
-.gh-or {
-  margin-top: 0;
+/* KIN-220: deploy form, per-runner settings, schedule editor and the server policy editor. Brand tokens only. */
+/* KIN-588: the deploy form. The decisions on the left, the review of what will happen beside them; on a narrow pane the review stands above the button. The pane's width decides, not the window's: beside the
+   work list and the chat it can be narrow on a wide screen. */
+.gh-deploy-page {
+  container-type: inline-size;
 }
-/* KIN-276: what is free, in one line with the way to change it; the rest opens under it. */
-.gh-server {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-24);
+.gh-deploy {
+  display: grid;
+  gap: var(--gap-section);
+  grid-template-areas: "fields" "review" "actions";
+  align-items: start;
 }
-.gh-free {
+.gh-deploy-fields {
+  grid-area: fields;
+  display: grid;
+  /* A slider's Reset button stands clearly with its own slider, not against the next field. */
+  gap: var(--gap-section);
+  min-width: 0;
+}
+.gh-deploy-fields .field,
+.gh-deploy-fields .gh-sliders .field {
   margin: 0;
 }
-.gh-server-more {
-  flex-basis: 100%;
+.gh-deploy-where {
+  display: grid;
+  gap: var(--gap-head);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-items: start;
+}
+/* One under another: side by side their tracks are too short to aim at. */
+.gh-deploy-fields .gh-sliders {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-section);
+}
+.gh-advanced-summary {
+  margin: var(--gap-text) 0 0;
+  overflow-wrap: anywhere;
+}
+.gh-summary-panel {
+  grid-area: review;
+  display: grid;
+  gap: var(--space-12);
+  min-width: 0;
+  padding: var(--space-16);
+  border-radius: var(--radius);
+  background: var(--action-fill);
+  overflow-wrap: anywhere;
+}
+.gh-summary-panel > * {
+  margin: 0;
   min-width: 0;
 }
-.gh-server-facts {
+.gh-summary-panel h2 {
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+.gh-summary-panel h3 {
+  margin-top: var(--space-4);
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+}
+.gh-short p {
+  margin: 0;
+}
+.gh-short p + p {
+  margin-top: var(--gap-text);
+}
+.gh-deploy-actions {
+  grid-area: actions;
   display: grid;
-  gap: var(--space-16);
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  min-width: 0;
+  gap: var(--gap-text);
+  justify-items: start;
+}
+.gh-deploy-actions > * {
+  margin: 0;
+}
+@container (min-width: 46rem) {
+  .gh-deploy {
+    grid-template-columns: minmax(0, 3fr) minmax(18rem, 2fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "fields review" "actions review";
+  }
 }
 .gh-block {
   display: block;
-}
-.gh-repos {
-  display: grid;
-  gap: var(--space-4);
-}
-.gh-repo {
-  padding: var(--space-4) var(--space-12);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-.gh-repo > span {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-}
-.gh-repo:has([role="radio"][data-state="checked"]) {
-  border: 2px solid var(--accent);
 }
 .gh-mode .badge {
   margin-left: var(--space-8);
@@ -312,12 +352,6 @@
   font-family: var(--font-mono);
   font-size: var(--size-code);
   line-height: var(--leading-code);
-}
-.gh-edit {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4) var(--space-8);
 }
 .gh-progress,
 .gh-progress-done {
@@ -428,14 +462,6 @@
 }
 .gh-schedule-form .field {
   margin: 0;
-}
-/* A narrow card's facts: the label above its value, so long labels never squeeze the value into a sliver. */
-.gh-facts.details {
-  grid-template-columns: 1fr;
-  gap: 0;
-}
-.gh-facts dd {
-  margin-bottom: var(--space-8);
 }
 /* KIN-409: limits as sliders (ui/Slider), wider than a text field; each slider and its warning stand in an .item. */
 .gh-sliders {

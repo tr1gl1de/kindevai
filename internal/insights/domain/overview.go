@@ -203,3 +203,24 @@ func RecentActivity(w Window, items []Activity, n int) []Activity {
 	slices.SortStableFunc(out, func(a, b Activity) int { return b.At.Compare(a.At) })
 	return out[:min(len(out), n)]
 }
+
+// The "since your last visit" summary (KIN-584) is bounded: a long absence reads no further back than MaxNewsAge, and
+// each list counts at most MaxNews tasks ("50+" beyond that).
+const (
+	MaxNewsAge = 30 * 24 * time.Hour
+	MaxNews    = 50
+)
+
+// NewsSince is the moment to read from for a visit that last looked at since, and whether it was cut to MaxNewsAge.
+func NewsSince(since, now time.Time) (time.Time, bool) {
+	if oldest := now.Add(-MaxNewsAge); since.Before(oldest) {
+		return oldest, true
+	}
+	return since, false
+}
+
+// EndedTask is a task that finished or failed.
+type EndedTask struct {
+	TaskID, TaskTitle, ProjectID string
+	At                           time.Time
+}

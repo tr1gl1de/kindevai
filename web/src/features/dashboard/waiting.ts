@@ -34,6 +34,10 @@ function row({ entries }: InboxItem): WaitingItem {
   return { key: `alert-${a.id}`, what: "alert", alert: a, project: a.projectName, since: a.firstSeenAt, href: "/alerts" };
 }
 
+/** KIN-584: it started to wait after that moment. A broken connection's time is its latest check: it is never "new". */
+export const newSince = (i: WaitingItem, since: string | undefined) =>
+  !!since && !!i.since && i.what !== "integration" && Date.parse(i.since) > Date.parse(since);
+
 /** The Owner's broken connections, then the entries of "Waiting for you" (features/inbox), the most urgent first. */
 export function waitingItems(
   inbox: readonly InboxItem[],

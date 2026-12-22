@@ -60,6 +60,13 @@ describe("WhatWasDone (KIN-390)", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it("says which attempt the tests are about when a later one failed the step (KIN-583)", async () => {
+    const attempts = [{ number: 1 }, { number: 2 }, { number: 3 }] as Step["attempts"];
+    await renderWithI18n(<WhatWasDone d={detail([step({ state: "FAILED", report: "x", attempts, review: reviewed })])} />);
+    expect(screen.getByText("Tests (attempt 1)")).toBeInTheDocument();
+    expect(screen.queryByText("Tests")).not.toBeInTheDocument();
+  });
+
   it("counts the files the runner did not name", async () => {
     const files = ["a", "b", "c", "d", "e", "f", "g"];
     const r = { ...reviewed!, handoff: { ...reviewed!.handoff!, files, filesTotal: 9 } };

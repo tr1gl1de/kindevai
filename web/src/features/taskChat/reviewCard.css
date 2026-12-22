@@ -1,13 +1,12 @@
-/* KIN-516: the review card of the task chat. The card is the decision, so it takes the band of "awaiting the person"
-   (warning) like a decision request; the numbers sit in plain rows, and on a phone the buttons fill the width. */
+/* KIN-516: the review card, in the task chat and on the task page (KIN-583). The card is the decision, so its edge is
+   that of "awaiting the person" (warning), like a decision request; the numbers sit in plain rows, and on a phone the buttons share the width. */
 .review-card {
   display: grid;
   gap: var(--space-12);
   min-width: 0;
   padding: var(--space-16);
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-inline-start: 4px solid var(--warn-border);
+  border: 1px solid var(--warn-border);
   border-radius: var(--radius-lg);
 }
 .review-card-head {
@@ -16,8 +15,13 @@
   justify-content: space-between;
   gap: var(--space-12);
 }
+.review-card-head > :last-child {
+  flex: none;
+}
 .review-card-title {
   margin: 0;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
 }
 .review-card-pulls {
   display: grid;
@@ -33,9 +37,13 @@
   gap: var(--space-4);
   overflow-wrap: anywhere;
 }
+.review-card-kept {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .review-card-summary {
-  display: block;
-  margin-block-start: var(--space-4);
+  flex-basis: 100%;
   color: var(--muted);
 }
 .review-card-add {
@@ -63,6 +71,6 @@
 }
 @media (max-width: 40rem) {
   .review-card-actions > .button {
-    flex: 1 1 100%;
+    flex: 1 1 8rem; /* side by side where they fit */
   }
 }

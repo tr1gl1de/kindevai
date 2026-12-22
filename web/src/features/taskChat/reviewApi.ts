@@ -1,7 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ApiError, api } from "../../api/client";
+import { api, isApiError } from "../../api/client";
 import type { Approval, ReviewCardData } from "../../api/types";
+import { refused } from "../../ui/stale";
 import { useDecide } from "../approvals/api";
+import { keys as taskKeys } from "../tasks/queries";
+import { useReviewKept } from "./reviewKept";
 
 /** What `rework` answers when an earlier try of the same send already went through. */
 export const ALREADY_SENT = "already_sent";
@@ -13,29 +16,59 @@ export const ALREADY_SENT = "already_sent";
 export function useReviewActions(taskId: string, card: ReviewCardData) {
   const qc = useQueryClient();
   const decide = useDecide(card.approvalId);
+  const { kept, read, keep } = useReviewKept(taskId);
+  // Rework closes the merge request as superseded: that, and nothing weaker, says an earlier try got through.
+  const sentBack = () =>
+    api<Approval[]>("GET", `/api/approvals?taskId=${encodeURIComponent(taskId)}`)
+      .then((list) => list.some((a) => a.id === card.approvalId && a.state === "superseded"))
+      .catch(() => false);
+  const refusal = (error: unknown) => keep({ refusal: { error, approvalId: card.approvalId } });
   const rework = useMutation({
-    // A retry after a lost answer finds nothing pending (409 not_ready): the first try went through, which is no error.
-    mutationFn: (comment: string): Promise<Approval | typeof ALREADY_SENT> =>
-      api<Approval>("POST", `/api/tasks/${encodeURIComponent(taskId)}/review/rework`,
-        { planRevision: card.planRevision, planHash: card.planHash, comment, requestKey: crypto.randomUUID() })
-        .catch((e: unknown) => {
-          if (e instanceof ApiError && e.code === "not_ready") return ALREADY_SENT;
-          throw e;
-        }),
+    mutationFn: async (comment: string): Promise<Approval | typeof ALREADY_SENT> => {
+      try {
+        return await api<Approval>("POST", `/api/tasks/${encodeURIComponent(taskId)}/review/rework`,
+          { planRevision: card.planRevision, planHash: card.planHash, comment, requestKey: crypto.randomUUID() });
+      } catch (e) {
+        // A retry after a lost answer finds nothing pending (409 not_ready), and so does a merge approved elsewhere.
+        const { lost } = read();
+        if (isApiError(e, "not_ready") && lost?.text === comment && lost.approvalId === card.approvalId && (await sentBack())) return ALREADY_SENT;
+        if (!refused(e)) keep({ lost: { text: comment, approvalId: card.approvalId } });
+        throw e;
+      }
+    },
+    // Before the re-read below, which is awaited: a sent text never flashes as "not confirmed".
+    onSuccess: () => keep({ text: "", lost: undefined }),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["task-chat", taskId] });
       void qc.invalidateQueries({ queryKey: ["approvals"] });
       void qc.invalidateQueries({ queryKey: ["blockers"] });
-      return qc.invalidateQueries({ queryKey: ["task", taskId] });
+      return qc.invalidateQueries({ queryKey: taskKeys.one(taskId) });
     },
   });
   return {
     // Whatever the answer, the card is read again: a diff that moved is refused as stale and the new card shows it.
-    merge: () =>
-      decide.mutateAsync({ approve: true, comment: "", planRevision: card.planRevision, planHash: card.planHash, reviewed: card.fingerprint })
-        .finally(() => void qc.invalidateQueries({ queryKey: ["task-chat", taskId] })),
-    rework: (comment: string) => rework.mutateAsync(comment),
+    merge: () => {
+      keep({ refusal: undefined });
+      return decide.mutateAsync({ approve: true, comment: "", planRevision: card.planRevision, planHash: card.planHash, reviewed: card.fingerprint })
+        .catch((e: unknown) => {
+          refusal(e);
+          throw e;
+        })
+        .finally(() => {
+          void qc.invalidateQueries({ queryKey: ["task-chat", taskId] });
+          void qc.invalidateQueries({ queryKey: taskKeys.one(taskId) });
+        });
+    },
+    rework: (comment: string) => {
+      keep({ refusal: undefined });
+      return rework.mutateAsync(comment).catch((e: unknown) => {
+        refusal(e);
+        throw e;
+      });
+    },
     busy: decide.isPending ? "merge" : rework.isPending ? "rework" : null,
-    error: decide.error ?? rework.error,
+    error: kept.refusal?.approvalId === card.approvalId ? kept.refusal.error : undefined,
+    draft: kept.text,
+    setDraft: (text: string) => keep({ text }),
   } as const;
 }

@@ -3472,7 +3472,7 @@ export interface ReviewPull {
   /** Lines added and removed, when the server knows them (it never asks GitHub for them). */
   additions?: number;
   deletions?: number;
-  ci: "passed" | "failed" | "pending";
+  ci: "passed" | "failed" | "pending" | "waived";
   ciDetail?: string;
   merged: boolean;
 }
@@ -3486,7 +3486,7 @@ export interface ReviewCardData {
   risk: string;
   /** Only the Owner merges or sends back. */
   canDecide: boolean;
-  ci: "passed" | "failed" | "pending";
+  ci: "passed" | "failed" | "pending" | "waived";
   pulls: ReviewPull[];
   reviewer: { verdict: "approve" | "changes_requested"; summary: string; findings: number } | null;
   reworkRound: number;

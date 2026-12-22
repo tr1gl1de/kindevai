@@ -71,6 +71,10 @@ policy, **without the Control Plane**:
 - a runner stopped by hand is never started by the governor; other applications are never touched;
 - every decision is logged to `<data dir>/workloads/governor-decisions.jsonl` and shown on the runner page.
 
+On the machine's policy page you set the CI budget, **Pause under load** and the schedule. The thresholds have no fields there: **Advanced**
+lists the stored ones that differ from the standard values and can restore them; other values are set through
+`PUT /api/runners/{id}/resource-policy`.
+
 ## Schedules and reboots
 
 - A server schedule or a runner's own schedule (IANA time zone, weekly windows, may cross midnight) runs on the

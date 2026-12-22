@@ -39,8 +39,9 @@ Open **Machines** → your server → **Limits and policy** → **Edit policy, b
 
 Click **Save changes** at the bottom of the window: the button stays in view until you save.
 
-**Fine tuning** on the same page holds many more numbers. The defaults are good: under heavy load the server pauses checks one by one and lets them
-continue later. [What each number means](github-runners-reference.md#governor).
+**Pause under load** on the same page is on by default: while the server is busy it pauses checks one by one, letting a running one finish, and
+brings them back afterwards. There is nothing else to tune: [the values it goes by](github-runners-reference.md#governor) are listed under
+**Advanced**, with a button that restores the standard ones if they were changed.
 
 ## 2. Deploy a runner
 

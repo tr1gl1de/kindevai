@@ -33,8 +33,10 @@ const QUERIES = { staleTime: 30_000, refetchOnWindowFocus: true, retry: 1, retry
 function serve(detail: TaskDetail = done, approvals: unknown[] = []) {
   const failing = new Map<string, number>();
   const reads = new Map<string, number>();
+  let held: Promise<void> | undefined;
   const read = (path: string, body: () => unknown) =>
-    http.get(path, () => {
+    http.get(path, async () => {
+      await held;
       reads.set(path, (reads.get(path) ?? 0) + 1);
       const status = failing.get(path);
       if (!status) return json(body() as object);
@@ -64,6 +66,15 @@ function serve(detail: TaskDetail = done, approvals: unknown[] = []) {
   return {
     fail: (path: string, status = 500) => failing.set(path, status),
     heal: () => failing.clear(),
+    /** No read answers until the returned function is called. */
+    hold: () => {
+      let release = () => {};
+      held = new Promise<void>((r) => (release = r));
+      return () => {
+        held = undefined;
+        release();
+      };
+    },
     reads: (path: string) => reads.get(path) ?? 0,
   };
 }
@@ -423,5 +434,115 @@ describe("a failed background read (KIN-574)", () => {
     api.fail("/api/tasks");
     await refetch(client);
     await waitFor(() => expect(notice()).toBeInTheDocument());
+  });
+
+  /** Starts what a poll starts, and leaves the answer on its way. */
+  const poll = (client: Awaited<ReturnType<typeof renderApp>>["client"]) => act(async () => {
+    void client.refetchQueries({ type: "active" });
+    await new Promise((r) => setTimeout(r, 30));
+  });
+  async function boardRefused() {
+    restore = stubViewport(1024);
+    const api = serve();
+    const { client } = await renderApp("/projects/p1/board", "en", null, QUERIES);
+    await screen.findByText("DEMO-1");
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    api.fail("/api/projects/p1/board", 403);
+    const search = screen.getByRole("searchbox", { name: "Search" });
+    await userEvent.type(search, "zz");
+    await screen.findByText("The board could not be loaded.");
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    return { api, client, search };
+  }
+  const gone = () => {
+    expect(screen.queryByText("DEMO-1")).not.toBeInTheDocument();
+    expect(screen.getByText("The board could not be loaded.")).toBeInTheDocument();
+  };
+
+  it.each([403, 500])("a refused board stays refused while it is read again (then %d), Retry keeping the focus", async (then) => {
+    const { api, client } = await boardRefused();
+    api.fail("/api/projects/p1/board", then);
+    const retry = screen.getByRole("button", { name: "Try again" });
+    act(() => retry.focus());
+    const release = api.hold();
+    await poll(client);
+    gone();
+    expect(retry).toHaveFocus();
+    release();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(screen.queryByText("DEMO-1")).not.toBeInTheDocument();
+    api.heal();
+    await refetch(client);
+    expect(await screen.findByText("DEMO-1")).toBeInTheDocument();
+  });
+
+  it("a refused board does not come back from another search, the cleared one included", async () => {
+    const { api, client, search } = await boardRefused();
+    const release = api.hold();
+    await userEvent.clear(search);
+    await act(() => new Promise((r) => setTimeout(r, 500))); // past the search's delay
+    expect(screen.queryByText("DEMO-1")).not.toBeInTheDocument();
+    release();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    gone();
+  });
+
+  async function searchFails() {
+    restore = stubViewport(1024);
+    const api = serve();
+    const { client } = await renderApp("/projects/p1/board", "en", null, QUERIES);
+    await screen.findByText("DEMO-1");
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    api.fail("/api/projects/p1/board", 500);
+    const search = screen.getByRole("searchbox", { name: "Search" });
+    await userEvent.type(search, "zz");
+    await screen.findByRole("button", { name: "Dismiss" });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    return { api, client, search };
+  }
+
+  it("says so again for the next search that fails, after a dismissal", async () => {
+    const { client, search } = await searchFails();
+    await press(screen.getByRole("button", { name: "Dismiss" }));
+    await refetch(client); // a poll of the same search is the same failure
+    expect(notice()).not.toBeInTheDocument();
+    await userEvent.type(search, "y");
+    await waitFor(() => expect(notice()).toBeInTheDocument());
+    expect(screen.getByText("DEMO-1")).toBeInTheDocument();
+  });
+
+  it("keeps the notice where it is while a failing search is polled", async () => {
+    const { api, client } = await searchFails();
+    const said = notice();
+    const button = screen.getByRole("button", { name: "Refresh" });
+    act(() => button.focus());
+    const release = api.hold();
+    await poll(client);
+    expect(notice()).toBe(said);
+    expect(button).toHaveFocus();
+    expect(screen.getByText("DEMO-1")).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(notice()).toBe(said);
+  });
+
+  it("a refused read asked again keeps its refusal on the screen, with the focus on Try again", async () => {
+    restore = stubViewport(1024);
+    const api = serve();
+    const { client } = await renderApp("/projects/p1/members", "en", null, QUERIES);
+    await screen.findByText("bob");
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    api.fail("/api/projects/p1/members", 403);
+    await refetch(client);
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    const release = api.hold();
+    await press(retry);
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(screen.getByRole("button", { name: "Try again" })).toBe(retry);
+    expect(retry).toHaveFocus();
+    expect(screen.queryByText("bob")).not.toBeInTheDocument();
+    release();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
   });
 });

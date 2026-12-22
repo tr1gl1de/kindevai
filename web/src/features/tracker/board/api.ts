@@ -2,7 +2,7 @@ import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/
 import { ApiError, api } from "../../../api/client";
 import type { Board, IssueDetail, MoveIssueRequest } from "../../../api/types";
 import { boardPath, moveTo, spotOf, type BoardFilters } from "./model";
-import { useKept } from "../../../ui/kept";
+import { useLastShown } from "../../../ui/lastShown";
 
 // KIN-245: the board's data — a conditional GET polled while the page is visible, quick create and moves with an
 // optimistic update.
@@ -64,12 +64,13 @@ export function useBoard(projectId: string, filters: BoardFilters, holding: bool
   const read = useQuery({
     queryKey: boardViewKey(projectId, filters),
     queryFn: ({ signal }) => fetchBoard(path, signal),
+    meta: { scope: `board ${projectId}` }, // a refusal of one search is a refusal of the board (app/queryClient.ts)
     // A project on YouTrack shows that board instead; its old one is asked for again only when somebody opens it (archive).
     refetchInterval: (q) => (paused || (!archive && q.state.data?.provider === "youtrack") ? false : BOARD_POLL_MS),
     refetchIntervalInBackground: false, // a hidden tab does not poll
     placeholderData: (prev) => prev, // a filter change keeps the old board on screen until the new one arrives
   });
-  return useKept(read, projectId);
+  return useLastShown(read, projectId, path);
 }
 
 export interface MoveVars {

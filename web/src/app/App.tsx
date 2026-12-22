@@ -1,7 +1,6 @@
 import { Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
-import { LoginPage } from "../features/identity/LoginPage";
 import { useMe, useSetupStatus } from "../features/identity/api";
 import { ErrorState } from "../ui/feedback";
 import { useShownData } from "../ui/stale";
@@ -16,7 +15,7 @@ import { StepUpHost } from "./StepUpHost";
 import { StaleNotices } from "./StaleNotice";
 import { tidyDrafts } from "../features/request/forget";
 import { TelegramContext, useTelegramLaunch } from "../features/telegram/TelegramContext";
-import { MiniAppSignIn } from "../features/telegram/MiniAppSignIn";
+import { rememberSignedOut, SignedOut } from "../features/identity/signedOutGate";
 import { startTarget, type TelegramLaunch } from "../features/telegram/webapp";
 import { useWorkbenchFlag } from "../features/workbench/flag";
 import { useMediaQuery } from "../ui/useMediaQuery";
@@ -134,6 +133,7 @@ function Gate() {
   useShownData(me);
   const who = me.data?.id;
   useEffect(() => tidyDrafts(who), [who]); // KIN-369: however they signed in
+  useEffect(() => rememberSignedOut(me.data), [me.data]); // KIN-605
   const location = useLocation();
   const tg = useTelegramLaunch();
   const [startDone, setStartDone] = useState(false);
@@ -167,7 +167,7 @@ function Gate() {
     );
   }
   if (setup.data?.setupRequired) return <SetupWizard />;
-  if (!me.data) return tg ? <MiniAppSignIn initData={tg.initData} /> : <LoginPage />;
+  if (!me.data) return <SignedOut initData={tg?.initData} fallback={<Waiting />} />;
   if (me.data.mustChangePassword) return <ForcedPasswordChange />;
   if (target) return <StartRedirect target={target} onDone={() => setStartDone(true)} />;
 

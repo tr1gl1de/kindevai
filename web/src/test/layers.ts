@@ -89,6 +89,7 @@ export const HELPERS = [
   "lastShown",
   "form",
   "format",
+  "loadWithReload",
   "iconNode",
   "icons",
   "ownIcons",

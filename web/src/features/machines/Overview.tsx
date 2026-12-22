@@ -138,7 +138,6 @@ function Now({ runner: r, queues, managed, onOpen }: {
   const failed = queues.isError && !queues.data ? queues : managed.isError && !managed.data ? managed : null;
   return (
     <Section
-      className="machine-now-section"
       title={t("machines.nowTitle")}
       actions={
         <Button variant="ghost" size="sm" onClick={() => onOpen("work")}>

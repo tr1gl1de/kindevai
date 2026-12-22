@@ -20,7 +20,11 @@ import { useSettled } from "./api";
  * the built-in board (KIN-268). In demo mode (KIN-183) the demo answers for every integration itself, so each reads
  * "Demo" and nothing asks for setup.
  */
-export function IntegrationsCard({ onSettled }: { onSettled?: () => void }) {
+export function IntegrationsCard({ onSettled, part }: {
+  onSettled?: () => void;
+  /** KIN-486: what needs the Owner stands outside the Overview's fold, the healthy rest inside it; neither: all of it. */
+  part?: "attention" | "healthy";
+}) {
   const { t } = useTranslation();
   const demo = useDemo();
   // Looked at again every minute: an integration added elsewhere shows up by itself.
@@ -46,26 +50,33 @@ export function IntegrationsCard({ onSettled }: { onSettled?: () => void }) {
   ];
   const failed = [integrations, telegram, guide].filter((q) => q.isError);
   const error = coreErrorMessage(t, failed[0]?.error);
+  // What is not set up stays with the rest: the setup checklist asks for it, and the Telegram bot is optional.
+  const needs = (s: IntegrationStatus | null) => !demo && (s === "failed" || s === "incomplete" || s === "unknown");
+  const shown = part ? rows.filter((r) => needs(r.status) === (part === "attention")) : rows;
+  const errors = part === "healthy" ? [] : failed;
+  if (part && shown.length === 0 && errors.length === 0) return null;
   // The guide sets up GitHub; the rest is optional (KIN-282) and, like a failed check, starts on the Integrations page.
-  const inGuide = !demo && rows[1]!.status === "missing";
+  const inGuide = !demo && shown.some((r) => r.name === "GitHub" && r.status === "missing");
   return (
     <Section
-      title={t("overview.integrationsTitle")}
+      title={t(part === "attention" ? "overview.integrationsAttention" : "overview.integrationsTitle")}
       className="integrations-card"
       actions={inGuide ? <Link to="/setup">{t("overview.finishSetup")}</Link> : <Link to="/integrations">{t("overview.manageIntegrations")}</Link>}
     >
-      <ul className="plain-list integration-status" aria-label={t("overview.integrationStatus")}>
-        {rows.map((r) => (
-          <li key={r.name}>
-            <span className="integration-name">
-              {r.name}
-              {r.about && !demo && <span className="muted"> {r.about}</span>}
-            </span>
-            {r.status === null ? <Skeleton lines={1} /> : demo ? <Badge>{t("demo.integration")}</Badge> : <Badge tone={INTEGRATION_TONE[r.status]}>{t(`overview.integration_${r.status}`)}</Badge>}
-          </li>
-        ))}
-      </ul>
-      {failed.length > 0 && (
+      {shown.length > 0 && (
+        <ul className="plain-list integration-status" aria-label={t("overview.integrationStatus")}>
+          {shown.map((r) => (
+            <li key={r.name}>
+              <span className="integration-name">
+                {r.name}
+                {r.about && !demo && <span className="muted"> {r.about}</span>}
+              </span>
+              {r.status === null ? <Skeleton lines={1} /> : demo ? <Badge>{t("demo.integration")}</Badge> : <Badge tone={INTEGRATION_TONE[r.status]}>{t(`overview.integration_${r.status}`)}</Badge>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {errors.length > 0 && (
         <div className="overview-stale">
           <p role="alert">{failed.some((q) => !q.data) ? error : t("overview.stale", { error })}</p>
           <Button size="sm" onClick={() => failed.forEach((q) => void q.refetch())}>{t("app.retry")}</Button>

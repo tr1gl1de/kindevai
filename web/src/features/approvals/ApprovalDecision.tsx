@@ -17,7 +17,7 @@ import { limitHit } from "../planDiscussion/api";
 import { MergeTogether } from "../tasks/MergeTogether";
 import { PrBadges, VerdictBadge } from "../tasks/workBadges";
 import { useTelegramMainButton } from "../telegram/buttons";
-import { RiskBadge, StateBadge } from "./badges";
+import { RiskBadge } from "./badges";
 import { Markdown } from "../../ui/Markdown";
 import { Paths } from "./Paths";
 import { Resolution } from "./Resolution";
@@ -41,7 +41,7 @@ export function ApprovalDecision({ review, onShowChanges }: { review: Review; on
   const title = useId();
   return (
     <DecisionShell className="approval-decision" open={a.state === "pending"} state={a.state === "pending" ? "open" : "answered"}
-      heading={t(`approvals.subject_${about}`, { number: a.planRevision })} headingId={title} level={2} badge={<StateBadge state={a.state} />}>
+      heading={t(`approvals.subject_${about}`, { number: a.planRevision })} headingId={title} level={2}>
       <div className="approval-decision-body">
       <Outcome d={d} />
       <Markdown text={d.revision.plan.summary} />

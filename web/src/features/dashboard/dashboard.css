@@ -502,3 +502,10 @@ p.overview-facts {
 .kept-files li {
   overflow-wrap: anywhere;
 }
+
+/* KIN-486: on a phone, what is wrong in one short line each. */
+.capacity-short {
+  display: grid;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}

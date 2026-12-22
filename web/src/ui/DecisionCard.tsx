@@ -83,10 +83,10 @@ export function DecisionShell({ ref, open, state, heading, headingId, level, hea
         <span className="decision-card-stamp" aria-hidden="true">
           <Icon of={decisionsIcon} size={20} />
         </span>
-        <span className="decision-card-title">
+        <div className="decision-card-title">
           <Heading id={headingId} ref={headingRef as Ref<HTMLHeadingElement>} tabIndex={headingRef ? -1 : undefined} className="decision-card-heading">{heading}</Heading>
           {context && <span className="decision-card-context">{context}</span>}
-        </span>
+        </div>
         {!open && badge}
       </header>
       {children}

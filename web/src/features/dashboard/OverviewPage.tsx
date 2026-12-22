@@ -102,6 +102,7 @@ export function OverviewPage() {
         )}
         {/* The checklist and the notices come after what waits for the user, on every screen. */}
         {!firstRun && owner && setup}
+        {!firstRun && owner && details.got && <details.got.IntegrationsCard part="attention" onSettled={onIntegrations} />}
         {me && <FirstMergeCard userId={me.id} onSettled={onFirstMerge} />}
         {owner && details.got && <details.got.MemberStartsNotice onSettled={onStarts} />}
         {kept.data && notice && <notice.KeptFilesNotice kept={kept.data} />}
@@ -129,11 +130,11 @@ export function OverviewPage() {
               {q.data && <KpiRow o={q.data} />}
             </KpiCard>
             {/* KIN-486: first what waits and what runs; the rest is read when wanted. */}
-            <Disclosure variant="section" title={t("overview.moreTitle")} className="overview-more">
+            <Disclosure variant="section" title={t("overview.moreTitle")}>
               <div className="overview-grid">
                 {q.data && details.got && <details.got.AgentHoursChart o={q.data} quiet={q.notApplied} />}
                 {q.data && details.got && <details.got.TasksByState o={q.data} quiet={q.notApplied} />}
-                {owner && details.got && <details.got.IntegrationsCard onSettled={onIntegrations} />}
+                {owner && details.got && <details.got.IntegrationsCard part="healthy" />}
                 {q.data && details.got && <details.got.ActivityFeed o={q.data} quiet={q.notApplied} />}
               </div>
             </Disclosure>

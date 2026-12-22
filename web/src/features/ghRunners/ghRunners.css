@@ -245,10 +245,6 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--gap-head);
 }
-/* The quiet action under a field starts where the field does. */
-.gh-deploy-where .button {
-  padding-inline: 0;
-}
 .gh-advanced-summary {
   margin: var(--gap-text) 0 0;
   overflow-wrap: anywhere;

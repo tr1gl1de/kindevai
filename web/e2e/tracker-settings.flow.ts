@@ -33,6 +33,7 @@ test("a project's tracker: default board, columns, switching the source of tasks
   await page.goto(`/projects/${id}`);
   await page.getByRole("tab", { name: "Tracker" }).click();
   await expect(page.getByRole("region", { name: "Built-in board" }).getByText("In use")).toBeVisible();
+  await page.getByRole("heading", { name: "Board settings" }).click(); // folded (KIN-589)
   const row = (name: string) => page.getByRole("listitem", { name: new RegExp(`^Column \\d+: ${name}$`) });
   await expect(page.getByRole("listitem", { name: /^Column \d+:/ })).toHaveCount(6);
 

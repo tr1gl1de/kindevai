@@ -37,15 +37,18 @@ func connected(t *testing.T) *env {
 // deliverCheck hands the last queued connection test to its handler.
 func (e *env) deliverCheck(t *testing.T) {
 	t.Helper()
-	i := len(e.out.msgs) - 1
-	for ; i >= 0 && e.out.msgs[i].Topic != app.TopicYouTrackCheck; i-- {
+	for _, m := range slices.Backward(e.out.msgs) {
+		handle := map[string]messaging.DeliverFunc{app.TopicYouTrackCheck: e.svc.HandleYouTrackCheck,
+			app.TopicYouTrackCandidateCheck: e.svc.HandleYouTrackCandidateCheck}[m.Topic]
+		if handle == nil {
+			continue
+		}
+		if err := handle(t.Context(), messaging.Delivery{Payload: m.Payload, Attempt: 1}); err != nil {
+			t.Fatal(err)
+		}
+		return
 	}
-	if i < 0 {
-		t.Fatal("no connection test queued")
-	}
-	if err := e.svc.HandleYouTrackCheck(t.Context(), messaging.Delivery{Payload: e.out.msgs[i].Payload, Attempt: 1}); err != nil {
-		t.Fatal(err)
-	}
+	t.Fatal("no connection test queued")
 }
 
 // replaceConnection saves new settings that YouTrack accepts at once.
@@ -54,7 +57,7 @@ func (e *env) replaceConnection(ctx context.Context, baseURL, tok string) error 
 		return err
 	}
 	e.probe.result = domain.CheckResult{OK: true, Detail: "robot"}
-	return e.svc.HandleYouTrackCheck(ctx, messaging.Delivery{Payload: e.out.msgs[len(e.out.msgs)-1].Payload, Attempt: 1})
+	return e.svc.HandleYouTrackCandidateCheck(ctx, messaging.Delivery{Payload: e.out.msgs[len(e.out.msgs)-1].Payload, Attempt: 1})
 }
 
 func (e *env) inUse(t *testing.T, baseURL, tok string) {
@@ -162,7 +165,7 @@ func TestSupersededAndLateYouTrackTestsChangeNothing(t *testing.T) {
 	}
 	deliver := func(m messaging.Message) {
 		t.Helper()
-		if err := e.svc.HandleYouTrackCheck(ctx, messaging.Delivery{Payload: m.Payload, Attempt: 1}); err != nil {
+		if err := e.svc.HandleYouTrackCandidateCheck(ctx, messaging.Delivery{Payload: m.Payload, Attempt: 1}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -217,5 +220,81 @@ func TestOnlyABrokenYouTrackConnectionIsReplacedAtOnce(t *testing.T) {
 				t.Fatalf("%+v %v", v, err)
 			}
 		})
+	}
+}
+
+// The answer may come after the Owner was told that nothing changed: then nothing changes.
+func TestYouTrackAnswerAfterTheTimeLimitIsRefused(t *testing.T) {
+	t.Parallel()
+	e := connected(t)
+	if _, err := e.svc.ConfigureYouTrack(t.Context(), owner, newYouTrack, newToken); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.Probe = slowProbe{e}
+	e.deliverCheck(t)
+	e.inUse(t, oldYouTrack, token)
+	v, err := e.svc.YouTrack(t.Context(), owner)
+	if err != nil || v.Candidate == nil || v.Candidate.Check.Status != domain.CheckFailed || v.Candidate.Check.Code != "timeout" {
+		t.Fatalf("view %+v %v", v, err)
+	}
+	e.noCandidateToken(t)
+}
+
+// slowProbe answers "yes" after the time limit.
+type slowProbe struct{ e *env }
+
+func (p slowProbe) Probe(context.Context, string, domain.Secret) domain.CheckResult {
+	p.e.now = p.e.now.Add(domain.CheckTimeout + time.Second)
+	return domain.CheckResult{OK: true}
+}
+
+func (e *env) noCandidateToken(t *testing.T) {
+	t.Helper()
+	if _, err := e.svc.Vault.Credential(t.Context(), domain.SecretYouTrackCandidateToken); !errors.Is(err, domain.ErrSecretNotSet) {
+		t.Fatalf("the token was kept: %v", err)
+	}
+}
+
+// The token goes when the time is over, whether or not the message is ever delivered.
+func TestYouTrackCandidateExpiresWithoutItsMessage(t *testing.T) {
+	t.Parallel()
+	e := connected(t)
+	ctx := t.Context()
+	if _, err := e.svc.ConfigureYouTrack(ctx, owner, newYouTrack, newToken); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.ExpireYouTrackCandidate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Vault.Credential(ctx, domain.SecretYouTrackCandidateToken); err != nil {
+		t.Fatalf("a running test lost its token: %v", err)
+	}
+	e.now = e.now.Add(domain.CheckTimeout + time.Second)
+	if err := e.svc.ExpireYouTrackCandidate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.noCandidateToken(t)
+	e.inUse(t, oldYouTrack, token)
+	if v, _ := e.svc.YouTrack(ctx, owner); v.Candidate == nil || v.Candidate.Check.Code != "timeout" {
+		t.Fatalf("the Owner is not told: %+v", v.Candidate)
+	}
+}
+
+// countingTx counts the transactions.
+type countingTx struct{ n int }
+
+func (c *countingTx) InTx(ctx context.Context, fn func(context.Context) error) error {
+	c.n++
+	return fn(ctx)
+}
+
+func TestYouTrackSettingsAreReadInOneTransaction(t *testing.T) {
+	t.Parallel()
+	e := connected(t)
+	c := &countingTx{}
+	e.svc.Tx = c
+	e.inUse(t, oldYouTrack, token)
+	if c.n != 1 {
+		t.Fatalf("%d transactions", c.n)
 	}
 }

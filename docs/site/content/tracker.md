@@ -50,8 +50,10 @@ In the panel open **Settings → Integrations** and click **Set up** on the **Yo
 
 **Changing the address or the token later.** Open the same form. It names the projects that use the connection. Kindevai tests
 the new settings first and works with the old ones until YouTrack accepts them. If YouTrack refuses, the card says why and
-nothing changes; enter the address and the token again. The projects stay linked: at a new address Kindevai looks for the
-same short names.
+nothing changes; enter the address and the token again. The projects stay linked by their short names, and the boards are read
+again. Comments and states not yet sent go to the new address; tasks already taken are not taken again. Is the new address a
+**different** YouTrack, not the same one moved? Change the projects' links first, or updates may reach other issues with the
+same number.
 
 ### 3. Link the project
 

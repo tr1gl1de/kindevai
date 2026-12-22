@@ -3,19 +3,37 @@ package app
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 )
 
 // KIN-589: a new address or token never replaces a connection that may work before YouTrack accepted it. The new settings
 // wait beside the stored ones, are tested through the outbox like any connection test, and either take their place or are
 // dropped with the reason shown.
+
+// The test of new settings has an adapter name of its own: the open circuit and the failing queue of the server in use must
+// not hold it back, nor may its outcome say anything about that server.
+const (
+	AdapterYouTrackCandidate    = "youtrack_candidate"
+	TopicYouTrackCandidateCheck = "youtrack_candidate.check_connection"
+)
+
+// CandidateExpiryInterval is how often RunCandidateExpiry looks for a test whose time is over.
+const CandidateExpiryInterval = 15 * time.Second
+
+// AdapterHealth is the outbox's per-adapter health (messaging.Health).
+type AdapterHealth interface {
+	Success(adapter string)
+}
 
 // YouTrackCandidateStore keeps the settings under test; every method runs on the caller's transaction.
 type YouTrackCandidateStore interface {
@@ -115,7 +133,7 @@ func (s *Service) testCandidate(ctx context.Context, actor auth.Principal, baseU
 	if err := s.Store.SaveYouTrackCandidate(ctx, c); err != nil {
 		return nil, err
 	}
-	if err := s.enqueueCheck(ctx, id); err != nil {
+	if err := s.enqueueCheck(ctx, AdapterYouTrackCandidate, TopicYouTrackCandidateCheck, id); err != nil {
 		return nil, err
 	}
 	if err := s.record(ctx, auditapp.UserActor(actor), KindYouTrackChangeRequested, "", youtrackSubject,
@@ -125,39 +143,53 @@ func (s *Service) testCandidate(ctx context.Context, actor auth.Principal, baseU
 	return s.youtrackView(ctx)
 }
 
-// handleCandidateCheck runs the test checkID if it is the one of new settings (mine). Accepted settings become the
-// connection; refused ones leave it as it is and lose their token.
-func (s *Service) handleCandidateCheck(ctx context.Context, checkID string) (mine bool, err error) {
+// candidateTimeout is the result of a test that took longer than the Owner was told: nothing changes after that.
+var candidateTimeout = domain.CheckResult{Code: "timeout"}
+
+// HandleYouTrackCandidateCheck is the outbox handler of TopicYouTrackCandidateCheck. Accepted settings become the
+// connection; refused ones leave it as it is and lose their token. A superseded or finished test is dropped.
+func (s *Service) HandleYouTrackCandidateCheck(ctx context.Context, d messaging.Delivery) error {
+	var p checkPayload
+	if err := json.Unmarshal(d.Payload, &p); err != nil || p.CheckID == "" {
+		return messaging.Permanent(errors.New("malformed connection test payload"))
+	}
 	var baseURL string
 	var tok domain.Secret
-	res := domain.CheckResult{Code: "timeout"} // delivered too late: the Owner was told that nothing changed
 	probe := false
 	// Address and token are read together: a token must never go to the address of other settings.
-	err = s.inTx(ctx, func(ctx context.Context) error {
+	err := s.inTx(ctx, func(ctx context.Context) error {
 		c, err := s.candidate(ctx)
-		if err != nil || c == nil || c.Check.ID != checkID {
+		if err != nil || c == nil || c.Check.ID != p.CheckID || !c.CheckRunning(s.Now()) {
 			return err
-		}
-		mine = true
-		if c.Check.Status != domain.CheckPending || !c.CheckRunning(s.Now()) {
-			return nil
 		}
 		probe, baseURL = true, c.BaseURL
 		tok, err = s.Vault.Credential(ctx, domain.SecretYouTrackCandidateToken)
 		return err
 	})
-	if err != nil || !mine {
-		return mine, err
+	if err != nil {
+		return err
 	}
+	res := candidateTimeout
 	if probe {
 		res = s.Probe.Probe(ctx, baseURL, tok)
 		res.Code, res.Detail = redact.Text(res.Code), redact.Text(res.Detail) // as in HandleYouTrackCheck
 	}
+	return s.finishCandidate(ctx, p.CheckID, res, tok)
+}
+
+// finishCandidate records the result of the test checkID, unless it is no longer the one awaited.
+func (s *Service) finishCandidate(ctx context.Context, checkID string, res domain.CheckResult, tok domain.Secret) error {
 	applied := false
-	err = s.inTx(ctx, func(ctx context.Context) error {
+	err := s.inTx(ctx, func(ctx context.Context) error {
 		c, err := s.candidate(ctx)
-		if err != nil || c == nil || !c.FinishCheck(checkID, res, s.Now()) {
-			return err // superseded, disconnected or finished meanwhile
+		if err != nil || c == nil {
+			return err // disconnected meanwhile
+		}
+		if !c.CheckRunning(s.Now()) { // the answer came after the time limit
+			res = candidateTimeout
+		}
+		if !c.FinishCheck(checkID, res, s.Now()) {
+			return nil // superseded or finished meanwhile
 		}
 		applied = true
 		if res.OK {
@@ -171,10 +203,39 @@ func (s *Service) handleCandidateCheck(ctx context.Context, checkID string) (min
 		return s.record(ctx, auditapp.System(), KindYouTrackChecked, "", youtrackSubject,
 			map[string]string{"checkId": checkID, "status": string(c.Check.Status), "code": c.Check.Code, "baseUrl": c.BaseURL})
 	})
-	if err == nil && applied {
-		s.logger().Info("new youtrack settings tested", "check", checkID, "ok", res.OK, "code", res.Code)
+	if err != nil || !applied {
+		return err
 	}
-	return true, err
+	if res.OK {
+		s.youtrackReplaced()
+	}
+	s.logger().Info("new youtrack settings tested", "check", checkID, "ok", res.OK, "code", res.Code)
+	return nil
+}
+
+// ExpireYouTrackCandidate ends a test whose time is over, wherever its message is: the token does not wait for it.
+func (s *Service) ExpireYouTrackCandidate(ctx context.Context) error {
+	c, err := s.candidate(ctx)
+	if err != nil || c == nil || c.Check.Status != domain.CheckPending || c.CheckRunning(s.Now()) {
+		return err
+	}
+	return s.finishCandidate(ctx, c.Check.ID, candidateTimeout, domain.Secret{})
+}
+
+// RunCandidateExpiry calls ExpireYouTrackCandidate at start and every CandidateExpiryInterval until ctx ends.
+func (s *Service) RunCandidateExpiry(ctx context.Context) {
+	tick := time.NewTicker(CandidateExpiryInterval)
+	defer tick.Stop()
+	for {
+		if err := s.ExpireYouTrackCandidate(ctx); err != nil && ctx.Err() == nil {
+			s.logger().Error("ending the test of new youtrack settings", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }
 
 // useCandidate makes accepted settings the connection.

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { isApiError } from "../../../api/client";
 import type { ColumnCategory, TrackerSettings } from "../../../api/types";
 import { Button } from "../../../ui/Button";
+import { Disclosure } from "../../../ui/Disclosure";
 import { errorMessage } from "../../../ui/errors";
 import { FormAlert } from "../../../ui/feedback";
 import { SelectField, TextField } from "../../../ui/Field";
@@ -119,95 +120,111 @@ export function BoardSettingsForm({ projectId, settings, onDirty }: {
   const named = draft.columns.map((c) => ({ category: c.category, name: columnName(c, categoryName) }));
   const saved = draft.columns.filter((c) => c.id);
 
+  const wrong = !!formError || !!errors.key || !!errors.columns || Object.keys(errors.column).length > 0;
+
   return (
-    <form ref={form} noValidate onSubmit={(e) => void onSubmit(e)} aria-labelledby={titleId} className="card form-card tracker-form">
-      <h3 id={titleId}>{t("trackerSettings.boardTitle")}</h3>
-      <FormAlert message={formError} />
-      {conflict && (
-        <div className="tracker-conflict">
-          <FormAlert message={t("trackerSettings.conflict")} />
-          <Button onClick={() => load(settings)}>{t("trackerSettings.reload")}</Button>
-        </div>
-      )}
-      <TextField
-        label={t("trackerSettings.key")}
-        measure="short"
-        hint={locked ? t("trackerSettings.keyLocked") : t("trackerSettings.keyHint", { key: draft.key || "WEB" })}
-        error={errors.key}
-        disabled={locked}
-        maxLength={10}
-        autoComplete="off"
-        autoCapitalize="characters"
-        spellCheck={false}
-        // Once locked, the stored key: a draft from before the first card cannot be saved.
-        value={locked ? settings.key : draft.key}
-        onChange={(e) => {
-          change({ key: e.target.value.toUpperCase() });
-          setErrors((x) => ({ ...x, key: undefined }));
-        }}
-      />
-      <ColumnsEditor
-        columns={draft.columns}
-        counts={Object.fromEntries(settings.columns.map((c) => [c.id, c.count]))}
-        errors={errors.column}
-        error={errors.columns}
-        onChange={(columns) => {
-          // The auto-run column goes with its column.
-          change({ columns, autoRun: columns.some((c) => c.id === draft.autoRun) ? draft.autoRun : "" });
-          setErrors((x) => ({ ...x, columns: undefined }));
-        }}
-        onFixed={(uid) =>
-          setErrors((x) => {
-            const column = { ...x.column };
-            delete column[uid];
-            return { ...x, column };
-          })
-        }
-      />
-      <SelectField
-        label={t("trackerSettings.autoRun")}
-        hint={
-          saved.length < draft.columns.length
-            ? `${t("trackerSettings.autoRunHint")} ${t("trackerSettings.autoRunNew")}`
-            : t("trackerSettings.autoRunHint")
-        }
-        value={draft.autoRun}
-        onChange={(e) => change({ autoRun: e.target.value })}
-      >
-        <option value="">{t("trackerSettings.autoRunOff")}</option>
-        {saved.map((c) => (
-          <option key={c.uid} value={c.id}>
-            {columnName(c, categoryName) || t("trackerSettings.unnamed")}
-          </option>
-        ))}
-      </SelectField>
-      <FieldGroup legend={t("trackerSettings.statesTitle")} hint={t("trackerSettings.statesHint")}>
-        <div className="tracker-states">
-          {TASK_STATES.map((st) => (
-            <SelectField
-              key={st}
-              label={t(`tasks.state_${st}`)}
-              value={draft.states[st] ?? ""}
-              onChange={(e) => change({ states: { ...draft.states, [st]: e.target.value as ColumnCategory | "" } })}
-            >
-              {/* Only a state without a default category can leave the card in place. */}
-              {!base.defaultStateMap[st] && <option value="">{t("trackerSettings.stateLeave")}</option>}
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {stateTarget(t, c, named)}
-                </option>
-              ))}
-            </SelectField>
-          ))}
-        </div>
-      </FieldGroup>
-      <FormFooter dirty={dirty} saving={save.isPending} label={t("trackerSettings.save")} sticky={dirty}>
-        {dirty && !conflict && (
-          <Button variant="ghost" onClick={() => load(settings)} disabled={save.isPending}>
-            {t("trackerSettings.discard")}
-          </Button>
+    // Folded (KIN-589): it is set once and is long. It opens by itself for unsaved changes and errors, and its row names them.
+    <Disclosure
+      variant="section"
+      className="card tracker-board"
+      title={t("trackerSettings.boardTitle")}
+      titleId={titleId}
+      headingLevel={3}
+      reveal={dirty || wrong}
+      meta={
+        dirty
+          ? t("trackerSettings.boardUnsaved")
+          : t("trackerSettings.boardSummary", { columns: t("trackerSettings.columnsCount", { count: draft.columns.length }), key: locked ? settings.key : draft.key })
+      }
+    >
+      <form ref={form} noValidate onSubmit={(e) => void onSubmit(e)} aria-labelledby={titleId} className="form-card tracker-form">
+        <FormAlert message={formError} />
+        {conflict && (
+          <div className="tracker-conflict">
+            <FormAlert message={t("trackerSettings.conflict")} />
+            <Button onClick={() => load(settings)}>{t("trackerSettings.reload")}</Button>
+          </div>
         )}
-      </FormFooter>
-    </form>
+        <TextField
+          label={t("trackerSettings.key")}
+          measure="short"
+          hint={locked ? t("trackerSettings.keyLocked") : t("trackerSettings.keyHint", { key: draft.key || "WEB" })}
+          error={errors.key}
+          disabled={locked}
+          maxLength={10}
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          // Once locked, the stored key: a draft from before the first card cannot be saved.
+          value={locked ? settings.key : draft.key}
+          onChange={(e) => {
+            change({ key: e.target.value.toUpperCase() });
+            setErrors((x) => ({ ...x, key: undefined }));
+          }}
+        />
+        <ColumnsEditor
+          columns={draft.columns}
+          counts={Object.fromEntries(settings.columns.map((c) => [c.id, c.count]))}
+          errors={errors.column}
+          error={errors.columns}
+          onChange={(columns) => {
+            // The auto-run column goes with its column.
+            change({ columns, autoRun: columns.some((c) => c.id === draft.autoRun) ? draft.autoRun : "" });
+            setErrors((x) => ({ ...x, columns: undefined }));
+          }}
+          onFixed={(uid) =>
+            setErrors((x) => {
+              const column = { ...x.column };
+              delete column[uid];
+              return { ...x, column };
+            })
+          }
+        />
+        <SelectField
+          label={t("trackerSettings.autoRun")}
+          hint={
+            saved.length < draft.columns.length
+              ? `${t("trackerSettings.autoRunHint")} ${t("trackerSettings.autoRunNew")}`
+              : t("trackerSettings.autoRunHint")
+          }
+          value={draft.autoRun}
+          onChange={(e) => change({ autoRun: e.target.value })}
+        >
+          <option value="">{t("trackerSettings.autoRunOff")}</option>
+          {saved.map((c) => (
+            <option key={c.uid} value={c.id}>
+              {columnName(c, categoryName) || t("trackerSettings.unnamed")}
+            </option>
+          ))}
+        </SelectField>
+        <FieldGroup legend={t("trackerSettings.statesTitle")} hint={t("trackerSettings.statesHint")}>
+          <div className="tracker-states">
+            {TASK_STATES.map((st) => (
+              <SelectField
+                key={st}
+                label={t(`tasks.state_${st}`)}
+                value={draft.states[st] ?? ""}
+                onChange={(e) => change({ states: { ...draft.states, [st]: e.target.value as ColumnCategory | "" } })}
+              >
+                {/* Only a state without a default category can leave the card in place. */}
+                {!base.defaultStateMap[st] && <option value="">{t("trackerSettings.stateLeave")}</option>}
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {stateTarget(t, c, named)}
+                  </option>
+                ))}
+              </SelectField>
+            ))}
+          </div>
+        </FieldGroup>
+        <FormFooter dirty={dirty} saving={save.isPending} label={t("trackerSettings.save")} sticky={dirty}>
+          {dirty && !conflict && (
+            <Button variant="ghost" onClick={() => load(settings)} disabled={save.isPending}>
+              {t("trackerSettings.discard")}
+            </Button>
+          )}
+        </FormFooter>
+      </form>
+    </Disclosure>
   );
 }

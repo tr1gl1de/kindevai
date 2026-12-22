@@ -326,7 +326,8 @@ func (p pendingApprovals) Pending(ctx context.Context, id string) (bool, error) 
 // youtrack.create_issue, whose handler creates the issue and stores it on the alert.
 func wireAnalysisTasks(inst *bootstrap.Installation, msg *messagingModule, svc *alertsapp.Service) {
 	repo := integrationsdb.New(inst.DB)
-	conn := &integrationsapp.Service{Vault: &integrationsapp.Vault{Store: repo, Cipher: inst.Box, Now: time.Now}, Store: repo}
+	conn := &integrationsapp.Service{Vault: &integrationsapp.Vault{Store: repo, Cipher: inst.Box, Now: time.Now}, Store: repo,
+		Tx: db.Transactor{DB: inst.DB}}
 	w := &integrationsapp.IssueWriter{Connection: conn, Client: &youtrack.Client{}, Outbox: msg.Outbox,
 		OnCreated: func(ctx context.Context, key, issueID, issueURL string) error {
 			if id, _, ok := alertsapp.ParseAnalysisKey(key); ok {

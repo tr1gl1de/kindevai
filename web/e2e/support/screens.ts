@@ -699,6 +699,14 @@ export const screens: Screen[] = [
     },
   },
   { name: "project-tracker", path: (ids) => `/projects/${ids.project}/tracker` },
+  {
+    name: "project-tracker-board",
+    path: (ids) => `/projects/${ids.project}/tracker`,
+    open: async (page) => {
+      await page.locator(".tracker-board > summary").click();
+      await page.locator(".tracker-column summary").nth(2).click();
+    },
+  },
   // KIN-589: everything about the project's YouTrack on one tab, in the order it is set up.
   {
     name: "project-tracker-youtrack",

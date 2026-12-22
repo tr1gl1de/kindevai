@@ -142,6 +142,9 @@ type Service struct {
 	Audit     AuditLog
 	Outbox    Outbox
 	Probe     YouTrackProbe
+	// Health is what the outbox knows about the YouTrack server; new settings start without the old server's failures.
+	// nil: nothing is tracked.
+	Health AdapterHealth
 	// YouTrackLister reads the projects the token can see (KIN-321).
 	YouTrackLister YouTrackProjectSource
 	Now            func() time.Time
@@ -348,7 +351,7 @@ func (s *Service) rejectOwnPassword(ctx context.Context, actor auth.Principal, t
 
 // ConfigureYouTrack sets the base URL and, when token is non-empty, the token (Owner only). The first configuration needs
 // a token. A new URL or token for a connection that may work is only tested (KIN-589): it replaces the stored one when
-// YouTrack accepts it (HandleYouTrackCheck). A connection known to be broken is replaced at once and its test forgotten.
+// YouTrack accepts it (HandleYouTrackCandidateCheck). A connection known to be broken is replaced at once and its test forgotten.
 func (s *Service) ConfigureYouTrack(ctx context.Context, actor auth.Principal, baseURL, token string) (YouTrackView, error) {
 	if err := ownerOnly(actor); err != nil {
 		return YouTrackView{}, err
@@ -414,6 +417,9 @@ func (s *Service) ConfigureYouTrack(ctx context.Context, actor auth.Principal, b
 		s.logger().Info("new youtrack settings are tested before use", "base_url", u, "by", actor.UserID)
 		return *view, nil
 	}
+	if !tok.IsZero() {
+		s.youtrackReplaced()
+	}
 	s.logger().Info("youtrack connection configured", "base_url", u, "token_changed", !tok.IsZero(), "by", actor.UserID)
 	return *view, nil
 }
@@ -443,17 +449,25 @@ func (s *Service) DisconnectYouTrack(ctx context.Context, actor auth.Principal) 
 	})
 }
 
+// youtrackReplaced forgets the failures of the server that was in use: the circuit they opened must not hold back what waits
+// for the new one. Call it after the commit.
+func (s *Service) youtrackReplaced() {
+	if s.Health != nil {
+		s.Health.Success(AdapterYouTrack)
+	}
+}
+
 type checkPayload struct {
 	CheckID string `json:"checkId"`
 }
 
 // enqueueCheck puts the test id in the outbox, in the caller's transaction.
-func (s *Service) enqueueCheck(ctx context.Context, id string) error {
+func (s *Service) enqueueCheck(ctx context.Context, adapter, topic, id string) error {
 	payload, err := json.Marshal(checkPayload{CheckID: id})
 	if err != nil {
 		return fmt.Errorf("encoding check: %w", err)
 	}
-	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterYouTrack, Topic: TopicYouTrackCheck,
+	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: adapter, Topic: topic,
 		Key: "youtrack-check/" + id, Payload: payload}); err != nil {
 		return fmt.Errorf("enqueueing connection test: %w", err)
 	}
@@ -489,7 +503,7 @@ func (s *Service) CheckYouTrack(ctx context.Context, actor auth.Principal) (YouT
 		if err := s.Store.SaveYouTrack(ctx, c); err != nil {
 			return fmt.Errorf("saving youtrack connection: %w", err)
 		}
-		if err := s.enqueueCheck(ctx, id); err != nil {
+		if err := s.enqueueCheck(ctx, AdapterYouTrack, TopicYouTrackCheck, id); err != nil {
 			return err
 		}
 		if view, err = s.youtrackView(ctx); err != nil {
@@ -510,9 +524,6 @@ func (s *Service) HandleYouTrackCheck(ctx context.Context, d messaging.Delivery)
 	var p checkPayload
 	if err := json.Unmarshal(d.Payload, &p); err != nil || p.CheckID == "" {
 		return messaging.Permanent(errors.New("malformed connection test payload"))
-	}
-	if mine, err := s.handleCandidateCheck(ctx, p.CheckID); mine || err != nil {
-		return err
 	}
 	c, err := s.Store.YouTrack(ctx)
 	if errors.Is(err, domain.ErrNotConfigured) {
@@ -573,16 +584,26 @@ func (s *Service) HandleYouTrackCheck(ctx context.Context, d messaging.Delivery)
 
 // YouTrackSettings returns the connection with its decrypted token, for the YouTrack adapter (no actor: callers
 // are trusted adapters). domain.ErrNotConfigured when there is no connection.
+//
+// Both are read in one transaction: a token saved in between must never go to the address it does not belong to.
 func (s *Service) YouTrackSettings(ctx context.Context) (YouTrackSettings, error) {
-	c, err := s.Store.YouTrack(ctx)
-	if err != nil {
-		return YouTrackSettings{}, err
+	var out YouTrackSettings
+	if s.Tx == nil {
+		return out, errNotConfigured
 	}
-	tok, err := s.Vault.Credential(ctx, domain.SecretYouTrackToken)
-	if err != nil {
-		return YouTrackSettings{}, err
-	}
-	return YouTrackSettings{BaseURL: c.BaseURL, Token: tok}, nil
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		c, err := s.Store.YouTrack(ctx)
+		if err != nil {
+			return err
+		}
+		tok, err := s.Vault.Credential(ctx, domain.SecretYouTrackToken)
+		if err != nil {
+			return err
+		}
+		out = YouTrackSettings{BaseURL: c.BaseURL, Token: tok}
+		return nil
+	})
+	return out, err
 }
 
 // YouTrackProjectOf returns the YouTrack short name bound to a project ("" when unbound), for adapters.

@@ -991,7 +991,7 @@ credential's name bound as associated data) and are write-only: the API only say
 changed, and leaving the token field empty keeps the stored one. **Test connection** queues the check in the outbox;
 the page shows the result when the background delivery finishes. A new address or token does not replace a working
 one unseen: it is stored apart, tested the same way and taken into use only when YouTrack accepts it; a refused or
-unanswered one is deleted and the page says why. Every change is audited without the secret. A project's YouTrack
+unanswered one is deleted and the page says why. Writes still queued for the old address are delivered to the new one. Every change is audited without the secret. A project's YouTrack
 (the link, the trigger tag, the states, the import) is set on one tab, **Project → Tracker**. Owner
 API: `GET /api/integrations`, `PUT|DELETE /api/integrations/youtrack`, `POST /api/integrations/youtrack/check`,
 `GET /api/projects/{id}/integrations`, `PUT /api/projects/{id}/integrations/youtrack`,

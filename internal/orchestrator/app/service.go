@@ -230,21 +230,21 @@ func (s *Service) Actions(ctx context.Context, p auth.Principal, projectID strin
 		list = list[:limit]
 		next = list[limit-1].Seq
 	}
-	if err := s.attachTasks(ctx, projectID, list); err != nil {
+	if list, err = s.withTasks(ctx, projectID, list...); err != nil {
 		return nil, 0, err
 	}
 	return list, next, nil
 }
 
-// attachTasks fills the records' Tasks with one lookup for all of them: only what the server finds in the project, so an
-// id the model made up or took from another project is never listed.
-func (s *Service) attachTasks(ctx context.Context, projectID string, recs []domain.ActionRecord) error {
-	perRec := make([][]string, len(recs))
+// withTasks returns the records with their Tasks, read with one lookup for all of them: only what the server finds in the
+// project, so an id the model made up or took from another project is never listed.
+func (s *Service) withTasks(ctx context.Context, projectID string, recs ...domain.ActionRecord) ([]domain.ActionRecord, error) {
+	named := map[string][]string{} // by action id
 	var ids []string
 	seen := map[string]bool{}
-	for i, rec := range recs {
-		perRec[i] = rec.TaskIDs()
-		for _, id := range perRec[i] {
+	for _, rec := range recs {
+		named[rec.ID] = rec.TaskIDs()
+		for _, id := range named[rec.ID] {
 			if !seen[id] {
 				seen[id] = true
 				ids = append(ids, id)
@@ -252,24 +252,26 @@ func (s *Service) attachTasks(ctx context.Context, projectID string, recs []doma
 		}
 	}
 	if len(ids) == 0 {
-		return nil
+		return recs, nil
 	}
 	refs, err := s.Tasks.InProject(ctx, projectID, ids)
 	if err != nil {
-		return fmt.Errorf("looking up the actions' tasks: %w", err)
+		return nil, fmt.Errorf("looking up the actions' tasks: %w", err)
 	}
 	byID := make(map[string]domain.TaskRef, len(refs))
 	for _, r := range refs {
 		byID[r.ID] = r
 	}
-	for i := range recs {
-		for _, id := range perRec[i] {
+	out := make([]domain.ActionRecord, 0, len(recs))
+	for _, rec := range recs {
+		for _, id := range named[rec.ID] {
 			if r, ok := byID[id]; ok {
-				recs[i].Tasks = append(recs[i].Tasks, r)
+				rec.Tasks = append(rec.Tasks, r)
 			}
 		}
+		out = append(out, rec)
 	}
-	return nil
+	return out, nil
 }
 
 // decided adds the tasks to a record a person just decided. The decision stands whatever the lookup says, so its failure
@@ -278,11 +280,14 @@ func (s *Service) decided(ctx context.Context, rec domain.ActionRecord, err erro
 	if err != nil {
 		return rec, err
 	}
-	one := []domain.ActionRecord{rec}
-	if terr := s.attachTasks(ctx, rec.ProjectID, one); terr != nil && s.Logger != nil {
-		s.Logger.Warn("orchestrator action's tasks not read", "action", rec.ID, "err", terr)
+	out, err := s.withTasks(ctx, rec.ProjectID, rec)
+	if err != nil {
+		if s.Logger != nil {
+			s.Logger.Warn("orchestrator action's tasks not read", "action", rec.ID, "err", err)
+		}
+		return rec, nil
 	}
-	return one[0], nil
+	return out[0], nil
 }
 
 func clamp(n int) int {

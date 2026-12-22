@@ -42,7 +42,10 @@ export default defineConfig({
     // KIN-564: +202 B (measured 488852 B): the shell flag keeps two sources (the tab's link choice, the menu's persisted one); the steps are a lazy chunk.
     // KIN-575: +179 B (measured 489076 B) for the Overview heading's way into the project chat; the entry itself, its
     // strings and the menu are lazy. Limit = measured + ~100 B.
-    bundleBudget({ limit: 489_180, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
+    // KIN-598: -6.5 kB (measured 482579 B, was 489076 B): the small first-visit modules in two chunks ("shell", "home"),
+    // shared chunks named by hash only and the core catalogue as an object literal; 34 requests became 8. Limit =
+    // measured + ~270 B.
+    bundleBudget({ limit: 482_850, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
   ],
   build: {
     outDir: "dist/app",

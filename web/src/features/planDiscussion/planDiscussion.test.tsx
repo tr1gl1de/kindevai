@@ -542,7 +542,7 @@ describe("plan discussion as a chat (KIN-430)", () => {
     const log = await within(panel).findByRole("log", { name: "Сообщения" });
     expect(within(log).getByRole("article", { name: "Уведомление" })).toBeInTheDocument();
     expect(within(panel).getByRole("textbox", { name: "Сообщение для ИИ" })).toBeInTheDocument();
-    expect(within(panel).getByText(/Enter — отправить/)).toBeInTheDocument();
+    expect(within(panel).getByText(/Enter отправляет/)).toBeInTheDocument();
     await expectAccessible(container);
   });
 });

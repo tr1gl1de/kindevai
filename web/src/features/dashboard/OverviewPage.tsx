@@ -120,17 +120,17 @@ export function OverviewPage() {
               {q.isError && !q.data && <ErrorState message={coreErrorMessage(t, q.error)} onRetry={() => void q.refetch()} />}
               {q.isError && q.data && (
                 <div className="warning overview-stale">
-                  <p role="alert">{t("overview.stale", { error: coreErrorMessage(t, q.error) })}</p>
+                  <p role="alert">{t(q.notApplied ? "app.notApplied" : "overview.stale", { error: coreErrorMessage(t, q.error) })}</p>
                   <Button size="sm" onClick={() => void q.refetch()}>{t("app.retry")}</Button>
                 </div>
               )}
               {q.data && <KpiRow o={q.data} />}
             </KpiCard>
             <div className="overview-grid">
-              {q.data && details.got && <details.got.AgentHoursChart o={q.data} />}
-              {q.data && details.got && <details.got.TasksByState o={q.data} />}
+              {q.data && details.got && <details.got.AgentHoursChart o={q.data} quiet={q.notApplied} />}
+              {q.data && details.got && <details.got.TasksByState o={q.data} quiet={q.notApplied} />}
               {owner && details.got && <details.got.IntegrationsCard onSettled={onIntegrations} />}
-              {q.data && details.got && <details.got.ActivityFeed o={q.data} />}
+              {q.data && details.got && <details.got.ActivityFeed o={q.data} quiet={q.notApplied} />}
               {missing}
             </div>
           </>

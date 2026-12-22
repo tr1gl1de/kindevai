@@ -14,6 +14,7 @@ const path = (id: string) => `/api/approvals/${encodeURIComponent(id)}`;
 
 export function useApprovals(filter: ApprovalFilter, refetchInterval?: number) {
   return useQuery({
+    meta: { scope: "approvals" },
     queryKey: keys.list(filter),
     refetchInterval,
     queryFn: ({ signal }) => api<Approval[]>("GET", `/api/approvals?state=${filter}`, undefined, signal),

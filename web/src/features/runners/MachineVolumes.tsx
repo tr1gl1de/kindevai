@@ -2,7 +2,8 @@ import { useTranslation } from "react-i18next";
 import type { SpaceConsumer, StorageForecast, StorageMachineDetail, StorageVolume } from "../../api/types";
 import { LevelBadge } from "../../ui/Badge";
 import { Name } from "../../ui/CliText";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
+import { NotApplied } from "../../ui/NotApplied";
 import { ErrorState, Loading } from "../../ui/feedback";
 import { formatBytes, formatDateTime } from "../../ui/format";
 import { useStorageMachine } from "./api";
@@ -19,22 +20,23 @@ import "./runners.css";
 export function MachineVolumes({ id, days, consumers }: { id: string; days: 7 | 30; consumers: "all" | "withoutMirrors" | false }) {
   const { t } = useTranslation();
   const q = useStorageMachine(id, days);
-  if (q.isError) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
-  if (!q.data) return <Loading />;
-  const c = q.data.consumers;
+  const data = useShownData(q);
+  if (!data) return q.isError ? <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} /> : <Loading />;
+  const c = data.consumers;
   return (
     <div aria-busy={q.isPlaceholderData}>
-      {q.data.volumes.length === 0 ? (
+      <NotApplied q={q} />
+      {data.volumes.length === 0 ? (
         <p className="muted">{t("storage.noReport")}</p>
       ) : (
-        q.data.volumes.map((v) => <VolumeDetail key={v.role} v={v} d={q.data} />)
+        data.volumes.map((v) => <VolumeDetail key={v.role} v={v} d={data} notApplied={q.notApplied} />)
       )}
       {consumers && <Consumers c={c && consumers === "withoutMirrors" ? { ...c, mirrors: undefined } : c} />}
     </div>
   );
 }
 
-function VolumeDetail({ v, d }: { v: StorageVolume; d: StorageMachineDetail }) {
+function VolumeDetail({ v, d, notApplied }: { v: StorageVolume; d: StorageMachineDetail; notApplied?: boolean }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const role = t(`storage.role_${v.role}`);
@@ -59,7 +61,7 @@ function VolumeDetail({ v, d }: { v: StorageVolume; d: StorageMachineDetail }) {
       </p>
       <ForecastTable v={v} />
       {samples.length < 2 ? ( // one measurement is a dot, not a history
-        <p className="muted">{t("storagePage.noHistory")}</p>
+        !notApplied && <p className="muted">{t("storagePage.noHistory")}</p>
       ) : (
         <HistoryChart samples={samples} days={d.days} role={role} />
       )}

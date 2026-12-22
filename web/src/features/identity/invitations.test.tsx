@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -10,6 +10,25 @@ const alpha: Project = { id: "p1", slug: "alpha", name: "Alpha", createdAt: "202
 const TOKEN = "tok_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF";
 
 describe("invitations (owner)", () => {
+  it("takes the invitation link off the screen once the list is refused (KIN-600)", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/users", () => json([])),
+      http.get("/api/projects", () => json([alpha])),
+      http.post("/api/invitations", () => json({ token: TOKEN, invitation: { id: "i1", projectId: "p1", projectName: "Alpha", role: "member", state: "pending", createdAt: "2026-11-24T10:00:00Z", expiresAt: "2026-11-25T10:00:00Z" } }, 201)),
+    );
+    const { client } = await renderApp("/users");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Invite a person" }));
+    const form = screen.getByRole("dialog", { name: "Invite a person" });
+    await user.selectOptions(await within(form).findByLabelText("Project"), "Alpha");
+    await user.click(within(form).getByRole("button", { name: "Create invitation link" }));
+    await screen.findByRole("region", { name: "Invitation link for Alpha" });
+    server.use(http.get("/api/invitations", () => apiError(403, "forbidden")));
+    await client.invalidateQueries();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Invitation link for Alpha" })).not.toBeInTheDocument());
+  });
+
   it("creates a one-time link, lists it and revokes it", async () => {
     const invitations: Invitation[] = [];
     let created: unknown;

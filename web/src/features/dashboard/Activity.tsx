@@ -11,17 +11,20 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import { useMediaQuery } from "../../ui/useMediaQuery";
 import { dateFormat, numberFormat } from "../../ui/intl";
 
+/** `quiet`: the figures are of a period that is no longer chosen, so nothing is said about an empty one (KIN-600). */
+type Props = { o: Overview; quiet?: boolean };
+
 /**
  * Tasks by state as a bar list (dataviz: magnitude, one hue): every bar has its name and count in text, so the bar
  * only repeats what the row says; bars share one scale (the largest state).
  */
-export function TasksByState({ o }: { o: Overview }) {
+export function TasksByState({ o, quiet }: Props) {
   const { t, i18n } = useTranslation();
   const max = Math.max(1, ...o.tasksByState.map((s) => s.count));
   return (
     <Card title={t("overview.tasksByState")} actions={<Link to="/tasks?state=all">{t("overview.openTasks")}</Link>}>
       {o.tasksByState.length === 0 ? (
-        <p className="muted">{t("overview.noTasks")}</p>
+        !quiet && <p className="muted">{t("overview.noTasks")}</p>
       ) : (
         <ul className="plain-list state-bars" aria-label={t("overview.tasksByState")}>
           {o.tasksByState.map((s) => (
@@ -42,7 +45,7 @@ export function TasksByState({ o }: { o: Overview }) {
 const dayFormat = (lng: string) => dateFormat(lng, { day: "numeric", month: "short", timeZone: "UTC" });
 
 /** Agent hours per UTC day of the period. */
-export function AgentHoursChart({ o }: { o: Overview }) {
+export function AgentHoursChart({ o, quiet }: Props) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const fmtDay = dayFormat(lng);
@@ -57,7 +60,7 @@ export function AgentHoursChart({ o }: { o: Overview }) {
   return (
     <Card title={t("overview.agentHoursTitle")} className="agent-hours">
       {!peak?.value ? (
-        <p className="muted">{t("overview.noAgentTime", { days })}</p>
+        !quiet && <p className="muted">{t("overview.noAgentTime", { days })}</p>
       ) : (
         <ColumnChart
           columns={columns}
@@ -106,7 +109,7 @@ const PREVIEW = 5;
 const PREVIEW_PHONE = 3;
 
 /** The newest merges, approval requests and decisions, and failures of the period, with links. */
-export function ActivityFeed({ o }: { o: Overview }) {
+export function ActivityFeed({ o, quiet }: Props) {
   const { t } = useTranslation();
   const [all, setAll] = useState(false);
   const listId = useId();
@@ -132,7 +135,7 @@ export function ActivityFeed({ o }: { o: Overview }) {
         </p>
       )}
       {o.activity.length === 0 ? (
-        <p className="muted">{t("overview.noActivity", { days: o.agentSecondsByDay.length })}</p>
+        !quiet && <p className="muted">{t("overview.noActivity", { days: o.agentSecondsByDay.length })}</p>
       ) : (
         <ol className="plain-list activity-list" id={listId}>
           {shown.map((a, i) => (

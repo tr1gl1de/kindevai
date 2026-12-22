@@ -12,7 +12,8 @@ import { DataTable, type Column } from "../../ui/DataTable";
 import { Dialog } from "../../ui/Dialog";
 import { SelectField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert, Loading } from "../../ui/feedback";
-import { errorMessage, validationMessage } from "../../ui/errors";
+import { errorMessage, useShownData, validationMessage } from "../../ui/errors";
+import { closeWhenRefused, isRefused } from "../../ui/refusal";
 import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { FormDialog } from "../../ui/FormDialog";
@@ -36,6 +37,15 @@ export function InvitationsSection({ inviting, onInvited }: { inviting: boolean;
   const [link, setLink] = useState<{ url: string; project: string; expiresAt: string } | null>(null);
   const [confirm, setConfirm] = useState<Invitation | null>(null);
   const [actionError, setActionError] = useState<string>();
+
+  const data = useShownData(invitations);
+  const failed = !data && invitations.isError;
+  closeWhenRefused(invitations, confirm !== null, () => setConfirm(null));
+  closeWhenRefused(invitations, link !== null, () => setLink(null));
+  const gone = isRefused(invitations);
+  useEffect(() => {
+    if (gone && inviting) onInvited(); // the parent's state: not to be set during render
+  }, [gone, inviting, onInvited]);
 
   async function runRevoke(inv: Invitation) {
     setActionError(undefined);
@@ -78,10 +88,10 @@ export function InvitationsSection({ inviting, onInvited }: { inviting: boolean;
       <DataTable
         caption={t("invitations.title")}
         columns={columns}
-        rows={invitations.data}
+        rows={data}
         rowKey={(inv) => inv.id}
         listBelow={560}
-        error={invitations.isError && <ErrorState message={errorMessage(t, invitations.error)} onRetry={() => void invitations.refetch()} />}
+        error={failed && <ErrorState message={errorMessage(t, invitations.error)} onRetry={() => void invitations.refetch()} />}
         empty={<p className="muted">{t("invitations.empty")}</p>}
       />
       {inviting && (
@@ -111,6 +121,7 @@ export function InvitationsSection({ inviting, onInvited }: { inviting: boolean;
 function NewInvitation({ onClose, onCreated }: { onClose: () => void; onCreated: (l: { url: string; project: string; expiresAt: string }) => void }) {
   const { t } = useTranslation();
   const projects = useProjects();
+  const list = useShownData(projects);
   const create = useCreateInvitation();
   const { errors, show, clear, register } = useFieldErrors(["projectId", "role"] as const);
   const [projectId, setProjectId] = useState("");
@@ -118,10 +129,10 @@ function NewInvitation({ onClose, onCreated }: { onClose: () => void; onCreated:
   const [ttl, setTtl] = useState<number>(72);
   const [formError, setFormError] = useState<string>();
 
-  if (!projects.data || projects.data.length === 0) {
+  if (!list || list.length === 0) {
     return (
       <Dialog title={t("invitations.new")} onClose={onClose}>
-        {projects.isError ? (
+        {projects.isError && !list ? (
           <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />
         ) : projects.isPending ? (
           <Loading />
@@ -167,7 +178,7 @@ function NewInvitation({ onClose, onCreated }: { onClose: () => void; onCreated:
         }}
       >
         <option value="">{t("invitations.chooseProject")}</option>
-        {projects.data.map((p) => (
+        {list.map((p) => (
           <option key={p.id} value={p.id}>
             {p.name}
           </option>

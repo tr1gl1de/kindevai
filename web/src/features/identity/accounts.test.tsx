@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -114,6 +114,23 @@ describe("users page (owner)", () => {
     await user.click(screen.getByRole("menuitem", { name: "Reset password" }));
     await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Reset password" }));
     expect(await screen.findByText("Reset2pass3word4")).toBeInTheDocument();
+  });
+
+  it("takes the temporary password off the screen once the list is refused (KIN-600)", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/users", () => json([carol])),
+      http.post("/api/users/u2/reset-password", () => json({ temporaryPassword: "Reset2pass3word4" })),
+    );
+    const { client } = await renderApp("/users");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Actions for carol" }));
+    await user.click(screen.getByRole("menuitem", { name: "Reset password" }));
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Reset password" }));
+    await screen.findByText("Reset2pass3word4");
+    server.use(http.get("/api/users", () => apiError(403, "forbidden")));
+    await client.invalidateQueries();
+    await waitFor(() => expect(screen.queryByText("Reset2pass3word4")).not.toBeInTheDocument());
   });
 
   it("is not available to other users", async () => {

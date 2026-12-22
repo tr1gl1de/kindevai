@@ -3,6 +3,9 @@ import { canRun } from "./model";
 
 const ORDER: readonly GHRunnerOp[] = ["start", "stop", "drain", "restart", "update", "reregister", "force-stop", "remove"];
 
+/** Whether the Owner wants it working: a start is what a runner that is not wanted needs, and a restart leaves it off. */
+export const wantsRun = (r: GHRunner) => r.desired === "enabled" && !r.manualOff;
+
 /** What puts a runner that cannot run back to work, where an operation does that. */
 function fixFor(r: GHRunner): GHRunnerOp | undefined {
   if (r.registration === "lost" || r.reason === "registration_lost") return "reregister";
@@ -17,9 +20,10 @@ function fixFor(r: GHRunner): GHRunnerOp | undefined {
  * brings it back, and it cannot be registered anew.
  */
 export function runnerActions(r: GHRunner): { primary?: GHRunnerOp; secondary?: GHRunnerOp; menu: GHRunnerOp[] } {
-  const can = (op: GHRunnerOp) => canRun(r, op) && !(op === "reregister" && r.installationSuspended);
+  const can = (op: GHRunnerOp) =>
+    canRun(r, op) && !(op === "reregister" && r.installationSuspended) && !(op === "restart" && !wantsRun(r));
   const first = (...ops: (GHRunnerOp | undefined)[]) => ops.find((op) => op && can(op));
-  const primary = r.installationSuspended ? undefined : first(fixFor(r), "start");
+  const primary = r.installationSuspended ? undefined : first(wantsRun(r) ? fixFor(r) : undefined, "start");
   const secondary = first(...(["start", "stop"] as const).filter((op) => op !== primary));
   return { primary, secondary, menu: ORDER.filter((op) => op !== primary && op !== secondary && op !== "start" && can(op)) };
 }

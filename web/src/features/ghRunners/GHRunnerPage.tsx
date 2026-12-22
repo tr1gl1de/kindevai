@@ -18,10 +18,11 @@ import { Meter, meterTone } from "../../ui/Meter";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { Skeleton } from "../../ui/Skeleton";
-import { cores } from "./model";
+import { cores, RUNNING } from "./model";
+import { wantsRun } from "./runnerActions";
 import { LOGS_WAIT_MS, logsAwaited, useGHRunner, useGHRunnerLogs, useGovernorDecisions, useRequestGHRunnerLogs, useNodeSchedule, useResourcePolicy } from "./api";
 import { useServerNames } from "./GHRunnersPage";
-import { desiredLabel, opErrorMessage, ReasonLabel, StateBadge } from "./parts";
+import { opErrorMessage, ReasonLabel, StateBadge } from "./parts";
 import { useRunnerActions } from "./RunnerActions";
 import { RunnerNotice } from "./RunnerNotice";
 import { DockerRisk, RunnerSettings } from "./RunnerSettings";
@@ -57,6 +58,7 @@ function RunnerView({ r }: { r: GHRunner }) {
   const names = useServerNames();
   const server = names.get(r.nodeId);
   const actions = useRunnerActions(r);
+  const wanted = wantedPhrase(r);
   const removed = r.desired === "removed";
   const unit = t("ghPolicy.unitShort_gib");
   return (
@@ -77,13 +79,13 @@ function RunnerView({ r }: { r: GHRunner }) {
       <p className="muted gh-summary">
         <Name>{r.repository}</Name> ·{" "}
         {server ? (
-          <Link to={`/machines/${encodeURIComponent(r.nodeId)}`}>
+          <Link className="tap-link" to={`/machines/${encodeURIComponent(r.nodeId)}`}>
             {server}
           </Link>
         ) : (
           t("ghRunners.unknownServer")
-        )}{" "}
-        · {t("ghRunners.desiredVsActual", { desired: desiredLabel(t, r) })}
+        )}
+        {wanted && ` · ${t(`ghRunners.wanted_${wanted}`)}`}
       </p>
       {r.operation && (
         <output className="gh-op">
@@ -142,6 +144,14 @@ function RunnerView({ r }: { r: GHRunner }) {
       <Events r={r} />
     </>
   );
+}
+
+/** What is wanted of the runner, said only when the state beside the title shows otherwise. */
+function wantedPhrase(r: GHRunner) {
+  if (r.desired === "removed") return "removed";
+  const runs = RUNNING.includes(r.actual);
+  if (wantsRun(r)) return runs ? undefined : "running";
+  return runs ? "stopped" : undefined;
 }
 
 function RegistrationBadge({ r }: { r: GHRunner }) {

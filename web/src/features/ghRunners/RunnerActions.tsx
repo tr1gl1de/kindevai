@@ -7,8 +7,8 @@ import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import type { MenuItem } from "../../ui/Menu";
 import { useNotify } from "../../ui/notify";
 import { useGHRunnerOp } from "./api";
-import { opErrorMessage } from "./parts";
-import { runnerActions } from "./runnerActions";
+import { opErrorMessage, waitText } from "./parts";
+import { runnerActions, wantsRun } from "./runnerActions";
 
 const key = (op: GHRunnerOp) => (op === "force-stop" ? "force_stop" : op);
 const DANGER: readonly GHRunnerOp[] = ["force-stop", "remove"];
@@ -24,7 +24,7 @@ export function useRunnerActions(r: GHRunner): {
   error?: string;
   dialogs: ReactNode;
 } {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const notify = useNotify();
   const op = useGHRunnerOp(r.id);
   const [confirm, setConfirm] = useState<GHRunnerOp | null>(null);
@@ -38,6 +38,8 @@ export function useRunnerActions(r: GHRunner): {
     try {
       await op.mutateAsync(publicDind && o === "start" ? { op: "start", confirmPublicDind: true } : o);
       notify(t("ghRunners.queued", { action: label(o), name: r.name }));
+      // The pressed button goes away with the start: the focus goes to the page's heading, not to nowhere.
+      if (o === "start") document.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
     } catch (e) {
       if (o === "start" && !publicDind && isApiError(e, "public_repository_dind")) setAskPublicDind(true);
       else setError(opErrorMessage(t, e));
@@ -56,7 +58,8 @@ export function useRunnerActions(r: GHRunner): {
   const text = (o: GHRunnerOp) => {
     if (o === "remove") return t(r.installationSuspended ? "ghRunners.confirmRemoveSuspendedText" : "ghRunners.confirmRemoveText");
     if (o === "force-stop") return t("ghRunners.confirmForceStopText");
-    return t(`ghRunners.hint_${o as "stop" | "drain" | "restart" | "update" | "reregister"}`);
+    if (o === "update" && !wantsRun(r)) return t("ghRunners.hint_update_stopped");
+    return t(`ghRunners.hint_${o as "stop" | "drain" | "restart" | "update" | "reregister"}`, { wait: waitText(t, i18n.language, r.drainTimeoutSec) });
   };
   return {
     action: primary && button(primary, "primary"),

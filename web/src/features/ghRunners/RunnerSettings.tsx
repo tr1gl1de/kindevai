@@ -5,6 +5,7 @@ import { isApiError } from "../../api/client";
 import type { GHRunner, GHRunnerUpdate, NodeBudget, Schedule, Weekday } from "../../api/types";
 import { Section } from "../../ui/Card";
 import { Radio, RadioGroup } from "../../ui/Choice";
+import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Disclosure } from "../../ui/Disclosure";
 import { FormAlert } from "../../ui/feedback";
@@ -19,7 +20,7 @@ import { useNodeSchedule, useSetGHRunnerSchedule, useUpdateGHRunner } from "./ap
 import { cores } from "./model";
 import { DEFAULT_DRAIN_MINUTES } from "./deploy";
 import { FALLBACK, firstPositive, formatGib, fromCores, fromGib, GIB, GIB_STEP, LIMITS, runnerCpuScale, scaleEnd, toCores, toGib } from "./limits";
-import { opErrorMessage } from "./parts";
+import { opErrorMessage, waitText } from "./parts";
 import { browserTimezone, newWindow, scheduleIssues, sortDays, WEEKDAYS } from "./schedule";
 import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
 
@@ -168,6 +169,16 @@ export function ResourceSliders({ values, onChange, room, others, count = 1, kee
   const cpuFit = cap && cap.cpuMillis > 0 && others ? (cap.cpuMillis - others.cpuMillis) / count / 1000 : undefined;
   const memFit = cap && cap.memoryBytes > 0 && others ? toGib((cap.memoryBytes - others.memoryBytes) / count) : undefined;
   const fitLabel = t("ghRunners.fitMark");
+  // A stored size between the slider's steps is shown and kept as it is, to the hundredth the lines show.
+  const hundredth = (bytes: number) => Math.round(toGib(bytes) * 100) / 100;
+  const gibStep = (bytes: number) => (Number.isInteger(toGib(bytes) / GIB_STEP) ? GIB_STEP : 0.01);
+  const memStep = gibStep(keep?.memory ?? values.memory);
+  const swapStep = gibStep(keep?.swap ?? values.swap);
+  // The value shown for what is stored means the stored value: it is never rounded onto what the field reads.
+  const bytes = (f: "memory" | "swap", v: number) => {
+    const stored = keep?.[f];
+    return stored !== undefined && v === hundredth(stored) ? stored : fromGib(v);
+  };
   const all: Record<Field, ReactNode> = {
     cpu: (
             <Slider
@@ -187,11 +198,11 @@ export function ResourceSliders({ values, onChange, room, others, count = 1, kee
             label={words("memory").label}
             unit={gibUnit}
             min={memMin}
-            max={scaleEnd(memMin, GIB_STEP, R.memoryBytesMax / GIB, memGib, toGib(values.memory), toGib(keep?.memory ?? 0), toGib(R.defaultMemoryBytes))}
-            step={GIB_STEP}
+            max={scaleEnd(memMin, memStep, R.memoryBytesMax / GIB, memGib, toGib(values.memory), toGib(keep?.memory ?? 0), toGib(R.defaultMemoryBytes))}
+            step={memStep}
             value={toGib(values.memory)}
             defaultValue={toGib(R.defaultMemoryBytes)}
-            onChange={(v) => onChange("memory", fromGib(v))}
+            onChange={(v) => onChange("memory", bytes("memory", v))}
             marker={memFit !== undefined && memFit > 0 ? { value: memFit, label: fitLabel } : undefined}
             hint={words("memory").hint}
             error={errors?.memory}
@@ -202,12 +213,12 @@ export function ResourceSliders({ values, onChange, room, others, count = 1, kee
             label={words("swap").label}
             unit={gibUnit}
             min={0}
-            max={scaleEnd(0, GIB_STEP, R.swapBytesMax / GIB, memGib, toGib(values.swap), toGib(keep?.swap ?? 0))}
-            step={GIB_STEP}
+            max={scaleEnd(0, swapStep, R.swapBytesMax / GIB, memGib, toGib(values.swap), toGib(keep?.swap ?? 0))}
+            step={swapStep}
             value={toGib(values.swap)}
             defaultValue={0}
             valueText={(v) => (v === 0 ? t("ghRunners.noSwap") : `${n(v)} ${gibUnit}`)}
-            onChange={(v) => onChange("swap", fromGib(v))}
+            onChange={(v) => onChange("swap", bytes("swap", v))}
             hint={words("swap").hint}
             error={errors?.swap}
           />
@@ -284,7 +295,8 @@ function LimitsForms({ r }: { r: GHRunner }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const notify = useNotify();
-  const update = useUpdateGHRunner(r.id);
+  // Each line saves on its own: one under way neither holds back nor drops another's.
+  const saves = { limits: useLineSave(r.id), priority: useLineSave(r.id), drain: useLineSave(r.id) };
   const room = useNodeRoom(r.nodeId);
   const initial = useMemo(() => valuesOf(r), [r]);
   // Only what the Owner changed: the rest follows the server, and a change made while a save is on its way stays.
@@ -297,15 +309,12 @@ function LimitsForms({ r }: { r: GHRunner }) {
   // The node's other runners: what is allocated without this one.
   const others = b && { cpuMillis: Math.max(0, b.allocated.cpuMillis - initial.cpu), memoryBytes: Math.max(0, b.allocated.memoryBytes - initial.memory) };
 
-  // One save at a time (ui/useSaveQueue): a save asked for while one is on its way runs after its answer, with the
-  // values as they are then, so nothing changed meanwhile is lost or sent twice.
-  const enqueue = useSaveQueue();
   const current = useRef({ initial, edit });
   useEffect(() => {
     current.current = { initial, edit };
   });
   const send = (group: Group, confirmOversubscription: boolean) =>
-    enqueue(async () => {
+    saves[group].enqueue(async () => {
       setErrors((e) => ({ ...e, [group]: undefined }));
       const { initial: base, edit: typed } = current.current;
       const fields: readonly Field[] = GROUPS[group];
@@ -319,7 +328,8 @@ function LimitsForms({ r }: { r: GHRunner }) {
       if (want.priority !== base.priority) changed.priority = want.priority;
       if (want.drain !== base.drain) changed.drainTimeoutSec = want.drain;
       try {
-        await update.mutateAsync({ ...changed, confirmOversubscription });
+        if (Object.keys(changed).length === 0) return;
+        await saves[group].update.mutateAsync({ ...changed, confirmOversubscription });
         // What was sent is saved; a field moved again meanwhile keeps its new value.
         setEdit((now) => Object.fromEntries(Object.entries(now).filter(([f, v]) => sent[f as Field] !== v)));
         notify(t("ghRunners.settingsSaved", { name: r.name }));
@@ -332,6 +342,13 @@ function LimitsForms({ r }: { r: GHRunner }) {
       }
     });
 
+  const cancel = (group: Group, from: HTMLElement) => {
+    const fields: readonly Field[] = GROUPS[group];
+    setEdit((now) => Object.fromEntries(Object.entries(now).filter(([f]) => !fields.includes(f as Field))));
+    setErrors((now) => ({ ...now, [group]: undefined }));
+    closeLine(from, () => setOpen((now) => ({ ...now, [group]: false })));
+  };
+
   // What is in use: the server's values, not what is being typed.
   const unit = t("ghPolicy.unitShort_gib");
   const value: Record<Group, string> = {
@@ -341,7 +358,7 @@ function LimitsForms({ r }: { r: GHRunner }) {
       initial.swap ? t("ghRunners.swapValue", { swap: formatGib(initial.swap, lng, unit) }) : t("ghRunners.noSwap"),
     ].join(" · "),
     priority: numberFormat(lng).format(initial.priority),
-    drain: `${numberFormat(lng).format(Math.round(initial.drain / 60))} ${t("ui.units.minutes")}`,
+    drain: waitText(t, lng, initial.drain),
   };
   return (
     <>
@@ -353,7 +370,7 @@ function LimitsForms({ r }: { r: GHRunner }) {
             key={group}
             title={t(`ghRunners.line_${group}`)}
             value={value[group]}
-            source={t(fields.every((f) => initial[f] === STANDARD[f]) ? "ghRunners.sourceStandard" : "ghRunners.sourceRunner")}
+            source={t(fields.every((f) => initial[f] === STANDARD[f] || (f === "drain" && !initial[f])) ? "ghRunners.sourceStandard" : "ghRunners.sourceRunner")}
             dirty={dirty}
             open={!!open[group]}
             onOpenChange={(o) => setOpen((now) => ({ ...now, [group]: o }))}
@@ -377,7 +394,9 @@ function LimitsForms({ r }: { r: GHRunner }) {
                 onChange={(f, v) => setEdit((e) => ({ ...e, [f]: v }))}
               />
               {group === "limits" && <p className="muted small">{t("ghRunners.settingsApply")}</p>}
-              <FormFooter dirty={dirty} saving={update.isPending} label={t(`ghRunners.save_${group}`)} />
+              <FormFooter dirty={dirty} saving={saves[group].update.isPending} label={t(`ghRunners.save_${group}`)}>
+                <CancelLine onCancel={(from) => cancel(group, from)} />
+              </FormFooter>
             </form>
           </SettingLine>
         );
@@ -389,7 +408,7 @@ function LimitsForms({ r }: { r: GHRunner }) {
           confirmLabel={t("ghRunners.settingsOverAction")}
           cancelLabel={t("ghRunners.cancel")}
           tone="primary"
-          busy={update.isPending}
+          busy={saves[askOver].update.isPending}
           onCancel={() => setAskOver(null)}
           onConfirm={() => {
             const group = askOver;
@@ -399,6 +418,27 @@ function LimitsForms({ r }: { r: GHRunner }) {
         />
       )}
     </>
+  );
+}
+
+/** One line's save: its own request, its own state and its own queue (ui/useSaveQueue: one at a time). */
+function useLineSave(id: string) {
+  return { update: useUpdateGHRunner(id), enqueue: useSaveQueue() };
+}
+
+/** Closes a line from inside it, with the focus back on the line's button. */
+function closeLine(from: HTMLElement, close: () => void) {
+  from.closest("details")?.querySelector("summary")?.focus();
+  close();
+}
+
+/** The way out of a line without saving. */
+function CancelLine({ onCancel }: { onCancel: (from: HTMLElement) => void }) {
+  const { t } = useTranslation();
+  return (
+    <Button variant="ghost" onClick={(e) => onCancel(e.currentTarget)}>
+      {t("ghRunners.cancel")}
+    </Button>
   );
 }
 
@@ -477,7 +517,16 @@ function RunnerScheduleForm({ r, open, onOpenChange }: { r: GHRunner; open: bool
         </>
       )}
       <ScheduleNotes />
-      <FormFooter dirty={dirty} saving={save.isPending} label={t("ghRunners.scheduleSave")} />
+      <FormFooter dirty={dirty} saving={save.isPending} label={t("ghRunners.scheduleSave")}>
+        <CancelLine
+          onCancel={(from) => {
+            setDraft(initial);
+            setTried(false);
+            setError(undefined);
+            closeLine(from, () => onOpenChange(false));
+          }}
+        />
+      </FormFooter>
     </form>
     </SettingLine>
   );

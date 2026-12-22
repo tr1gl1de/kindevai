@@ -391,7 +391,7 @@ describe("GitHub runner page", () => {
     await renderApp("/github-runners/g2");
     await user.click(await screen.findByRole("button", { name: "Stop" }));
     expect(screen.getByRole("alertdialog", { name: "Stop kdv-build01-b?" })).toHaveAccessibleDescription(
-      "Lets the running job finish, then stops.",
+      "Gives the running job up to 60 min to finish, then ends it and stops the runner.",
     );
   });
 
@@ -602,17 +602,20 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     await fill(user, exact("Priority"), "70");
     await user.tab();
     await user.click(within(settings).getByRole("button", { name: "Save priority" }));
+    // The other line saves on its own while the first is on its way, and nothing is dropped.
+    await user.clear(exact("Priority"));
+    await fill(user, exact("Priority"), "75");
+    await user.tab();
     await user.clear(exact("Drain timeout"));
-    // The save button shows the save under way, so no second save starts; the change made meanwhile stays unsaved.
     await fill(user, exact("Drain timeout"), "30");
-    await user.keyboard("{Enter}");
+    await user.click(within(settings).getByRole("button", { name: "Save wait" }));
+    await waitFor(() => expect(bodies).toContainEqual({ drainTimeoutSec: 1800, confirmOversubscription: false }));
     answer();
-    await expectStatus("Settings of kdv-build01-a saved.");
-    expect(bodies).toEqual([{ priority: 70, confirmOversubscription: false }]);
-    // The wait's own line says so, closed or open.
-    expect(exact("Drain timeout").closest("details")!.querySelector("summary")).toHaveTextContent("Unsaved changes");
-    expect(exact("Priority")).toHaveValue(70);
-    expect(exact("Drain timeout")).toHaveValue(30);
+    await waitFor(() => expect(bodies).toEqual([{ priority: 70, confirmOversubscription: false }, { drainTimeoutSec: 1800, confirmOversubscription: false }]));
+    // The priority moved meanwhile is still unsaved.
+    expect(exact("Priority").closest("details")!.querySelector("summary")).toHaveTextContent("Unsaved changes");
+    expect(exact("Priority")).toHaveValue(75);
+    expect(exact("Drain timeout").closest("details")!.querySelector("summary")).not.toHaveTextContent("Unsaved changes");
   });
 
   it("shows a server refusal of the limits on the form (KIN-409 AC 2)", async () => {
@@ -868,5 +871,141 @@ describe("GitHub runner page: one notice, actions that make sense, settings in l
     expect(line("Priority").querySelector("summary")).toHaveTextContent("Unsaved changes");
     expect(exact).toHaveValue(80);
     await expectAccessible(container);
+  });
+});
+
+describe("GitHub runner page: what the review found (KIN-623)", () => {
+  const ready = (name = "kdv-build01-a") => screen.findByRole("heading", { level: 1, name });
+  const settings = () => screen.getByRole("region", { name: "Settings of this runner" });
+  const line = (title: string) => within(settings()).getByRole("heading", { level: 3, name: title }).closest("details")!;
+  const stopped = ghRunner({ id: "g1", nodeId: "n1", name: "kdv-build01-a", manualOff: true, actual: "failed" });
+
+  it("starts, and never restarts, a runner the Owner stopped; an update says when the container is new", async () => {
+    serve([stopped]);
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    await ready();
+    expect(screen.getByRole("button", { name: "Start" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "More actions for kdv-build01-a" }));
+    expect(screen.queryByRole("menuitem", { name: "Restart" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: "Update image" }));
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription("Pulls the image again; the container is recreated at the next start.");
+  });
+
+  it("names the runner's own wait in the stop and restart questions", async () => {
+    serve([ghRunner({ id: "g1", nodeId: "n1", name: "kdv-build01-a", drainTimeoutSec: 900 })]);
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    await ready();
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(/up to 15 min/);
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "More actions for kdv-build01-a" }));
+    await user.click(screen.getByRole("menuitem", { name: "Restart" }));
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(
+      "Gives the running job up to 15 min to finish, then ends it and starts the runner again.",
+    );
+  });
+
+  it.each(["directly", "after accepting a public repository's risk"])("puts the focus on the page's heading after a start, %s", async (how) => {
+    const runners = [ghRunner({ id: "g1", nodeId: "n1", name: "kdv-build01-a", manualOff: true, actual: "disabled" })];
+    serve(runners);
+    let posts = 0;
+    server.use(
+      http.post("/api/ghrunners/g1/start", () => {
+        if (how !== "directly" && ++posts === 1) return apiError(409, "public_repository_dind");
+        runners[0] = { ...runners[0]!, manualOff: false, operation: { id: "o", op: "start", since: "2026-12-01T09:00:00Z" } };
+        return json(runners[0], 202);
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    const heading = await ready();
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    if (how !== "directly") await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Start anyway" }));
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  it("says what is wanted only when the state shows otherwise, in one phrase", async () => {
+    serve([idle]);
+    await renderApp("/github-runners/g1");
+    await ready();
+    expect(screen.queryByText(/Should be running|Wanted:/)).not.toBeInTheDocument();
+    serve([ghRunner({ id: "g9", nodeId: "n1", name: "kdv-build01-h", actual: "failed" })]);
+    await renderApp("/github-runners/g9");
+    expect(await screen.findByText(/Should be running/)).toBeInTheDocument();
+  });
+
+  it("keeps the machine's link easy to touch", async () => {
+    serve([idle]);
+    await renderApp("/github-runners/g1");
+    await ready();
+    expect(screen.getByRole("link", { name: "build-01" })).toHaveClass("tap-link");
+  });
+
+  it("shows a limit between the slider's steps the same in both places, and saving nothing sends nothing", async () => {
+    const r = ghRunner({ id: "g1", nodeId: "n1", name: "kdv-build01-a", resources: { cpuMillis: 2000, memoryBytes: 8_000_000_000, swapBytes: 1_000_000_000, cpuWeight: 100 } });
+    serve([r]);
+    const bodies: unknown[] = [];
+    server.use(http.patch("/api/ghrunners/g1", async ({ request }) => (bodies.push(await request.json()), json(r))));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    await ready();
+    expect(line("Limits").querySelector("summary")).toHaveTextContent("7.45 GiB · swap 0.93 GiB");
+    await user.click(within(settings()).getByRole("heading", { name: "Limits" }));
+    const exact = within(line("Limits")).getByRole("spinbutton", { name: "Memory limit: exact value" });
+    expect(exact).toHaveValue(7.45);
+    expect(within(line("Limits")).getByRole("spinbutton", { name: "Swap: exact value" })).toHaveValue(0.93);
+    await user.click(exact);
+    await user.tab();
+    await user.clear(exact);
+    await fill(user, exact, "7.45");
+    await user.tab();
+    await user.click(within(line("Limits")).getByRole("button", { name: "Save limits" }));
+    expect(line("Limits").querySelector("summary")).not.toHaveTextContent("Unsaved changes");
+    expect(bodies).toEqual([]);
+  });
+
+  it("saves only the fields of the line saved, though another line has changes", async () => {
+    serve([idle]);
+    const bodies: unknown[] = [];
+    server.use(http.patch("/api/ghrunners/g1", async ({ request }) => (bodies.push(await request.json()), json({ ...idle, priority: 70 }))));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    await ready();
+    for (const [name, value] of [["Priority", "70"], ["Drain timeout", "30"]] as const) {
+      const field = within(settings()).getByRole("spinbutton", { name: `${name}: exact value` });
+      await user.clear(field);
+      await fill(user, field, value);
+      await user.tab();
+    }
+    await user.click(within(settings()).getByRole("button", { name: "Save priority" }));
+    await expectStatus("Settings of kdv-build01-a saved.");
+    expect(bodies).toEqual([{ priority: 70, confirmOversubscription: false }]);
+  });
+
+  it("closes a line without saving: Cancel brings the stored values back and focuses the line", async () => {
+    serve([idle]);
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    await ready();
+    await user.click(within(settings()).getByRole("heading", { name: "Priority" }));
+    const field = within(line("Priority")).getByRole("spinbutton", { name: "Priority: exact value" });
+    await user.clear(field);
+    await fill(user, field, "70");
+    await user.tab();
+    await user.click(within(line("Priority")).getByRole("button", { name: "Cancel" }));
+    expect(line("Priority")).not.toHaveAttribute("open");
+    expect(field).toHaveValue(50);
+    expect(line("Priority").querySelector("summary")).not.toHaveTextContent("Unsaved changes");
+    expect(line("Priority").querySelector("summary")).toHaveFocus();
+
+    await user.click(within(settings()).getByRole("heading", { name: "Schedule" }));
+    const schedule = () => within(line("Schedule"));
+    await user.click(schedule().getByRole("radio", { name: "On its own schedule" }));
+    await user.click(schedule().getByRole("button", { name: "Cancel" }));
+    expect(line("Schedule")).not.toHaveAttribute("open");
+    expect(schedule().getByRole("radio", { name: "As the machine's schedule" })).toBeChecked();
+    expect(line("Schedule").querySelector("summary")).toHaveFocus();
   });
 });

@@ -89,6 +89,8 @@ type GitHubRunner struct {
 
 // GitHub is the GitHub App as the outbox workers need it; called only from outbox handlers.
 type GitHub interface {
+	// App is the id of the App in use (ErrGitHubNotSetUp: none); it asks nothing of GitHub and may run in a transaction.
+	App(ctx context.Context) (int64, error)
 	// Repositories lists the repositories of every installation of the App.
 	Repositories(ctx context.Context) ([]domain.Repository, error)
 	Runners(ctx context.Context, repo domain.Repository) ([]GitHubRunner, error)

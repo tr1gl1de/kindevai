@@ -26,6 +26,8 @@ const secretToken = "AAREGISTRATIONTOKENNEVERSTORED42"
 
 type tokenGitHub struct{}
 
+func (tokenGitHub) App(context.Context) (int64, error) { return 1, nil }
+
 func (tokenGitHub) Repositories(context.Context) ([]domain.Repository, error) { return nil, nil }
 func (tokenGitHub) Runners(context.Context, domain.Repository) ([]app.GitHubRunner, error) {
 	return nil, nil

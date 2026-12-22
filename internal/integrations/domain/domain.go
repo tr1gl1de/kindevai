@@ -225,15 +225,19 @@ func NewYouTrackConnection(baseURL string, now time.Time) YouTrackConnection {
 
 // MayWork reports whether the stored settings can be in use: everything but a test that blamed the address or the token
 // themselves. Such a connection is replaced only by one that YouTrack accepted (KIN-589); an outage says nothing about it.
-func (c YouTrackConnection) MayWork() bool {
-	if c.Check.Status != CheckFailed {
+func (c YouTrackConnection) MayWork() bool { return c.Check.mayWork() }
+
+// mayWork is MayWork of the settings this is the last test of.
+func (c Check) mayWork() bool { return c.Status != CheckFailed || !blamesSettings(c.Code) }
+
+// blamesSettings reports a failure of the settings themselves (YouTrack's address or token, the GitHub App's id or key),
+// not of the way to the server.
+func blamesSettings(code string) bool {
+	switch code {
+	case "unauthorized", "not_found", "redirected", "bad_response", "bad_url", "bad_key", "not_configured":
 		return true
 	}
-	switch c.Check.Code {
-	case "unauthorized", "not_found", "redirected", "bad_response", "bad_url", "not_configured":
-		return false
-	}
-	return true
+	return false
 }
 
 // CheckTimeout is how long a pending test may take before it is shown as failed ("timeout") and may be restarted,

@@ -95,6 +95,38 @@ type GitHub struct {
 	Slug           string     `json:"slug,omitempty"` // github.com/apps/<slug>
 	// Installations as of the last successful test; null: not read yet (KIN-280).
 	Installations []Installation `json:"installations"`
+	// Candidate is a new App or key that GitHub has not accepted (yet) or that waits for the Owner; the ones above stay in
+	// use until then (KIN-613).
+	Candidate *GitHubCandidate `json:"candidate"`
+}
+
+// GitHubCandidate is a new App or key: being tested, waiting because repositories would lose access, or refused (see
+// Check.Code). Its credentials are never shown.
+type GitHubCandidate struct {
+	AppID         int64              `json:"appId"`
+	Slug          string             `json:"slug,omitempty"`
+	State         string             `json:"state"` // testing | waiting | refused
+	Check         Check              `json:"check"`
+	WebhookSecret bool               `json:"webhookSecret"`        // a webhook secret waits with it
+	WaitsUntil    *time.Time         `json:"waitsUntil,omitempty"` // then the key is deleted
+	Losing        []LosingRepository `json:"losing"`
+	Switching     bool               `json:"switching"` // tested to take over: the Owner agreed to Losing
+	Changed       bool               `json:"changed"`   // that test found more, so the App still waits
+}
+
+// LosingRepository would lose access with the new App.
+type LosingRepository struct {
+	FullName string   `json:"fullName"`
+	Project  string   `json:"project,omitempty"`
+	Reason   string   `json:"reason"`            // not_installed | suspended | permission_missing | runners | unchecked
+	Missing  []string `json:"missing,omitempty"` // permissions, with permission_missing
+	New      bool     `json:"new,omitempty"`     // not among the ones the Owner agreed to (see Changed)
+}
+
+// GitHubCandidateRequest names the waiting App; Losing (to use it) is what the Owner saw and agreed to.
+type GitHubCandidateRequest struct {
+	AppID  int64              `json:"appId"`
+	Losing []LosingRepository `json:"losing,omitempty"`
 }
 
 // Installation is an account the App is installed on.
@@ -225,6 +257,9 @@ func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("PUT /api/integrations/github", h.putGitHub)
 	mux.HandleFunc("DELETE /api/integrations/github", h.deleteGitHub)
 	mux.HandleFunc("POST /api/integrations/github/check", h.checkGitHub)
+	mux.HandleFunc("POST /api/integrations/github/candidate/use", h.useGitHubCandidate)
+	mux.HandleFunc("POST /api/integrations/github/candidate/check", h.checkGitHubCandidate)
+	mux.HandleFunc("POST /api/integrations/github/candidate/discard", h.discardGitHubCandidate)
 	mux.HandleFunc("POST /api/projects/{id}/repositories/{repo}/sync", h.syncRepo)
 	mux.HandleFunc("POST /api/projects/{id}/repositories/{repo}/branch", h.createBranch)
 	mux.HandleFunc("GET /api/projects/{id}/read-access", h.readAccess)
@@ -274,6 +309,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteJSON(w, http.StatusConflict, httpx.ErrorBody{Error: "youtrack_projects_pending", Message: "the YouTrack projects are being read; try again in a moment", Field: "shortName"})
 	case errors.Is(err, domain.ErrBranchChanged):
 		httpx.WriteError(w, http.StatusConflict, "branch_changed", "the integration branch is not known to be missing; read the repository again")
+	case errors.Is(err, domain.ErrCandidateChanged):
+		httpx.WriteError(w, http.StatusConflict, "candidate_changed", "the new GitHub App changed since it was shown; look again")
 	case errors.Is(err, domain.ErrProtectedBranch):
 		httpx.WriteError(w, http.StatusForbidden, "branch_protected", "automation never writes to main or master")
 	case errors.Is(err, domain.ErrActiveTasks):
@@ -346,8 +383,24 @@ func githubView(v app.GitHubView) GitHub {
 				Missing: append([]string{}, i.Missing...), Runners: i.Runners})
 		}
 	}
-	return GitHub{Slug: v.App.Slug, Installations: installations, AppID: v.App.AppID, PrivateKey: meta(v.PrivateKey), WebhookSecret: meta(v.WebhookSecret),
+	return GitHub{Candidate: githubCandidateView(v.Candidate), Slug: v.App.Slug, Installations: installations, AppID: v.App.AppID, PrivateKey: meta(v.PrivateKey), WebhookSecret: meta(v.WebhookSecret),
 		UpdatedAt: v.App.UpdatedAt, Check: checkView(v.App.Check), LastDeliveryAt: v.App.LastDeliveryAt, LastEvent: v.App.LastEvent}
+}
+
+func githubCandidateView(v *app.GitHubCandidateView) *GitHubCandidate {
+	if v == nil {
+		return nil
+	}
+	out := &GitHubCandidate{AppID: v.App.AppID, Slug: v.App.Slug, State: string(v.State()), Check: checkView(v.App.Check),
+		WebhookSecret: v.WebhookSecret, Switching: v.Switching(), Changed: v.Outdated(), Losing: make([]LosingRepository, 0, len(v.Losing))}
+	if v.AcceptedAt != nil {
+		until := v.AcceptedAt.Add(domain.CandidateWait)
+		out.WaitsUntil = &until
+	}
+	for _, l := range v.Losing {
+		out.Losing = append(out.Losing, LosingRepository{FullName: l.FullName, Project: l.Project, Reason: string(l.Reason), Missing: l.Missing, New: l.New})
+	}
+	return out
 }
 
 func projectView(p app.ProjectIntegrations) ProjectIntegrations {
@@ -697,6 +750,52 @@ func (h *Handler) checkGitHub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusAccepted, githubView(v))
+}
+
+// changeCandidate answers a decision about the waiting App (KIN-613) with the App in use after it. No step-up: the
+// credentials were confirmed with one when they were entered.
+func (h *Handler) changeCandidate(w http.ResponseWriter, r *http.Request, status int,
+	change func(gh *app.GitHubService, p auth.Principal, req GitHubCandidateRequest) (app.GitHubView, error)) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	gh, ok := h.github(w)
+	if !ok {
+		return
+	}
+	var req GitHubCandidateRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	v, err := change(gh, p, req)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.WriteJSON(w, status, githubView(v))
+}
+
+func (h *Handler) useGitHubCandidate(w http.ResponseWriter, r *http.Request) {
+	h.changeCandidate(w, r, http.StatusAccepted, func(gh *app.GitHubService, p auth.Principal, req GitHubCandidateRequest) (app.GitHubView, error) {
+		accepted := make([]domain.AcceptedLoss, 0, len(req.Losing))
+		for _, l := range req.Losing {
+			accepted = append(accepted, domain.AcceptedLoss{FullName: l.FullName, Reason: domain.AccessLoss(l.Reason), Missing: l.Missing})
+		}
+		return gh.UseGitHubCandidate(r.Context(), p, req.AppID, accepted)
+	})
+}
+
+func (h *Handler) checkGitHubCandidate(w http.ResponseWriter, r *http.Request) {
+	h.changeCandidate(w, r, http.StatusAccepted, func(gh *app.GitHubService, p auth.Principal, req GitHubCandidateRequest) (app.GitHubView, error) {
+		return gh.CheckGitHubCandidate(r.Context(), p, req.AppID)
+	})
+}
+
+func (h *Handler) discardGitHubCandidate(w http.ResponseWriter, r *http.Request) {
+	h.changeCandidate(w, r, http.StatusOK, func(gh *app.GitHubService, p auth.Principal, req GitHubCandidateRequest) (app.GitHubView, error) {
+		return gh.DiscardGitHubCandidate(r.Context(), p, req.AppID)
+	})
 }
 
 func (h *Handler) syncRepo(w http.ResponseWriter, r *http.Request) {

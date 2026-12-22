@@ -69,6 +69,7 @@ const (
 type GitHubManifest struct {
 	ID             string
 	UserID         string
+	UserLogin      string // at the time, for the audit log
 	SessionHash    []byte
 	StateHash      []byte // of the state last sent to GitHub; empty until the Owner leaves
 	Status         ManifestStatus

@@ -9,8 +9,9 @@ import { FormAlert } from "../../ui/feedback";
 import { Menu, type MenuItem } from "../../ui/Menu";
 import { useNotify } from "../../ui/notify";
 import { useKeepFocus } from "../machines/show";
-import { useCheckGitHub, useDisconnectGitHub, useGitHubManifest } from "./api";
+import { useCheckGitHub, useDisconnectGitHub, useGitHubManifest, useGitHubTakeover } from "./api";
 import { CreateApp, FlowNotice } from "./GitHubConnect";
+import { GitHubCandidateNotice } from "./GitHubCandidateNotice";
 import { GitHubAppStatus, ManualForm } from "./GitHubSettings";
 import { githubStatus } from "./status";
 import { SystemCard } from "./SystemCard";
@@ -27,6 +28,7 @@ export function GitHubCard({ app }: { app: GitHubApp | null }) {
   const disconnect = useDisconnectGitHub();
   const [open, setOpen] = useState<"connect" | "manual" | "disconnect">();
   useKeepFocus(app ? "connected" : "none"); // "Connect" and "…" leave with the old state
+  useGitHubTakeover(app, () => notify(t("githubCandidate.inUse")));
   const close = () => setOpen(undefined);
   // The App the one-click form was opened for: one that is connected meanwhile (another tab) closes the form, which must
   // never turn from "connect" into "replace" under the pointer.
@@ -65,6 +67,7 @@ export function GitHubCard({ app }: { app: GitHubApp | null }) {
     >
       <FormAlert message={failed ? errorMessage(t, failed) : undefined} />
       {app && <GitHubAppStatus app={app} fold />}
+      {app && <GitHubCandidateNotice app={app} />}
       {m && <FlowNotice flow={m.flow} />}
       {m?.reason && !app && <p className="muted">{t(`githubConnect.unavailable_${m.reason}`)}</p>}
       {!app && (

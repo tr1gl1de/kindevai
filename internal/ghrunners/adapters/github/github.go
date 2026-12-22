@@ -14,6 +14,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/ghrunners/domain"
 	iapp "github.com/tr1gl1de/kindevai/internal/integrations/app"
 	idomain "github.com/tr1gl1de/kindevai/internal/integrations/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 )
 
@@ -68,6 +69,15 @@ func split(full string) (owner, name string, err error) {
 	return owner, name, nil
 }
 
+// App implements app.GitHub.
+func (a *Adapter) App(ctx context.Context) (int64, error) {
+	creds, err := a.Credentials(ctx)
+	if errors.Is(err, idomain.ErrNotConfigured) {
+		return 0, app.ErrGitHubNotSetUp
+	}
+	return creds.AppID, err
+}
+
 // Repositories implements app.GitHub: every installation's repositories.
 func (a *Adapter) Repositories(ctx context.Context) ([]domain.Repository, error) {
 	creds, err := a.Credentials(ctx)
@@ -102,7 +112,15 @@ func (a *Adapter) token(ctx context.Context, repo domain.Repository) (idomain.Se
 	if err != nil {
 		return idomain.Secret{}, "", "", mapErr(err)
 	}
+	if repo.InstallationID == 0 { // another App took over; the next sync finds its installation (KIN-613)
+		return idomain.Secret{}, "", "", messaging.NotReady(fmt.Errorf("%w: the app's installation is not known yet", app.ErrGitHubUnavailable))
+	}
 	tok, err := a.API.RunnerToken(ctx, creds, repo.InstallationID, repo.ID)
+	if errors.Is(err, idomain.ErrGitHubNotFound) || errors.Is(err, idomain.ErrNotInstalled) {
+		// Not this App's installation, or no longer: that says nothing about the repository's runners, and nothing about
+		// GitHub being down. The next sync corrects the installation or marks the repository gone.
+		return idomain.Secret{}, "", "", messaging.NotReady(fmt.Errorf("%w: unknown installation", app.ErrGitHubUnavailable))
+	}
 	if err != nil {
 		return idomain.Secret{}, "", "", mapErr(err)
 	}

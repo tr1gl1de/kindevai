@@ -213,7 +213,7 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
       setWebhookSecret("");
       setGenerated(false);
       save.reset(); // drop the request (with the key) from the mutation cache
-      notify(t(saved.check.status === "none" ? "github.savedUntested" : "github.saved"));
+      notify(t(saved.candidate ? "githubCandidate.sent" : saved.check.status === "none" ? "github.savedUntested" : "github.saved"));
       onDone?.();
     } catch (err) {
       save.reset();
@@ -227,8 +227,10 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
     meta?.set ? t("github.secretSet", { date: meta.updatedAt ? formatDateTime(meta.updatedAt, i18n.language) : "" }) : unset;
 
   const error = count ? t("form.summary", { count }) : formError;
+  const otherApp = !!app && appId.trim() !== "" && appId.trim() !== String(app.appId);
   const fields = (
     <>
+      {app && <p className="muted">{t("githubCandidate.changeHint")}</p>}
       <TextField
         ref={register("appId")}
         label={t("github.appId")}
@@ -248,7 +250,7 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
         className="code-value"
         hint={
           <>
-            {app?.privateKey.set && <>{setHint(app.privateKey, "")} </>}
+            {app?.privateKey.set && !otherApp && <>{setHint(app.privateKey, "")} </>}
             {t("github.privateKeyHint")}
           </>
         }
@@ -267,7 +269,7 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
       <SecretField
         ref={register("webhookSecret")}
         label={t("github.webhookSecret")}
-        hint={generated ? t("github.generatedSecret") : setHint(app?.webhookSecret, t("github.webhookSecretHint"))}
+        hint={generated ? t("github.generatedSecret") : otherApp ? t("githubCandidate.otherWebhookSecret") : setHint(app?.webhookSecret, t("github.webhookSecretHint"))}
         keepHint
         error={errors.webhookSecret}
         revealed={generated}

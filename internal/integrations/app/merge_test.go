@@ -319,6 +319,18 @@ func TestAMergeSomebodyElseMadeIsToldApart(t *testing.T) {
 			})
 		}
 	}
+	// KIN-613: GitHub merged as the App that was replaced before its answer arrived: still the platform's merge.
+	old := workingApp(t)
+	old.enter(t, "43", "")
+	old.api.installations = []domain.Installation{{ID: 70, Permissions: full}}
+	old.api.reaches = map[string]int64{"acme/api": 70}
+	old.accept(t)
+	for bot, platform := range map[string]bool{"old-app[bot]": true, "new-app[bot]": true, "other[bot]": false} {
+		old.api.pr = with(func(p *domain.PullRequestState) { p.MergedBy, p.MergedByBot = bot, true })
+		if m, err := old.gh.MergedPullRequest(t.Context(), app.MergeInput{ProjectID: "p1", Repository: "acme/api", Number: 9}); err != nil || m.ByPlatform != platform {
+			t.Fatalf("merged by %s: %+v %v", bot, m, err)
+		}
+	}
 	// A closed pull request is not merged.
 	e := newGitHubEnv(t)
 	e.configure(t)

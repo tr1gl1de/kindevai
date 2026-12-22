@@ -422,7 +422,8 @@ describe("task header (KIN-159)", () => {
 
     heldBy({ kind: "merge_failed", action: "retry_merge", where: { href: "/tasks/t1#ci" }, detail: "dev has conflicting changes" });
     await renderApp("/tasks/t1");
-    expect((await screen.findByText("dev has conflicting changes")).closest("details")).toBeNull();
+    // KIN-583: what happened and what to do are words; GitHub's sentence is folded.
+    expect((await screen.findByText("dev has conflicting changes")).closest("details")).not.toHaveAttribute("open");
     expect(screen.getByRole("link", { name: "Open the task's pull request" })).toHaveAttribute("href", "/tasks/t1#ci");
   });
 

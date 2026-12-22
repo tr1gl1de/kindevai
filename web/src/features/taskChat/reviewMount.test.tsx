@@ -1,6 +1,6 @@
 // KIN-516: the review card in the task chat — Merge sends the reviewed fingerprint; a moved diff is refused and the card refreshed.
-import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider, QueryObserver } from "@tanstack/react-query";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { I18nextProvider } from "react-i18next";
@@ -10,6 +10,7 @@ import type { ReviewCardData, TaskChat as Chat } from "../../api/types";
 import { createQueryClient } from "../../app/queryClient";
 import { createI18n, loadFullCatalogue } from "../../i18n";
 import { json, owner, server } from "../../test/msw";
+import { keys } from "../tasks/queries";
 import { TaskChat } from "./TaskChat";
 
 const card = (fingerprint: string, over: Partial<ReviewCardData> = {}): ReviewCardData => ({
@@ -34,7 +35,14 @@ async function show() {
       </I18nextProvider>
     </QueryClientProvider>,
   );
+  return client;
 }
+
+const writeRework = async (text: string) => {
+  await userEvent.click(await screen.findByRole("button", { name: "Rework" }));
+  await userEvent.type(screen.getByRole("textbox", { name: "What should change?" }), text);
+};
+const send = () => userEvent.click(screen.getByRole("button", { name: "Send back to the agent" }));
 
 describe("review card in the task chat (KIN-516)", () => {
   it("shows no card without a waiting merge", async () => {
@@ -63,15 +71,73 @@ describe("review card in the task chat (KIN-516)", () => {
   });
 
   it("a retried rework whose first try went through says it was already sent, not an error", async () => {
+    let tries = 0;
     server.use(
       http.get("/api/tasks/t1/chat", () => json(chat(card("fp1")))),
-      http.post("/api/tasks/t1/review/rework", () => HttpResponse.json({ error: "not_ready", message: "x" }, { status: 409 })),
+      // The first answer is lost on the way back; the retry finds nothing pending.
+      http.post("/api/tasks/t1/review/rework", () => (++tries === 1 ? HttpResponse.json({ error: "internal" }, { status: 502 })
+        : HttpResponse.json({ error: "not_ready", message: "x" }, { status: 409 }))),
+      http.get("/api/approvals", () => json([{ id: card("fp1").approvalId, state: "superseded" }])),
     );
     await show();
     await userEvent.click(await screen.findByRole("button", { name: "Rework" }));
     await userEvent.type(screen.getByRole("textbox", { name: "What should change?" }), "rename it");
     await userEvent.click(screen.getByRole("button", { name: "Send back to the agent" }));
+    await screen.findByRole("alert");
+    await userEvent.click(screen.getByRole("button", { name: "Send back to the agent" }));
     await waitFor(() => expect(within(screen.getByRole("region", { name: "Pull request ready for your review" })).getByRole("status")).toHaveTextContent("Already sent back to the agent."));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("never shows one person's unsent text to the next one signed in (KIN-583)", async () => {
+    server.use(http.get("/api/tasks/t1/chat", () => json(chat(card("fp1")))));
+    const client = await show();
+    await writeRework("only mine");
+    server.use(http.get("/api/auth/me", () => json({ ...owner, id: "someone-else" })));
+    await act(() => client.refetchQueries({ queryKey: ["me"] }));
+    await waitFor(() => expect(screen.queryByDisplayValue("only mine")).not.toBeInTheDocument());
+  });
+
+  it("does not take a send lost on an earlier merge request for one on the next (KIN-583)", async () => {
+    let approval = "ap1";
+    let tries = 0;
+    server.use(
+      http.get("/api/tasks/t1/chat", () => json(chat(card("fp1", { approvalId: approval })))),
+      http.post("/api/tasks/t1/review/rework", () => {
+        if (++tries > 1) return HttpResponse.json({ error: "not_ready", message: "x" }, { status: 409 });
+        approval = "ap2";
+        return HttpResponse.json({ error: "internal" }, { status: 502 });
+      }),
+      http.get("/api/approvals", () => json([{ id: "ap2", state: "superseded" }])),
+    );
+    const client = await show();
+    await writeRework("rename it");
+    await send();
+    await waitFor(() => expect(JSON.stringify(client.getQueryData(["task-chat", "t1"]))).toContain("ap2"));
+    await send();
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    expect(screen.queryByText("Already sent back to the agent.")).not.toBeInTheDocument();
+  });
+
+  it("forgets the sent text before the task is read again (KIN-583)", async () => {
+    server.use(
+      http.get("/api/tasks/t1/chat", () => json(chat(card("fp1")))),
+      http.post("/api/tasks/t1/review/rework", () => json({ id: "ap1", state: "superseded" })),
+    );
+    const client = await show();
+    const keptAtReread: unknown[] = [];
+    const observer = new QueryObserver(client, {
+      queryKey: keys.one("t1"),
+      queryFn: () => {
+        keptAtReread.push(client.getQueriesData<{ text: string }>({ queryKey: ["review-kept"] }).map(([, v]) => v?.text).join(""));
+        return {};
+      },
+    });
+    const stop = observer.subscribe(() => {});
+    await writeRework("rename it");
+    await send();
+    await waitFor(() => expect(keptAtReread).toHaveLength(2));
+    expect(keptAtReread[1]).toBe("");
+    stop();
   });
 });

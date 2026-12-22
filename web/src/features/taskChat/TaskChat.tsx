@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import type { ReviewCardData, TaskChat as Chat, TaskChatMessage, TaskChatTurn } from "../../api/types";
+import type { TaskChat as Chat, TaskChatMessage, TaskChatTurn } from "../../api/types";
 import { ActivityFold } from "../../ui/ActivityFold";
 import { Button } from "../../ui/Button";
 import { Composer } from "../../ui/Composer";
@@ -17,8 +17,8 @@ import { ToolCallList } from "../../ui/ToolCalls";
 import { useMe } from "../identity/api";
 import { limitHit } from "../planDiscussion/api";
 import { newRequestKey } from "../request/requestKey";
-import { ReviewCard } from "./ReviewCard";
-import { useReviewActions } from "./reviewApi";
+import { MergeReview } from "./MergeReview";
+import { ReviewLeftover } from "./ReviewLeftover";
 import { useAskTaskChat, useCancelTaskChat, useLiveAnswer, useRetryTaskChat, useTaskChat, type LiveAnswer } from "./api";
 import "./taskChat.css";
 
@@ -30,7 +30,15 @@ import "./taskChat.css";
  * failed one can be sent again, a waiting or running one stopped, the last question edited and sent anew. Attachments
  * are off. Every text of the agent is untrusted: ui/Markdown keeps it safe.
  */
-export function TaskChat({ taskId, canManage, screen = false }: { taskId: string; canManage: boolean; screen?: boolean }) {
+export function TaskChat({ taskId, canManage, screen = false, decides = true, leftover = true }: {
+  taskId: string;
+  canManage: boolean;
+  screen?: boolean;
+  /** False where the page around the chat already stands the review card (KIN-583): one card, not two. */
+  decides?: boolean;
+  /** False where the page around the chat already shows what outlived the card. */
+  leftover?: boolean;
+}) {
   const { t } = useTranslation();
   const q = useTaskChat(taskId);
   const userId = useMe(true).data?.id ?? "";
@@ -38,7 +46,7 @@ export function TaskChat({ taskId, canManage, screen = false }: { taskId: string
   return (
     <section ref={root} className={screen ? "task-chat task-chat-screen" : "task-chat"} aria-label={t("taskChat.title")}>
       {q.data ? (
-        <Conversation taskId={taskId} userId={userId} canManage={canManage} chat={q.data} />
+        <Conversation taskId={taskId} userId={userId} canManage={canManage} chat={q.data} decides={decides} leftover={leftover} />
       ) : q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : (
@@ -66,7 +74,7 @@ function useFillView<T extends HTMLElement>(on: boolean) {
   return el;
 }
 
-function Conversation({ taskId, userId, canManage, chat }: { taskId: string; userId: string; canManage: boolean; chat: Chat }) {
+function Conversation({ taskId, userId, canManage, chat, decides, leftover }: { taskId: string; userId: string; canManage: boolean; chat: Chat; decides: boolean; leftover: boolean }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState("");
   const [failed, setFailed] = useState<string | undefined>();
@@ -175,7 +183,8 @@ function Conversation({ taskId, userId, canManage, chat }: { taskId: string; use
           } : undefined} />
       )}
       <MessageList label={t("taskChat.history")} messages={shown} />
-      {chat.review && <Review taskId={taskId} card={chat.review} />}
+      {decides && chat.review && <MergeReview taskId={taskId} card={chat.review} />}
+      {leftover && !chat.review && <ReviewLeftover taskId={taskId} />}
       <Waiting chat={chat} />
       {chat.canAsk ? (
         <>
@@ -202,12 +211,6 @@ function suggestions(t: TFunction): ChatSuggestion[] {
     { id: "how", icon: codeFileIcon, title: t("taskChat.suggest.how.title"), text: t("taskChat.suggest.how.text") },
     { id: "left", icon: tasksIcon, title: t("taskChat.suggest.left.title"), text: t("taskChat.suggest.left.text") },
   ];
-}
-
-/** KIN-516: the pull request into dev waits for the Owner: decide here, ask the agent in the composer below. */
-function Review({ taskId, card }: { taskId: string; card: ReviewCardData }) {
-  const actions = useReviewActions(taskId, card);
-  return <ReviewCard card={card} onMerge={actions.merge} onRework={actions.rework} busy={actions.busy} error={actions.error} />;
 }
 
 /** The answer being written: what came so far, the thinking and the tool calls (KIN-497) folded over it. */

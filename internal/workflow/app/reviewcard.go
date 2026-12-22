@@ -29,6 +29,10 @@ type MergeReviewReader interface {
 	PendingMerge(ctx context.Context, taskID string) (PendingMerge, bool, error)
 }
 
+// CIWaived is the card's state of a head without any check run whose CI was waived (KIN-113, KIN-291): it may be
+// merged, and nothing claims that CI passed. It is never stored: the artifact keeps "pending" and the waived head.
+const CIWaived domain.CIState = "waived"
+
 // ReviewPull is one pull request of the task's change set.
 type ReviewPull struct {
 	Repository string
@@ -54,7 +58,7 @@ type ReviewerVerdict struct {
 type ReviewCard struct {
 	Approval    PendingMerge
 	Pulls       []ReviewPull
-	CI          domain.CIState // the worst of the pulls: failed, then pending, then passed
+	CI          domain.CIState // the worst of the pulls: failed, then pending, then waived, then passed
 	Reviewer    *ReviewerVerdict
 	ReworkRound int // rounds used (the most of the steps)
 	ReworkLimit int
@@ -116,6 +120,8 @@ func pullCI(a domain.GitArtifact) domain.CIState {
 	switch {
 	case a.CIPassedOnHead():
 		return domain.CIPassed
+	case a.CIWaivedOnHead():
+		return CIWaived
 	case a.CI == domain.CIFailed && a.CIHeadSHA == a.HeadSHA:
 		return domain.CIFailed
 	}
@@ -123,7 +129,7 @@ func pullCI(a domain.GitArtifact) domain.CIState {
 }
 
 func worseCI(a, b domain.CIState) domain.CIState {
-	rank := map[domain.CIState]int{domain.CIPassed: 0, domain.CIPending: 1, domain.CIFailed: 2}
+	rank := map[domain.CIState]int{domain.CIPassed: 0, CIWaived: 1, domain.CIPending: 2, domain.CIFailed: 3}
 	if rank[b] > rank[a] {
 		return b
 	}

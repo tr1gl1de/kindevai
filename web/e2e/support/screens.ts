@@ -59,6 +59,34 @@ const plannerAsks: Screen["answer"] = {
 };
 
 /** KIN-569: the task stands on its agent's question: the card and the header's "decision" blocker together. */
+const failedTask: Screen["answer"] = {
+  path: /^\/api\/(blockers|tasks\/[^/]+)$/,
+  json: async (get, path) => {
+    const { tasks } = (await get("/api/tasks")) as { tasks: { id: string; title: string }[] };
+    const task = tasks.find((t) => t.title === "Settle payouts in the merchant's currency")!;
+    if (path !== "/api/blockers") {
+      const d = (await get(path)) as { task?: { id: string; state: string }; execution?: { steps: { state: string; attempts: { number: number }[] }[] } };
+      if (d.task?.id !== task.id) return d;
+      // A later attempt of its first step failed on the tests, after the one the handoff is about (as the server has it).
+      const steps = (d.execution?.steps ?? []).map((step, i) => {
+        if (i > 0) return step;
+        const last = step.attempts.at(-1)!;
+        return { ...step, state: "FAILED", attempts: [...step.attempts, { ...last, number: last.number + 1, state: "FAILED", role: "implementer", testStatus: "failed" }] };
+      });
+      return { ...d, execution: { ...d.execution, steps }, task: { ...d.task, state: "FAILED", blockReason: undefined, reason: "exit status 1: the test command failed\nFAIL settle_test.go:41: rounding of JPY" } };
+    }
+    const list = (await get(path)) as { blockers: { taskId?: string }[] };
+    return {
+      ...list,
+      blockers: [
+        { id: `failed/${task.id}`, kind: "failed", projectName: "Acme Payments", title: task.title, taskId: task.id, taskState: "FAILED",
+          who: { kind: "role", id: "project_admin" }, action: "retry_task", where: { href: `/tasks/${task.id}` }, since: "2026-12-01T08:30:00Z", impact: 0, actionable: true, mine: true },
+        ...list.blockers.filter((b) => b.taskId !== task.id),
+      ],
+    };
+  },
+};
+
 const blockedOnQuestion: Screen["answer"] = {
   path: /^\/api\/(blockers|tasks\/[^/]+(\/decisions)?)$/,
   json: async (get, path) => {
@@ -624,6 +652,9 @@ export const screens: Screen[] = [
   // KIN-569: the same question while the task stands on it (the decision blocker of KIN-568).
   { name: "task-decision-blocked", path: (ids) => `/tasks/${ids.blockedTask}`, answer: blockedOnQuestion },
   { name: "task-decision-failed", path: (ids) => `/tasks/${ids.chatTask}`, fail: /^\/api\/tasks\/[^/]+\/decisions$/ },
+  // KIN-583: the merge that waits, decided on the task page; and a task the agent could not finish.
+  { name: "task-merge", path: (ids) => `/tasks/${ids.mergeTask}` },
+  { name: "task-failed", path: (ids) => `/tasks/${ids.blockedTask}`, answer: failedTask },
   // KIN-277: a task that stopped on CI, its steps with an attempt opened, and the request to run a plan.
   { name: "task-blocked", path: (ids) => `/tasks/${ids.blockedTask}` },
   {

@@ -43,9 +43,10 @@ export const MAX_THINKING_CHARS = 48 * 1024;
  * The task's chat (KIN-417). Polled only while the browser tab is shown (React Query pauses its interval in a hidden
  * tab): often while a turn is active, slowly otherwise.
  */
-export function useTaskChat(taskId: string) {
+export function useTaskChat(taskId: string, enabled = true) {
   return useQuery({
     queryKey: keys.chat(taskId),
+    enabled,
     queryFn: ({ signal }) => api<TaskChat>("GET", path(taskId), undefined, signal),
     refetchInterval: (q) => (q.state.data?.active ? ACTIVE_POLL_MS : IDLE_POLL_MS),
     refetchIntervalInBackground: false,

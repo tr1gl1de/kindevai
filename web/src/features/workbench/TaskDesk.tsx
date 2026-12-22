@@ -30,6 +30,10 @@ import { RiskBadge } from "../approvals/badges";
 import { useTaskBlockers } from "../blockers/api";
 import { useProjects } from "../projects/queries";
 import { TaskRequest } from "../request/TaskRequest";
+import { useFirstLoad } from "../../ui/useFirstLoad";
+import { useTaskChat } from "../taskChat/api";
+import { MergeReview } from "../taskChat/MergeReview";
+import { ReviewLeftover } from "../taskChat/ReviewLeftover";
 import { tasksPath, useTask, useTaskApprovals } from "../tasks/api";
 import { AgentTimeValue, StepStateBadge } from "../tasks/badges";
 import { decidable } from "../tasks/taskActivity";
@@ -93,13 +97,26 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   // KIN-574: they decide what the person does: refused ones offer nothing, old ones say so.
   const requests = useShownData(approvals);
   const holds = useShownData(blockers)?.blockers;
-  if ((d.canManage && approvals.isPending) || projects.isPending || readingDecisions) return <PageSkeleton title={task.title} />;
-  const projectName = projects.data?.find((p) => p.id === task.projectId)?.name ?? task.projectId;
   const decision = decidable(d, requests);
+  // KIN-583: the merge into dev is decided here, on the same card as in the task chat (its read, no other). Who does
+  // not manage the task sees no requests: the card tells them who decides.
+  const mayMerge = task.state === "VERIFYING"
+    && (decision ? decision.scope === "integrate_dev" && decision.reason === "plan" : !d.canManage);
+  const chat = useTaskChat(task.id, mayMerge);
+  const talk = useShownData(chat);
+  const review = mayMerge ? talk?.review : undefined;
+  // On the first load the card and the reason a task stands still come with the page: both are tall and would push
+  // everything down.
+  const readingReview = useFirstLoad(approvals, chat, blockers);
+  if ((d.canManage && approvals.isPending) || projects.isPending || readingDecisions || readingReview) return <PageSkeleton title={task.title} />;
+  const projectName = projects.data?.find((p) => p.id === task.projectId)?.name ?? task.projectId;
   // The decision stands below as the page's one primary action: the header offers no approval at all, so it cannot
   // point at another request than the one on the screen.
   const others: Approval[] | undefined = decision ? requests?.filter((a) => a.state !== "pending") : requests;
   const unknown = d.canManage && approvals.isError && !requests;
+  const card = review && (!decision || !review.canDecide || review.approvalId === decision.id) ? review : undefined;
+  const decisionBlock = card ? <MergeReview taskId={task.id} card={card} level={2} />
+    : decision && (mayMerge && chat.isPending ? <Skeleton variant="card" /> : <Decision a={decision} />);
   // KIN-421: the task and the chat with the agent about it, as two tabs; ?tab=chat opens the chat.
   // KIN-564: and the steps with their attempts, logs and thinking (the classic page's component), ?tab=steps.
   const asked = params.get("tab");
@@ -166,8 +183,13 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   return (
     <div className="stack wb-desk">
       <TaskHeader d={d} projectName={projectName} approvals={others} blockers={holds} isOwner={isOwner} plain
-        first={<OpenDecisions d={d} quiet={talkSays} />}
-        decision={decision && <Decision a={decision} />}
+        first={
+          <>
+            <OpenDecisions d={d} quiet={talkSays} />
+            {!card && <ReviewLeftover taskId={task.id} level={2} />}
+          </>
+        }
+        decision={decisionBlock}
         summary={
           <>
             {unknown && (
@@ -205,7 +227,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
             content: (
               <ChunkErrorBoundary>
                 <Suspense fallback={<Skeleton variant="card" />}>
-                  <TaskChat taskId={task.id} canManage={d.canManage} />
+                  <TaskChat taskId={task.id} canManage={d.canManage} decides={!card} leftover={false} />
                 </Suspense>
               </ChunkErrorBoundary>
             ),

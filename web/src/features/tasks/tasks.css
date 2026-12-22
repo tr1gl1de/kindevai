@@ -276,6 +276,48 @@ td.ws-path {
   gap: var(--space-4);
   max-width: var(--width-text);
 }
+/* KIN-583: why a task stands still: three named parts over each other, the button under them. */
+.task-now.failure {
+  flex-direction: column;
+  align-items: stretch;
+  overflow-wrap: anywhere;
+}
+.task-now.failure > .task-now-text {
+  display: grid;
+  flex: none;
+  justify-items: start;
+  gap: var(--gap-text);
+}
+.task-now.failure > .task-now-text > p {
+  margin: 0;
+}
+.task-now.failure .task-actions-bar {
+  max-width: none;
+}
+.failure-facts {
+  column-gap: var(--space-16);
+}
+.failure-label {
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.failure-fact,
+.failure-fact > span {
+  display: block;
+}
+@media (max-width: 767.98px) {
+  .failure-label ~ .failure-label {
+    margin-block-start: var(--space-8);
+  }
+}
+@media (min-width: 768px) {
+  .failure-facts {
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: baseline;
+    row-gap: var(--space-8);
+  }
+}
 .task-actions-bar {
   display: grid;
   flex: 0 1 auto;

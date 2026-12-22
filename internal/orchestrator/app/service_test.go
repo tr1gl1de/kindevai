@@ -21,6 +21,8 @@ type fakeRepo struct {
 	sessions map[string]domain.Session
 	msgs     []domain.Message
 	acts     []domain.ActionRecord
+	// outcomeErr is what SetActionOutcome answers.
+	outcomeErr error
 }
 
 func (r *fakeRepo) SessionOf(_ context.Context, pid, id string, at time.Time) (domain.Session, error) {
@@ -61,7 +63,10 @@ func (r *fakeRepo) AddAction(_ context.Context, a domain.ActionRecord) (domain.A
 	r.acts = append(r.acts, a)
 	return a, nil
 }
-func (r *fakeRepo) SetActionOutcome(_ context.Context, id string, s domain.Status, reason string, o domain.Outcome) error {
+func (r *fakeRepo) SetActionOutcome(ctx context.Context, id string, s domain.Status, reason string, o domain.Outcome) error {
+	if err := errors.Join(ctx.Err(), r.outcomeErr); err != nil {
+		return err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := range r.acts {
@@ -169,7 +174,7 @@ func (t tasks) ProjectOf(_ context.Context, id string) (string, error) {
 	return "", domain.ErrNotFound
 }
 
-func (t tasks) InProject(_ context.Context, project string, ids []string) ([]domain.TaskRef, error) {
+func (t tasks) InProject(_ context.Context, project string, ids, _ []string) ([]domain.TaskRef, error) {
 	var out []domain.TaskRef
 	for _, id := range ids {
 		if t[id] == project {

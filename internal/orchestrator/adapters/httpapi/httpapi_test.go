@@ -28,7 +28,7 @@ func (access) CanManage(_ context.Context, _, u string) (bool, error) { return u
 type noTasks struct{}
 
 func (noTasks) ProjectOf(context.Context, string) (string, error) { return "", domain.ErrNotFound }
-func (noTasks) InProject(context.Context, string, []string) ([]domain.TaskRef, error) {
+func (noTasks) InProject(context.Context, string, []string, []string) ([]domain.TaskRef, error) {
 	return nil, nil
 }
 

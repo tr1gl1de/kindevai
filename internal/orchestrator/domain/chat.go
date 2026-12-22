@@ -128,8 +128,23 @@ func (a ActionRecord) TaskIDs() []string {
 	return ids
 }
 
-// TaskRef is a task of the project as the server knows it. The title is untrusted text.
-type TaskRef struct{ ID, Title, State string }
+// CreatedUnder is the request key to find the created task by when the record does not name it: the process stopped between
+// creating the task and storing the outcome, or the row is older than task_id. "" for an action that names its task, creates
+// none or never ran.
+func (a ActionRecord) CreatedUnder() string {
+	if a.Type != string(ActionCreateTask) || a.TaskID != "" {
+		return ""
+	}
+	switch a.Status {
+	case StatusAccepted, StatusApplied, StatusFailed:
+		return a.ID // what the executor creates the task with
+	}
+	return ""
+}
+
+// TaskRef is a task of the project as the server knows it. The title is untrusted text. RequestKey is the key it was
+// created with (for the orchestrator's tasks the action's id), "" for none; it is not served.
+type TaskRef struct{ ID, Title, State, RequestKey string }
 
 // Outcome is what running an action reported: the platform's own text and the task it created.
 type Outcome struct{ Text, TaskID string }

@@ -60,14 +60,20 @@ func (t orchestratorTasks) ProjectOf(ctx context.Context, taskID string) (string
 	return pid, nil
 }
 
-// InProject reads the project's tasks among ids in one query (the ids travel as one JSON parameter).
-func (t orchestratorTasks) InProject(ctx context.Context, projectID string, ids []string) ([]orchdomain.TaskRef, error) {
-	list, err := json.Marshal(ids)
+// InProject reads the project's tasks with one of these ids or request keys in one query (each list is one JSON parameter).
+func (t orchestratorTasks) InProject(ctx context.Context, projectID string, ids, requestKeys []string) ([]orchdomain.TaskRef, error) {
+	idList, err := json.Marshal(ids)
 	if err != nil {
 		return nil, fmt.Errorf("encoding task ids: %w", err)
 	}
+	keyList, err := json.Marshal(requestKeys)
+	if err != nil {
+		return nil, fmt.Errorf("encoding request keys: %w", err)
+	}
 	rows, err := db.Conn(ctx, t.d).QueryContext(ctx,
-		`SELECT id, title, state FROM tasks WHERE project_id = ? AND id IN (SELECT value FROM json_each(?))`, projectID, string(list))
+		`SELECT id, title, state, COALESCE(request_key, '') FROM tasks WHERE project_id = ?
+		 AND (id IN (SELECT value FROM json_each(?)) OR request_key IN (SELECT value FROM json_each(?))) ORDER BY created_at, id`,
+		projectID, string(idList), string(keyList))
 	if err != nil {
 		return nil, fmt.Errorf("reading the project's tasks: %w", err)
 	}
@@ -75,7 +81,7 @@ func (t orchestratorTasks) InProject(ctx context.Context, projectID string, ids 
 	var out []orchdomain.TaskRef
 	for rows.Next() {
 		var r orchdomain.TaskRef
-		if err := rows.Scan(&r.ID, &r.Title, &r.State); err != nil {
+		if err := rows.Scan(&r.ID, &r.Title, &r.State, &r.RequestKey); err != nil {
 			return nil, fmt.Errorf("reading a task: %w", err)
 		}
 		out = append(out, r)

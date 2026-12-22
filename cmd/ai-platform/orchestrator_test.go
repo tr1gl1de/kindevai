@@ -89,7 +89,7 @@ func TestOrchestratorTasksInProjectIgnoresForeignAndUnknownIDs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := orchestratorTasks{d}.InProject(t.Context(), "p1", []string{"t2", "other", "KIN-12", "t1", `"]`})
+	got, err := orchestratorTasks{d}.InProject(t.Context(), "p1", []string{"t2", "other", "KIN-12", "t1", `"]`}, nil)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -97,6 +97,26 @@ func TestOrchestratorTasksInProjectIgnoresForeignAndUnknownIDs(t *testing.T) {
 		if r != (orchdomain.TaskRef{ID: "t1", Title: "One", State: "RUNNING"}) && r != (orchdomain.TaskRef{ID: "t2", Title: "Two", State: "CREATED"}) {
 			t.Fatalf("%+v", r)
 		}
+	}
+}
+
+// KIN-572: a task is also found by the action id it was created with, in the project asked about only.
+func TestOrchestratorTasksInProjectFindsByCreatingAction(t *testing.T) {
+	t.Parallel()
+	d := dbtest.Open(t)
+	for _, q := range []string{
+		"INSERT INTO projects(id, slug, name, created_at) VALUES ('p1','a','A','x'), ('p2','b','B','x')",
+		`INSERT INTO tasks(id, project_id, title, state, created_at, updated_at, version, request_key) VALUES
+			('t1','p1','One','RUNNING','x','x',1,NULL), ('t3','p1','Three','RUNNING','x','x',1,'act1'),
+			('t4','p1','Four','RUNNING','x','x',1,'form-key'), ('other','p2','Secret','RUNNING','x','x',1,'act2')`,
+	} {
+		if _, err := d.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := orchestratorTasks{d}.InProject(t.Context(), "p1", nil, []string{"act1", "act2"})
+	if err != nil || len(got) != 1 || got[0] != (orchdomain.TaskRef{ID: "t3", Title: "Three", State: "RUNNING", RequestKey: "act1"}) {
+		t.Fatalf("%+v %v", got, err)
 	}
 }
 

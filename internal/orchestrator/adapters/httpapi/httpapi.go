@@ -230,7 +230,7 @@ func (h *Handler) actions(w http.ResponseWriter, r *http.Request) {
 func actionView(a domain.ActionRecord) ActionView {
 	tasks := make([]TaskRefView, 0, len(a.Tasks))
 	for _, t := range a.Tasks {
-		tasks = append(tasks, TaskRefView(t))
+		tasks = append(tasks, TaskRefView{ID: t.ID, Title: t.Title, State: t.State})
 	}
 	return ActionView{ID: a.ID, Cursor: a.Seq, Type: a.Type, Status: string(a.Status), Reason: a.Reason,
 		PayloadHash: a.PayloadHash, Payload: a.Payload, Result: a.Result, MessageID: a.MessageID, CreatedAt: a.CreatedAt, Tasks: tasks}

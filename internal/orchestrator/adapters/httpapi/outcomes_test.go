@@ -21,7 +21,7 @@ import (
 
 type oneTask struct{ noTasks }
 
-func (oneTask) InProject(_ context.Context, project string, ids []string) ([]domain.TaskRef, error) {
+func (oneTask) InProject(_ context.Context, project string, ids, _ []string) ([]domain.TaskRef, error) {
 	for _, id := range ids {
 		if id == "t1" && project == "p1" {
 			return []domain.TaskRef{{ID: "t1", Title: "Add login", State: "PLANNING"}}, nil

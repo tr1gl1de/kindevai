@@ -31,6 +31,13 @@ func TestNoticeKeepsFreeTextUntrustedAndBounded(t *testing.T) {
 	if strings.Contains(n.Params.Untrusted.Title, "\n") || !strings.Contains(n.Params.Untrusted.Summary, "\n") {
 		t.Error("a title is one line, a summary keeps its lines")
 	}
+	hidden := "ab\u202e\u2066\u200bc\u200e\ufeff\u2060\u061c d\u200c\u200de"
+	h, hd := TaskNotice(NoticeTaskFailed, "t1", 0, hidden, hidden).Params.Untrusted, RunFailedNotice(FailAgent, hidden, false).Params.Untrusted
+	for _, got := range []string{h.Title, h.Summary, hd.Detail} { // bidi and zero-width go, the joiners scripts need stay
+		if got != "abc d\u200c\u200de" {
+			t.Errorf("hidden characters: %+q", got)
+		}
+	}
 	if g := RunFailedNotice(FailTimeout, "", false); g.Params.Untrusted != nil || g.Params.Retrying == nil || *g.Params.Retrying {
 		t.Errorf("no free text: %+v", g.Params)
 	}

@@ -114,10 +114,25 @@ func DecodeNotice(code, params string) Notice {
 	return n
 }
 
-// plain drops control characters except line breaks and cuts s to limit characters.
+// invisible reports the characters dropped from untrusted text: bidi controls, zero-width space, word joiner and BOM. The
+// joiners that writing systems and emoji need (U+200C, U+200D) stay. The same set as in a pull request's text
+// (workflow/domain).
+func invisible(r rune) bool {
+	switch {
+	case r == '\u061c', r == '\u200e', r == '\u200f', r >= '\u202a' && r <= '\u202e', r >= '\u2066' && r <= '\u2069',
+		r == '\u200b', r == '\u2060', r == '\ufeff':
+		return true
+	}
+	return false
+}
+
+// plain drops control characters except line breaks, and invisible ones, and cuts s to limit characters.
 func plain(s string, limit int) string {
 	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && r != '\n' {
+		switch {
+		case invisible(r):
+			return -1
+		case unicode.IsControl(r) && r != '\n':
 			return ' '
 		}
 		return r

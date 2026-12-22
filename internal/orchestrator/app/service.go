@@ -80,8 +80,9 @@ type Access interface {
 // Tasks says which project a task belongs to; domain.ErrNotFound for an unknown id.
 type Tasks interface {
 	ProjectOf(ctx context.Context, taskID string) (string, error)
-	// InProject returns those of ids that are tasks of the project, in any order, with one query; the others are left out.
-	InProject(ctx context.Context, projectID string, ids []string) ([]domain.TaskRef, error)
+	// InProject returns the project's tasks with one of these ids or created with one of these request keys, oldest first,
+	// with one query; the others are left out.
+	InProject(ctx context.Context, projectID string, ids, requestKeys []string) ([]domain.TaskRef, error)
 }
 
 // Executor carries out an accepted action on the caller's behalf. Optional: without one an accepted action stays
@@ -240,9 +241,12 @@ func (s *Service) Actions(ctx context.Context, p auth.Principal, projectID strin
 // project, so an id the model made up or took from another project is never listed.
 func (s *Service) withTasks(ctx context.Context, projectID string, recs ...domain.ActionRecord) ([]domain.ActionRecord, error) {
 	named := map[string][]string{} // by action id
-	var ids []string
+	var ids, keys []string
 	seen := map[string]bool{}
 	for _, rec := range recs {
+		if k := rec.CreatedUnder(); k != "" {
+			keys = append(keys, k)
+		}
 		named[rec.ID] = rec.TaskIDs()
 		for _, id := range named[rec.ID] {
 			if !seen[id] {
@@ -251,19 +255,25 @@ func (s *Service) withTasks(ctx context.Context, projectID string, recs ...domai
 			}
 		}
 	}
-	if len(ids) == 0 {
+	if len(ids) == 0 && len(keys) == 0 {
 		return recs, nil
 	}
-	refs, err := s.Tasks.InProject(ctx, projectID, ids)
+	refs, err := s.Tasks.InProject(ctx, projectID, ids, keys)
 	if err != nil {
 		return nil, fmt.Errorf("looking up the actions' tasks: %w", err)
 	}
-	byID := make(map[string]domain.TaskRef, len(refs))
+	byID, byKey := make(map[string]domain.TaskRef, len(refs)), map[string]domain.TaskRef{}
 	for _, r := range refs {
 		byID[r.ID] = r
+		if _, taken := byKey[r.RequestKey]; !taken && r.RequestKey != "" {
+			byKey[r.RequestKey] = r
+		}
 	}
 	out := make([]domain.ActionRecord, 0, len(recs))
 	for _, rec := range recs {
+		if r, ok := byKey[rec.CreatedUnder()]; ok {
+			rec.Tasks = append(rec.Tasks, r)
+		}
 		for _, id := range named[rec.ID] {
 			if r, ok := byID[id]; ok {
 				rec.Tasks = append(rec.Tasks, r)
@@ -400,10 +410,14 @@ func (s *Service) sameProject(ctx context.Context, projectID string, act domain.
 }
 
 // run executes an accepted action as p and records the outcome. It runs outside any decision transaction: a slow or
-// failing executor never loses the audit trail.
+// failing executor never loses the audit trail. Once started it does not stop with the caller: a client that disconnects
+// must not leave the action accepted with its outcome lost.
 func (s *Service) run(ctx context.Context, p auth.Principal, rec domain.ActionRecord, act domain.Action) (domain.ActionRecord, error) {
 	status, kind, reason := domain.StatusApplied, KindActionApplied, ""
-	out, err := s.Executor.Execute(ctx, rec.ID, rec.ProjectID, p, act)
+	ctx = context.WithoutCancel(ctx)
+	execCtx, cancel := context.WithTimeout(ctx, ExecuteTimeout)
+	defer cancel()
+	out, err := s.Executor.Execute(execCtx, rec.ID, rec.ProjectID, p, act)
 	if err != nil {
 		if s.Logger != nil {
 			s.Logger.Warn("orchestrator action failed", "action", rec.ID, "type", rec.Type, "project", rec.ProjectID, "err", err)
@@ -415,6 +429,8 @@ func (s *Service) run(ctx context.Context, p auth.Principal, rec domain.ActionRe
 		}
 	}
 	out.Text = prefix(out.Text, MaxResult)
+	ctx, cancelStore := context.WithTimeout(ctx, storeTimeout) // its own time: an execution that used all of its is recorded too
+	defer cancelStore()
 	if err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		if err := s.Repo.SetActionOutcome(ctx, rec.ID, status, reason, out); err != nil {
 			return err
@@ -426,6 +442,12 @@ func (s *Service) run(ctx context.Context, p auth.Principal, rec domain.ActionRe
 	rec.Status, rec.Reason, rec.Result, rec.TaskID = status, reason, out.Text, out.TaskID
 	return rec, nil
 }
+
+// Time limits of running an action and of recording it.
+const (
+	ExecuteTimeout = time.Minute
+	storeTimeout   = 15 * time.Second
+)
 
 // MaxResult bounds the text an executed action reports.
 const MaxResult = 1 << 10
@@ -444,6 +466,9 @@ func (s *Service) confirm(ctx context.Context, p auth.Principal, projectID, acti
 		return domain.ActionRecord{}, err
 	}
 	act, perr := domain.ParseAction([]byte(rec.Payload))
+	// Nothing claims the action a second time, so from here on the decision is carried through even if the client is gone.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
+	defer cancel()
 	claimed, err := s.Repo.ClaimAction(ctx, rec.ID, domain.StatusPending, domain.StatusAccepted)
 	if err != nil {
 		return domain.ActionRecord{}, err

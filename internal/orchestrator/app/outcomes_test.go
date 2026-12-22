@@ -10,6 +10,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/app"
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 )
 
 // countingTasks counts the lookups of a page.
@@ -19,12 +20,138 @@ type countingTasks struct {
 	err   error
 }
 
-func (c *countingTasks) InProject(ctx context.Context, project string, ids []string) ([]domain.TaskRef, error) {
+func (c *countingTasks) InProject(ctx context.Context, project string, ids, keys []string) ([]domain.TaskRef, error) {
 	c.calls++
 	if c.err != nil {
 		return nil, c.err
 	}
-	return c.tasks.InProject(ctx, project, ids)
+	return c.tasks.InProject(ctx, project, ids, keys)
+}
+
+// keyedTasks also finds tasks by the key they were created with.
+type keyedTasks struct {
+	countingTasks
+	byKey map[string]string
+	asked []string
+}
+
+func (k *keyedTasks) InProject(ctx context.Context, project string, ids, keys []string) ([]domain.TaskRef, error) {
+	k.asked = append(k.asked, keys...)
+	out, err := k.countingTasks.InProject(ctx, project, ids, keys)
+	for _, key := range keys {
+		if id := k.byKey[key]; id != "" {
+			out = append(out, domain.TaskRef{ID: id, Title: "Title " + id, State: "PLANNING", RequestKey: key})
+		}
+	}
+	return out, err
+}
+
+// createFor is an executor that creates a task under the action id, then calls after.
+type createFor struct {
+	byKey map[string]string
+	after func()
+}
+
+func (c createFor) Execute(ctx context.Context, id, _ string, _ auth.Principal, _ domain.Action) (domain.Outcome, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.Outcome{}, err
+	}
+	c.byKey[id] = "t-new"
+	if c.after != nil {
+		c.after()
+	}
+	return domain.Outcome{TaskID: "t-new"}, nil
+}
+
+// KIN-572: the process dies after the task was created and before the outcome was stored: the action stays accepted, and
+// its task is still found, by the action's id, in the same single lookup.
+func TestCreatedTaskIsFoundWhenTheOutcomeWasNotStored(t *testing.T) {
+	t.Parallel()
+	repo := &fakeRepo{outcomeErr: errors.New("killed")}
+	keys := map[string]string{}
+	svc := newSvc(repo, &fakeAudit{}, createFor{byKey: keys})
+	kt := &keyedTasks{countingTasks: countingTasks{tasks: tasks{"t1": "p1"}}, byKey: keys}
+	svc.Tasks = kt
+	hold := func(*domain.Action) (app.Verdict, string) { return app.VerdictHold, "" }
+	const create = `{"type":"create_task","title":"x"}`
+	if _, err := svc.SubmitWith(t.Context(), owner, "p1", "", []byte(create), hold); err != nil { // never ran: no key to ask for
+		t.Fatal(err)
+	}
+	if _, err := svc.Submit(t.Context(), owner, "p1", "", []byte(create)); err == nil {
+		t.Fatal("a lost outcome must be an error")
+	}
+	kt.calls, kt.asked = 0, nil
+	list, _, err := svc.Actions(t.Context(), owner, "p1", 0, 10)
+	if err != nil || len(list) != 2 || list[0].Status != domain.StatusAccepted || list[0].TaskID != "" {
+		t.Fatalf("%+v %v", list, err)
+	}
+	if refIDs(list[0].Tasks) != "t-new" || refIDs(list[1].Tasks) != "" || kt.calls != 1 || strings.Join(kt.asked, ",") != list[0].ID {
+		t.Fatalf("tasks %+v, %d lookups for %v", list, kt.calls, kt.asked)
+	}
+}
+
+// KIN-572: a client that disconnects while its action runs does not lose the outcome.
+func TestCancelledRequestStillStoresTheOutcome(t *testing.T) {
+	t.Parallel()
+	for name, run := range map[string]func(ctx context.Context, svc *app.Service) error{
+		"submit": func(ctx context.Context, svc *app.Service) error {
+			_, err := svc.Submit(ctx, owner, "p1", "", []byte(`{"type":"create_task","title":"x"}`))
+			return err
+		},
+		"confirm": func(ctx context.Context, svc *app.Service) error {
+			held, err := svc.SubmitWith(ctx, owner, "p1", "", []byte(`{"type":"create_task","title":"x"}`),
+				func(*domain.Action) (app.Verdict, string) { return app.VerdictHold, "" })
+			if err != nil {
+				return err
+			}
+			_, err = svc.Confirm(ctx, owner, "p1", held.ID)
+			return err
+		},
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		repo := &fakeRepo{}
+		svc := newSvc(repo, &fakeAudit{}, createFor{byKey: map[string]string{}, after: cancel})
+		if err := run(ctx, svc); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if a := repo.acts[0]; a.Status != domain.StatusApplied || a.TaskID != "t-new" {
+			t.Errorf("%s: %+v", name, a)
+		}
+	}
+	// Cancelled right after the claim: the action still runs, it is not left accepted for good.
+	ctx, cancel := context.WithCancel(t.Context())
+	repo := &claimRepo{fakeRepo: &fakeRepo{}, onClaim: cancel}
+	svc := newSvc(repo.fakeRepo, &fakeAudit{}, createFor{byKey: map[string]string{}})
+	svc.Repo = repo
+	held, err := svc.SubmitWith(ctx, owner, "p1", "", []byte(`{"type":"create_task","title":"x"}`),
+		func(*domain.Action) (app.Verdict, string) { return app.VerdictHold, "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.Tx = ctxTx{}
+	if rec, err := svc.Confirm(ctx, owner, "p1", held.ID); err != nil || rec.Status != domain.StatusApplied {
+		t.Fatalf("claimed, then cancelled: %+v %v", rec, err)
+	}
+}
+
+type claimRepo struct {
+	*fakeRepo
+	onClaim func()
+}
+
+func (r *claimRepo) ClaimAction(ctx context.Context, id string, from, to domain.Status) (bool, error) {
+	defer r.onClaim()
+	return r.fakeRepo.ClaimAction(ctx, id, from, to)
+}
+
+// ctxTx refuses a cancelled context, as the database does.
+type ctxTx struct{}
+
+func (ctxTx) InTx(ctx context.Context, fn func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return fn(ctx)
 }
 
 func refIDs(refs []domain.TaskRef) string {

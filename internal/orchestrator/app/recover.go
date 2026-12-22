@@ -67,27 +67,27 @@ func (s *Service) recoverAction(ctx context.Context, actors ActorResolver, id st
 	if rec.Status != domain.StatusAccepted {
 		return nil
 	}
-	interrupted := func(cause string, why error) error { return s.interrupt(ctx, rec, cause, why, "") }
+	interrupted := func(cause string) error { return s.interrupt(ctx, rec, cause, nil, "") }
 	act, err := domain.ParseAction([]byte(rec.Payload))
 	if err != nil {
-		return interrupted(domain.ReasonMalformed, nil)
+		return interrupted(domain.ReasonMalformed)
 	}
 	userID, known := rec.Authority()
 	if !known {
-		return interrupted("confirmer_unknown", nil)
+		return interrupted("confirmer_unknown")
 	}
 	if !act.Type.Repeatable() {
-		return interrupted("not_repeatable", nil)
+		return interrupted("not_repeatable")
 	}
 	// What the first try created is no older than the action, so while the action is inside the window the key still finds
 	// it, to the end of the execution. Past it a repeat could create a second one.
 	now := s.Now()
 	if at, ok := rec.FirstRunAfter(now); !ok || !requestkey.Live(at, now.Add(ExecuteTimeout)) {
-		return interrupted("too_old", nil)
+		return interrupted("too_old")
 	}
 	p, err := actors.Principal(ctx, userID)
 	if errors.Is(err, domain.ErrNotFound) {
-		return interrupted("account_unavailable", nil)
+		return interrupted("account_unavailable")
 	}
 	if err != nil {
 		return fmt.Errorf("reading the account: %w", err)
@@ -97,10 +97,10 @@ func (s *Service) recoverAction(ctx context.Context, actors ActorResolver, id st
 		return fmt.Errorf("checking access: %w", err)
 	}
 	if !ok {
-		return interrupted(domain.ReasonForbidden, nil)
+		return interrupted(domain.ReasonForbidden)
 	}
 	if err := s.sameProject(ctx, rec.ProjectID, act); errors.Is(err, errForeign) {
-		return interrupted(domain.ReasonForeignTask, nil)
+		return interrupted(domain.ReasonForeignTask)
 	} else if err != nil {
 		return err
 	}

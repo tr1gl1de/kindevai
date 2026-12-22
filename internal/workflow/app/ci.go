@@ -297,7 +297,7 @@ func (s *Service) HandleCICheck(ctx context.Context, d messaging.Delivery) error
 			changed = cur.RecordCI(a.HeadSHA, st.State, st.Detail, now)
 		}
 		if st.State == domain.CIPassed && cur.Merge == domain.MergeFailed && t.State == domain.TaskVerifying {
-			cur.Merge, cur.MergeError, changed = "", "", true // the Owner resumed the task: try the merge again
+			cur.Merge, cur.MergeError, cur.MergeCause, changed = "", "", "", true // the Owner resumed the task: try the merge again
 		}
 		if changed {
 			if err := s.ChangeSets.SaveArtifact(ctx, cur); err != nil {
@@ -545,6 +545,7 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 		return err
 	}
 	sha, err := s.CI.MergePullRequest(ctx, req)
+	var view PullRequestCheck // GitHub's view of a pull request it refused to merge: what explains an unexplained 405
 	if errors.Is(err, ErrNotMergeable) {
 		// KIN-389: a merge GitHub refuses may conflict with the base: the agent resolves it. GitHub may still be working
 		// the pull request out (or the base just moved, KIN-364): the outbox runs the gate again later, bounded.
@@ -558,6 +559,9 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 			return messaging.NotReady(errStillComputing)
 		case cerr != nil && !errors.Is(cerr, ErrHeadMoved) && !messaging.IsPermanent(cerr):
 			return cerr
+		}
+		if view = c; errors.Is(cerr, ErrHeadMoved) {
+			err = errors.Join(err, cerr)
 		}
 	}
 	refused := errors.Is(err, domain.ErrProtectedBranch)
@@ -588,7 +592,7 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 			if refused {
 				kind = KindMergeRefused
 			}
-			a.MergeFailed(err.Error(), now)
+			a.MergeFailed(mergeCause(err, view), err.Error(), now)
 			if serr := s.ChangeSets.SaveArtifact(ctx, *a); serr != nil {
 				return serr
 			}
@@ -777,7 +781,7 @@ func (s *Service) holdMerge(ctx context.Context, executionID string, target doma
 		a, now := &arts[i], s.now()
 		if a.HeldFor(why, now) >= domain.NoCIBlockAfter {
 			// Recorded as refused, so a green check run does not resume the task by itself: the Owner retries the merge.
-			a.MergeFailed(why, now)
+			a.MergeFailed(heldCause(code), why, now)
 			if err := s.ChangeSets.SaveArtifact(ctx, *a); err != nil {
 				return err
 			}
@@ -858,7 +862,7 @@ func (s *Service) refuseMerge(ctx context.Context, executionID string, target do
 			return nil
 		}
 		a := &arts[i]
-		a.MergeFailed(why, s.now())
+		a.MergeFailed(domain.CauseHeadMoved, why, s.now()) // its only caller: a moved head
 		if err := s.ChangeSets.SaveArtifact(ctx, *a); err != nil {
 			return err
 		}

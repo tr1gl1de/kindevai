@@ -86,7 +86,7 @@ func (c workflowCI) MergePullRequest(ctx context.Context, r workflowapp.MergeReq
 	sha, err := c.gh.MergePullRequest(ctx, integrationsapp.MergeInput{ProjectID: r.ProjectID, Repository: r.Repository,
 		Number: r.Number, HeadSHA: r.HeadSHA})
 	if err != nil {
-		return "", ciError(err)
+		return "", mergeError(err)
 	}
 	return sha, nil
 }
@@ -99,6 +99,34 @@ func (c workflowCI) CheckPullRequest(ctx context.Context, r workflowapp.MergeReq
 	}
 	return workflowapp.PullRequestCheck{Clean: res.Clean, NotGreen: res.NotGreen, Unknown: res.Unknown, HasCI: res.HasCI,
 		Conflict: res.Conflict, Blocked: res.Blocked, Behind: res.Behind, Draft: res.Draft, Merged: res.Merged}, nil
+}
+
+// mergeError is ciError of a merge, with its cause where GitHub's answer gives one (KIN-528). Missing rights of the
+// App are permanent here: asking again changes nothing, and a person has to be told.
+func mergeError(err error) error {
+	var cause workflow.MergeCause
+	out := ciError(err)
+	if ref, ok := integrations.MergeRefusalOf(err); ok {
+		cause = mergeCauses[ref.Reason]
+	} else if errors.Is(err, integrations.ErrGitHubPermissionMissing) || errors.Is(err, integrations.ErrNotInstalled) {
+		cause, out = workflow.CausePermission, messaging.Permanent(err)
+	}
+	if cause == "" {
+		return out
+	}
+	return &workflowapp.RefusedMerge{Cause: cause, Err: out}
+}
+
+var mergeCauses = map[integrations.MergeRefusalReason]workflow.MergeCause{
+	integrations.MergeRefusedCommitsDisabled: workflow.CauseMergeCommitsDisabled,
+	integrations.MergeRefusedReviewRequired:  workflow.CauseReviewRequired,
+	integrations.MergeRefusedCheckRequired:   workflow.CauseCheckRequired,
+	integrations.MergeRefusedMergeQueue:      workflow.CauseMergeQueue,
+	integrations.MergeRefusedBaseModified:    workflow.CauseBaseModified,
+	integrations.MergeRefusedProtectedBranch: workflow.CauseProtectedBranch,
+	integrations.MergeRefusedClosed:          workflow.CauseClosed,
+	integrations.MergeRefusedBaseChanged:     workflow.CauseBaseChanged,
+	integrations.MergeRefusedUnknown:         workflow.CauseUnknown,
 }
 
 func ciError(err error) error {

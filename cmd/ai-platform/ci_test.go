@@ -79,3 +79,35 @@ func TestCIAndMergeResultsAreTranslated(t *testing.T) {
 		t.Fatalf("main: %v (%d merges)", err, gh.merges)
 	}
 }
+
+// KIN-528: the typed reason of a refused merge reaches the workflow as its cause; missing rights of the App fail the
+// merge for good, so the task is blocked with that cause instead of being retried in silence.
+func TestAMergeRefusalReachesTheWorkflowWithItsCause(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		err  error
+		want workflow.MergeCause
+	}{
+		{&integrations.MergeRefusal{Reason: integrations.MergeRefusedCommitsDisabled}, workflow.CauseMergeCommitsDisabled},
+		{&integrations.MergeRefusal{Reason: integrations.MergeRefusedReviewRequired}, workflow.CauseReviewRequired},
+		{&integrations.MergeRefusal{Reason: integrations.MergeRefusedCheckRequired}, workflow.CauseCheckRequired},
+		{&integrations.MergeRefusal{Reason: integrations.MergeRefusedMergeQueue}, workflow.CauseMergeQueue},
+		{&integrations.MergeRefusal{Reason: integrations.MergeRefusedBaseModified}, workflow.CauseBaseModified},
+		{&integrations.MergeRefusal{Reason: integrations.MergeRefusedProtectedBranch}, workflow.CauseProtectedBranch},
+		{&integrations.MergeRefusal{Reason: integrations.MergeRefusedClosed}, workflow.CauseClosed},
+		{&integrations.MergeRefusal{Reason: integrations.MergeRefusedBaseChanged}, workflow.CauseBaseChanged},
+		{&integrations.MergeRefusal{Reason: integrations.MergeRefusedUnknown}, workflow.CauseUnknown},
+		{integrations.ErrGitHubPermissionMissing, workflow.CausePermission},
+		{integrations.ErrNotInstalled, workflow.CausePermission},
+	} {
+		_, err := workflowCI{gh: &fakeCIGitHub{err: c.err}}.MergePullRequest(t.Context(), workflowapp.MergeRequest{Base: "dev"})
+		var r *workflowapp.RefusedMerge
+		if !errors.As(err, &r) || r.Cause != c.want || !messaging.IsPermanent(err) {
+			t.Errorf("%v → %#v", c.err, err)
+		}
+		var ref *integrations.MergeRefusal
+		if errors.As(c.err, &ref) && !errors.Is(err, workflowapp.ErrNotMergeable) {
+			t.Errorf("%v → not asked about a conflict: %v", c.err, err)
+		}
+	}
+}

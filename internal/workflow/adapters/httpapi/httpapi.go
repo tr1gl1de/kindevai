@@ -504,12 +504,17 @@ type PullRequestView struct {
 	CINoChecksMergeMinutes int `json:"ciNoChecksMergeMinutes"`
 	// CIWaived: this head is merged without CI (the Owner's, KIN-113, or the project's setting, KIN-436); it holds while
 	// the head has no check run. CIWaivedReason "no_ci_checks": by the setting, as no CI checks are configured.
-	CIWaived       bool      `json:"ciWaived,omitempty"`
-	CIWaivedReason string    `json:"ciWaivedReason,omitempty"`
-	Merge          string    `json:"merge,omitempty"`
-	MergeSHA       string    `json:"mergeSha,omitempty"`
-	MergeError     string    `json:"mergeError,omitempty"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	CIWaived       bool   `json:"ciWaived,omitempty"`
+	CIWaivedReason string `json:"ciWaivedReason,omitempty"`
+	Merge          string `json:"merge,omitempty"`
+	MergeSHA       string `json:"mergeSha,omitempty"`
+	MergeError     string `json:"mergeError,omitempty"`
+	// MergeCause says why a refused merge was refused (KIN-528); for a conflict the agent stopped on, MergeConflicts are
+	// the first of the MergeConflictsTotal conflicting files (the runner's paths: untrusted).
+	MergeCause          string    `json:"mergeCause,omitempty"`
+	MergeConflicts      []string  `json:"mergeConflicts,omitempty"`
+	MergeConflictsTotal int       `json:"mergeConflictsTotal,omitempty"`
+	UpdatedAt           time.Time `json:"updatedAt"`
 }
 
 // inMergeOrder puts the pull requests of the current run in the order they are merged, after those of earlier runs.
@@ -527,6 +532,9 @@ func inMergeOrder(arts []domain.GitArtifact, e *domain.Execution) []domain.GitAr
 	}
 	return append(earlier, domain.MergeOrder(*e, current)...)
 }
+
+// maxViewConflicts bounds the conflicting files a pull request names.
+const maxViewConflicts = 8
 
 func pullRequestViews(arts []domain.GitArtifact, e *domain.Execution) []PullRequestView {
 	out := make([]PullRequestView, 0, len(arts))
@@ -546,9 +554,16 @@ func pullRequestViews(arts []domain.GitArtifact, e *domain.Execution) []PullRequ
 		} else if since := a.NoChecksSince; !since.IsZero() && a.CI == domain.CIPending {
 			v.CINoChecksSince = &since
 		}
+		if a.Merge == domain.MergeFailed {
+			v.MergeCause = string(a.MergeCause)
+		}
 		if e != nil && e.ID == a.ExecutionID {
 			if s := e.Step(a.StepID); s != nil {
 				v.CIRound = s.CIRound
+				// A round that never started for want of rounds left only the previous one's files: not this refusal's.
+				if v.MergeCause == string(domain.CauseConflict) && s.ConflictStop != "" && s.ConflictStop != domain.ConflictStopRounds {
+					v.MergeConflicts, v.MergeConflictsTotal = s.Conflicts[:min(len(s.Conflicts), maxViewConflicts)], len(s.Conflicts)
+				}
 			}
 		}
 		if strings.HasPrefix(a.PRURL, "https://") {

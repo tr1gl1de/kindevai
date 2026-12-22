@@ -276,7 +276,7 @@ func (s *Service) conflictStopped(ctx context.Context, executionID string, a dom
 	}
 	cur := &arts[i]
 	now := s.now()
-	cur.MergeFailed("merge conflict with "+cur.PRBase+": "+why, now)
+	cur.MergeFailed(domain.CauseConflict, "merge conflict with "+cur.PRBase+": "+why, now)
 	if err := s.ChangeSets.SaveArtifact(ctx, *cur); err != nil {
 		return err
 	}

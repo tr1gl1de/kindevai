@@ -87,6 +87,35 @@ const failedTask: Screen["answer"] = {
   },
 };
 
+/** KIN-528: the merge was refused: a conflict the agent stopped on, its files named. */
+const refusedMerge: Screen["answer"] = {
+  path: /^\/api\/(blockers|tasks\/[^/]+)$/,
+  json: async (get, path) => {
+    const { tasks } = (await get("/api/tasks")) as { tasks: { id: string; title: string }[] };
+    const task = tasks.find((t) => t.title === "Settle payouts in the merchant's currency")!;
+    const why = "the merge of acme/billing (feature/payouts) failed: merge conflict with dev: the conflict is too large";
+    if (path !== "/api/blockers") {
+      const d = (await get(path)) as { task?: { id: string } };
+      if (d.task?.id !== task.id) return d;
+      const pr = { repository: "acme/billing", branch: "feature/payouts", headSha: "3f9a1c07d2b84e6a5c0d91b7e4a28f6153cde7b0", state: "open",
+        number: 41, url: "https://github.com/acme/billing/pull/41", base: "dev", ci: "passed", current: true, merge: "failed", mergeError: why,
+        mergeCause: "conflict", mergeConflicts: ["internal/payouts/fx.go", "internal/payouts/settle.go", "internal/payouts/testdata/rates.json"],
+        mergeConflictsTotal: 11, updatedAt: "2026-12-01T08:30:00Z" };
+      return { ...d, pullRequests: [pr], task: { ...d.task, state: "BLOCKED", blockReason: "ci", reason: why } };
+    }
+    const list = (await get(path)) as { blockers: { taskId?: string }[] };
+    return {
+      ...list,
+      blockers: [
+        { id: `merge/${task.id}`, kind: "merge_failed", projectName: "Acme Payments", title: task.title, taskId: task.id, taskState: "BLOCKED",
+          who: { kind: "role", id: "project_admin" }, action: "retry_merge", where: { href: `/tasks/${task.id}#ci` }, detail: why,
+          since: "2026-12-01T08:30:00Z", impact: 1, actionable: true, mine: true },
+        ...list.blockers.filter((b) => b.taskId !== task.id),
+      ],
+    };
+  },
+};
+
 const blockedOnQuestion: Screen["answer"] = {
   path: /^\/api\/(blockers|tasks\/[^/]+(\/decisions)?)$/,
   json: async (get, path) => {
@@ -655,6 +684,8 @@ export const screens: Screen[] = [
   // KIN-583: the merge that waits, decided on the task page; and a task the agent could not finish.
   { name: "task-merge", path: (ids) => `/tasks/${ids.mergeTask}` },
   { name: "task-failed", path: (ids) => `/tasks/${ids.blockedTask}`, answer: failedTask },
+  { name: "task-merge-refused", path: (ids) => `/tasks/${ids.blockedTask}`, answer: refusedMerge },
+  { name: "task-chat-refused", path: (ids) => `/tasks/${ids.blockedTask}/chat`, tabBar: true, answer: refusedMerge },
   // KIN-277: a task that stopped on CI, its steps with an attempt opened, and the request to run a plan.
   { name: "task-blocked", path: (ids) => `/tasks/${ids.blockedTask}` },
   {

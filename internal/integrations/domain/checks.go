@@ -155,7 +155,11 @@ const (
 	MergeRefusedCheckRequired   MergeRefusalReason = "check_required"
 	MergeRefusedMergeQueue      MergeRefusalReason = "merge_queue"
 	MergeRefusedBaseModified    MergeRefusalReason = "base_modified"
-	MergeRefusedUnknown         MergeRefusalReason = "unknown"
+	MergeRefusedProtectedBranch MergeRefusalReason = "protected_branch"
+	// Closed and BaseChanged are what the pull request itself says before the merge is asked for (KIN-528).
+	MergeRefusedClosed      MergeRefusalReason = "closed"
+	MergeRefusedBaseChanged MergeRefusalReason = "base_changed"
+	MergeRefusedUnknown     MergeRefusalReason = "unknown"
 )
 
 // MergeRefusal is a refused merge with its classified reason; it is an ErrNotMergeable. Message is GitHub's own
@@ -202,6 +206,9 @@ func ClassifyMergeRefusal(message string) MergeRefusalReason {
 		return MergeRefusedReviewRequired
 	case has("status check", "check is expected", "checks are expected", "checks have not", "required check"):
 		return MergeRefusedCheckRequired
+	// After the rules above: GitHub words those as "Protected branch update failed …: <the rule>" too.
+	case has("protected branch", "not authorized to push"):
+		return MergeRefusedProtectedBranch
 	}
 	return MergeRefusedUnknown
 }

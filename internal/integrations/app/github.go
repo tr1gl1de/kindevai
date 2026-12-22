@@ -986,9 +986,10 @@ func (s *GitHubService) MergePullRequest(ctx context.Context, in MergeInput) (st
 	case pr.HeadSHA != in.HeadSHA:
 		return "", fmt.Errorf("pull request #%d is at %s, not %s: %w", in.Number, short(pr.HeadSHA), short(in.HeadSHA), domain.ErrHeadMoved)
 	case pr.State != "open" || pr.Merged:
-		return "", fmt.Errorf("pull request #%d is %s: %w", in.Number, pr.State, domain.ErrNotMergeable)
+		return "", &domain.MergeRefusal{Reason: domain.MergeRefusedClosed, Message: fmt.Sprintf("pull request #%d is %s", in.Number, pr.State)}
 	case pr.Base != base:
-		return "", fmt.Errorf("pull request #%d targets %q, not the integration branch %q: %w", in.Number, pr.Base, base, domain.ErrNotMergeable)
+		return "", &domain.MergeRefusal{Reason: domain.MergeRefusedBaseChanged,
+			Message: domain.BoundMergeMessage(fmt.Sprintf("pull request #%d targets %q, not the integration branch %q", in.Number, pr.Base, base))}
 	case !strings.HasPrefix(pr.HeadRef, "feature/"):
 		return "", fmt.Errorf("pull request #%d head %q is no feature branch: %w", in.Number, pr.HeadRef, domain.ErrNotMergeable)
 	}

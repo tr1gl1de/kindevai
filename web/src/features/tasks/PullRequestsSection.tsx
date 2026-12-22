@@ -5,6 +5,8 @@ import type { PullRequest } from "../../api/types";
 import { MergeTogether } from "./MergeTogether";
 import { noChecks, PrBadges } from "./workBadges";
 import { ExternalLink } from "../../ui/ExternalLink";
+import { TechnicalDetails } from "../../ui/TechnicalDetails";
+import { mergeRefusalWords } from "./mergeRefusal";
 
 /** Where the CI blockers link to (KIN-244: /tasks/<id>#ci). */
 export const taskCIHash = "#ci";
@@ -62,7 +64,13 @@ export function PullRequestsSection({ prs }: { prs: PullRequest[] }) {
             {p.mergeWaitsForOthers ? (
               <p>{t("tasks.mergeWaitsForOthers")}</p>
             ) : (
-              (p.merge === "waiting" || p.merge === "failed") && p.mergeError && <p>{p.mergeError}</p>
+              p.merge === "failed" && p.mergeCause ? (
+                // KIN-528: the cause in words; GitHub's sentence is folded.
+                <>
+                  <p>{mergeRefusalWords(t, { pr: p, cause: p.mergeCause, several: false }).happened}</p>
+                  {p.mergeError && <TechnicalDetails>{p.mergeError}</TechnicalDetails>}
+                </>
+              ) : (p.merge === "waiting" || p.merge === "failed") && p.mergeError && <p>{p.mergeError}</p>
             )}
           </li>
         ))}

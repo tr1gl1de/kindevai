@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -196,5 +197,38 @@ func TestExecutionViewCarriesTheReportsForThePerson(t *testing.T) {
 	v := executionView(e, now, true)
 	if v.Steps[0].Report != "<b>Список</b> готов." || v.Summary != "<b>Список</b> готов." {
 		t.Fatalf("reports = %q / %q", v.Steps[0].Report, v.Summary)
+	}
+}
+
+// KIN-528: a refused merge shows its typed cause; a conflict the agent stopped on also the files, bounded. A cause is
+// never shown without a refusal, and stale files of an earlier round are not shown.
+func TestPullRequestsViewShowsTheCauseOfARefusedMerge(t *testing.T) {
+	t.Parallel()
+	files := make([]string, 12)
+	for i := range files {
+		files[i] = fmt.Sprintf("src/%d.go", i)
+	}
+	e := &domain.Execution{ID: "e1", Steps: []domain.Step{
+		{ID: "s1", Conflicts: files, ConflictStop: domain.ConflictStopTooLarge},
+		{ID: "s2", Conflicts: files, ConflictStop: domain.ConflictStopRounds},
+	}}
+	art := func(step, repo string, merge domain.MergeState) domain.GitArtifact {
+		return domain.GitArtifact{ExecutionID: "e1", StepID: step, Repository: repo, Branch: "feature/" + step, HeadSHA: "h",
+			State: domain.ArtifactOpen, Merge: merge, MergeCause: domain.CauseConflict}
+	}
+	v := pullRequestViews([]domain.GitArtifact{art("s1", "a/one", domain.MergeFailed), art("s2", "a/two", domain.MergeFailed),
+		art("s1", "a/three", domain.MergeWaiting)}, e)
+	byRepo := map[string]PullRequestView{}
+	for _, p := range v {
+		byRepo[p.Repository] = p
+	}
+	if p := byRepo["a/one"]; p.MergeCause != "conflict" || len(p.MergeConflicts) != maxViewConflicts || p.MergeConflictsTotal != 12 {
+		t.Fatalf("stopped on a conflict: %+v", p)
+	}
+	if p := byRepo["a/two"]; p.MergeCause != "conflict" || p.MergeConflicts != nil || p.MergeConflictsTotal != 0 {
+		t.Fatalf("out of rounds: %+v", p)
+	}
+	if p := byRepo["a/three"]; p.MergeCause != "" || p.MergeConflicts != nil {
+		t.Fatalf("waiting: %+v", p)
 	}
 }

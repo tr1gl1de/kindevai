@@ -5,7 +5,7 @@ import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentDecision, AgentDecisions, Approval, ApprovalDetail, PlanRevision, Step, TaskDetail } from "../../api/types";
 import { DECISIONS_POLL_MS } from "../decisions/api";
-import { FIRST_READ_WAIT_MS } from "../decisions/AgentDecisions";
+import { FIRST_READ_WAIT_MS } from "../../ui/useCappedWait";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
 import { stubViewport } from "../../test/viewport";

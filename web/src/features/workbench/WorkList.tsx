@@ -7,6 +7,7 @@ import { ErrorState } from "../../ui/feedback";
 import { Icon, type IconNode } from "../../ui/Icon";
 import { agentIcon, blockedIcon, decisionsIcon, errorIcon, inboxIcon, queuesIcon } from "../../ui/icons";
 import { Skeleton } from "../../ui/Skeleton";
+import { useCappedWait } from "../../ui/useCappedWait";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { errorMessage } from "../../ui/errors";
 import { taskOf } from "../inbox/WaitingList";
@@ -69,8 +70,9 @@ export function WorkList({ userId }: { userId: string }) {
   const running = taskRows(queues.data?.running ?? [], (q) => q.stepTitle ?? "").filter(keep);
   const next = taskRows((queues.data?.queue ?? []).filter((q) => !asks(q)), (q) => (q.position > 0 ? t("workbench.position", { n: q.position }) : t("workbench.held"))).filter(keep);
   const parts = [waiting.approvals, waiting.blockers, waiting.alerts];
-  // KIN-604: a group is as tall as its rows, so one that fills after the others moves them: all show together.
-  const loading = useFirstLoad(projects, ...parts, queues);
+  // KIN-604: a group is as tall as its rows, so one that fills after the others moves them: all show together. Not for
+  // long: a source that hangs must not hide "Needs you"; each group then shows as it comes.
+  const loading = useCappedWait(useFirstLoad(projects, ...parts, queues));
   const waitFailed = parts.find((q) => q.isError && !q.data);
 
   return loading ? (

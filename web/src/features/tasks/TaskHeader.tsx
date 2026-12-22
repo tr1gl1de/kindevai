@@ -22,6 +22,8 @@ import {
   tasksPath, useCancelTask, useMergeWithoutCI, usePauseTask, useResumeTask, useMockRun, usePlanTask, useResumeCI, useRetryMerge, useRetryTask,
 } from "./api";
 import { AgentTimeValue, TaskStateBadge } from "./badges";
+import { FailureStatus } from "./FailureBlock";
+import { failureOf } from "./failure";
 import { useRepositoryChoices } from "./RepositoryField";
 import { canStop, canWork, decidable, taskActions, taskControls, type TaskActionId } from "./taskActivity";
 import { PrBadges, VerdictBadge } from "./workBadges";
@@ -60,6 +62,13 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
   const held = (blockers ?? []).filter((b) => b.taskId === task.id && (!b.taskState || b.taskState === task.state))
     .sort((x, y) => Number(y.actionable) - Number(x.actionable));
   const needsPerson = held.some((b) => b.who.kind !== "system") || !!task.blockReason;
+  // KIN-583: a stopped task is explained in three parts instead of the note of what happens now.
+  const failure = failureOf(d, blockers ?? []);
+  const why = !canWork(d) && (task.state === "CREATED" || task.state === "FAILED") && d.whyNot
+    && <p className="muted small">{t(`taskPage.whyNot_${d.whyNot}`)}</p>;
+  const bar = (canWork(d) || canStop(d)) && (
+    <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
+  );
   return (
     <header className="task-header">
       <div className="row task-title-row">
@@ -71,19 +80,20 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
       {decision ? (
         decision
       ) : (
-      <div className={needsPerson ? "card warn task-now" : "card task-now"}>
+      <div className={failure ? "card warn task-now failure" : needsPerson ? "card warn task-now" : "card task-now"}>
         <div className="task-now-text">
           {/* KIN-164: one polite status region (<output>, implicit role="status") that stays in place, so a state change
               is announced (a region inserted together with its text is not). */}
-          <output className="task-status">
-            {held.length > 0 ? held.map((b) => <HeldBy key={b.id} b={b} />) : <StatusText d={d} plain={plain} />}
+          <output className={failure ? "task-status failure-facts" : "task-status"}>
+            {failure ? <FailureStatus d={d} failure={failure} known={!!blockers} work={canWork(d)} />
+              : held.length > 0 ? held.map((b) => <HeldBy key={b.id} b={b} />) : <StatusText d={d} plain={plain} />}
           </output>
-          {held.map((b) => <HeldDetail key={b.id} b={b} taskId={task.id} covered={actions.primary === "approve"} plain={plain} />)}
+          {held.map((b) => <HeldDetail key={b.id} b={b} taskId={task.id} covered={actions.primary === "approve"} plain={plain || !!failure} />)}
+          {/* The original text of a stopped task: untrusted, folded. */}
+          {failure?.detail && <TechnicalDetails>{failure.detail}</TechnicalDetails>}
         </div>
-        {!canWork(d) && (task.state === "CREATED" || task.state === "FAILED") && d.whyNot && <p className="muted small">{t(`taskPage.whyNot_${d.whyNot}`)}</p>}
-        {(canWork(d) || canStop(d)) && (
-          <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
-        )}
+        {why}
+        {bar}
       </div>
       )}
       {summary}
@@ -185,7 +195,7 @@ function StatusText({ d, plain }: { d: TaskDetail; plain: boolean }) {
       </>
     );
   }
-  return <>{t(`taskPage.status_${task.state}`)}{task.state === "FAILED" && reason && <span>{reason}</span>}</>;
+  return <>{t(`taskPage.status_${task.state}`)}</>;
 }
 
 function PrChip({ p }: { p: PullRequest }) {

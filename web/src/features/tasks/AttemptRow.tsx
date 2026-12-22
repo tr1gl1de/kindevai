@@ -30,11 +30,17 @@ export interface AttemptRef {
  * One attempt is one line that opens (KIN-277): the line says what ran and how it went, the facts, the log and the
  * workspace are inside. They load only when opened, so a long page does not poll every attempt.
  */
-export function AttemptDisclosure({ line, facts, of: { agent, ...of } }: { line: ReactNode; facts?: ReactNode; of: AttemptRef }) {
+export function AttemptDisclosure({ line, facts, of: { agent, ...of }, id }: {
+  line: ReactNode;
+  facts?: ReactNode;
+  of: AttemptRef;
+  /** What a link to the attempt names (KIN-583). */
+  id?: string;
+}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
-    <details className="attempt-details" onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details id={id} className="attempt-details" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
         <span className="attempt-line">{line}</span>
       </summary>
@@ -73,6 +79,7 @@ export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog }:
   return (
     <>
       <AttemptDisclosure
+        id={`attempt-${stepId}-${a.number}`}
         of={{ taskId, stepId, fence: a.fence, number: a.number, live, agent: a.agent }}
         line={
           <>

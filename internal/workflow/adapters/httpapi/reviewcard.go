@@ -15,7 +15,7 @@ type ReviewPullView struct {
 	URL        string   `json:"url,omitempty"`
 	Files      []string `json:"files"`
 	FilesTotal int      `json:"filesTotal"`
-	CI         string   `json:"ci"` // passed | failed | pending
+	CI         string   `json:"ci"` // passed | failed | pending | waived (no CI, merge allowed)
 	CIDetail   string   `json:"ciDetail,omitempty"`
 	Merged     bool     `json:"merged"`
 }

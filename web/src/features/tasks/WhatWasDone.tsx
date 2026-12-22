@@ -64,7 +64,8 @@ function DoneStep({ s, pr, several }: { s: Step; pr?: PullRequest; several: bool
           )}
           {handoff && (
             <>
-              <dt>{t("tasks.doneTests")}</dt>
+              {/* KIN-583: a later attempt failed the step: these tests are not its outcome. */}
+              <dt>{s.state === "FAILED" && s.attempts.at(-1)?.number !== handoff.attempt ? t("tasks.doneTestsAttempt", { n: handoff.attempt }) : t("tasks.doneTests")}</dt>
               <dd>
                 <TestsBadge status={handoff.testStatus} />
               </dd>

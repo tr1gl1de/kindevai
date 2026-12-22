@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { YouTrackFacets } from "../../../api/types";
 import { SelectField } from "../../../ui/Field";
 import { FilterBar, FilterCheck, FilterText } from "../../../ui/FilterBar";
+import { FILTERS_IN_A_LINE } from "../board/model";
 import { issueFilterCount, NO_ISSUE_FILTERS, type IssueFilters, type IssuesView } from "./model";
 
 const NONE: YouTrackFacets = { assignees: [], priorities: [], tags: [], states: [] };
@@ -24,6 +25,7 @@ export function IssueFilterBar({ filters, view, facets = NONE, onChange }: {
   const people = facets.assignees.map((a) => a.login);
   return (
     <FilterBar
+      collapseBelow={FILTERS_IN_A_LINE}
       label={t("board.filtersLabel")}
       active={issueFilterCount({ ...filters, q: "" })}
       onClear={() => onChange(NO_ISSUE_FILTERS)}

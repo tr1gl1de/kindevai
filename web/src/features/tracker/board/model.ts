@@ -1,4 +1,4 @@
-import type { Board, BoardColumn, IssueCard, IssuePriority, MoveIssueRequest } from "../../../api/types";
+import type { BlockerWhoKind, Board, BoardColumn, CardBlocker, IssueCard, IssuePriority, MoveIssueRequest } from "../../../api/types";
 
 // KIN-245: the board's pure logic — column order, the neighbours a move sends, the optimistic board, the keyboard
 // move steps and the filters kept in the URL. No I/O, no React: every rule here has a unit test.
@@ -164,3 +164,22 @@ export const DEFAULT_NAMES: Record<BoardColumn["category"], string> = {
 
 /** True when the column still has its default name, which the UI shows in the user's language. */
 export const hasDefaultName = (c: Pick<BoardColumn, "name" | "category">) => DEFAULT_NAMES[c.category] === c.name;
+
+/** Who can lift a blocker by doing something; "agent", "issue" and "system" are waits that need nobody here. */
+const PEOPLE: readonly BlockerWhoKind[] = ["owner", "role", "task_worker", "user"];
+
+/**
+ * The blocker of the card that a person has to settle (KIN-586). A note is always somebody's to settle; a wait for
+ * another card is not: that card says itself whether it waits for a person.
+ */
+export const personBlocker = (card: Pick<IssueCard, "blockers">): CardBlocker | undefined =>
+  card.blockers?.find((b) => b.kind === "manual" || (b.kind !== "dependency" && PEOPLE.includes(b.who.kind)));
+
+/** Whether the card stands out on the board: only when it waits for a person, never for work that goes on. */
+export function needsPerson(card: Pick<IssueCard, "blockers" | "task">): boolean {
+  const { state, blockReason } = card.task ?? {};
+  return !!personBlocker(card) || state === "AWAITING_APPROVAL" || blockReason === "approval" || blockReason === "decision";
+}
+
+/** The narrowest line that takes the board's search, three lists and checkbox whole; under it they go into a sheet. */
+export const FILTERS_IN_A_LINE = 940;

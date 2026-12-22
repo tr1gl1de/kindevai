@@ -10,7 +10,7 @@ import { collectWaiting, failedConnections } from "./waiting";
 const MINUTE = 60_000;
 
 /** The blockers of the user's own tasks and those they can lift; the key is the one of the Blockers page with "For me". */
-function useMyBlockers(pollMs: number) {
+export function useMyBlockers(pollMs: number) {
   return useQuery({
     queryKey: ["blockers", "?mine=1"] as const,
     queryFn: ({ signal }) => api<BlockerList>("GET", "/api/blockers?mine=1", undefined, signal),

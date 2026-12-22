@@ -220,4 +220,30 @@ describe("talk with the agent (KIN-394)", () => {
     await waitFor(() => expect(posted).toEqual(["By Enter.", "By the button."]));
     await expectAccessible(container);
   });
+
+  it.each(["READY", "AWAITING_APPROVAL"] as const)("%s: the planner's open decision is a card in the talk, and the answer goes to the server (KIN-569)", async (state) => {
+    restore = stubViewport(1440);
+    serve({ ...task(state), revision: { number: 1, hash: "h", risk: "L1", summary: "Plan", maxParallel: 1, contracts: [], migrations: [], tests: [], docs: [],
+      repositories: [], createdBy: "planner", createdAt: "2026-12-15T10:00:00Z", steps: [] } } as TaskDetail, { canWrite: false, maxMessageChars: 1000, notes: [] });
+    let list = { canAnswer: true, decisions: [{ id: "pd1", stepId: "planner_run1", stepKey: "planner", fence: 1, kind: "choice", question: "Which store?",
+      options: [{ id: "files", label: "Files" }, { id: "db", label: "Database" }], state: "open", createdAt: "2026-12-15T10:05:00Z",
+      expiresAt: "2026-12-18T10:05:00Z" }] };
+    const answers: unknown[] = [];
+    server.use(
+      http.get("/api/tasks/t1/decisions", () => json(list)),
+      http.post("/api/tasks/t1/decisions/pd1/answer", async ({ request }) => {
+        answers.push(await request.json());
+        const done = { ...list.decisions[0]!, state: "answered", answer: "files", answeredBy: owner.id, closedAt: "2026-12-15T10:06:00Z" };
+        list = { canAnswer: false, decisions: [done] };
+        return json(done);
+      }),
+    );
+    await renderApp("/tasks/t1");
+    const panel = await talk();
+    const card = await within(panel).findByRole("region", { name: "The agent asks you to choose" }, { timeout: 15_000 });
+    expect(within(panel).getByRole("region", { name: "Plan discussion" })).toBeInTheDocument();
+    await userEvent.click(within(card).getByRole("button", { name: "Files" }));
+    await waitFor(() => expect(answers).toEqual([{ option: "files" }]));
+    await waitFor(() => expect(within(panel).queryByRole("region", { name: "The agent asks you to choose" })).toBeNull());
+  });
 });

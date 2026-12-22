@@ -6288,6 +6288,8 @@ export const ru: Messages = {
     announceAnsweredWords: "Ответ своими словами. Агент продолжает.",
     announceExpired: "Вопрос агента остался без ответа: истёк срок.",
     announceCancelled: "Вопрос агента отменён.",
+    waitsPlanner: "Ждёт вашего ответа до {{time}}. Без ответа план останется как есть.",
+    expiredPlanner: "Вовремя никто не ответил. План остаётся как есть.",
     waitsForYou: "Ждёт вашего решения",
   },
 };

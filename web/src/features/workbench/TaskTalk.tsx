@@ -10,7 +10,7 @@ import { Skeleton } from "../../ui/Skeleton";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { limitHit, useDiscussion } from "../planDiscussion/api";
 import { plainText } from "../planDiscussion/plainText";
-import { useDecisionLines } from "../decisions/AgentDecisions";
+import { OpenDecisions, useDecisionLines, useFirstDecisionsRead } from "../decisions/AgentDecisions";
 import { useTask } from "../tasks/queries";
 import { AttemptThinking } from "../thinking/ThinkingBlock";
 import { AttemptToolCalls } from "../thinking/AttemptTools";
@@ -49,7 +49,17 @@ function Talk({ d, userId }: { d: TaskDetail; userId: string }) {
   const { t } = useTranslation();
   // While the plan may change the talk is the plan chat, with its own history and field.
   const planOpen = d.task.state === "READY" || d.task.state === "AWAITING_APPROVAL";
-  if (planOpen && d.revision) return <DiscussionPanel taskId={d.task.id} currentRevision={d.task.planRevision} canManage={d.canManage} level={3} plain />;
+  const readingDecisions = useFirstDecisionsRead(d);
+  if (planOpen && d.revision) {
+    if (readingDecisions) return <Skeleton variant="card" />;
+    return (
+      <>
+        {/* KIN-569: the planner's options are cards to answer, above the chat they were asked in. */}
+        <OpenDecisions d={d} />
+        <DiscussionPanel taskId={d.task.id} currentRevision={d.task.planRevision} canManage={d.canManage} level={3} plain />
+      </>
+    );
+  }
   if (!d.revision && !WORKING.includes(d.task.state)) return <p className="muted">{t("workbench.talkNoPlan")}</p>;
   return <History d={d} userId={userId} />;
 }

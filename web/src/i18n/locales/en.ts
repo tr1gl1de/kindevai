@@ -6293,6 +6293,8 @@ export const en = {
     announceExpired: "The agent’s question expired unanswered.",
     announceCancelled: "The agent’s question was cancelled.",
     waitsForYou: "Waits for your decision",
+    waitsPlanner: "Waits for your answer until {{time}}. Without one the plan stays as it is.",
+    expiredPlanner: "Nobody answered in time. The plan stays as it is.",
   },
 } as const;
 

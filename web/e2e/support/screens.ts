@@ -40,6 +40,23 @@ There are two callers: the nightly job and the manual payout. Both pass the merc
 The tests expect half-up at two digits. JPY has none: read the digits from the currency table instead of a constant.
 `;
 
+/** KIN-569: a choice the planner offers in the plan discussion (the demo's planner asks nothing). */
+const plannerAsks: Screen["answer"] = {
+  path: /^\/api\/tasks\/[^/]+\/decisions$/,
+  json: async () => ({
+    canAnswer: true,
+    decisions: [{
+      id: "demo-decision", stepId: "planner_demo", stepKey: "planner", fence: 1, kind: "choice", state: "open", recommended: "digest",
+      question: "How should the existing card fingerprints be moved to the encrypted column?",
+      options: [
+        { id: "digest", label: "Backfill in batches", detail: "The service keeps running; both columns are read until the backfill ends." },
+        { id: "window", label: "One migration in a maintenance window", detail: "Simpler, but payments stop for a few minutes." },
+      ],
+      createdAt: "2026-12-01T08:30:00Z", expiresAt: "2026-12-04T08:30:00Z",
+    }],
+  }),
+};
+
 /** KIN-252: the preview of a YouTrack import (the demo is not connected to a YouTrack). */
 const importPreview = (project: (get: (path: string) => Promise<unknown>) => Promise<string>): Screen["answer"] => ({
   path: /^\/api\/projects\/[^/]+\/tracker\/import$/,
@@ -421,6 +438,9 @@ export const screens: Screen[] = [
     },
   },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
+  // KIN-569: the planner asks: the card above the tabs and in the talk; and the page when the requests cannot be read.
+  { name: "task-decision", path: (ids) => `/tasks/${ids.chatTask}`, answer: plannerAsks },
+  { name: "task-decision-failed", path: (ids) => `/tasks/${ids.chatTask}`, fail: /^\/api\/tasks\/[^/]+\/decisions$/ },
   // KIN-277: a task that stopped on CI, its steps with an attempt opened, and the request to run a plan.
   { name: "task-blocked", path: (ids) => `/tasks/${ids.blockedTask}` },
   {

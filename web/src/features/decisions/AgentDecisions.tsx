@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { isApiError, isStepUpCancelled } from "../../api/client";
@@ -30,18 +30,30 @@ const PLANNING = ["READY", "AWAITING_APPROVAL"];
 /** The step key of a request asked in the plan discussion (not a step of the execution). */
 const PLANNER_KEY = "planner";
 
+const isLive = (state: string) => WORKING.includes(state) || PLANNING.includes(state);
+
+/**
+ * KIN-569: the first read of the requests has not come back yet. A screen that puts their cards first waits for it, so
+ * the cards do not push the page down a moment later. A failed or repeated read is not waited for again.
+ */
+export function useFirstDecisionsRead(d: TaskDetail): boolean {
+  const q = useTaskDecisions(d.task.id, isLive(d.task.state));
+  return q.isPending && q.errorUpdateCount === 0;
+}
+
 /**
  * KIN-481: the agent's decision requests of a task as lines of the talk in the right panel (and the phone's talk
  * screen): each one a card to answer, or what became of it. Read again every few seconds while the task works or a
  * request is open, so an answer given elsewhere (another tab, Telegram) shows by itself; a polite status says when a
  * request comes or closes. `lines` go into the talk by time; `around` (the status, a load error) stands under the list.
+ * `quiet`: another place on the screen says the news (KIN-569), so this one says nothing.
  */
-export function useDecisionLines(d: TaskDetail, userId: string, openOnly = false): { lines: DecisionLine[]; around: ReactNode } {
+export function useDecisionLines(d: TaskDetail, userId: string, openOnly = false, quiet = false): { lines: DecisionLine[]; around: ReactNode } {
   const { t } = useTranslation();
-  const q = useTaskDecisions(d.task.id, WORKING.includes(d.task.state) || PLANNING.includes(d.task.state));
+  const q = useTaskDecisions(d.task.id, isLive(d.task.state));
   const list = q.data?.decisions ?? [];
   const canAnswer = !!q.data?.canAnswer;
-  const said = useSay(q.data?.decisions);
+  const said = useSay(q.data?.decisions, quiet);
   const steps = new Map((d.execution?.steps ?? []).map((s) => [s.id, s.title]));
   const lines = list.filter((x) => !openOnly || x.state === "open").map((x) => ({
     ms: Date.parse(x.createdAt) || 0,
@@ -70,7 +82,7 @@ export function useDecisionLines(d: TaskDetail, userId: string, openOnly = false
  * until the first answer of the server (`list` undefined). Several changes in one read are said together, a new question
  * first.
  */
-function useSay(list: AgentDecision[] | undefined): string {
+function useSay(list: AgentDecision[] | undefined, quiet: boolean): string {
   const { t } = useTranslation();
   const [said, setSaid] = useState("");
   const seen = useRef<Map<string, string> | null>(null);
@@ -80,7 +92,7 @@ function useSay(list: AgentDecision[] | undefined): string {
     if (!list) return;
     const before = seen.current;
     seen.current = new Map(list.map((x) => [x.id, x.state]));
-    if (!before) return;
+    if (!before || quiet) return;
     const say = (words: string) => {
       setSaid("");
       window.clearTimeout(later.current);
@@ -101,7 +113,7 @@ function useSay(list: AgentDecision[] | undefined): string {
     }
     const text = [...asked, ...closed].join(" ");
     if (text) say(text);
-  }, [list, t]);
+  }, [list, t, quiet]);
   return said;
 }
 
@@ -143,17 +155,19 @@ function Decision({ taskId, d, step, canAnswer, userId, onClosed }: {
     });
   };
   const until = formatDateTime(d.expiresAt, i18n.language);
+  // KIN-569: a question of the plan discussion holds no step: without an answer nothing fails.
+  const planner = d.stepKey === PLANNER_KEY;
   const closed = d.closedAt ? <> <RelativeTime iso={d.closedAt} /></> : null;
   let status: ReactNode;
   switch (d.state) {
     case "open":
-      status = <p>{canAnswer ? t("decisions.waitsUntil", { time: until }) : t("decisions.waitsOthers", { time: until })}</p>;
+      status = <p>{canAnswer ? t(planner ? "decisions.waitsPlanner" : "decisions.waitsUntil", { time: until }) : t("decisions.waitsOthers", { time: until })}</p>;
       break;
     case "answered":
       status = <p>{d.answeredBy === userId ? t("decisions.answeredByYou") : t("decisions.answeredBySomeone")}{closed}</p>;
       break;
     case "expired":
-      status = <p>{t("decisions.expired")}{closed}</p>;
+      status = <p>{t(planner ? "decisions.expiredPlanner" : "decisions.expired")}{closed}</p>;
       break;
     case "cancelled":
       status = d.reason === RUNNER_LOST ? <p>{t("decisions.cancelledRunnerLost")}{closed}</p> : (
@@ -169,7 +183,7 @@ function Decision({ taskId, d, step, canAnswer, userId, onClosed }: {
       heading={d.state === "open"
         ? d.kind === "confirm" ? t("decisions.headingConfirm") : t("decisions.heading")
         : d.kind === "confirm" ? t("decisions.headingConfirmClosed") : t("decisions.headingClosed")}
-      context={step && (d.stepKey === PLANNER_KEY ? step : t("decisions.step", { step }))}
+      context={step && (planner ? step : t("decisions.step", { step }))}
       question={d.question}
       options={d.options.map((o) => ({ ...o, label: optionLabel(t, d, o.id) }))}
       recommended={d.recommended}
@@ -187,16 +201,49 @@ function Decision({ taskId, d, step, canAnswer, userId, onClosed }: {
 }
 
 /**
- * The classic task page (no right panel): the requests that wait for an answer stand above its tabs, so the person sees
- * and answers them without looking for the talk. What became of the others is in the workbench's talk.
+ * The requests that wait for an answer, where the person looks first: above the tabs of the task's page (the workbench's
+ * desk and the classic page) and above the plan chat in the talk (KIN-569). What became of the others is in the talk's
+ * history. Both places read the same query. `quiet`: the other place on the screen says the news to screen readers.
  */
-export function OpenDecisions({ d }: { d: TaskDetail }) {
+export function OpenDecisions({ d, quiet = false }: { d: TaskDetail; quiet?: boolean }) {
   const userId = useMe(true).data?.id ?? "";
-  const { lines, around } = useDecisionLines(d, userId, true);
+  const { lines, around } = useDecisionLines(d, userId, true, quiet);
+  const { ref, shown, ...focus } = useKeptFocus(lines.length);
   return (
     <>
-      {lines.map((x) => <div key={x.message.id}>{x.message.body}</div>)}
+      {shown && (
+        <div ref={ref} tabIndex={-1} className="stack" {...focus}>
+          {lines.map((x) => <div key={x.message.id}>{x.message.body}</div>)}
+        </div>
+      )}
       {around}
     </>
   );
+}
+
+/**
+ * An answered card goes away with the focus in it: the focus would fall to the page's body. It stays where the cards
+ * stood (WCAG 2.4.3). The box stays once a card stood in it, so there is somewhere to put it.
+ */
+function useKeptFocus(count: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const inside = useRef(false);
+  const was = useRef(count);
+  const [had, setHad] = useState(false);
+  if (count > 0 && !had) setHad(true);
+  useLayoutEffect(() => {
+    const fewer = count < was.current;
+    was.current = count;
+    if (fewer && inside.current && (!document.activeElement || document.activeElement === document.body)) ref.current?.focus();
+  }, [count]);
+  return {
+    ref,
+    shown: had || count > 0,
+    onFocus: () => {
+      inside.current = true;
+    },
+    onBlur: (e: FocusEvent) => {
+      if (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) inside.current = false;
+    },
+  };
 }

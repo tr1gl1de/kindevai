@@ -114,7 +114,51 @@ func (p orchestratorPlacer) Cancel(ctx context.Context, runnerID, stepID string,
 type orchestratorActors struct{ a shareAccounts }
 
 func (o orchestratorActors) Principal(ctx context.Context, userID string) (auth.Principal, error) {
-	return o.a.SharePrincipal(ctx, userID)
+	p, err := o.a.SharePrincipal(ctx, userID)
+	if errors.Is(err, workflowdomain.ErrNotFound) {
+		return auth.Principal{}, orchdomain.ErrNotFound
+	}
+	return p, err
+}
+
+// orchestratorRecoveryRetry is how soon the recovery of accepted actions is tried again while it is not complete.
+const orchestratorRecoveryRetry = time.Minute
+
+// startOrchestratorRecovery brings the actions a restart left accepted to a final state (KIN-592), once: it tries again only
+// while the database fails or maintenance mode refuses changes. Call when the workflow is fully wired; stop waits for it.
+func startOrchestratorRecovery(ctx context.Context, svc *orchapp.Service, users identityapp.UserRepository, pause workflowapp.Pause,
+	every time.Duration, logger *slog.Logger) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	pass := func() (bool, error) {
+		if pause != nil {
+			if paused, err := pause.SchedulingPaused(ctx); err != nil || paused {
+				return false, err
+			}
+		}
+		err := svc.RecoverActions(ctx, orchestratorActors{shareAccounts{users}})
+		return err == nil, err
+	}
+	go func() {
+		defer close(done)
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			ok, err := pass()
+			if ok {
+				return
+			}
+			if err != nil && ctx.Err() == nil {
+				logger.Warn("orchestrator actions not recovered, trying again", "err", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+	return func() { cancel(); <-done }
 }
 
 // orchestratorBrief lists the project's latest tasks (the model names tasks by id) with their YouTrack issue key, and a running

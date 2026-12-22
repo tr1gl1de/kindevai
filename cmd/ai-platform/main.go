@@ -361,6 +361,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	defer stepUp.start(ctx)()                                  // KIN-137 Telegram step-up answers
 	defer term.start(ctx, logger)()                            // KIN-139 terminal limits, recording retention
 	if demo == nil {
+		// KIN-592: actions a restart left accepted.
+		defer startOrchestratorRecovery(ctx, orchSvc, identity.Users, apv.Workflow.Pause, orchestratorRecoveryRetry, logger)()
 		defer startScheduler(ctx, apv.Workflow, DefaultSchedulerInterval, logger)()
 		defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)() // KIN-37
 		defer ghr.start(ctx)()                                                 // KIN-214 GitHub runners sync

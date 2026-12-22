@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
@@ -49,12 +50,17 @@ type Repository interface {
 	// Messages returns the project's messages newest first: at most limit, only those with Seq < before (0: from the newest).
 	Messages(ctx context.Context, projectID string, before int64, limit int) ([]domain.Message, error)
 	AddAction(ctx context.Context, a domain.ActionRecord) (domain.ActionRecord, error)
-	// SetActionOutcome records how running an accepted action ended, with what it reported.
+	// SetActionOutcome records how an accepted action ended, with what it reported; domain.ErrConflict when it is not
+	// accepted (any more): the first outcome stands.
 	SetActionOutcome(ctx context.Context, id string, s domain.Status, reason string, o domain.Outcome) error
 	// Action returns one action record; domain.ErrNotFound.
 	Action(ctx context.Context, id string) (domain.ActionRecord, error)
 	// ClaimAction moves the action from one status to another only if it has the first one; false: it had not.
 	ClaimAction(ctx context.Context, id string, from, to domain.Status) (bool, error)
+	// ConfirmAction moves a held action to accepted, confirmed by userID; false: it was not waiting.
+	ConfirmAction(ctx context.Context, id, userID string) (bool, error)
+	// AcceptedActions lists the accepted actions of every project with Seq > after, oldest first, at most limit.
+	AcceptedActions(ctx context.Context, after int64, limit int) ([]domain.ActionRecord, error)
 	// AnsweredUpTo is the newest chat position any reply of the project answered (0: none).
 	AnsweredUpTo(ctx context.Context, projectID string) (int64, error)
 	// ProjectsWithUnanswered lists the projects whose chat has user messages past their last answered position.
@@ -107,6 +113,9 @@ type Service struct {
 	Logger   *slog.Logger // optional
 	Now      func() time.Time
 	NewID    func() string
+
+	busyMu sync.Mutex      // a leaf lock: nothing is called under it
+	busy   map[string]bool // the actions this process is running (KIN-592)
 }
 
 func (s *Service) authorize(ctx context.Context, p auth.Principal, projectID string) error {
@@ -387,7 +396,9 @@ func (s *Service) SubmitWith(ctx context.Context, p auth.Principal, projectID, m
 			rec.Payload, rec.PayloadHash = string(run), domain.PayloadHash(run)
 		}
 	}
-	rec.Status = domain.StatusAccepted
+	rec.Status, rec.ID = domain.StatusAccepted, s.NewID()
+	s.begin(rec.ID)
+	defer s.end(rec.ID)
 	rec, err = s.store(ctx, p, rec, KindActionAccepted)
 	if err != nil || s.Executor == nil {
 		return rec, err
@@ -438,7 +449,13 @@ func (s *Service) run(ctx context.Context, p auth.Principal, rec domain.ActionRe
 			return err
 		}
 		return s.Audit.Record(ctx, s.entry(p, rec, kind, status, reason))
-	}); err != nil {
+	}); errors.Is(err, domain.ErrConflict) {
+		// Closed meanwhile: a late result does not reopen it.
+		if s.Logger != nil {
+			s.Logger.Warn("orchestrator action ended after it was closed", "action", rec.ID, "type", rec.Type, "status", status)
+		}
+		return s.Repo.Action(ctx, rec.ID)
+	} else if err != nil {
 		return domain.ActionRecord{}, err
 	}
 	rec.Status, rec.Reason, rec.Result, rec.TaskID = status, reason, out.Text, out.TaskID
@@ -471,17 +488,23 @@ func (s *Service) confirm(ctx context.Context, p auth.Principal, projectID, acti
 	// Nothing claims the action a second time, so from here on the decision is carried through even if the client is gone.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
 	defer cancel()
-	claimed, err := s.Repo.ClaimAction(ctx, rec.ID, domain.StatusPending, domain.StatusAccepted)
-	if err != nil {
-		return domain.ActionRecord{}, err
-	}
-	if !claimed {
+	if !s.begin(rec.ID) {
 		return domain.ActionRecord{}, domain.ErrConflict
 	}
-	rec.Status = domain.StatusAccepted
-	if err := s.Audit1(ctx, p, rec, KindActionConfirmed, domain.StatusAccepted, ""); err != nil {
+	defer s.end(rec.ID)
+	if err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		claimed, err := s.Repo.ConfirmAction(ctx, rec.ID, p.UserID)
+		if err != nil {
+			return err
+		}
+		if !claimed {
+			return domain.ErrConflict
+		}
+		return s.Audit.Record(ctx, s.entry(p, rec, KindActionConfirmed, domain.StatusAccepted, ""))
+	}); err != nil {
 		return domain.ActionRecord{}, err
 	}
+	rec.Status, rec.ConfirmedBy = domain.StatusAccepted, p.UserID
 	serr := s.sameProject(ctx, projectID, act)
 	if perr != nil || serr != nil && errors.Is(serr, errForeign) {
 		reason := domain.ReasonMalformed
@@ -550,14 +573,16 @@ func (s *Service) finish(ctx context.Context, p auth.Principal, rec domain.Actio
 	return rec, err
 }
 
-// store saves rec and its audit entry in one transaction.
+// store saves rec (under a new id unless it has one) and its audit entry in one transaction.
 func (s *Service) store(ctx context.Context, p auth.Principal, rec domain.ActionRecord, kind string) (domain.ActionRecord, error) {
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		sess, err := s.Repo.SessionOf(ctx, rec.ProjectID, s.NewID(), s.Now())
 		if err != nil {
 			return err
 		}
-		rec.SessionID, rec.ID = sess.ID, s.NewID()
+		if rec.SessionID = sess.ID; rec.ID == "" {
+			rec.ID = s.NewID()
+		}
 		saved, err := s.Repo.AddAction(ctx, rec)
 		if err != nil {
 			return err

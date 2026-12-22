@@ -71,6 +71,9 @@ func (r *fakeRepo) SetActionOutcome(ctx context.Context, id string, s domain.Sta
 	defer r.mu.Unlock()
 	for i := range r.acts {
 		if r.acts[i].ID == id {
+			if r.acts[i].Status != domain.StatusAccepted {
+				return domain.ErrConflict
+			}
 			r.acts[i].Status, r.acts[i].Reason, r.acts[i].Result, r.acts[i].TaskID = s, reason, o.Text, o.TaskID
 		}
 	}
@@ -96,6 +99,28 @@ func (r *fakeRepo) ClaimAction(_ context.Context, id string, from, to domain.Sta
 		}
 	}
 	return false, nil
+}
+func (r *fakeRepo) ConfirmAction(ctx context.Context, id, userID string) (bool, error) {
+	ok, err := r.ClaimAction(ctx, id, domain.StatusPending, domain.StatusAccepted)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range r.acts {
+		if ok && r.acts[i].ID == id {
+			r.acts[i].ConfirmedBy = userID
+		}
+	}
+	return ok, err
+}
+func (r *fakeRepo) AcceptedActions(_ context.Context, after int64, limit int) ([]domain.ActionRecord, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []domain.ActionRecord
+	for _, a := range r.acts {
+		if a.Status == domain.StatusAccepted && a.Seq > after && len(out) < limit {
+			out = append(out, a)
+		}
+	}
+	return out, nil
 }
 func (r *fakeRepo) AnsweredUpTo(_ context.Context, pid string) (int64, error) {
 	r.mu.Lock()

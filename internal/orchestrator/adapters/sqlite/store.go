@@ -112,17 +112,31 @@ func (s *Store) AddAction(ctx context.Context, a domain.ActionRecord) (domain.Ac
 	return a, nil
 }
 
-// SetActionOutcome records the outcome of running an accepted action.
+// SetActionOutcome records the outcome of an accepted action; one that has an outcome keeps it.
 func (s *Store) SetActionOutcome(ctx context.Context, id string, st domain.Status, reason string, o domain.Outcome) error {
-	res, err := db.Conn(ctx, s.db).ExecContext(ctx, `UPDATE orchestrator_actions SET status = ?, reason = ?, result = ?, task_id = ? WHERE id = ?`,
-		string(st), reason, o.Text, o.TaskID, id)
+	res, err := db.Conn(ctx, s.db).ExecContext(ctx, `UPDATE orchestrator_actions SET status = ?, reason = ?, result = ?, task_id = ? WHERE id = ? AND status = ?`,
+		string(st), reason, o.Text, o.TaskID, id, string(domain.StatusAccepted))
 	if err != nil {
 		return fmt.Errorf("updating orchestrator action: %w", err)
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return domain.ErrNotFound
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
 	}
-	return nil
+	if _, err := s.Action(ctx, id); err != nil {
+		return err
+	}
+	return domain.ErrConflict
+}
+
+// ConfirmAction accepts a held action and records who confirmed it, in one statement: of two taps, one wins.
+func (s *Store) ConfirmAction(ctx context.Context, id, userID string) (bool, error) {
+	res, err := db.Conn(ctx, s.db).ExecContext(ctx, `UPDATE orchestrator_actions SET status = ?, confirmed_by = ? WHERE id = ? AND status = ?`,
+		string(domain.StatusAccepted), userID, id, string(domain.StatusPending))
+	if err != nil {
+		return false, fmt.Errorf("confirming orchestrator action: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
 }
 
 // ClaimAction moves an action between statuses only if it still has the first one: of two taps, one wins.
@@ -135,13 +149,13 @@ func (s *Store) ClaimAction(ctx context.Context, id string, from, to domain.Stat
 	return n > 0, nil
 }
 
-const actionCols = `seq, id, session_id, project_id, message_id, type, status, reason, payload_hash, payload, actor_id, created_at, result, task_id`
+const actionCols = `seq, id, session_id, project_id, message_id, type, status, reason, payload_hash, payload, actor_id, created_at, result, task_id, confirmed_by`
 
 func scanAction(sc interface{ Scan(...any) error }) (domain.ActionRecord, error) {
 	var a domain.ActionRecord
 	var st, created string
 	if err := sc.Scan(&a.Seq, &a.ID, &a.SessionID, &a.ProjectID, &a.MessageID, &a.Type, &st, &a.Reason, &a.PayloadHash, &a.Payload,
-		&a.ActorID, &created, &a.Result, &a.TaskID); err != nil {
+		&a.ActorID, &created, &a.Result, &a.TaskID, &a.ConfirmedBy); err != nil {
 		return domain.ActionRecord{}, err
 	}
 	a.Status = domain.Status(st)
@@ -194,9 +208,16 @@ func (s *Store) ProjectsWithUnanswered(ctx context.Context) ([]string, error) {
 
 // Actions returns the project's decisions newest first.
 func (s *Store) Actions(ctx context.Context, projectID string, before int64, limit int) ([]domain.ActionRecord, error) {
-	rows, err := db.Conn(ctx, s.db).QueryContext(ctx,
-		`SELECT `+actionCols+` FROM orchestrator_actions WHERE project_id = ? AND (? = 0 OR seq < ?) ORDER BY seq DESC LIMIT ?`,
-		projectID, before, before, limit)
+	return s.actions(ctx, `WHERE project_id = ? AND (? = 0 OR seq < ?) ORDER BY seq DESC LIMIT ?`, projectID, before, before, limit)
+}
+
+// AcceptedActions lists the accepted actions of every project after a position, oldest first.
+func (s *Store) AcceptedActions(ctx context.Context, after int64, limit int) ([]domain.ActionRecord, error) {
+	return s.actions(ctx, `WHERE status = ? AND seq > ? ORDER BY seq LIMIT ?`, string(domain.StatusAccepted), after, limit)
+}
+
+func (s *Store) actions(ctx context.Context, where string, args ...any) ([]domain.ActionRecord, error) {
+	rows, err := db.Conn(ctx, s.db).QueryContext(ctx, `SELECT `+actionCols+` FROM orchestrator_actions `+where, args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing orchestrator actions: %w", err)
 	}

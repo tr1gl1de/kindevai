@@ -52,6 +52,7 @@ const REASON_KEY = {
   execute_failed: "projectChat.actions.reason_execute_failed",
   not_interruptible: "projectChat.actions.reason_not_interruptible",
   rate_limited: "projectChat.actions.reason_rate_limited",
+  interrupted: "projectChat.actions.reason_interrupted",
 } as const;
 const STATUS_KEY = {
   accepted: "projectChat.actions.status_accepted",

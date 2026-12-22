@@ -42,6 +42,10 @@ automatic actions per project per hour (more are refused, and the chat says so).
 If the server restarts while the assistant is working, it picks up your unanswered messages again by itself. While it
 works, the chat shows a live line with its steps.
 
+An action that was being carried out at that moment is finished only when repeating it is safe: creating a task, a note.
+It runs with the rights of the person who asked for it or confirmed it, as they are now. Any other action is marked
+**Failed** with the reason: it may or may not have taken effect, so check the task before you ask again.
+
 ## Stop, pause and change a running task
 
 These are buttons on the task page. The assistant uses the same actions.

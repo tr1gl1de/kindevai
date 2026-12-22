@@ -84,6 +84,9 @@ const (
 	ReasonNotInterruptible = "not_interruptible"
 	ReasonRateLimited      = "rate_limited"
 	ReasonNeedsConfirm     = "needs_confirmation"
+	// ReasonInterrupted: the server stopped while the action ran and it is not run again by itself: whether it took effect is
+	// not known (KIN-592).
+	ReasonInterrupted = "interrupted"
 )
 
 // ActionRecord is the stored decision on one action. Payload is kept (bounded) so the owner sees what was asked;
@@ -103,13 +106,27 @@ type ActionRecord struct {
 	// PayloadHash and Payload then describe what executed. Audit only, not stored in the row.
 	ModelHash, ModelPayload string
 	ActorID                 string
-	CreatedAt               time.Time
+	// ConfirmedBy is who confirmed a held action; "" when nobody had to, or when it was not recorded (before KIN-592).
+	ConfirmedBy string
+	CreatedAt   time.Time
 	// Result is what running the action reported: the ids a reorder skipped...
 	Result string
 	// TaskID is the task the action created, as the workflow reported it (KIN-572).
 	TaskID string
 	// Tasks are the project's tasks the action is about, looked up when it is read; not stored.
 	Tasks []TaskRef
+}
+
+// Authority is the person on whose rights an accepted action runs: who confirmed it, or its author when nobody had to. false:
+// it was confirmed and by whom is not recorded; the author's rights are never taken instead.
+func (a ActionRecord) Authority() (userID string, known bool) {
+	switch {
+	case a.ConfirmedBy != "":
+		return a.ConfirmedBy, true
+	case a.Reason == ReasonNeedsConfirm: // a held action keeps this reason until it has an outcome
+		return "", false
+	}
+	return a.ActorID, a.ActorID != ""
 }
 
 // TaskIDs are the ids to look up for the action: the task it created, then the ones its payload names. The latter are the

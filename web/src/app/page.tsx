@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { catalogueKey, loadFullCatalogue } from "../i18n";
 
 /**
- * KIN-161: every page but sign-in is its own chunk, fetched when its route is first opened, so the first load carries
+ * KIN-161: every page is its own chunk (sign-in too: features/identity/signedOutGate.tsx), fetched when its route is first opened, so the first load carries
  * only the shell, sign-in and the Overview; admin pages (and later the terminal, KIN-140) load on demand.
  */
 // oxlint-disable-next-line typescript/no-explicit-any -- React.lazy's own bound; each page's props stay checked at its route

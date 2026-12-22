@@ -10,10 +10,12 @@ import { I18nextProvider } from "react-i18next";
 import { BrowserRouter } from "react-router";
 import { App } from "./app/App";
 import { createQueryClient } from "./app/queryClient";
+import { preloadSignedOut } from "./features/identity/signedOutGate";
 import { createI18n, LOCALE_STORAGE_KEY } from "./i18n";
 import { loadClient } from "./features/telegram/loadClient";
 import { isLaunch, readLaunch, seedLocale } from "./features/telegram/webapp";
 
+preloadSignedOut(); // KIN-605: beside the session probe, not after it
 const root = document.getElementById("root");
 if (!root) throw new Error("#root element missing");
 // KIN-555: the Mini App's theme code is a chunk of its own, fetched only when Telegram opened the app.

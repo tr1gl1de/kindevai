@@ -37,8 +37,8 @@ export function useMiniAppLogin() {
 const methodsKey = ["auth-methods"] as const;
 
 /** Sign-in methods enabled on this site (the Telegram button needs a bot and an HTTPS public URL). */
-export function useAuthMethods() {
-  return useQuery({ queryKey: methodsKey, queryFn: ({ signal }) => api<AuthMethods>("GET", "/api/auth/methods", undefined, signal) });
+export function useAuthMethods(enabled = true) {
+  return useQuery({ queryKey: methodsKey, enabled, queryFn: ({ signal }) => api<AuthMethods>("GET", "/api/auth/methods", undefined, signal) });
 }
 
 export const intentKey = "kd_tg_web_intent";

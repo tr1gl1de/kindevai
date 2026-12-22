@@ -106,7 +106,7 @@ function PinnedItem({ notice }: { notice: Pinned }) {
       <button type="button" className="notice-action" onMouseDown={keep} onClick={notice.run}>
         {notice.action}
       </button>
-      <button type="button" className="notice-action" aria-label={notice.close} onMouseDown={keep} onClick={notice.dismiss}>
+      <button type="button" className="notice-action notice-close" aria-label={notice.close} onMouseDown={keep} onClick={notice.dismiss}>
         ×
       </button>
     </li>

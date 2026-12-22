@@ -19,7 +19,7 @@ export const BLOCKER_ACTIONS = [
   "review_findings", "retry_task", "finish_issue", "unblock_issue",
 ] as const satisfies readonly BlockerAction[];
 
-export const BLOCKER_WHO = ["owner", "role", "user", "agent", "issue", "system"] as const satisfies readonly BlockerWhoKind[];
+export const BLOCKER_WHO = ["owner", "role", "task_worker", "user", "agent", "issue", "system"] as const satisfies readonly BlockerWhoKind[];
 
 export type BlockerSort = "age" | "impact";
 

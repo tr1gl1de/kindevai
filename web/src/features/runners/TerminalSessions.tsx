@@ -4,7 +4,8 @@ import type { Runner } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
+import { closeWhenRefused } from "../../ui/refusal";
 import { ErrorState, FormAlert } from "../../ui/feedback";
 import { formatBytes, formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
@@ -20,8 +21,11 @@ export function TerminalSessionsSection({ runner }: { runner: Runner }) {
   const end = useEndTerminalSession(runner.id);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [error, setError] = useState<string>();
-  const list = sessions.data ?? [];
-  const recs = recordings.data;
+  const data = useShownData(sessions);
+  const list = data ?? [];
+  const failed = !data && sessions.isError;
+  const recs = useShownData(recordings);
+  closeWhenRefused(sessions, confirm !== null, () => setConfirm(null));
 
   async function endSession(id: string) {
     setError(undefined);
@@ -38,7 +42,7 @@ export function TerminalSessionsSection({ runner }: { runner: Runner }) {
   return (
     <Card title={t("runners.terminalSessions")} className="page-section">
       <FormAlert message={error} />
-      {sessions.isError ? (
+      {failed ? (
         <ErrorState message={errorMessage(t, sessions.error)} onRetry={() => void sessions.refetch()} />
       ) : list.length === 0 ? (
         <p className="muted">{t("runners.terminalNoSessions")}</p>

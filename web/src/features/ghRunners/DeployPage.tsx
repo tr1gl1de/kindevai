@@ -16,7 +16,7 @@ import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
 import { ciQueuedIcon, errorIcon, ghRunnersIcon, successIcon } from "../../ui/icons";
 import { PageHeader } from "../../ui/PageHeader";
-import { errorMessage, useLoadFailed } from "../../ui/errors";
+import { errorMessage, useLoadFailed, useShownData } from "../../ui/errors";
 import { SelectField, TextField } from "../../ui/Field";
 import { useFieldErrors } from "../../ui/form";
 import { Intro } from "../../ui/Intro";
@@ -38,6 +38,7 @@ import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
 import { numberFormat } from "../../ui/intl";
 import { StepPanel, Steps } from "../../ui/Wizard";
 import { Disclosure } from "../../ui/Disclosure";
+import { NotApplied } from "../../ui/NotApplied";
 import "./ghRunners.css";
 
 // KIN-220 (KIN-A-30 §14.4): the deploy wizard. The spec's eleven steps are grouped into five screens: 1 server (pick
@@ -233,7 +234,8 @@ function ServerFacts({ server }: { server: Runner }) {
     const mem = hw && b.memoryBytes > 0 ? formatGib(Math.max(0, hw.memoryBytes - b.memoryBytes), lng, t("ghPolicy.unitShort_gib")) : "—";
     return t("ghPolicy.cpuMemory", { cpu, memory: mem });
   };
-  const bd = budget.data;
+  const bd = useShownData(budget);
+  const budgetFailed = !bd && budget.isError;
   const limited = !!bd && (bd.capacity.cpuMillis > 0 || bd.capacity.memoryBytes > 0);
   const free =
     bd && limited
@@ -247,7 +249,7 @@ function ServerFacts({ server }: { server: Runner }) {
       {/* The details below stay mounted: their card reads the budget too, and mounting it again after an error would ask again. */}
       {budget.isPending ? (
         <Skeleton lines={1} />
-      ) : budget.isError ? (
+      ) : budgetFailed ? (
         <ErrorState message={errorMessage(t, budget.error)} onRetry={() => void budget.refetch()} />
       ) : (
         <p className="gh-free">
@@ -322,10 +324,13 @@ function RepositoryStep({ form, set, error, register }: { form: DeployForm; set:
       <TextField label={t("ghDeploy.searchRepo")} type="search" value={query} autoComplete="off" onChange={(e) => setQuery(e.target.value)} />
       {refreshed && <output className="muted small gh-block">{t("ghDeploy.syncQueued")}</output>}
       {refresh.isError && <FormAlert message={opErrorMessage(t, refresh.error)} />}
+      <NotApplied q={repos} />
       {repos.isPending ? (
         <Skeleton lines={4} />
       ) : reposFailed ? (
         <ErrorState message={errorMessage(t, repos.error)} onRetry={() => void repos.refetch()} />
+      ) : repos.notApplied && usableRepos.length === 0 ? (
+        sync // nothing is said about matches of a search that was not made
       ) : all && all.length === 0 && !deferred ? (
         <div className="warning gh-no-repos">
           <p>

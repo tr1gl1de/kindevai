@@ -10,7 +10,8 @@ import { Menu } from "../../ui/Menu";
 import { CopyButton } from "../../ui/CopyButton";
 import { TextField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
-import { errorMessage, validationMessage } from "../../ui/errors";
+import { errorMessage, useShownData, validationMessage } from "../../ui/errors";
+import { closeWhenRefused, isRefused } from "../../ui/refusal";
 import { useFieldErrors } from "../../ui/form";
 import { FormDialog } from "../../ui/FormDialog";
 import { useNotify } from "../../ui/notify";
@@ -31,6 +32,12 @@ export function UsersPage() {
   const [secret, setSecret] = useState<{ login: string; password: string } | null>(null);
   const [actionError, setActionError] = useState<string>();
   const [adding, setAdding] = useState<"invite" | "account">();
+  const data = useShownData(users);
+  const failed = !data && users.isError;
+  const gone = isRefused(users); // the right is gone: nothing to act on, nothing open
+  closeWhenRefused(users, confirm !== null, () => setConfirm(null));
+  closeWhenRefused(users, adding !== undefined, () => setAdding(undefined));
+  closeWhenRefused(users, secret !== null, () => setSecret(null));
 
   async function run(c: NonNullable<Confirm>) {
     setActionError(undefined);
@@ -110,11 +117,13 @@ export function UsersPage() {
       <PageHeader
         title={t("users.title")}
         secondary={
-          <Button disabled={secret !== null} onClick={() => setAdding("account")}>
-            {t("users.new")}
-          </Button>
+          !gone && (
+            <Button disabled={secret !== null} onClick={() => setAdding("account")}>
+              {t("users.new")}
+            </Button>
+          )
         }
-        action={users.data?.length !== 1 && invite}
+        action={!gone && data?.length !== 1 && invite}
       />
       <p className="muted">{t("users.intro")}</p>
       {secret && <TemporaryPassword key={secret.password} {...secret} onDone={() => setSecret(null)} />}
@@ -122,11 +131,11 @@ export function UsersPage() {
       <DataTable
         caption={t("users.title")}
         columns={columns}
-        rows={users.data}
+        rows={data}
         rowKey={(u) => u.id}
-        error={users.isError && <ErrorState message={errorMessage(t, users.error)} onRetry={() => void users.refetch()} />}
+        error={failed && <ErrorState message={errorMessage(t, users.error)} onRetry={() => void users.refetch()} />}
       />
-      {users.data?.length === 1 && (
+      {data?.length === 1 && (
         <EmptyState
           title={t("users.onlyYouTitle")}
           action={invite}

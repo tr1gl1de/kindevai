@@ -25,6 +25,8 @@ import { PasskeyIcon } from "./PasskeyIcon";
 import { useAddPasskey, usePasskeys, useRemovePassword, useRenamePasskey, useRevokePasskey } from "./securityApi";
 import { SessionsSection } from "./SessionsSection";
 import { StepUpDialog } from "./StepUpDialog";
+import { useShownData } from "../../ui/errors";
+import { closeWhenRefused } from "../../ui/refusal";
 import { webauthnCreateSupported } from "./webauthnCreate";
 import "./security.css";
 
@@ -107,7 +109,8 @@ function PasskeysSection() {
   const [stepUp, setStepUp] = useState<{ scope: string; name: string } | null>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
-  const max = list.data?.max ?? 10;
+  const data = useShownData(list);
+  const max = data?.max ?? 10;
 
   const close = useCallback(() => {
     setDialog(null);
@@ -115,6 +118,8 @@ function PasskeysSection() {
     setDialogError(undefined);
   }, []);
   const closeStepUp = useCallback(() => setStepUp(null), []);
+  closeWhenRefused(list, dialog !== null, close);
+  closeWhenRefused(list, stepUp !== null, closeStepUp);
 
   function open(d: Dialog) {
     setError(undefined);
@@ -182,7 +187,6 @@ function PasskeysSection() {
   // KIN-456: the Telegram webviews have WebAuthn but refuse to create a passkey for our RP ID (spike KIN-444).
   const miniApp = useInMiniApp();
   const canCreate = !miniApp && webauthnCreateSupported();
-  const data = list.data;
   const full = !!data && data.passkeys.length >= data.max;
   const addButton =
     data && data.available && canCreate && !full ? (
@@ -193,9 +197,9 @@ function PasskeysSection() {
 
   let body;
   if (list.isPending) body = <Loading />;
-  else if (list.isError) body = <ErrorState message={errorMessage(tc, list.error)} onRetry={() => void list.refetch()} />;
+  else if (!data) body = <ErrorState message={errorMessage(tc, list.error)} onRetry={() => void list.refetch()} />;
   else {
-    const d = list.data;
+    const d = data;
     body = (
       <>
         {miniApp ? (

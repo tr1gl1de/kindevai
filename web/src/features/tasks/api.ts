@@ -18,6 +18,7 @@ export function useRevisionDiff(id: string, n: number, base: number) {
   const qs = base > 0 ? `?base=${base}` : "";
   return useQuery({
     queryKey: keys.revision(id, n, base),
+    meta: { scope: `revision ${id} ${n}` },
     enabled: n > 0,
     queryFn: ({ signal }) => api<RevisionDiff>("GET", `${path(id)}/revisions/${n}${qs}`, undefined, signal),
   });

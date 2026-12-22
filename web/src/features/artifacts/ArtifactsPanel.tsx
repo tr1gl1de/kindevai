@@ -7,7 +7,8 @@ import { Card } from "../../ui/Card";
 import { ContextPanelContent } from "../../ui/ContextPanelSlot";
 import { SelectField } from "../../ui/Field";
 import { ErrorState } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
+import { closeWhenRefused } from "../../ui/refusal";
 import { Skeleton } from "../../ui/Skeleton";
 import { fileHash } from "../telegram/webapp";
 import { useArtifacts, useCanDelete, useCanLink } from "./api";
@@ -60,15 +61,16 @@ export function ArtifactsPanel({ taskId, stepTitles = {} }: { taskId: string; st
   const q = useArtifacts(taskId);
   const [kind, setKind] = useState<ArtifactKind | "">("");
   const p = usePreview();
-  const groups = q.data?.groups ?? [];
+  const data = useShownData(q);
+  closeWhenRefused(q, p.open !== null, p.close);
+  const groups = data?.groups ?? [];
   const canLink = useCanLink(taskId, groups[0]?.artifacts[0]?.id);
-  const canDelete = q.data?.canDelete === true;
+  const canDelete = data?.canDelete === true;
   const kinds = [...new Set(groups.flatMap((g) => g.artifacts.map((a) => a.kind)))];
   // KIN-134: a Telegram link to a file (#file-<id>) opens its preview once, when the list has it.
   const hash = useLocation().hash;
   const linked = useRef(false);
   const { show } = p;
-  const data = q.data;
   useEffect(() => {
     if (linked.current || !data || !hash.startsWith(fileHash(""))) return;
     const a = data.groups.flatMap((g) => g.artifacts).find((x) => fileHash(x.id) === hash);
@@ -82,7 +84,7 @@ export function ArtifactsPanel({ taskId, stepTitles = {} }: { taskId: string; st
 
   let body;
   if (q.isPending) body = <Skeleton variant="text" />;
-  else if (q.isError) body = <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  else if (!data) body = <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
   else if (groups.length === 0) {
     body = <p className="muted small">{t("artifacts.emptyText")}</p>; // KIN-277: a line, not a picture
   } else {

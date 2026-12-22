@@ -11,7 +11,7 @@ import { DataTable, type Column } from "../../ui/DataTable";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { SelectField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert, Loading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useRunners } from "../runners/api";
 import { useNetworkTests, useRequestNetworkTest } from "./api";
@@ -26,12 +26,14 @@ export function NetworkTests({ profiles }: { profiles: NetworkProfile[] }) {
   const runners = useRunners();
   const tests = useNetworkTests();
   const request = useRequestNetworkTest();
-  const active = (runners.data ?? []).filter((r) => r.status === "approved");
+  const found = useShownData(tests);
+  const machines = useShownData(runners);
+  const active = (machines ?? []).filter((r) => r.status === "approved");
   const [runnerId, setRunnerId] = useState("");
   const [profileId, setProfileId] = useState("");
   const [all, setAll] = useState(false);
   const [error, setError] = useState<string>();
-  const runnerName = (id: string) => runners.data?.find((r) => r.id === id)?.hostname || id;
+  const runnerName = (id: string) => machines?.find((r) => r.id === id)?.hostname || id;
   const profileName = (id: string) => (id ? (profiles.find((p) => p.id === id)?.name ?? id) : t("network.effective"));
   const ips = (...list: string[]) => list.filter(Boolean).join(", ") || "—";
 
@@ -55,11 +57,11 @@ export function NetworkTests({ profiles }: { profiles: NetworkProfile[] }) {
     { key: "profile", hideBelow: 800, header: t("network.testProfile"), render: (x) => profileName(x.profileId) },
     { key: "when", hideBelow: 700, header: t("network.checkedAt"), render: (x) => <RelativeTime iso={x.completedAt ?? x.requestedAt} /> },
   ];
-  const latest = tests.data?.[0];
+  const latest = found?.[0];
 
   return (
     <Section title={t("network.test")} description={t("network.testIntro")}>
-      {runners.isSuccess && active.length === 0 ? (
+      {machines && active.length === 0 ? (
         <EmptyState title={t("network.noRunners")} mood="none">
           <Link to="/machines">{t("network.openMachines")}</Link>
         </EmptyState>
@@ -93,9 +95,9 @@ export function NetworkTests({ profiles }: { profiles: NetworkProfile[] }) {
       </p>
       {tests.isPending ? (
         <Loading />
-      ) : tests.isError ? (
+      ) : !found ? (
         <ErrorState message={errorMessage(t, tests.error)} onRetry={() => void tests.refetch()} />
-      ) : tests.data.length === 0 ? (
+      ) : found.length === 0 ? (
         active.length > 0 && <p className="muted">{t("network.noTests")}</p>
       ) : (
         <>
@@ -103,7 +105,7 @@ export function NetworkTests({ profiles }: { profiles: NetworkProfile[] }) {
             caption={t("network.recentTests")}
             showCaption
             columns={columns}
-            rows={all ? tests.data : tests.data.slice(0, SHOWN)}
+            rows={all ? found : found.slice(0, SHOWN)}
             rowKey={(x) => x.id}
             listBelow={620}
             details={{
@@ -132,9 +134,9 @@ export function NetworkTests({ profiles }: { profiles: NetworkProfile[] }) {
               ),
             }}
           />
-          {tests.data.length > SHOWN && !all && (
+          {found.length > SHOWN && !all && (
             <Button variant="ghost" onClick={() => setAll(true)}>
-              {t("network.allTests", { count: tests.data.length })}
+              {t("network.allTests", { count: found.length })}
             </Button>
           )}
         </>

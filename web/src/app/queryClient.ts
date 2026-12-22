@@ -32,7 +32,12 @@ export function createQueryClient(config: QueryClientConfig = {}) {
         const scope = scopeOf(query);
         refusals.set(scope, e);
         for (const q of queryCache.findAll({ predicate: (x) => scopeOf(x) === scope })) q.setState({ data: undefined, error: e, status: "error" });
-      } else if (refused(e)) query.setState({ data: undefined });
+      } else {
+        // A refusal holds until a success: a later failure to answer does not replace it, nor bring its actions back.
+        const held = isApiError(e, "unauthenticated") ? undefined : refusals.get(scopeOf(query));
+        if (held) query.setState({ data: undefined, error: held });
+        else if (refused(e)) query.setState({ data: undefined });
+      }
       onError(e);
     },
     onSuccess: (_, query) => refusals.delete(scopeOf(query)),

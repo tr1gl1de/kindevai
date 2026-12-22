@@ -15,6 +15,7 @@ export const keys = {
 /** Alerts visible to the signed-in user; refreshed every minute so the navigation count stays current. */
 export function useAlerts(filter: AlertFilter, pollMs = 60_000) {
   return useQuery({
+    meta: { scope: "alerts" },
     queryKey: keys.list(filter),
     queryFn: ({ signal }) => api<Alert[]>("GET", `/api/alerts?state=${filter}`, undefined, signal),
     refetchInterval: pollMs,

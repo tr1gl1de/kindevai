@@ -156,6 +156,21 @@ const youtrack = (status: object = {}): Screen["answer"] => ({
   },
 });
 
+/** KIN-568: the demo has no open question, so the suite answers: the first demo task's agent asks one. */
+const asks: Screen["answer"] = {
+  path: /^\/api\/blockers$/,
+  json: async (get, path) => {
+    const body = (await get(path)) as { blockers: { taskId?: string; title: string }[] };
+    const first = body.blockers.find((b) => b.taskId)!;
+    const question = {
+      ...first, id: "decision/demo", kind: "decision", taskState: "BLOCKED", who: { kind: "owner" }, action: "answer_decision", actionable: true, mine: true,
+      where: { href: `/tasks/${first.taskId}` }, since: "2026-12-01T08:20:00Z", impact: 1,
+      detail: "Хранить токен карты у нас или только у провайдера? От этого зависит миграция базы данных и срок выпуска оплаты в мобильном приложении.",
+    };
+    return { ...body, blockers: [question, ...body.blockers.filter((b) => b.taskId !== first.taskId)] };
+  },
+};
+
 /** Opens a dialog with the first button of a selector and waits for it. */
 async function openDialog(page: Page, button: string) {
   await page.locator(button).first().click();
@@ -491,6 +506,10 @@ export const screens: Screen[] = [
   { name: "inbox", path: () => "/inbox" },
   // KIN-247: who and where blocks which task; the agents' queue in start order and per runner.
   { name: "blockers", path: () => "/blockers" },
+  // KIN-568: an agent's question among what waits: the page, the Owner's inbox and the panel's "Needs you".
+  { name: "blockers-decision", path: () => "/blockers", answer: asks },
+  { name: "inbox-decision", path: () => "/inbox", answer: asks },
+  { name: "overview-decision", path: () => "/", answer: asks },
   { name: "queues", path: () => "/queues" },
   { name: "queues-runners", path: () => "/queues?view=runners" },
   { name: "approvals", path: () => "/approvals" },

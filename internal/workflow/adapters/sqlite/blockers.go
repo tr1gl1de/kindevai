@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,8 +15,8 @@ import (
 
 var _ app.BlockerRepository = (*Repository)(nil)
 
-// BlockerState implements app.BlockerRepository (KIN-244) in five queries whatever the number of tasks: the tasks,
-// the waiting steps, the failed steps, the active planner runs and the unmerged pull requests. No write lock is
+// BlockerState implements app.BlockerRepository (KIN-244) in at most six queries whatever the number of tasks: the tasks,
+// the waiting steps, the failed steps, the active planner runs, the open questions and the unmerged pull requests. No write lock is
 // taken; a record that changed between the reads is at worst one poll old.
 func (r *Repository) BlockerState(ctx context.Context, projectIDs []string, failedSince time.Time) (app.BlockerState, error) {
 	var out app.BlockerState
@@ -106,6 +107,21 @@ func (r *Repository) BlockerState(ctx context.Context, projectIDs []string, fail
 	}, ids...)
 	if err != nil {
 		return out, fmt.Errorf("reading planning runs: %w", err)
+	}
+
+	// Asked only when a step waits for an answer: the common unchanged board stays within its query budget.
+	if slices.ContainsFunc(out.Steps, func(b app.BlockedStep) bool { return b.Step.WaitReason == domain.WaitDecision }) {
+		out.Questions = map[string]string{}
+		err = each(ctx, c, `SELECT step_id, question FROM decision_requests t WHERE state = 'open' AND `+inProjects,
+			func(rows *sql.Rows) error {
+				var step, question string
+				err := rows.Scan(&step, &question)
+				out.Questions[step] = question
+				return err
+			}, ids...)
+		if err != nil {
+			return out, fmt.Errorf("reading open questions: %w", err)
+		}
 	}
 
 	out.Artifacts, err = r.artifacts(ctx, `SELECT `+artifactCols+` FROM change_set_artifacts WHERE merge_state != 'merged'

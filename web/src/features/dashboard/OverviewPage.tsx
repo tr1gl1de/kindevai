@@ -84,7 +84,10 @@ export function OverviewPage() {
   );
   return (
     <>
-      <PageHeading>{t("overview.title")}</PageHeading>
+      <div className="page-head">
+        <PageHeading>{t("overview.title")}</PageHeading>
+        {ready && details.got && <details.got.ProjectChatEntry />}
+      </div>
       {!ready && <OverviewSkeleton owner={owner} />}
       <div className="overview" hidden={!ready}>
         {firstRun && (owner ? setup : <NoProjects />)}

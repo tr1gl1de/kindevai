@@ -39,7 +39,9 @@ export default defineConfig({
     // KIN-544: +470 B: the queue rows (also on the machine page) show a pin and a pause and read unknown waits; the actions, the stepper and the order calls are lazy chunks.
     // KIN-555: -3.07 kB (measured 488186 B): the Mini App's theme, safe-area and event code is a chunk fetched only on a Telegram launch (telegram/client.ts); limit = measured + ~100 B. +345 B (measured 488531 B) after merging dev and the client chunk's retry-and-reload guard (telegram/loadClient.ts).
     // KIN-564: +202 B (measured 488852 B): the shell flag keeps two sources (the tab's link choice, the menu's persisted one); the steps are a lazy chunk.
-    bundleBudget({ limit: 488_950, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
+    // KIN-575: +179 B (measured 489076 B) for the Overview heading's way into the project chat; the entry itself, its
+    // strings and the menu are lazy. Limit = measured + ~100 B.
+    bundleBudget({ limit: 489_180, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
   ],
   build: {
     outDir: "dist/app",

@@ -132,11 +132,11 @@ func DownloadButtonLabel(l Language) string {
 var startIDPattern = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
 
 // ArtifactStartParam is the Mini App start parameter opening a file of a task (artifact_<task>_<artifact>), or the
-// task's own (task_<task>) when the ids do not fit Telegram's 64 characters of [A-Za-z0-9_-].
+// task page's (work_<task>) when the ids do not fit Telegram's 64 characters of [A-Za-z0-9_-].
 func ArtifactStartParam(taskID, artifactID string) string {
 	p := "artifact_" + taskID + "_" + artifactID
 	if len(p) > 64 || !startIDPattern.MatchString(taskID) || !startIDPattern.MatchString(artifactID) {
-		return "task_" + taskID
+		return "work_" + taskID
 	}
 	return p
 }

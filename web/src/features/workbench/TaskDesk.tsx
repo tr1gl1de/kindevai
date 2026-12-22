@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useId, useRef, type ReactNode } from "react";
+import { Suspense, useContext, useEffect, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useTalkScreen } from "./useTalkScreen";
@@ -13,6 +13,7 @@ import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { page } from "../../app/page";
 import type { Approval, PullRequest, TaskDetail } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
+import { ContextPanelSlotContext } from "../../ui/ContextPanelSlot";
 import { plainText } from "../planDiscussion/plainText";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { ErrorState, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
@@ -23,6 +24,7 @@ import { Tabs } from "../../ui/Tabs";
 import { chatIcon, stepsIcon, tasksIcon } from "../../ui/icons";
 import { subject } from "../approvals/ApprovalDecision";
 import { useApproval } from "../approvals/api";
+import { OpenDecisions, talkHasDecisions, useFirstDecisionsRead } from "../decisions/AgentDecisions";
 import { RiskBadge } from "../approvals/badges";
 import { useTaskBlockers } from "../blockers/api";
 import { useProjects } from "../projects/queries";
@@ -81,8 +83,11 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   const approvals = useTaskApprovals(task.id, d.canManage);
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  // KIN-569: with the right panel open the talk in it says what happens to a request; the page stays silent then.
+  const talkSays = useContext(ContextPanelSlotContext) instanceof HTMLElement && talkHasDecisions(d);
+  const readingDecisions = useFirstDecisionsRead(d);
   const blockers = useTaskBlockers(task.id, task.state !== "COMPLETED" && task.state !== "CANCELLED");
-  if ((d.canManage && approvals.isPending) || projects.isPending) return <PageSkeleton title={task.title} />;
+  if ((d.canManage && approvals.isPending) || projects.isPending || readingDecisions) return <PageSkeleton title={task.title} />;
   const projectName = projects.data?.find((p) => p.id === task.projectId)?.name ?? task.projectId;
   const decision = decidable(d, approvals.data);
   // The decision stands below as the page's one primary action: the header offers no approval at all, so it cannot
@@ -155,6 +160,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   return (
     <div className="stack wb-desk">
       <TaskHeader d={d} projectName={projectName} approvals={others} blockers={blockers.data?.blockers} isOwner={isOwner} plain
+        first={<OpenDecisions d={d} quiet={talkSays} />}
         decision={decision && <Decision a={decision} />}
         summary={
           <>

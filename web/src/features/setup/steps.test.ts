@@ -49,7 +49,7 @@ describe("the steps of the first run, from the real state (KIN-282)", () => {
   it.each<[name: string, runner: Partial<Runner>, check: Partial<RunnerCheck>, want: boolean]>([
     ["waits for approval", { status: "pending", availability: "unreachable" }, {}, false],
     ["is offline", { availability: "unreachable" }, {}, false],
-    ["has no choice about its IPv4 (KIN-289)", {}, { mode: "undecided" }, false],
+    ["has not turned the IPv4 check on (KIN-571)", {}, { mode: "undecided" }, true],
     ["leaves from another address", {}, { mode: "check", state: "failed" }, false],
     ["has not measured its address yet", {}, { mode: "check", state: "unknown" }, false],
     ["leaves from the confirmed address", {}, { mode: "check", state: "passed" }, true],

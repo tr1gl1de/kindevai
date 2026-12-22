@@ -40,6 +40,47 @@ There are two callers: the nightly job and the manual payout. Both pass the merc
 The tests expect half-up at two digits. JPY has none: read the digits from the currency table instead of a constant.
 `;
 
+/** KIN-569: a choice the planner offers in the plan discussion (the demo's planner asks nothing). */
+const plannerAsks: Screen["answer"] = {
+  path: /^\/api\/tasks\/[^/]+\/decisions$/,
+  json: async () => ({
+    canAnswer: true,
+    decisions: [{
+      id: "demo-decision", stepId: "planner_demo", stepKey: "planner", fence: 1, kind: "choice", state: "open", recommended: "digest",
+      question: "How should the existing card fingerprints be moved to the encrypted column?",
+      options: [
+        { id: "digest", label: "Backfill in batches", detail: "The service keeps running; both columns are read until the backfill ends." },
+        { id: "window", label: "One migration in a maintenance window", detail: "Simpler, but payments stop for a few minutes." },
+      ],
+      createdAt: "2026-12-01T08:30:00Z", expiresAt: "2026-12-04T08:30:00Z",
+    }],
+  }),
+};
+
+/** KIN-569: the task stands on its agent's question: the card and the header's "decision" blocker together. */
+const blockedOnQuestion: Screen["answer"] = {
+  path: /^\/api\/(blockers|tasks\/[^/]+(\/decisions)?)$/,
+  json: async (get, path) => {
+    if (path.endsWith("/decisions")) return plannerAsks!.json(get, path);
+    if (path !== "/api/blockers") {
+      const d = (await get(path)) as { task?: { state: string } };
+      return d.task ? { ...d, task: { ...d.task, state: "BLOCKED" } } : d;
+    }
+    const list = (await get(path)) as { blockers: { taskId?: string; title: string }[] };
+    const { tasks } = (await get("/api/tasks")) as { tasks: { id: string; title: string }[] };
+    const task = tasks.find((t) => t.title === "Settle payouts in the merchant's currency")!;
+    return {
+      ...list,
+      blockers: [
+        { id: `decision/${task.id}`, kind: "decision", projectName: "Acme Payments", title: task.title, taskId: task.id, taskState: "BLOCKED",
+          who: { kind: "owner" }, action: "answer_decision", where: { href: `/tasks/${task.id}` }, since: "2026-12-01T08:30:00Z",
+          actionable: true, mine: true, detail: "How should the existing card fingerprints be moved to the encrypted column?" },
+        ...list.blockers.filter((b) => b.taskId !== task.id),
+      ],
+    };
+  },
+};
+
 /** KIN-252: the preview of a YouTrack import (the demo is not connected to a YouTrack). */
 const importPreview = (project: (get: (path: string) => Promise<unknown>) => Promise<string>): Screen["answer"] => ({
   path: /^\/api\/projects\/[^/]+\/tracker\/import$/,
@@ -163,7 +204,7 @@ const asks: Screen["answer"] = {
     const body = (await get(path)) as { blockers: { taskId?: string; title: string }[] };
     const first = body.blockers.find((b) => b.taskId)!;
     const question = {
-      ...first, id: "decision/demo", kind: "decision", taskState: "BLOCKED", who: { kind: "owner" }, action: "answer_decision", actionable: true, mine: true,
+      ...first, id: "decision/demo", kind: "decision", taskState: "BLOCKED", who: { kind: "task_worker" }, action: "answer_decision", actionable: true, mine: true,
       where: { href: `/tasks/${first.taskId}` }, since: "2026-12-01T08:20:00Z", impact: 1,
       detail: "Хранить токен карты у нас или только у провайдера? От этого зависит миграция базы данных и срок выпуска оплаты в мобильном приложении.",
     };
@@ -223,6 +264,17 @@ const connectedSystems = {
     health: { state: "ok", lastError: "" }, links: [{ userId: "u1", login: "maria", youtrackLogin: "maria.k", updatedAt: at }],
   },
 };
+
+/** What a machine that can check its address reports about it. */
+const measured = {
+  decidedAt: "2026-12-01T08:00:00Z", supported: true, strict: false, expectedIpv6: "", checkedAt: "2026-12-01T08:59:00Z",
+  routes: [{ clis: ["claude", "codex"], ipv4: "203.0.113.10", ipv6: "", ipv6Open: false, confirmIpv6: "", code: "", verdict: "" }],
+};
+/** The demo's machines with this IPv4 check instead of their own. */
+const ipv4Check = (check: object): Screen["answer"] => ({
+  path: /^\/api\/network\/runner-checks$/,
+  json: async (get, path) => ((await get(path)) as object[]).map((c) => ({ ...c, ...measured, ...check })),
+});
 
 // KIN-282: a panel on its way to the first task, step by step: the demo's own setup is finished and its guide hidden.
 const firstRun = (upTo: "github" | "project" | "machine" | "cli" | "task", guide: object = {}): Record<string, unknown> => {
@@ -324,6 +376,17 @@ export const screens: Screen[] = [
       await page.locator(".add-runner-token").waitFor();
     },
   },
+  // KIN-571: the address card comes only while a check that is on does not pass.
+  {
+    name: "setup-machine-ipv4",
+    path: () => "/setup?step=machine",
+    answers: { ...firstRun("cli"), "/api/network/runner-checks": [{ runnerId: "box", ...measured, mode: "check", expectedIpv4: "198.51.100.1", state: "failed", code: "egress_ip_mismatch" }] },
+  },
+  {
+    name: "setup-machine-ipv4-waiting",
+    path: () => "/setup?step=machine",
+    answers: { ...firstRun("cli"), "/api/network/runner-checks": [{ runnerId: "box", ...measured, mode: "check", expectedIpv4: "203.0.113.10", state: "unknown", code: "", routes: [], checkedAt: null }] },
+  },
   { name: "setup-cli", path: () => "/setup", answers: firstRun("cli") },
   { name: "setup-task", path: () => "/setup", answers: firstRun("task") },
   { name: "setup-done", path: () => "/setup", answers: firstRun("task", { hasPullRequest: true }) },
@@ -378,9 +441,11 @@ export const screens: Screen[] = [
     path: (ids) => `/projects/${ids.project}/autonomy`,
     open: async (page) => {
       await page.locator(".autonomy > .section-head button").click();
-      const box = page.getByRole("dialog").getByRole("checkbox", { name: /Full autonomy|Полная автономность/ });
+      await page.getByRole("dialog").locator("details.fold > summary").click();
+      const box = page.getByRole("dialog").getByRole("checkbox", { name: /No permission prompts|Без запросов разрешений/ });
       await box.click();
-      await box.scrollIntoViewIfNeeded();
+      // The end of what the mode means, so the warning above it is in view too.
+      await page.getByRole("dialog").locator(".autonomy-bypass-means li").last().scrollIntoViewIfNeeded();
     },
   },
   // KIN-482: when the agent asks to decide, the agent's recommended option is taken; what still waits is said under it.
@@ -389,12 +454,40 @@ export const screens: Screen[] = [
     path: (ids) => `/projects/${ids.project}/autonomy`,
     open: async (page) => {
       await page.locator(".autonomy > .section-head button").click();
+      await page.getByRole("dialog").locator("details.fold > summary").click();
       const take = page.getByRole("dialog").getByRole("radio", { name: /recommends|советует агент/ });
       await take.click();
       await take.scrollIntoViewIfNeeded();
     },
   },
   { name: "project-risk-policy", path: (ids) => `/projects/${ids.project}/risk-policy` },
+  // KIN-570: one switch per category.
+  {
+    name: "project-risk-policy-change",
+    path: (ids) => `/projects/${ids.project}/risk-policy`,
+    open: async (page) => {
+      await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
+      await page.getByRole("dialog").getByRole("checkbox").first().waitFor();
+    },
+  },
+  // KIN-570: categories without paths never match, so they are not waiting and cannot be switched on.
+  {
+    name: "project-risk-policy-unset",
+    path: (ids) => `/projects/${ids.project}/risk-policy`,
+    answer: {
+      path: /^\/api\/projects\/[^/]+\/risk-policy$/,
+      json: async () => ({ custom: true, rules: [
+        { category: "paths", risk: "L2", patterns: [] },
+        { category: "migrations", risk: "L2", patterns: ["**/migrations/**"] },
+        { category: "security", risk: "L0", patterns: [] },
+        { category: "db_schema", risk: "L0", patterns: ["**/schema.*"] },
+      ] }),
+    },
+    open: async (page) => {
+      await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
+      await page.getByRole("dialog").getByRole("checkbox").first().waitFor();
+    },
+  },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
   // KIN-284: lists with buttons in their rows.
   { name: "project-members", path: (ids) => `/projects/${ids.project}/members` },
@@ -439,6 +532,11 @@ export const screens: Screen[] = [
     },
   },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
+  // KIN-569: the planner asks: the card above the tabs and in the talk; and the page when the requests cannot be read.
+  { name: "task-decision", path: (ids) => `/tasks/${ids.chatTask}`, answer: plannerAsks },
+  // KIN-569: the same question while the task stands on it (the decision blocker of KIN-568).
+  { name: "task-decision-blocked", path: (ids) => `/tasks/${ids.blockedTask}`, answer: blockedOnQuestion },
+  { name: "task-decision-failed", path: (ids) => `/tasks/${ids.chatTask}`, fail: /^\/api\/tasks\/[^/]+\/decisions$/ },
   // KIN-277: a task that stopped on CI, its steps with an attempt opened, and the request to run a plan.
   { name: "task-blocked", path: (ids) => `/tasks/${ids.blockedTask}` },
   {
@@ -530,7 +628,7 @@ export const screens: Screen[] = [
     },
   },
   { name: "machine", path: (ids) => `/machines/${ids.runner}` },
-  // Online and approved, but nothing decided about its IPv4 and no CLI signed in: the steps that are left.
+  // Online and approved, the IPv4 check off and no CLI signed in: only the CLI step is left.
   {
     name: "machine-setup",
     path: (ids) => `/machines/${ids.runner}`,
@@ -546,6 +644,22 @@ export const screens: Screen[] = [
           ...c, mode: "undecided", decidedAt: null, supported: true, strict: false, expectedIpv4: "", expectedIpv6: "", state: "unknown", code: "",
           routes: [{ clis: ["claude", "codex"], ipv4: "203.0.113.10", ipv6: "", ipv6Open: false, confirmIpv6: "", code: "", verdict: "" }], checkedAt: "2026-12-01T08:59:00Z",
         }));
+      },
+    },
+  },
+  // KIN-571: the check is optional. Off: what it is for and a button; on and failing: the step and the card on the first tab.
+  { name: "machine-ipv4-off", path: (ids) => `/machines/${ids.runner}?tab=access`, answer: ipv4Check({ mode: "undecided", expectedIpv4: "", state: "unknown", code: "" }) },
+  { name: "machine-ipv4-failed", path: (ids) => `/machines/${ids.runner}`, answer: ipv4Check({ mode: "check", expectedIpv4: "198.51.100.1", state: "failed", code: "egress_ip_mismatch" }) },
+  { name: "machine-ipv4-waiting", path: (ids) => `/machines/${ids.runner}`, answer: ipv4Check({ mode: "check", expectedIpv4: "203.0.113.10", state: "unknown", code: "", routes: [], checkedAt: null }) },
+  // Waits for approval: the server sends no IPv4 check for it, and the list has no such step.
+  {
+    name: "machine-pending",
+    path: (ids) => `/machines/${ids.runner}`,
+    answer: {
+      path: /^\/api\/(network\/runner-checks|runners\/[^/]+)$/,
+      json: async (get, path) => {
+        const now = await get(path);
+        return Array.isArray(now) ? [] : { ...(now as object), status: "pending", availability: "never_connected", approvedAt: null, projects: [] };
       },
     },
   },

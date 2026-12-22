@@ -109,9 +109,8 @@ Nothing starts to act by itself, and there is nothing you must do. If agents sho
 
 Nothing stops working and nothing starts to act by itself. Three things are worth a minute:
 
-1. **Machines → the machine → Access and details → Public IPv4 for AI**: confirm the address or skip the check. Machines that
-   were approved before the update work without the check until you choose. A new machine gets no work until you do.
-   [More](network.md#ipv4)
+1. **Machines → the machine → Access and details → Public IPv4 for AI**: the address check is optional. Turn it on if agents
+   must start only from a confirmed address; machines work without it. [More](network.md#ipv4)
 2. **The project → Repositories & YouTrack → Refresh all from GitHub**: brings the descriptions of the repositories. Several
    repositories in the project? Choose the main one there, too. [More](first-project.md#several)
 3. **The project → Autonomy**: the agent still asks you as before. Change it only if you want it to go further alone.

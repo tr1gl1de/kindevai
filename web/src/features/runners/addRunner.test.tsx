@@ -134,8 +134,12 @@ describe("add machine", () => {
     expect(await within(dialog).findByText("build-box is approved. Waiting for it to come online…")).toBeInTheDocument();
     expect(cp.approved).toEqual({ projectIds: ["p1"] });
 
-    cp.runner = { ...cp.runner!, availability: "online" };
+    const claude = { name: "claude", installed: true, version: "2.0.1", login: "signed_in" as const, reportedAt: null, signIn: null, installable: true, install: null };
+    cp.runner = { ...cp.runner!, availability: "online", clis: [claude] };
     expect(await within(dialog).findByText("build-box is online and ready for work.", undefined, poll)).toBeInTheDocument();
+    // KIN-571: the IPv4 check is optional, so adding a machine asks nothing about it.
+    expect(await within(dialog).findByRole("region", { name: "AI CLIs" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("region", { name: "Public IPv4 for AI" })).not.toBeInTheDocument();
     expect(within(dialog).getByRole("link", { name: "Open machine" })).toHaveAttribute("href", "/machines/r1");
     await user.click(within(dialog).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

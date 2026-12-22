@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
@@ -45,7 +46,9 @@ type Message struct {
 	Key       string // idempotency key of a system post; empty for typed messages
 	// AnswersUpTo (assistant only): the reply answers the user messages up to this Seq.
 	AnswersUpTo int64
-	CreatedAt   time.Time
+	// Notice (platform messages) is what Text says, as a code with parameters; Text stays for clients that do not know it.
+	Notice    Notice
+	CreatedAt time.Time
 }
 
 // NewUserMessage validates a message typed by a user.
@@ -103,7 +106,48 @@ type ActionRecord struct {
 	CreatedAt               time.Time
 	// Result is what running the action reported: the ids a reorder skipped...
 	Result string
+	// TaskID is the task the action created, as the workflow reported it (KIN-572).
+	TaskID string
+	// Tasks are the project's tasks the action is about, looked up when it is read; not stored.
+	Tasks []TaskRef
 }
+
+// TaskIDs are the ids to look up for the action: the task it created, then the ones its payload names. The latter are the
+// model's text until the server finds them in the project.
+func (a ActionRecord) TaskIDs() []string {
+	var named []string
+	if act, err := ParseAction([]byte(a.Payload)); err == nil {
+		named = act.Tasks()
+	}
+	var ids []string
+	for _, id := range append([]string{a.TaskID}, named...) {
+		if id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// CreatedUnder is the request key to find the created task by when the record does not name it: the process stopped between
+// creating the task and storing the outcome, or the row is older than task_id. "" for an action that names its task, creates
+// none or never ran.
+func (a ActionRecord) CreatedUnder() string {
+	if a.Type != string(ActionCreateTask) || a.TaskID != "" {
+		return ""
+	}
+	switch a.Status {
+	case StatusAccepted, StatusApplied, StatusFailed:
+		return a.ID // what the executor creates the task with
+	}
+	return ""
+}
+
+// TaskRef is a task of the project as the server knows it. The title is untrusted text. RequestKey is the key it was
+// created with (for the orchestrator's tasks the action's id), "" for none; it is not served.
+type TaskRef struct{ ID, Title, State, RequestKey string }
+
+// Outcome is what running an action reported: the platform's own text and the task it created.
+type Outcome struct{ Text, TaskID string }
 
 // ErrConflict: the action is not waiting for a decision (decided already, or never held).
 var ErrConflict = errors.New("conflict")
@@ -116,6 +160,9 @@ type ExecError struct {
 
 func (e *ExecError) Error() string { return e.Reason + ": " + e.Err.Error() }
 func (e *ExecError) Unwrap() error { return e.Err }
+
+// ErrRunOver: the run to stop is not the project's current one (answered, failed or stopped already, or never its).
+var ErrRunOver = errors.New("the orchestrator run is not active")
 
 // ErrStaleRun: the runner's report is not about the project's current run (another fence, runner or state); the
 // runner is told to stop it.

@@ -55,6 +55,18 @@ describe("agent autonomy on the task page", () => {
     await expectAccessible(container);
   });
 
+  it("says that the task starts on its own and waits before the merge with review, whatever the old start switch says (KIN-570)", async () => {
+    setup({ inForce: { ...dev, start: false, merge: false, level: "review" } });
+    await renderApp("/tasks/t1?tab=details");
+    expect(await screen.findByText(/starts on its own and merges nothing by itself/)).toBeInTheDocument();
+  });
+
+  it("does not say that the task starts on its own while the project is paused (KIN-570)", async () => {
+    setup({ pause: { by: "max", at: "2026-12-12T11:00:00Z" } });
+    await renderApp("/tasks/t1?tab=details");
+    expect(await screen.findByText(/starts on its own|merges into dev by itself/)).toHaveTextContent(/^Paused now\. After you resume:/);
+  });
+
   it("asks about one task at once, and only after a confirmation lets it follow the project again", async () => {
     setup({});
     const user = userEvent.setup();

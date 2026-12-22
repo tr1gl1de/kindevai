@@ -22,6 +22,8 @@ type fakeFlow struct {
 	calls []string
 	tasks map[string]workflowdomain.Task // by request key: what the first try created
 	err   error
+	// planErr is what StartPlanning answers.
+	planErr error
 	// interruptErr is what InterruptTask answers.
 	interruptErr error
 	// raiseErr maps a task id to what RaiseTaskAs answers for it.
@@ -42,6 +44,9 @@ func (f *fakeFlow) CreateTaskAs(_ context.Context, p auth.Principal, in workflow
 }
 func (f *fakeFlow) StartPlanning(_ context.Context, p auth.Principal, id string) (workflowdomain.Task, error) {
 	f.log(p, "plan %s", id)
+	if f.planErr != nil {
+		return workflowdomain.Task{}, f.planErr
+	}
 	t := f.tasks["act1"]
 	t.State = workflowdomain.TaskAnalyzing
 	f.tasks["act1"] = t
@@ -114,8 +119,9 @@ func TestExecutorIsIdempotentOnActionID(t *testing.T) {
 	e := orchestratorExecutor{f}
 	a := orchdomain.Action{Type: orchdomain.ActionCreateTask, Title: "T"}
 	for i := 0; i < 2; i++ {
-		if _, err := e.Execute(t.Context(), "act1", "p1", asOwner, a); err != nil {
-			t.Fatal(err)
+		out, err := e.Execute(t.Context(), "act1", "p1", asOwner, a)
+		if err != nil || out.TaskID != "t-new" { // KIN-572: the first try and its replay name the same task
+			t.Fatalf("try %d: %+v %v", i, out, err)
 		}
 	}
 	plans := 0
@@ -135,6 +141,16 @@ func TestExecutorIsIdempotentOnActionID(t *testing.T) {
 	f.err = errForbidden
 	if _, err := e.Execute(t.Context(), "act3", "p1", asOwner, orchdomain.Action{Type: orchdomain.ActionPauseTask, TaskID: "d"}); !errors.Is(err, errForbidden) {
 		t.Fatalf("err %v", err)
+	}
+}
+
+// KIN-572: a task that was created but could not be planned is still named by the failed action.
+func TestExecutorNamesTheTaskItCouldNotPlan(t *testing.T) {
+	t.Parallel()
+	f := &fakeFlow{tasks: map[string]workflowdomain.Task{}, planErr: errors.New("storage down")}
+	out, err := orchestratorExecutor{f}.Execute(t.Context(), "act1", "p1", asOwner, orchdomain.Action{Type: orchdomain.ActionCreateTask, Title: "T"})
+	if err == nil || out.TaskID != "t-new" {
+		t.Fatalf("%+v %v", out, err)
 	}
 }
 
@@ -175,6 +191,19 @@ func (f reconcilerFunc) Reconciled(_ context.Context, _ string, r protocol.Recon
 	return nil
 }
 
+// KIN-576: the workflow's wait codes become the chat's closed set; a CLI at its limit or logged out cannot answer: no_agent.
+func TestOrchestratorWaitCodes(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[workflowdomain.ChatWait]orchdomain.WaitReason{
+		workflowdomain.ChatWaitNone: "", workflowdomain.ChatWaitNoRunner: orchdomain.WaitNoRunner, workflowdomain.ChatWaitBusy: orchdomain.WaitRunnersBusy,
+		workflowdomain.ChatWaitNoAgent: orchdomain.WaitNoAgent, workflowdomain.ChatWaitCLILimit: orchdomain.WaitNoAgent, "new": "",
+	} {
+		if got := orchestratorWait(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
 var errForbidden = errors.New("forbidden")
 
 // KIN-539: a reorder moves what it can and lists the tasks it skipped; interrupting a paused or finished task fails with
@@ -185,8 +214,8 @@ func TestExecutorReorderSkipsAndInterruptReason(t *testing.T) {
 		raiseErr: map[string]error{"b": fmt.Errorf("done: %w", workflowdomain.ErrInvalidTransition)}}
 	e := orchestratorExecutor{f}
 	res, err := e.Execute(t.Context(), "act1", "p1", asOwner, orchdomain.Action{Type: orchdomain.ActionReorder, TaskIDs: []string{"a", "b", "c"}})
-	if err != nil || res != "skipped (not queued): b" || fmt.Sprint(f.calls) != "[u1:raise c u1:raise b u1:raise a]" {
-		t.Fatalf("%q %v %v", res, err, f.calls)
+	if err != nil || res.Text != "skipped (not queued): b" || fmt.Sprint(f.calls) != "[u1:raise c u1:raise b u1:raise a]" {
+		t.Fatalf("%+v %v %v", res, err, f.calls)
 	}
 	f.raiseErr["c"] = errors.New("storage down")
 	if _, err := e.Execute(t.Context(), "act1", "p1", asOwner, orchdomain.Action{Type: orchdomain.ActionReorder, TaskIDs: []string{"a", "c"}}); err == nil {

@@ -262,6 +262,20 @@ describe.each(chats)("the $name without a network (KIN-581)", (c) => {
   });
 });
 
+it("offers what waits in another tab as words in an empty field, and leaves that tab its own (KIN-581)", async () => {
+  const net = world();
+  const key = "kindevai.drafts/u1/chat/project/p1/waiting#othertab";
+  localStorage.setItem(key, JSON.stringify({ at: Date.now(), value: { text: "from tab two", requestKey: "k".repeat(32), sent: "from tab two" } }));
+  await mount(<ProjectChat projectId="p1" userId="u1" />);
+  const box = await screen.findByRole("textbox");
+  await waitFor(() => expect(box).toHaveValue("from tab two"));
+  expect(localStorage.getItem(key)).toContain("from tab two");
+  expect(net.posts).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(net.posts).toHaveLength(1));
+  expect(net.posts[0]!.requestKey).toBe("k".repeat(32)); // the other tab sends the same one: the server keeps one
+});
+
 it("says it in Russian (KIN-581)", async () => {
   const net = world();
   await mount(<ProjectChat projectId="p1" userId="u1" />, "ru");

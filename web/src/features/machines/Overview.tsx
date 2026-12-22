@@ -64,7 +64,7 @@ export function Overview({ runner: r, metrics, checks, managed, onOpen }: {
           <Load q={metrics} />
           <div className="machine-columns">
             <Now runner={r} queues={queues} managed={managed} onOpen={onOpen} />
-            {r.status === "approved" && <CliSetupCard runner={r} />}
+            {r.status === "approved" && <CliSetupCard runner={r} flat />}
           </div>
         </>
       )}

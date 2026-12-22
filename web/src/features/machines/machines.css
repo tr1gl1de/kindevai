@@ -107,16 +107,3 @@
 .machine-needs {
   gap: var(--space-4) var(--space-8);
 }
-
-/* KIN-486: on this tab the AI CLIs are a part of the page like the work beside them, not a card (elsewhere they are one). */
-.machine-columns > .card.page-section {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  padding: 0;
-}
-.machine-columns > .card.page-section > .card-header {
-  min-height: var(--control-h);
-  padding-bottom: var(--space-4);
-  border-bottom: 1px solid var(--border);
-}

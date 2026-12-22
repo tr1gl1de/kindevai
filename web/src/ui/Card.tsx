@@ -14,6 +14,7 @@ export function Card({
   actions,
   footer,
   tone,
+  flat,
   className,
   id: anchor,
   children,
@@ -23,13 +24,15 @@ export function Card({
   actions?: ReactNode;
   footer?: ReactNode;
   tone?: "warn";
+  /** Where the page's blocks are sections (KIN-486): no frame, the title over the section's line. */
+  flat?: boolean;
   className?: string;
   /** Element id, for in-page links and focus moves (KIN-162). */
   id?: string;
   children?: ReactNode;
 }) {
   const id = useId();
-  const classes = ["card", tone, className].filter(Boolean).join(" ");
+  const classes = ["card", tone, flat && "flat", className].filter(Boolean).join(" ");
   const body = (
     <>
       {(title || actions) && (

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
@@ -23,9 +24,22 @@ func ValidChangedPath(p string) bool {
 	return c != "." && c != ".." && !strings.HasPrefix(c, "../") && strings.Count(c, "/") < MaxPathSegments
 }
 
+// Disguised reports a changed path that could read as another one (KIN-620): it holds what a person cannot see, so no
+// policy glob can be trusted to have matched it.
+func Disguised(p string) bool { return !utf8.ValidString(p) || plaintext.HiddenInPath(p) }
+
+// HiddenPathPattern is the finding pattern of a disguised changed path.
+const HiddenPathPattern = "hidden_characters"
+
+// HiddenFinding rates a disguised changed file at the highest level; its path is quoted already.
+func HiddenFinding(repository, p string) Finding {
+	return Finding{Category: CategorySecurity, Risk: RiskL3, Pattern: HiddenPathPattern, Repository: repository,
+		Path: DisplayPath(p)}
+}
+
 // DisplayPath is a reported path safe to store and show: valid paths cleaned, anything else quoted and shortened.
 func DisplayPath(p string) string {
-	if ValidChangedPath(p) && !plaintext.HiddenInPath(p) {
+	if ValidChangedPath(p) && !Disguised(p) {
 		return path.Clean(p)
 	}
 	if len(p) > 200 {
@@ -35,10 +49,10 @@ func DisplayPath(p string) string {
 }
 
 // InScope reports whether file lies inside one of the approved scope entries: the entry itself, a file below an
-// entry directory, "." (the whole repository) or a glob entry that matches. A path escaping the repository is
-// never in scope.
+// entry directory, "." (the whole repository) or a glob entry that matches. A path escaping the repository or a
+// disguised one is never in scope.
 func InScope(scope []string, file string) bool {
-	if !ValidChangedPath(file) {
+	if !ValidChangedPath(file) || Disguised(file) {
 		return false
 	}
 	file = path.Clean(file)
@@ -84,15 +98,19 @@ func (v Violation) Paths() []string {
 func CheckChanges(scope []string, approved Risk, pol Policy, repository string, changed []string) Violation {
 	var v Violation
 	var inside []Target
+	var hidden []Finding
 	for _, f := range changed {
 		if InScope(scope, f) {
 			inside = append(inside, Target{Repository: repository, Path: path.Clean(f)})
 		} else {
 			v.Outside = append(v.Outside, DisplayPath(f))
 		}
+		if Disguised(f) && !approved.AtLeast(RiskL3) {
+			hidden = append(hidden, HiddenFinding(repository, f))
+		}
 	}
 	slices.Sort(v.Outside)
 	v.Outside = slices.Compact(v.Outside)
-	v.Sensitive = pol.match(inside, func(r Rule) bool { return !approved.AtLeast(r.Risk) })
+	v.Sensitive = append(hidden, pol.match(inside, func(r Rule) bool { return !approved.AtLeast(r.Risk) })...)
 	return v
 }

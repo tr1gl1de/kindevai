@@ -66,6 +66,16 @@ const detail = (a: Approval, canDecide: boolean, taskState: TaskState = "AWAITIN
 });
 
 describe("approval center (owner)", () => {
+  // KIN-620: a changed file that reads like another one is no policy glob: the dialog says so in words.
+  it("words the rule of a file with hidden characters", async () => {
+    const d = detail({ ...exec, risk: "L3", findings: [{ category: "security", risk: "L3", pattern: "hidden_characters", repository: "acme/api", path: '"au\\u200dth/a.go"' }] }, true);
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(d)));
+    await renderApp("/approvals/a2");
+    await userEvent.click(await screen.findByText("State, times, hash and rules"));
+    expect(await screen.findByText(/hidden characters in the path/)).toBeInTheDocument();
+    expect(screen.queryByText("hidden_characters")).not.toBeInTheDocument();
+  });
+
   // KIN-325: above the buttons, because it is part of what is approved.
   it("says which repositories the plan changes and why before the decision", async () => {
     const d = detail(exec, true);

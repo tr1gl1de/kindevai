@@ -819,6 +819,7 @@ export const en = {
     wholeRepository: "The whole repository",
     openTask: "Open the task",
     planHash: "Plan hash",
+    patternHidden: "hidden characters in the path",
     patterns: "Risk rules that matched",
     recorded: "Your decision is recorded.",
     taskState: "Task state",

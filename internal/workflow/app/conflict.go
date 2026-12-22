@@ -11,6 +11,7 @@ import (
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -367,7 +368,7 @@ func (s *Service) conflictStopped(ctx context.Context, executionID string, a dom
 	if err != nil {
 		return err
 	}
-	files := e.Step(cur.StepID).Conflicts
+	files := plaintext.ShownPaths(e.Step(cur.StepID).Conflicts) // KIN-620: as a person reads them
 	if err := s.notify(ctx, t, TaskEvent{Kind: EventConflictStopped, Seq: hashKey("", executionID, cur.StepID,
 		strconv.Itoa(e.Step(cur.StepID).ConflictRound), code), Reason: code, PullRequest: cur.PRNumber,
 		Count: len(files), Names: firstNames(files)}); err != nil {
@@ -385,18 +386,19 @@ func (s *Service) conflictResolved(ctx context.Context, e *domain.Execution, st 
 		return err
 	}
 	r, _ := st.LastResolution()
+	files := plaintext.ShownPaths(st.Conflicts)
 	entry := mergeEntry(t, a, KindConflictResolved, "")
 	entry.Details["round"] = strconv.Itoa(st.ConflictRound)
-	auditapp.AddList(entry.Details, "files", st.Conflicts)
+	auditapp.AddList(entry.Details, "files", files)
 	if err := s.record(ctx, entry); err != nil {
 		return err
 	}
 	if err := s.notify(ctx, t, TaskEvent{Kind: EventConflictResolved, Seq: hashKey("", e.ID, st.ID,
-		strconv.Itoa(st.ConflictRound)), PullRequest: a.PRNumber, Count: len(st.Conflicts), Names: firstNames(st.Conflicts)}); err != nil {
+		strconv.Itoa(st.ConflictRound)), PullRequest: a.PRNumber, Count: len(st.Conflicts), Names: firstNames(files)}); err != nil {
 		return err
 	}
 	return s.conflictNotice(ctx, t, domain.NoticeConflictResolved, map[string]string{"base": a.PRBase, "branch": a.Branch,
-		"repository": a.Repository, "files": strings.Join(firstNames(st.Conflicts), ", "), "count": strconv.Itoa(len(st.Conflicts)),
+		"repository": a.Repository, "files": strings.Join(firstNames(files), ", "), "count": strconv.Itoa(len(st.Conflicts)),
 		"pullRequest": strconv.Itoa(a.PRNumber), "tests": r.Tests, "reviewed": strconv.FormatBool(r.Approved),
 		"summary": r.Summary, "round": strconv.Itoa(st.ConflictRound)})
 }
@@ -428,7 +430,7 @@ func (s *Service) resolutionGate(ctx context.Context, t domain.Task, e domain.Ex
 		return "", nil
 	}
 	allowed, why, err := s.Integrate.AuthorizeResolution(ctx, t.ID, ResolutionRequest{StepID: st.ID, StepKey: st.Key,
-		Repository: a.Repository, Files: st.Conflicts, Resolution: r})
+		Repository: a.Repository, Files: plaintext.ShownPaths(st.Conflicts), Resolution: r})
 	if err != nil || allowed {
 		return "", err
 	}

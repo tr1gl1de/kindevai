@@ -129,7 +129,7 @@ type DiscussionMessage struct {
 // NewUserMessage validates a user's message for revision: trimmed, not empty, at most lim.MaxMessageChars
 // characters (a LimitError otherwise). It starts PENDING.
 func NewUserMessage(id, taskID, author string, revision int, text string, lim DiscussionLimits, now time.Time) (DiscussionMessage, error) {
-	text = strings.TrimSpace(text)
+	text = seenText(text) // KIN-620: what was pasted and cannot be seen is not sent
 	if text == "" || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
 		return DiscussionMessage{}, invalid("text", "text_required")
 	}

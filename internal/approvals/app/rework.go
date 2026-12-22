@@ -122,7 +122,10 @@ func (s *Service) MergeReview(ctx context.Context, taskID string) (MergeReview, 
 	}
 	out := MergeReview{Approval: a, Fingerprint: st.Fingerprint, Risk: st.Risk}
 	for _, f := range st.Findings {
-		if f.Path != "" {
+		switch {
+		case f.Pattern == domain.HiddenPathPattern: // quoted already
+			out.Sensitive = append(out.Sensitive, f.Path)
+		case f.Path != "":
 			out.Sensitive = append(out.Sensitive, domain.DisplayPath(f.Path))
 		}
 	}

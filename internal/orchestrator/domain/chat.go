@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // Errors of the context.
@@ -57,7 +59,7 @@ type Message struct {
 
 // NewUserMessage validates a message typed by a user.
 func NewUserMessage(id string, s Session, authorID, text string, at time.Time) (Message, error) {
-	text = strings.TrimSpace(text)
+	text = strings.TrimSpace(plaintext.Clean(text)) // KIN-620: what was pasted and cannot be seen is not sent
 	if text == "" || len(text) > MaxTextLen {
 		return Message{}, ErrInvalidMessage
 	}

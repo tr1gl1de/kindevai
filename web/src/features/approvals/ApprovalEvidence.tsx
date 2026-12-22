@@ -126,7 +126,7 @@ export function Technical({ d }: { d: ApprovalDetail }) {
                 <ul className="paths">
                   {a.findings.map((f) => (
                     <li key={`${f.category}|${f.repository}|${f.path}`}>
-                      {t(`approvals.category_${f.category}`)}: <code>{f.pattern}</code>
+                      {t(`approvals.category_${f.category}`)}: {f.pattern === "hidden_characters" ? t("approvals.patternHidden") : <code>{f.pattern}</code>}
                     </li>
                   ))}
                 </ul>

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // The YouTrack projects the token can see (KIN-321), read in the background, so that the Owner chooses a project
@@ -65,7 +67,7 @@ func OneLine(s string) string {
 			return -1
 		}
 		return r
-	}, strings.ToValidUTF8(s, ""))
+	}, plaintext.Clean(strings.ToValidUTF8(s, "")))
 	return strings.Join(strings.Fields(s), " ")
 }
 

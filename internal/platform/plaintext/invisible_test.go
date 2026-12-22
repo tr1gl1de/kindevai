@@ -56,7 +56,7 @@ func TestCleanKeepsWhatPeopleWrite(t *testing.T) {
 func TestCleanLeavesNoRunsOfSelectors(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
-		"\U0001F600" + strings.Repeat("\ufe01", 40): "\U0001F600\ufe01",
+		"\U0001F600" + strings.Repeat("\ufe0f", 40): "\U0001F600\ufe0f",
 		"\ufe0f start":                     " start",
 		"a \ufe0f":                         "a ",
 		"\u2764\ufe0f\u200b\ufe0f":         "\u2764\ufe0f",

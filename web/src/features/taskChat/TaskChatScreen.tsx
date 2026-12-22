@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Navigate, useParams } from "react-router";
 import { useTalkScreen } from "../workbench/useTalkScreen";
+import { useShownData } from "../../ui/errors";
 import { PageHeader } from "../../ui/PageHeader";
 import { useTask } from "../tasks/queries";
 import { TaskChat } from "./TaskChat";
@@ -25,11 +26,11 @@ export function TaskChatRoute({ hybrid }: { hybrid: boolean }) {
 function TaskChatScreen() {
   const { t } = useTranslation();
   const { id = "" } = useParams();
-  const q = useTask(id);
+  const d = useShownData(useTask(id)); // KIN-578: the breadcrumb names the tab too
   return (
     <>
-      <PageHeader back={{ to: `/tasks/${encodeURIComponent(id)}`, label: q.data?.task.title ?? t("workbench.talkBack"), className: q.data ? "tap-link object-name" : "tap-link" }} title={t("taskChat.title")} />
-      <TaskChat taskId={id} canManage={q.data?.canManage ?? false} screen />
+      <PageHeader back={{ to: `/tasks/${encodeURIComponent(id)}`, label: d?.task.title ?? t("workbench.talkBack"), className: d ? "tap-link object-name" : "tap-link" }} title={t("taskChat.title")} />
+      <TaskChat taskId={id} canManage={d?.canManage ?? false} screen />
     </>
   );
 }

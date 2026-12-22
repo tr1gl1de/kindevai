@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
+import { useShownData } from "../../ui/errors";
 import { PageHeading } from "../../ui/feedback";
 import { useTask } from "../tasks/queries";
 import { TaskTalk } from "./TaskTalk";
@@ -11,7 +12,8 @@ import { TaskTalk } from "./TaskTalk";
 export function TalkScreen({ userId }: { userId: string }) {
   const { t } = useTranslation();
   const { id = "" } = useParams();
-  const title = useTask(id).data?.task.title;
+  // KIN-578: the title names the tab too: only what may still be shown of the task.
+  const title = useShownData(useTask(id))?.task.title;
   return (
     <>
       <p className="breadcrumbs">

@@ -29,6 +29,12 @@ function chosenTab(): string {
 const FILTERS = /^\/(approvals|blockers|alerts)$/;
 
 /**
+ * A chat and a log grow for minutes, and nothing that names the tab stands inside one. Everything else is read again.
+ */
+const insideLog = ({ target }: MutationRecord) =>
+  !!(target instanceof Element ? target : target.parentElement)?.closest('[role="log"]');
+
+/**
  * KIN-578: names the browser tab "<the thing> · <its section> · Kindevai" after what is on screen, the page's heading. It
  * reads the heading that is drawn, so loading, failure, "not found", sign-out and a lost access need nothing from the
  * pages, and the title never says more than the screen does.
@@ -41,8 +47,9 @@ export function DocumentTitle() {
   useEffect(() => {
     const update = () => {
       const text = (selector: string) => boundTitlePart(document.querySelector(selector)?.textContent ?? "");
-      // Without a heading (the server cannot be reached, a page's code failed) the error card names the screen.
-      const heading = text("h1.page-heading") || text(".error-state-title");
+      // Without a heading (the server cannot be reached, a page's code failed) the error card names the screen: the one in
+      // the page, not in a side panel; where there is no page at all, the one that stands instead of it.
+      const heading = text("h1.page-heading") || text(document.querySelector("main") ? "main .error-state-title" : ".error-state-title");
       const parts = [heading];
       if (inside) {
         // Filters of one page share its heading: the chosen one names itself first. "All" is the page itself.
@@ -56,9 +63,25 @@ export function DocumentTitle() {
       if (document.title !== title) document.title = title;
     };
     update();
-    const observer = new MutationObserver(update);
+    // At most once a frame. A hidden tab gets no frames and still has to be named: there it is read at once.
+    let frame = 0;
+    const flush = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      update();
+    };
+    const observer = new MutationObserver((records) => {
+      if (records.every(insideLog)) return;
+      if (document.hidden) flush();
+      else frame ||= requestAnimationFrame(flush);
+    });
     observer.observe(document.body, { subtree: true, childList: true, characterData: true });
-    return () => observer.disconnect();
+    document.addEventListener("visibilitychange", flush);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", flush);
+      cancelAnimationFrame(frame);
+    };
   }, [pathname, inside, t]);
   return null;
 }

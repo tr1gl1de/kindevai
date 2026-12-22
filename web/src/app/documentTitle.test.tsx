@@ -1,14 +1,18 @@
 // KIN-578: every page names itself in the browser tab: "<the thing> · <its section> · Kindevai" (WCAG 2.4.2).
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiError, json, owner, server } from "../test/msw";
-import { renderApp } from "../test/render";
+import { renderApp, renderWithI18n } from "../test/render";
 import { stubViewport } from "../test/viewport";
 // oxlint-disable-next-line import/default -- Vite gives the file's text as the default export
 import app from "./App.tsx?raw";
-import { boundTitlePart } from "./documentTitle";
+import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
+import { boundTitlePart, DocumentTitle } from "./documentTitle";
 
 let restore = () => {};
 beforeEach(() => {
@@ -19,7 +23,6 @@ afterEach(() => {
   restore();
   localStorage.clear();
 });
-
 
 /** The signed-in Owner; every other read answers `status`. */
 function signedIn(status = 500) {
@@ -194,11 +197,95 @@ describe("the tab title", () => {
     expect(document.title).not.toContain("Tasks");
   });
 
+  it.each([
+    ["chat", 403], ["chat", 404], ["talk", 403], ["talk", 404],
+  ] as const)("drops the task's title from the %s screen after a %d", async (screenName, status) => {
+    restore();
+    restore = stubViewport(390);
+    signedIn();
+    server.use(task("Secret plan"));
+    const { client } = await renderApp(`/tasks/t1/${screenName}`);
+    await waitFor(() => expect(document.title).toContain("Secret plan"));
+    server.use(http.get("/api/tasks/t1", () => apiError(status, status === 404 ? "not_found" : "forbidden")));
+    await client.refetchQueries();
+    await waitFor(() => expect(document.title).not.toContain("Secret"));
+    expect(screen.queryByText("Secret plan")).not.toBeInTheDocument();
+  });
+
   it("is left alone in the Telegram Mini App", async () => {
     signedIn();
     await renderApp("/tasks", "en", { initData: "x", startParam: "", languageCode: "en" });
     await screen.findByRole("heading", { level: 1, name: "Tasks" });
     expect(document.title).toBe("Kindevai");
+  });
+});
+
+describe("what may name the tab", () => {
+  const Broken = (): never => {
+    throw new Error("Failed to fetch dynamically imported module");
+  };
+  /** The title's component alone, beside a screen made by hand. */
+  async function beside(screenPart: ReactNode) {
+    return renderWithI18n(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <DocumentTitle />
+          {screenPart}
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+  const frames = () => vi.spyOn(window, "requestAnimationFrame");
+  const settled = () => new Promise((done) => setTimeout(done, 50));
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is not an error of a side panel", async () => {
+    await beside(<><main><p>Waiting</p></main><aside><p className="error-state-title">Runner unknown</p></aside></>);
+    await settled();
+    expect(document.title).toBe("Kindevai");
+  });
+
+  it.each([["inside the frame", true], ["instead of everything", false]])("is the failure of a page's code, %s", async (_where, framed) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const failed = <ChunkErrorBoundary><Broken /></ChunkErrorBoundary>;
+    await beside(framed ? <main>{failed}</main> : failed);
+    await waitFor(() => expect(document.title).toBe(`${boundTitlePart(screen.getByRole("alert").textContent!)} · Kindevai`));
+  });
+
+  it("is read once a frame, however much changes", async () => {
+    const { container } = await beside(<main />);
+    await settled();
+    const spy = frames();
+    const main = container.querySelector("main")!;
+    main.innerHTML = '<h1 class="page-heading">One</h1>';
+    await Promise.resolve();
+    main.append(document.createElement("p"));
+    await waitFor(() => expect(document.title).toBe("One · Kindevai"));
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not read again for what a chat or a log adds", async () => {
+    const { container } = await beside(<main><h1 className="page-heading">Chat</h1><div role="log"><p>a</p></div></main>);
+    await settled();
+    const spy = frames();
+    container.querySelector('[role="log"] p')!.append(" and more");
+    container.querySelector('[role="log"]')!.append(document.createElement("p"));
+    await settled();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("reaches a hidden tab, where no frame comes", async () => {
+    const { container } = await beside(<main />);
+    await settled();
+    frames().mockReturnValue(1); // never runs
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    container.querySelector("main")!.innerHTML = '<h1 class="page-heading">One</h1>';
+    await settled();
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange")); // a frame was asked for before the tab was hidden
+    expect(document.title).toBe("One · Kindevai");
+    container.querySelector("h1")!.textContent = "Two";
+    await waitFor(() => expect(document.title).toBe("Two · Kindevai"));
   });
 });
 

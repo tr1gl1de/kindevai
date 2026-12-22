@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../ui/Button";
 import type { ChatDraft } from "./useDraft";
@@ -10,24 +11,33 @@ import "./request.css";
  */
 export function DraftNotice({ draft, files, onDiscard }: { draft: ChatDraft; files?: boolean; onDiscard?: () => void }) {
   const { t } = useTranslation();
-  const line = (words: string, action?: string, run?: () => void) => (
+  // The words are there from the first render; the line comes after it, into a region a screen reader already watches.
+  const [watched, setWatched] = useState(false);
+  // oxlint-disable-next-line react/set-state-in-effect -- the point: the second render is what gets announced
+  useEffect(() => setWatched(true), []);
+  const line = (words: string, action?: { text: string; label?: string; run: () => void }) => (
     <p className="row draft-notice small">
       {words}
       {action && (
-        <Button size="sm" variant="ghost" onClick={run}>
-          {action}
+        <Button size="sm" variant="ghost" aria-label={action.label} onClick={action.run}>
+          {action.text}
         </Button>
       )}
     </p>
   );
   return (
     <div aria-live="polite" className="draft-notices">
-      {draft.restored && line(t(files ? "request.draftRestoredFiles" : "request.restored"), t("request.draftDiscard"), () => {
-        draft.discard();
-        onDiscard?.();
+      {watched && draft.restored && line(t(files ? "request.draftRestoredText" : "request.draftRestored"), {
+        text: t("request.draftDelete"),
+        label: t("request.draftDeleteLabel"),
+        run: () => {
+          draft.discard();
+          onDiscard?.();
+        },
       })}
-      {draft.other !== undefined && line(t("request.draftOther"), t("request.draftTake"), draft.takeOther)}
+      {draft.other !== undefined && line(t("request.draftOther"), { text: t("request.draftTake"), run: draft.takeOther })}
       {draft.secret && line(t("request.draftSecret"))}
+      {!draft.secret && draft.tooLong && line(t("request.draftTooLong"))}
     </div>
   );
 }

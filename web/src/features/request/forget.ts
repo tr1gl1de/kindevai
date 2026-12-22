@@ -34,8 +34,8 @@ const storage = <T>(f: (s: Storage) => T): T | undefined => {
   }
 };
 /**
- * KIN-580: what could not wait for the database as the page was left, by key: localStorage is written at once, an
- * IndexedDB write begun on the way out is not finished.
+ * KIN-580: localStorage drafts by place: the chats' words (textDrafts.ts), and what of the form could not wait for the
+ * database as the page was left (an IndexedDB write begun on the way out is not finished).
  */
 export const TAIL = "kindevai.drafts/";
 
@@ -65,5 +65,31 @@ export function forgetDrafts() {
  */
 export function tidyDrafts(me?: string) {
   const [owner, at] = (storage((s) => s.getItem(MARK)) ?? "").split(" ");
-  if (owner && (Date.now() - Number(at) >= DRAFT_TTL_MS || (me && owner !== me))) forgetDrafts();
+  if (owner && (Date.now() - Number(at) >= DRAFT_TTL_MS || (me && owner !== me))) return forgetDrafts();
+  const before = Date.now() - DRAFT_TTL_MS;
+  storage((s) => {
+    for (const k of Object.keys(s)) {
+      if (k.startsWith(TAIL) && !(Number((JSON.parse(s.getItem(k)!) as { at?: unknown }).at) > before)) s.removeItem(k);
+    }
+  });
+  if (owner) expire(before);
+}
+
+/** The same for the database, if it is there: one old draft does not wait for its form to be opened. */
+function expire(before: number) {
+  const request = globalThis.indexedDB?.open(draftsDatabase, 1);
+  if (!request) return;
+  request.onupgradeneeded = () => request.result.createObjectStore("drafts");
+  request.onsuccess = () => {
+    const db = request.result;
+    const tx = db.transaction("drafts", "readwrite");
+    const cursor = tx.objectStore("drafts").openCursor();
+    cursor.onsuccess = () => {
+      const c = cursor.result;
+      if (!c) return;
+      if ((c.value as { at: number }).at <= before) c.delete();
+      c.continue();
+    };
+    tx.oncomplete = tx.onabort = () => db.close();
+  };
 }

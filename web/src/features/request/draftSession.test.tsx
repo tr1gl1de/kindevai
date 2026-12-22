@@ -1,5 +1,4 @@
 // KIN-580: a session that ends by itself keeps what was typed for the same person, and for nobody else.
-import "fake-indexeddb/auto";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
@@ -7,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import type { Me } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { fill, renderApp } from "../../test/render";
-import { kept } from "./forget";
 
 const bob: Me = { id: "u2", login: "bob", role: "owner", mustChangePassword: false };
 
@@ -34,8 +32,6 @@ async function expire() {
   await fill(user, await box(), "half a question");
   await user.click(screen.getByRole("button", { name: "Send" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
-  await new Promise((r) => setTimeout(r, 100));
-  kept.clear(); // as after a reload: only the device has it
   return user;
 }
 const box = () => screen.findByRole("textbox", { name: "Your question to the agent" });
@@ -57,6 +53,6 @@ describe("an expired session (KIN-580)", () => {
     await signIn(user, "bob");
     expect(await box()).toHaveValue("");
     await waitFor(() => expect(localStorage.getItem("kindevai.drafts")).toBeNull());
-    expect(screen.queryByRole("button", { name: "Discard draft" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete draft" })).not.toBeInTheDocument();
   });
 });

@@ -55,13 +55,13 @@ const made = (text: string) => ({ id: "m9", role: "user", author: "u1", text, cr
 
 const chats = [
   { name: "task chat", label: "Your question to the agent", post: "/api/tasks/t1/chat/messages", ui: () => <TaskChat taskId="t1" canManage />,
-    ok: { message: made("x"), wait: null }, again: true },
+    ok: { message: made("x"), wait: null } },
   { name: "plan chat", label: "Message to the AI", post: "/api/tasks/t1/discussion/messages", ui: () => <DiscussionPanel taskId="t1" currentRevision={1} />,
-    ok: made("x"), again: true },
+    ok: made("x") },
   { name: "project chat", label: "Message to the orchestrator", post: "/api/projects/p1/orchestrator/messages", ui: () => <ProjectChat projectId="p1" userId="u1" />,
-    ok: made("x"), again: false },
+    ok: made("x") },
   { name: "message to the working agent", label: "Message to the agent", post: "/api/tasks/t1/notes", ui: () => <TaskTalk taskId="t1" userId="u1" />,
-    ok: made("x"), again: true },
+    ok: made("x") },
 ];
 
 describe.each(chats)("the draft of the $name (KIN-580)", (c) => {
@@ -95,7 +95,7 @@ describe.each(chats)("the draft of the $name (KIN-580)", (c) => {
     first.unmount();
     await open();
     expect(await box()).toHaveValue("not sent yet");
-    expect(screen.getByRole("button", { name: "Discard draft" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete draft" })).toBeInTheDocument();
   });
 
   it("goes once sent, also when the chat was closed meanwhile", async () => {
@@ -128,7 +128,8 @@ describe.each(chats)("the draft of the $name (KIN-580)", (c) => {
     expect(await box()).toHaveValue("try me");
     await user.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(gate.keys).toHaveLength(2));
-    expect(gate.keys[1]).toBe(c.again ? gate.keys[0] : ""); // the project chat has no request key
+    expect(gate.keys[1]).toBe(gate.keys[0]);
+    expect(gate.keys[0]).not.toBe("");
   });
 
   it("keeps the words typed while the earlier ones were on their way", async () => {

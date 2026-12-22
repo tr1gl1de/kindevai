@@ -1,3 +1,4 @@
+import "fake-indexeddb/auto";
 import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
@@ -5,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Project, RequestLimits, TaskDetail } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
-import { dropDraft, loadDraft, saveFiles, saveText } from "./drafts";
+import { dropDraft, loadDraft, saveFiles, saveNow, saveText } from "./drafts";
 import { pastedFiles } from "./files";
 import { forgetDrafts, session, tidyDrafts } from "./forget";
 
@@ -401,6 +402,33 @@ describe("what was asked, on the task's page", () => {
 
 // KIN-580: the form's draft and the second tab, the secrets and the Mini App.
 describe("the draft of a new task in two tabs", () => {
+  it("drops what is older than a day from the database when the app starts", async () => {
+    const yesterday = vi.spyOn(Date, "now").mockReturnValue(Date.now() - 25 * 60 * 60 * 1000);
+    await saveText("u1/card/p9", { title: "Old", text: "" }, session());
+    yesterday.mockRestore();
+    await saveText("u1/task", { title: "New", text: "" }, session());
+    const count = () => new Promise<number>((resolve) => {
+      const open = indexedDB.open("kindevai-drafts", 1);
+      open.onsuccess = () => {
+        const ask = open.result.transaction("drafts").objectStore("drafts").getAllKeys();
+        ask.onsuccess = () => {
+          resolve(ask.result.length);
+          open.result.close();
+        };
+      };
+    });
+    expect(await count()).toBe(2);
+    tidyDrafts("u1");
+    await waitFor(async () => expect(await count()).toBe(1));
+  });
+
+  it("takes a copy left by a page that closed into the database, and removes the plain one", async () => {
+    saveNow("u1/task", { title: "Left behind", text: "" }, session());
+    expect((await loadDraft("u1/task"))?.title).toBe("Left behind");
+    expect(localStorage.getItem("kindevai.drafts/u1/task")).toBeNull();
+    expect((await loadDraft("u1/task"))?.title).toBe("Left behind");
+  });
+
   const otherTab = async (value: { title: string; text: string } | undefined) => {
     const channel = new BroadcastChannel("kindevai.drafts");
     await act(async () => {
@@ -424,10 +452,28 @@ describe("the draft of a new task in two tabs", () => {
     expect(within(form).queryByText("Another tab has different words here.")).not.toBeInTheDocument();
   });
 
+  it("keeps its words on the device when the other tab has created its task", async () => {
+    panel();
+    const { form, user } = await open();
+    await otherTab({ title: "From there", text: "" });
+    await fill(user, within(form).getByLabelText("Title"), ", changed here");
+    await otherTab(undefined);
+    await waitFor(async () => expect((await loadDraft("u1/task"))?.title).toBe("From there, changed here"));
+  });
+
+  it("leaves no plain copy once the database has the words", async () => {
+    panel();
+    const { form, user } = await open();
+    await fill(user, within(form).getByLabelText("Title"), "Do not leave me around");
+    act(() => void window.dispatchEvent(new Event("pagehide")));
+    await waitFor(() => expect(localStorage.getItem("kindevai.drafts/u1/task")).toBeNull());
+    expect((await loadDraft("u1/task"))?.title).toBe("Do not leave me around");
+  });
+
   it("says that a key among the words is not saved", async () => {
     panel();
     const { form, user } = await open();
     await fill(user, within(form).getByLabelText("Title"), `use ghp_${"a".repeat(36)}`);
-    expect(within(form).getByText(/looks like a key or a token/)).toBeInTheDocument();
+    expect(within(form).getByText(/this text is not stored/)).toBeInTheDocument();
   });
 });

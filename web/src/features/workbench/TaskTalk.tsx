@@ -174,7 +174,7 @@ function NoteComposer({ taskId, userId, max }: { taskId: string; userId: string;
   const { t } = useTranslation();
   const post = usePostAgentNote(taskId);
   const draft = useDraft(`${userId}/chat/note/${taskId}`);
-  const { text, setText } = draft;
+  const { text, setText, delivered } = draft;
   const [failed, setFailed] = useState<string | undefined>();
   const box = useRef<HTMLTextAreaElement>(null);
   // Set at once, before React shows the request as pending: a second Enter sends nothing more.
@@ -194,7 +194,7 @@ function NoteComposer({ taskId, userId, max }: { taskId: string; userId: string;
       () => {
         busy.current = false;
         // Only the text that went is cleared: words typed while it was on its way stay.
-        setText((now) => (now.trim() === value ? "" : now));
+        delivered(value);
       },
       (err: unknown) => {
         busy.current = false;

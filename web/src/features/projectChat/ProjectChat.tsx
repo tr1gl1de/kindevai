@@ -114,7 +114,7 @@ function Sender({ projectId, userId }: { projectId: string; userId: string }) {
   const paused = usePaused(); // off screen: nothing is sent by a key that still reaches the field
   // By person and project: the chat is taken down when another project's stands in its place (KIN-579), the draft is not.
   const draft = useDraft(`${userId}/chat/project/${projectId}`);
-  const { text, setText } = draft;
+  const { text, setText, delivered } = draft;
   const [failed, setFailed] = useState<string | undefined>();
   const box = useRef<HTMLTextAreaElement>(null);
   const busy = useRef(false); // set before React shows the request as pending: a second Enter sends nothing more
@@ -133,10 +133,10 @@ function Sender({ projectId, userId }: { projectId: string; userId: string }) {
     }
     busy.current = true;
     // The promise, not the callbacks of mutate(): those are dropped when the chat is taken down while the words are on their way.
-    post.mutateAsync(value).then(
+    post.mutateAsync({ text: value, requestKey: draft.requestKey(value) }).then(
       () => {
         busy.current = false;
-        setText((now) => (now.trim() === value ? "" : now)); // words typed meanwhile stay
+        delivered(value); // words typed meanwhile stay
       },
       (err: unknown) => {
         busy.current = false;

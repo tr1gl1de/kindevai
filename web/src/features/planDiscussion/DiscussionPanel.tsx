@@ -546,7 +546,7 @@ function PlanComposer({ taskId, th, draft, box, canManage }: { taskId: string; t
   const post = usePostMessage(taskId);
   const own = useRef<HTMLTextAreaElement>(null);
   const ref = box ?? own;
-  const { text, setText } = draft;
+  const { text, setText, delivered } = draft;
   const [error, setError] = useState<LimitHit | string>();
   // Set at once, before React shows the request as pending: a second Enter or a double click sends nothing more.
   const busy = useRef(false);
@@ -577,7 +577,7 @@ function PlanComposer({ taskId, th, draft, box, canManage }: { taskId: string; t
       () => {
         busy.current = false;
         // Only the text that went is cleared: words typed while it was on its way stay.
-        setText((now) => (now.trim() === value ? "" : now));
+        delivered(value);
         att.sent(ids);
         notify(t("planDiscussion.sent"));
       },

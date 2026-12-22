@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
+	"github.com/tr1gl1de/kindevai/internal/platform/requestkey"
 )
 
 type allow struct{}
@@ -240,5 +242,59 @@ func TestConfirmationIsStoredWithItsAudit(t *testing.T) {
 	}
 	if a, err := sqlite.New(d).Action(ctx, held.ID); err != nil || a.Status != domain.StatusPending || a.ConfirmedBy != "" {
 		t.Fatalf("%+v %v", a, err)
+	}
+}
+
+// KIN-580: a request key stands for one message of one project and author for requestkey.Window, also when two tries race.
+func TestMessageRequestKey(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	d := dbtest.Open(t)
+	if _, err := d.ExecContext(ctx, "INSERT INTO projects(id, slug, name, created_at) VALUES ('p1','a','A','x'), ('p2','b','B','x')"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	svc := service(d, "a")
+	svc.Now = func() time.Time { return now }
+	var mu sync.Mutex
+	n := 0
+	svc.NewID = func() string { mu.Lock(); defer mu.Unlock(); n++; return fmt.Sprint("id", n) }
+	owner := auth.Principal{UserID: "u1", Login: "owner", Owner: true}
+	other := auth.Principal{UserID: "u2", Login: "bob", Owner: true}
+	const key = "abcdef0123456789"
+	post := func(p auth.Principal, project string) (string, bool) {
+		m, replayed, err := svc.PostMessageKeyed(ctx, p, project, "hello", key)
+		if err != nil {
+			t.Error(err)
+		}
+		return m.ID, replayed
+	}
+	ids := make(chan string, 8)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			id, _ := post(owner, "p1")
+			ids <- id
+		})
+	}
+	wg.Wait()
+	first := <-ids
+	for range 7 {
+		if id := <-ids; id != first {
+			t.Fatalf("two messages: %s %s", first, id)
+		}
+	}
+	if id, replayed := post(other, "p1"); replayed || id == first {
+		t.Fatalf("another author got the first: %s", id)
+	}
+	if id, replayed := post(owner, "p2"); replayed || id == first {
+		t.Fatalf("another project got the first: %s", id)
+	}
+	now = now.Add(requestkey.Window)
+	if id, replayed := post(owner, "p1"); replayed || id == first {
+		t.Fatalf("an expired key stood: %s", id)
+	}
+	if id, replayed := post(owner, "p1"); !replayed || id == first {
+		t.Fatalf("the new message does not hold the key: %s %v", id, replayed)
 	}
 }

@@ -98,3 +98,22 @@ func TestOwnerOnlyChatAndPaging(t *testing.T) {
 		t.Fatalf("actions %d %s", rec.Code, rec.Body)
 	}
 }
+
+// KIN-580: a message sent again under its request key is the first one, not a second.
+func TestPostMessageRequestKey(t *testing.T) {
+	t.Parallel()
+	mux := setup(t)
+	const msgs = "/api/projects/p1/orchestrator/messages"
+	first := do(mux, "owner", "POST", msgs, `{"text":"ship it","requestKey":"abcdef0123456789"}`)
+	again := do(mux, "owner", "POST", msgs, `{"text":"ship it","requestKey":"abcdef0123456789"}`)
+	if first.Code != http.StatusCreated || again.Code != http.StatusOK || first.Body.String() != again.Body.String() {
+		t.Fatalf("%d %s / %d %s", first.Code, first.Body, again.Code, again.Body)
+	}
+	if rec := do(mux, "owner", "POST", msgs, `{"text":"x","requestKey":"short"}`); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "invalid_request_key") {
+		t.Fatalf("bad key %d %s", rec.Code, rec.Body)
+	}
+	var list httpapi.MessagesView
+	if err := json.Unmarshal(do(mux, "owner", "GET", msgs, "").Body.Bytes(), &list); err != nil || len(list.Messages) != 1 {
+		t.Fatalf("messages %+v %v", list, err)
+	}
+}

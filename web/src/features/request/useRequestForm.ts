@@ -7,9 +7,10 @@ import { useNotify } from "../../ui/notify";
 import { useMe } from "../identity/api";
 import { isBusy, useCreateRequest, useRequestLimits, type Created, type Target, type Values } from "./api";
 import { holdClosing } from "../telegram/webapp";
-import { dropDraft, loadDraft, looksSecret, saveFiles, saveNow, saveText, watchDraft } from "./drafts";
+import { dropDraft, loadDraft, saveFiles, saveNow, saveText, watchDraft } from "./drafts";
 import { session } from "./forget";
 import { newRequestKey } from "./requestKey";
+import { looksSecret } from "./secret";
 import { admit, canRetry, newItem, type FileItem } from "./files";
 
 const FIELDS = ["title", "text"] as const;
@@ -50,6 +51,8 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
   const [elsewhere, setElsewhere] = useState<Partial<Values>>();
   const touched = useRef(false);
   const self = useRef<object>({});
+  const heard = useRef<string>(undefined); // the words the other tab last had
+  const unconfirmed = useRef(false); // typed, and the database has not said it has it
 
   const [since] = useState(session);
   const created = useRef<Created>(undefined);
@@ -82,7 +85,11 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
     window.clearTimeout(timer.current);
     timer.current = undefined;
     const { title, text, projectId, repository, requestKey } = now.current.values;
-    if (key) void (title.trim() || text.trim() || now.current.items.length > 0 ? saveText(key, { title, text, projectId, repository, requestKey }, since, self.current) : dropDraft(key, self.current));
+    if (!key) return;
+    if (!title.trim() && !text.trim() && now.current.items.length === 0) return void dropDraft(key, self.current);
+    void saveText(key, { title, text, projectId, repository, requestKey }, since, self.current).then((written) => {
+      if (written && now.current.values.requestKey === requestKey) unconfirmed.current = false;
+    });
   }, [key, since]);
   useEffect(() => {
     let current = true;
@@ -109,9 +116,13 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
   }, [key]);
   useEffect(() => {
     // A reload, a closed tab, a phone that switches apps: the words are written at once (KIN-580), the rest as usual.
+    // What the database has not confirmed is written at once, and saved again: the plain copy goes once it is there.
     const leave = () => {
       const { title, text, projectId, repository, requestKey } = now.current.values;
-      if (key && touched.current && !created.current && (title.trim() || text.trim())) saveNow(key, { title, text, projectId, repository, requestKey }, since);
+      if (key && unconfirmed.current && !created.current && (title.trim() || text.trim())) {
+        saveNow(key, { title, text, projectId, repository, requestKey }, since);
+        timer.current ??= 0; // flush saves it
+      }
       flush();
     };
     const onHide = () => document.visibilityState === "hidden" && leave();
@@ -134,11 +145,17 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
   };
   useEffect(() => {
     if (!key) return;
+    const words = (v: { title?: string; text?: string }) => JSON.stringify([v.title, v.text]);
     return watchDraft(key, self.current, (v) => {
       if (created.current) return;
-      const { title, text } = now.current.values;
-      if (!touched.current) take(v);
-      else setElsewhere(v && (v.title !== title || v.text !== text) ? v : undefined);
+      const mine = words(now.current.values);
+      const theirs = heard.current;
+      heard.current = v && words(v);
+      if (!touched.current) return take(v);
+      setElsewhere(v && words(v) !== mine ? v : undefined);
+      // Sent or discarded there: other words typed here keep their copy on the device.
+      const { title, text, projectId, repository, requestKey } = now.current.values;
+      if (!v && mine !== theirs && (title.trim() || text.trim())) void saveText(key, { title, text, projectId, repository, requestKey }, since, self.current);
     });
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `take` reads refs only
   }, [key]);
@@ -155,6 +172,7 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
 
   const set = (patch: Partial<Values>) => {
     touched.current = true;
+    unconfirmed.current = true;
     // Something else is asked for now: a new submission, which a try sent before cannot stand for (KIN-397).
     const changed = (["projectId", "title", "text", "repository"] as const).some((f) => patch[f] !== undefined && patch[f] !== now.current.values[f]);
     now.current.values = { ...now.current.values, ...patch, ...(changed && { requestKey: newRequestKey() }) };
@@ -168,6 +186,7 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
     timer.current = undefined;
     if (key) void dropDraft(key, self.current);
     touched.current = false;
+    unconfirmed.current = false;
     setElsewhere(undefined);
     now.current = { values: { ...start(), projectId: now.current.values.projectId }, items: [] };
     setValues(now.current.values);

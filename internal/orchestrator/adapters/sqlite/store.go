@@ -56,15 +56,19 @@ func (s *Store) AddMessage(ctx context.Context, m domain.Message) (domain.Messag
 	if m.Key != "" {
 		key = m.Key
 	}
+	var requestKey any
+	if m.RequestKey != "" {
+		requestKey = m.RequestKey
+	}
 	code, params, err := m.Notice.Encode()
 	if err != nil {
 		return domain.Message{}, err
 	}
 	res, err := db.Conn(ctx, s.db).ExecContext(ctx,
-		`INSERT INTO orchestrator_messages(id, session_id, project_id, role, author_id, text, idem_key, created_at, answers_up_to, code, params)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?)
+		`INSERT INTO orchestrator_messages(id, session_id, project_id, role, author_id, text, idem_key, created_at, answers_up_to, code, params, request_key)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
 		 ON CONFLICT DO NOTHING`,
-		m.ID, m.SessionID, m.ProjectID, string(m.Role), m.AuthorID, m.Text, key, m.CreatedAt.UTC().Format(tsFormat), m.AnswersUpTo, code, params)
+		m.ID, m.SessionID, m.ProjectID, string(m.Role), m.AuthorID, m.Text, key, m.CreatedAt.UTC().Format(tsFormat), m.AnswersUpTo, code, params, requestKey)
 	if err != nil {
 		return domain.Message{}, fmt.Errorf("adding orchestrator message: %w", err)
 	}
@@ -73,6 +77,31 @@ func (s *Store) AddMessage(ctx context.Context, m domain.Message) (domain.Messag
 	}
 	m.Seq, _ = res.LastInsertId()
 	return m, nil
+}
+
+// MessageByRequestKey finds the author's message of the project that came with key.
+func (s *Store) MessageByRequestKey(ctx context.Context, projectID, authorID, key string) (domain.Message, error) {
+	m := domain.Message{ProjectID: projectID, AuthorID: authorID, RequestKey: key, Role: domain.RoleUser}
+	var created string
+	err := db.Conn(ctx, s.db).QueryRowContext(ctx,
+		`SELECT seq, id, session_id, text, created_at FROM orchestrator_messages WHERE project_id = ? AND author_id = ? AND request_key = ?`,
+		projectID, authorID, key).Scan(&m.Seq, &m.ID, &m.SessionID, &m.Text, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Message{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Message{}, fmt.Errorf("reading orchestrator message by request key: %w", err)
+	}
+	m.CreatedAt, _ = time.Parse(tsFormat, created)
+	return m, nil
+}
+
+// ForgetRequestKey lets go of a message's request key.
+func (s *Store) ForgetRequestKey(ctx context.Context, messageID string) error {
+	if _, err := db.Conn(ctx, s.db).ExecContext(ctx, `UPDATE orchestrator_messages SET request_key = NULL WHERE id = ?`, messageID); err != nil {
+		return fmt.Errorf("forgetting orchestrator request key: %w", err)
+	}
+	return nil
 }
 
 // Messages returns the project's messages newest first.

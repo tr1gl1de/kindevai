@@ -71,7 +71,7 @@ function useFillView<T extends HTMLElement>(on: boolean) {
 function Conversation({ taskId, userId, canManage, chat }: { taskId: string; userId: string; canManage: boolean; chat: Chat }) {
   const { t } = useTranslation();
   const draft = useDraft(userId ? `${userId}/chat/task/${taskId}` : "");
-  const { text: written, setText: setDraft } = draft;
+  const { text: written, setText: setDraft, delivered } = draft;
   const [failed, setFailed] = useState<string | undefined>();
   const box = useRef<HTMLTextAreaElement>(null);
   const ask = useAskTaskChat(taskId);
@@ -114,7 +114,7 @@ function Conversation({ taskId, userId, canManage, chat }: { taskId: string; use
     ask.mutateAsync({ text, requestKey: sending.current.key }).then(
       () => {
         sending.current = null;
-        if (fromComposer) setDraft((now) => (now.trim() === text ? "" : now)); // words typed meanwhile stay
+        if (fromComposer) delivered(text); // words typed meanwhile stay
       },
       (err: unknown) => {
         busy.current = false;

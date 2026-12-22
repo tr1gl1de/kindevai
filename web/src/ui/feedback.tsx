@@ -170,7 +170,7 @@ export function EmptyState({
 }) {
   const Heading = `h${level}` as const;
   return (
-    <section className="empty-state" aria-label={title}>
+    <section className={mood === "none" ? "empty-state empty-state-inline" : "empty-state"} aria-label={title}>
       {mood !== "none" && <Kibi mood={mood} />}
       <Heading>{title}</Heading>
       {children}

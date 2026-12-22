@@ -2024,6 +2024,16 @@ export const ru: Messages = {
     allDone: "Все завершённые задачи",
   },
   overview: {
+    integrationsAttention: "Интеграции требуют внимания",
+    ghAllDown: "Раннеры GitHub: все недоступны",
+    ghSomeDown: "Раннеры GitHub: недоступно {{count}}",
+    attentionMore: "ещё {{count}}",
+    shortDisk: "{{name}}: диск заполнен на {{percent}}%",
+    shortPaused: "{{name}}: тяжёлые для диска шаги на паузе",
+    shortStale: "{{name}}: нет свежих данных о диске",
+    shortDropped: "{{name}}: часть событий отброшена",
+    moreTitle: "Статистика и события",
+    capacityDetails: "Подробности",
     sinceNew: "Новое",
     waitingNone: "Вас ничего не ждёт.",
     waitingAll: "Показать все: {{count}}",
@@ -2141,6 +2151,7 @@ export const ru: Messages = {
     back: "Проекты",
   },
   projectPage: {
+    newTask: "Создать задачу",
     tabs: "Разделы проекта",
     tab_overview: "Обзор",
     tab_members: "Участники",
@@ -6163,7 +6174,6 @@ export const ru: Messages = {
     ev_other: "Изменено: {{field}}",
   },
   blockers: {
-    intro: "Что держит каждую задачу, кто должен помочь и где.",
     filtersLabel: "Фильтр блокеров",
     scope: "Показать",
     scopeAll: "Все ({{count}})",

@@ -81,7 +81,7 @@ function Pending() {
         <section aria-labelledby={later} className="page-section">
           <h2 id={later}>{t("approvals.later")}</h2>
           <p className="muted">{t("approvals.integrateWait")}</p>
-          <WaitingList items={groups.later} owner={owner} level={3} />
+          <WaitingList items={groups.later} owner={owner} level={3} explained />
         </section>
       )}
     </>

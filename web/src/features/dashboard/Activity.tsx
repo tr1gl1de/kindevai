@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Overview, OverviewActivity } from "../../api/types";
 import { Button } from "../../ui/Button";
-import { Card } from "../../ui/Card";
+import { Section } from "../../ui/Card";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { ColumnChart } from "../../ui/chart/ColumnChart";
 import { formatHours } from "./format";
@@ -22,7 +22,7 @@ export function TasksByState({ o, quiet }: Props) {
   const { t, i18n } = useTranslation();
   const max = Math.max(1, ...o.tasksByState.map((s) => s.count));
   return (
-    <Card title={t("overview.tasksByState")} actions={<Link to="/tasks?state=all">{t("overview.openTasks")}</Link>}>
+    <Section title={t("overview.tasksByState")} actions={<Link to="/tasks?state=all">{t("overview.openTasks")}</Link>}>
       {o.tasksByState.length === 0 ? (
         !quiet && <p className="muted">{t("overview.noTasks")}</p>
       ) : (
@@ -38,7 +38,7 @@ export function TasksByState({ o, quiet }: Props) {
           ))}
         </ul>
       )}
-    </Card>
+    </Section>
   );
 }
 
@@ -58,7 +58,7 @@ export function AgentHoursChart({ o, quiet }: Props) {
   const days = columns.length;
   const peak = columns.reduce<(typeof columns)[number] | undefined>((a, c) => (a && a.value >= c.value ? a : c), undefined);
   return (
-    <Card title={t("overview.agentHoursTitle")} className="agent-hours">
+    <Section title={t("overview.agentHoursTitle")} className="agent-hours">
       {!peak?.value ? (
         !quiet && <p className="muted">{t("overview.noAgentTime", { days })}</p>
       ) : (
@@ -69,7 +69,7 @@ export function AgentHoursChart({ o, quiet }: Props) {
           data={{ toggle: t("overview.showData"), caption: t("overview.agentHoursTitle"), columns: [t("overview.colDay"), t("overview.agentHours")] }}
         />
       )}
-    </Card>
+    </Section>
   );
 }
 
@@ -117,7 +117,7 @@ export function ActivityFeed({ o, quiet }: Props) {
   const shown = all ? o.activity : o.activity.slice(0, preview);
   const more = o.activity.length > preview;
   return (
-    <Card
+    <Section
       title={t("overview.activityTitle")}
       className="activity-card"
       actions={
@@ -143,6 +143,6 @@ export function ActivityFeed({ o, quiet }: Props) {
           ))}
         </ol>
       )}
-    </Card>
+    </Section>
   );
 }

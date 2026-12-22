@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Approval, ApprovalDetail } from "../../api/types";
 import { Button } from "../../ui/Button";
+import { DecisionShell } from "../../ui/DecisionCard";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { TextAreaField } from "../../ui/Field";
 import { FormAlert, Loading } from "../../ui/feedback";
@@ -39,8 +40,9 @@ export function ApprovalDecision({ review, onShowChanges }: { review: Review; on
   const about = subject(a);
   const title = useId();
   return (
-    <section aria-labelledby={title} className="card approval-decision">
-      <h2 id={title}>{t(`approvals.subject_${about}`, { number: a.planRevision })}</h2>
+    <DecisionShell className="approval-decision" open={a.state === "pending"} state={a.state === "pending" ? "open" : "answered"}
+      heading={t(`approvals.subject_${about}`, { number: a.planRevision })} headingId={title} level={2}>
+      <div className="approval-decision-body">
       <Outcome d={d} />
       <Markdown text={d.revision.plan.summary} />
       {d.previous && d.changes.length > 0 && (
@@ -82,7 +84,8 @@ export function ApprovalDecision({ review, onShowChanges }: { review: Review; on
         {a.startedByMember && `${t("approvals.startedByMember", { member: a.startedByMember })} · `}
         <Link to={`/tasks/${encodeURIComponent(d.task.id)}`}>{t("approvals.openTask")}</Link>
       </p>
-    </section>
+      </div>
+    </DecisionShell>
   );
 }
 

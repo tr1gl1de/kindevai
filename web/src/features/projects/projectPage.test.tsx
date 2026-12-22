@@ -79,6 +79,16 @@ function stat(label: string, group = "Project at a glance"): string {
 const tabNames = () => screen.getAllByRole("tab").map((x) => x.textContent);
 
 describe("project page (KIN-160)", () => {
+  // KIN-486: sections under a line, not cards; an empty list says what to do next.
+  it("draws its overview without cards and offers the first task of an empty project", async () => {
+    setup();
+    server.use(http.get("/api/tasks", () => json({ tasks: [], total: { ms: 0, status: "none" } })));
+    const { container } = await renderApp("/projects/p1");
+    expect(await screen.findByRole("link", { name: "New task" })).toHaveAttribute("href", "/tasks?new=1&projectId=p1");
+    expect(container.querySelector(".project-overview .card")).toBeNull();
+    expect(container.querySelector(".project-overview .empty-state-inline")).not.toBeNull();
+  });
+
   it("has one summary, on the overview, and nothing but the name above the tabs (KIN-315)", async () => {
     const api = setup();
     const { container } = await renderApp("/projects/p1");

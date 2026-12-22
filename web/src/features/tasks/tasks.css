@@ -130,7 +130,7 @@ td.ws-path {
 .review-loop {
   margin: var(--space-8) 0;
   padding: var(--space-8) var(--space-12);
-  border-left: 3px solid var(--border);
+  border-left: 2px solid var(--border);
 }
 .review-loop h5,
 .review-loop h6 {

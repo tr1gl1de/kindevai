@@ -79,8 +79,14 @@
 }
 .autonomy-bypass-means {
   margin: var(--space-12) 0 0 var(--space-12);
-  padding: var(--space-4) 0 var(--space-4) var(--space-16);
-  border-left: 3px solid var(--warn-border);
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  --text: var(--warn-text);
+  --muted: var(--warn-muted);
+  --link: var(--warn-link);
 }
 .autonomy-bypass-means p {
   margin: 0 0 var(--space-8);

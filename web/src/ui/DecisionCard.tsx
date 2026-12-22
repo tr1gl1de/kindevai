@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge, type Tone } from "./Badge";
 import { BareButton, Button } from "./Button";
@@ -56,6 +56,43 @@ export interface DecisionCardProps {
 export const WORDS = "text:";
 
 const TONE: Record<DecisionCardState, Tone> = { open: "warning", answered: "success", expired: "neutral", cancelled: "neutral" };
+
+/**
+ * The shell of every decision a person is asked for (KIN-486): the stamp and the heading on the warning band while it
+ * waits, then what the caller puts under it. A question (DecisionCard), a plan and a merge (the approval page) wear it.
+ */
+export function DecisionShell({ ref, open, state, heading, headingId, level, headingRef, context, badge, className, children }: {
+  ref?: Ref<HTMLElement>;
+  open: boolean;
+  state: DecisionCardState;
+  heading: ReactNode;
+  headingId: string;
+  /** For a decision that is a part of a page: its title is a heading of this level. */
+  level?: 2 | 3;
+  headingRef?: Ref<HTMLSpanElement>;
+  context?: ReactNode;
+  /** What became of it, once it no longer waits. */
+  badge?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  const Heading = level ? (`h${level}` as const) : "span";
+  return (
+    <section ref={ref} className={["decision-card", className].filter(Boolean).join(" ")} data-state={state} aria-labelledby={headingId}>
+      <header className="decision-card-head">
+        <span className="decision-card-stamp" aria-hidden="true">
+          <Icon of={decisionsIcon} size={20} />
+        </span>
+        <div className="decision-card-title">
+          <Heading id={headingId} ref={headingRef as Ref<HTMLHeadingElement>} tabIndex={headingRef ? -1 : undefined} className="decision-card-heading">{heading}</Heading>
+          {context && <span className="decision-card-context">{context}</span>}
+        </div>
+        {!open && badge}
+      </header>
+      {children}
+    </section>
+  );
+}
 
 /**
  * A question the agent asks the person while it works (KIN-481), as a card in the chat: the stamp and the heading, the
@@ -120,17 +157,8 @@ export function DecisionCard({ heading, context, question, options, recommended,
     </>
   );
   return (
-    <section ref={card} className="decision-card" data-state={state} aria-labelledby={`${id}-h`}>
-      <header className="decision-card-head">
-        <span className="decision-card-stamp" aria-hidden="true">
-          <Icon of={decisionsIcon} size={20} />
-        </span>
-        <span className="decision-card-title">
-          <span id={`${id}-h`} ref={headingRef} tabIndex={-1} className="decision-card-heading">{heading}</span>
-          {context && <span className="decision-card-context">{context}</span>}
-        </span>
-        {!open && <Badge tone={TONE[state]}>{t(`decisionCard.state_${state}`)}</Badge>}
-      </header>
+    <DecisionShell ref={card} open={open} state={state} heading={heading} headingId={`${id}-h`} headingRef={headingRef} context={context}
+      badge={state !== "open" && <Badge tone={TONE[state]}>{t(`decisionCard.state_${state}`)}</Badge>}>
       <p id={`${id}-q`} className="decision-card-question">{question}</p>
       {pickable ? (
         <fieldset aria-labelledby={`${id}-q`} className="decision-card-options">
@@ -208,6 +236,6 @@ export function DecisionCard({ heading, context, question, options, recommended,
       <output className="visually-hidden">{sending && !quiet ? t("decisionCard.sendingAnnounce") : ""}</output>
       {status && <div ref={statusRef} tabIndex={-1} className="decision-card-status">{status}</div>}
       {error}
-    </section>
+    </DecisionShell>
   );
 }

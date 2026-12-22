@@ -28,7 +28,13 @@ const itemId = (key: string) => `waiting-${key}`;
  * Tasks with everything that waits in them (KIN-274). An alert is dealt with here; a decision is not: each request links
  * to its own page, which shows exactly what is approved. `owner` only chooses the words, the server checks the role.
  */
-export function WaitingList({ items, owner, level = 2 }: { items: WaitingItem[]; owner: boolean; level?: 2 | 3 }) {
+export function WaitingList({ items, owner, level = 2, explained }: {
+  items: WaitingItem[];
+  owner: boolean;
+  level?: 2 | 3;
+  /** What stands above the list already says why nothing here can be decided yet: no row repeats it (KIN-486). */
+  explained?: boolean;
+}) {
   const motion = useListMotion();
   const list = useRef<HTMLElement | null>(null);
   const { ref } = motion;
@@ -54,7 +60,7 @@ export function WaitingList({ items, owner, level = 2 }: { items: WaitingItem[];
     <>
       <ul className="card-list card-rows inbox-list arrivals" ref={both}>
         {items.map((item) => (
-          <Item key={item.key} item={item} owner={owner} level={level} tools={tools} />
+          <Item key={item.key} item={item} owner={owner} level={level} tools={tools} explained={explained} />
         ))}
       </ul>
       {tools.dialog}
@@ -78,7 +84,7 @@ export function taskOf({ entries }: WaitingItem) {
   return undefined;
 }
 
-function Item({ item, owner, level, tools }: { item: WaitingItem; owner: boolean; level: 2 | 3; tools: AlertTools }) {
+function Item({ item, owner, level, tools, explained }: { item: WaitingItem; owner: boolean; level: 2 | 3; tools: AlertTools; explained?: boolean }) {
   const { t } = useTranslation();
   const id = useId();
   const text = useAlertText();
@@ -101,7 +107,7 @@ function Item({ item, owner, level, tools }: { item: WaitingItem; owner: boolean
         <ul className="inbox-entries">
           {item.entries.map((e) => (
             <li key={`${e.type}:${e.id}`} className="inbox-entry">
-              <Entry e={e} title={task?.title} owner={owner} tools={tools} />
+              <Entry e={e} title={task?.title} owner={owner} tools={tools} explained={explained} />
             </li>
           ))}
         </ul>
@@ -110,13 +116,13 @@ function Item({ item, owner, level, tools }: { item: WaitingItem; owner: boolean
   );
 }
 
-function Entry({ e, title, owner, tools }: { e: WaitingEntry; title?: string; owner: boolean; tools: AlertTools }) {
-  if (e.type === "approval") return <Decision a={e.approval} title={title} ready={e.ready} owner={owner} />;
+function Entry({ e, title, owner, tools, explained }: { e: WaitingEntry; title?: string; owner: boolean; tools: AlertTools; explained?: boolean }) {
+  if (e.type === "approval") return <Decision a={e.approval} title={title} ready={e.ready} owner={owner} explained={explained} />;
   if (e.type === "blocker") return <Blocked b={e.blocker} />;
   return <Failure a={e.alert} titled={title !== undefined} tools={tools} />;
 }
 
-function Decision({ a, title, ready, owner }: { a: Approval; title?: string; ready: boolean; owner: boolean }) {
+function Decision({ a, title, ready, owner, explained }: { a: Approval; title?: string; ready: boolean; owner: boolean; explained?: boolean }) {
   const { t } = useTranslation();
   const request = t(`approvals.scope_${a.scope}`);
   const decide = ready && owner;
@@ -131,7 +137,7 @@ function Decision({ a, title, ready, owner }: { a: Approval; title?: string; rea
           {a.taskTitle !== title && <span>{a.taskTitle}</span>}
         </>
       }
-      note={!ready ? t("inbox.afterVerification") : a.reason === "scope_exceeded" ? t("approvals.reason_scope_exceeded") : undefined}
+      note={!ready && !explained ? t("inbox.afterVerification") : a.reason === "scope_exceeded" ? t("approvals.reason_scope_exceeded") : undefined}
       facts={[t("inbox.kind_approval"), ...(a.startedByMember ? [t("approvals.startedByMember", { member: a.startedByMember })] : []), t("inbox.revision", { number: a.planRevision }), <RelativeTime key="at" iso={a.requestedAt} />]}
       action={
         <Link to={`/approvals/${encodeURIComponent(a.id)}`} className={buttonClass(decide ? "secondary" : "ghost")}>

@@ -53,6 +53,13 @@
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
+/* A decision that is a part of a page (KIN-486): its title is a heading, not smaller than the ones under it. */
+h2.decision-card-heading,
+h3.decision-card-heading {
+  margin: 0;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
 .decision-card-context {
   font-size: var(--size-caption);
   line-height: var(--leading-caption);

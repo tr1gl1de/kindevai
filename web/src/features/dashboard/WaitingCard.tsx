@@ -4,9 +4,10 @@ import { Link } from "react-router";
 import type { Alert } from "../../api/types";
 import { loadFullCatalogue } from "../../i18n";
 import { buttonClass } from "../../ui/Button";
-import { Card } from "../../ui/Card";
+import { Section } from "../../ui/Card";
 import { NameText } from "../../ui/CliText";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { EmptyState } from "../../ui/feedback";
 import { useHighlightNew } from "../../ui/useHighlightNew";
 import { useMediaQuery } from "../../ui/useMediaQuery";
 import { Counted } from "./Counted";
@@ -63,7 +64,7 @@ export function WaitingCard({ waiting, owner, alertText, since }: {
   const decisions = inbox.filter((i) => i.entries.some((e) => e.type === "approval" && e.ready)).length;
   const held = blockers.data?.summary;
   return (
-    <Card
+    <Section
       title={<Counted n={items.length}>{t("nav.inbox")}</Counted>}
       className="waiting-card"
       actions={
@@ -78,7 +79,9 @@ export function WaitingCard({ waiting, owner, alertText, since }: {
     >
       <LoadProblem queries={queries} />
       {items.length === 0 ? (
-        !queries.some((q) => q.isError) && <p className="muted">{t("overview.waitingNone")}</p>
+        !queries.some((q) => q.isError) && (
+          <EmptyState title={t("overview.waitingNone")} mood="none" level={3} action={<Link className={buttonClass("secondary", "sm")} to="/tasks">{t("overview.openTasks")}</Link>} />
+        )
       ) : (
         <ul className="plain-list overview-list arrivals" aria-label={t("nav.inbox")} ref={list}>
           {shown.map((i) => (
@@ -89,7 +92,7 @@ export function WaitingCard({ waiting, owner, alertText, since }: {
       {items.length > shown.length && (
         <p><Link to="/inbox" className="touch-link tap-link">{t("overview.waitingAll", { count: items.length })}</Link></p>
       )}
-    </Card>
+    </Section>
   );
 }
 

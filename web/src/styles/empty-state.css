@@ -33,3 +33,23 @@
   margin: 0 auto;
   color: var(--text);
 }
+/* KIN-486: a small empty list inside a part of a page: the part's line is its frame, so it has none of its own. */
+.empty-state.empty-state-inline {
+  border: 0;
+  padding: var(--space-8) 0;
+  text-align: start;
+}
+.empty-state-inline > :first-child {
+  margin: 0;
+  font-size: var(--size-ui);
+  line-height: var(--leading-ui);
+  font-weight: var(--weight-label);
+  color: var(--muted);
+}
+.empty-state-inline p {
+  margin-inline: 0;
+}
+.empty-state-inline .empty-state-actions {
+  justify-content: flex-start;
+  margin-block-start: var(--space-8);
+}

@@ -33,7 +33,6 @@ export function BlockersPage() {
 
   return (
     <div className="blockers-page">
-      <p className="muted">{t("blockers.intro")}</p>
       <BlockerFilterBar filters={filters} onChange={set} summary={list.data?.summary} projects={projects.data ?? []} />
       {list.isPending ? (
         <Skeleton variant="card" lines={4} />

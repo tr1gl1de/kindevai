@@ -13,7 +13,8 @@
 }
 .request-restored {
   padding: var(--space-8) var(--space-12);
-  border-left: 4px solid var(--accent);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
 }
 /* KIN-580: a line over a chat field about its draft. Empty, it takes no room and no gap of the column it stands in. */
 .draft-notices:empty {

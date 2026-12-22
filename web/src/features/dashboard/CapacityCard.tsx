@@ -3,13 +3,15 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { CLIUsageWindowState, Runner, StorageLevel, StorageMachine, StorageOverview, StorageVolume } from "../../api/types";
 import { Badge, LevelBadge } from "../../ui/Badge";
-import { Card } from "../../ui/Card";
+import { Section } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
+import { Disclosure } from "../../ui/Disclosure";
 import { Meter, meterTone, type MeterTone } from "../../ui/Meter";
 import { formatBytes, formatDateTime } from "../../ui/format";
 import { cliName } from "../../ui/labels";
 import { Skeleton } from "../../ui/Skeleton";
 import { useFirstLoad } from "../../ui/useFirstLoad";
+import { useMediaQuery } from "../../ui/useMediaQuery";
 import { useGHRunners } from "../ghRunners/queries";
 import { summarize, type Summary } from "../ghRunners/model";
 import { Drops } from "../runners/OutputStorageSummary";
@@ -30,6 +32,21 @@ interface Row {
 }
 
 const RANK: Record<CLIUsageWindowState, number> = { full: 2, high: 1, ok: 0, reset: 0 };
+
+/** How soon a problem wants a look (KIN-486): 0 stops work now, then a machine that is away, then what runs short, then the rest. */
+type Urgency = 0 | 1 | 2 | 3;
+/** A problem in one short line, for the phone, and with its details. */
+interface Problem {
+  key: string;
+  name: string;
+  href: string;
+  notes: ReactNode;
+  short: string;
+  urgency: Urgency;
+}
+const DISK_URGENCY: Record<StorageLevel, Urgency> = { critical: 0, high: 2, warning: 3, ok: 3 };
+/** As many short lines as a phone shows before "n more". */
+const SHORT = 3;
 
 /**
  * Per CLI, its worst current window across the approved runners' fresh snapshots (KIN-142): a held ("full") or near
@@ -83,10 +100,35 @@ export function CapacityCard({ onSettled, optional }: { onSettled?: () => void; 
   const summary = gh.data?.length ? summarize(gh.data) : null;
   const queries = [runners, storage, gh];
   const problems = useProblems(approved, limits, storage.data);
+  const phone = useMediaQuery("(max-width: 767.98px)");
+  const down = summary?.unavailable.reduce((n, u) => n + u.count, 0) ?? 0;
+  const lines: Pick<Problem, "key" | "href" | "short" | "urgency">[] = [...problems];
+  if (summary && down > 0) {
+    lines.push({
+      key: "github-runners", href: "/github-runners", urgency: down === summary.total ? 0 : 2,
+      short: down === summary.total ? t("overview.ghAllDown") : t("overview.ghSomeDown", { count: down }),
+    });
+  }
+  lines.sort((a, b) => a.urgency - b.urgency);
+  const details = (
+    <>
+      {summary && <GHLine s={summary} />}
+      {problems.length > 0 && (
+        <ul className="plain-list capacity-problems touch-links" aria-label={t(phone ? "overview.capacityDetails" : "overview.attention")}>
+          {problems.map((p) => (
+            <li key={p.key}>
+              <Link to={p.href}><Name>{p.name}</Name></Link>
+              {p.notes}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
   // An installation without projects: nothing to say until a machine is there or something is wrong.
   if (optional && approved.length === 0 && !summary && problems.length === 0 && !queries.some((q) => q.isError)) return null;
   return (
-    <Card title={t("overview.capacityTitle")} className="capacity-card" actions={
+    <Section title={t("overview.capacityTitle")} className="capacity-card" actions={
       <>
         {approved.length > 0 && <Link to="/machines">{t("overview.machinesOnline", { online, total: approved.length })}</Link>}
         <Link to="/infrastructure/storage">{t("overview.disks")}</Link>
@@ -116,26 +158,34 @@ export function CapacityCard({ onSettled, optional }: { onSettled?: () => void; 
           )}
         </ul>
       )}
-      {summary && <GHLine s={summary} />}
-      {problems.length > 0 && (
-        <ul className="plain-list capacity-problems touch-links" aria-label={t("overview.attention")}>
-          {problems.map((p) => (
-            <li key={p.key}>
-              <Link to={p.href}><Name>{p.name}</Name></Link>
-              {p.notes}
+      {/* KIN-594: on a phone what is wrong is named in short lines, the details open on demand. */}
+      {phone && lines.length > 0 && (
+        <ul className="plain-list capacity-short touch-links" aria-label={t("overview.attention")}>
+          {lines.slice(0, SHORT).map((l) => (
+            <li key={l.key}>
+              <Link to={l.href}>{l.short}</Link>
             </li>
           ))}
+          {lines.length > SHORT && <li className="muted">{t("overview.attentionMore", { count: lines.length - SHORT })}</li>}
         </ul>
       )}
-    </Card>
+      {phone && (summary || problems.length > 0) ? <Disclosure title={t("overview.capacityDetails")}>{details}</Disclosure> : details}
+    </Section>
   );
 }
 
 /** A line per AI CLI at or near its limit, per machine that is away, short of disk or reports no more, and one for the stored runner output. */
-function useProblems(approved: Runner[], limits: Row[], s: StorageOverview | undefined): { key: string; name: string; href: string; notes: ReactNode }[] {
+function useProblems(approved: Runner[], limits: Row[], s: StorageOverview | undefined): Problem[] {
   const { t, i18n } = useTranslation();
-  const out: ReturnType<typeof useProblems> = [];
+  const out: Problem[] = [];
+  const lower = (label: string) => label.toLocaleLowerCase(i18n.language);
   const machine = (id: string) => s?.machines.find((m) => m.kind === "runner" && m.id === id);
+  /** The worst thing about a machine's disk, in one line. */
+  const diskShort = (name: string, m: StorageMachine): { short: string; urgency: Urgency } => {
+    const v = fullest(m)!;
+    if (v.level !== "ok") return { short: t("overview.shortDisk", { name, percent: Math.round(v.usedPercent) }), urgency: DISK_URGENCY[v.level] };
+    return { short: t(m.kind === "runner" && !m.diskHeavyAllowed ? "overview.shortPaused" : "overview.shortStale", { name }), urgency: 3 };
+  };
   const diskNotes = (m: StorageMachine | undefined, away: boolean) => {
     const v = m && fullest(m);
     if (!m || !v) return null;
@@ -158,6 +208,7 @@ function useProblems(approved: Runner[], limits: Row[], s: StorageOverview | und
     if (r.state !== "full" && r.state !== "high") continue;
     out.push({
       key: r.cli, name: cliName(r.cli), href: `/machines/${encodeURIComponent(r.runnerId)}`,
+      short: `${cliName(r.cli)}: ${lower(t(`overview.limit_${r.state}`))}`, urgency: r.state === "full" ? 0 : 2,
       notes: (
         <>
           <Badge tone={r.state === "full" ? "danger" : "warning"}>{t(`overview.limit_${r.state}`)}</Badge>
@@ -175,17 +226,20 @@ function useProblems(approved: Runner[], limits: Row[], s: StorageOverview | und
     if (!away && !disk) continue;
     out.push({
       key: r.id, name: r.hostname, href: `/machines/${encodeURIComponent(r.id)}`,
+      ...(away ? { short: `${r.hostname}: ${lower(t(`runners.availability_${r.availability}`))}`, urgency: 1 as const } : diskShort(r.hostname, machine(r.id)!)),
       notes: <>{away && <Badge tone="warning">{t(`runners.availability_${r.availability}`)}</Badge>}{disk}</>,
     });
   }
   for (const m of s?.machines ?? []) {
     const disk = m.kind === "control_plane" && diskNotes(m, false);
-    if (disk) out.push({ key: m.id, name: t("storage.controlPlane"), href: "/infrastructure/storage", notes: disk });
+    if (disk) out.push({ key: m.id, name: t("storage.controlPlane"), href: "/infrastructure/storage", notes: disk, ...diskShort(t("storage.controlPlane"), m) });
   }
   const o = s?.runnerOutput;
   if (o && (o.state !== "ok" || o.droppedEvents > 0)) {
     out.push({
       key: "runner-output", name: t("storageOutput.title"), href: "/infrastructure/storage",
+      short: o.state !== "ok" ? `${t("storageOutput.title")}: ${lower(t(`storageOutput.state_${o.state}`))}` : t("overview.shortDropped", { name: t("storageOutput.title") }),
+      urgency: o.state === "full" ? 0 : o.state !== "ok" ? 2 : 3,
       notes: (
         <>
           {o.state !== "ok" && (

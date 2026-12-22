@@ -421,6 +421,15 @@ export const screens: Screen[] = [
     },
   },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
+  // KIN-567: the left panel's second view, with the open task selected in the tree (a phone has no left panel).
+  {
+    name: "workbench-projects", path: (ids) => `/tasks/${ids.chatTask}`,
+    open: async (page) => {
+      if (page.viewportSize()!.width < 1024) return;
+      await page.locator(".wb-views label").nth(1).click();
+      await page.locator("#wb-left [role=tree]").waitFor();
+    },
+  },
   // KIN-277: a task that stopped on CI, its steps with an attempt opened, and the request to run a plan.
   { name: "task-blocked", path: (ids) => `/tasks/${ids.blockedTask}` },
   {

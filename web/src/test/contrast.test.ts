@@ -79,8 +79,8 @@ const PAIRS: [string, string[], number][] = [
   ["--danger", SURFACES, TEXT], // field errors, stderr lines, over-limit counter
   ["--bg", ["--text"], TEXT], // .notice toast
   // KIN-119: primary buttons and the skip link are filled with brand Honey (--primary). Their text identifies them, so
-  // the fill needs no 3:1 against the page (WCAG 1.4.11 exempts it); the text on it needs 4.5:1, hovered too. Text
-  // buttons only: an icon-only primary button would need a 3:1 boundary.
+  // the fill needs no 3:1 against the page (WCAG 1.4.11 exempts it); the text on it needs 4.5:1, hovered too. The one
+  // icon-only primary, Send in the composer, is identified by its arrow, which has the same 9:1 on the fill.
   ["--primary-text", ["--primary", "--primary-hover"], TEXT], // primary buttons, skip link
   ["--danger-text", ["--danger"], TEXT], // danger buttons, critical badges
   ["--focus", SURFACES, UI], // focus ring: drawn with a 2px offset, so it sits on the surface, never on the fill
@@ -88,7 +88,7 @@ const PAIRS: [string, string[], number][] = [
   ["--control", SURFACES, UI], // KIN-186: checked checkboxes, radios and range thumbs (accent-color)
   ["--danger", SURFACES, UI], // invalid inputs, failed-state badge borders, critical threshold
   ["--warn-border", SURFACES, UI], // warn badges/cards, warning threshold
-  ["--border-strong", SURFACES, UI], // input, button and segmented control boundaries, chart axes
+  ["--border-strong", SURFACES, UI], // field boundaries, chart axes
   ["--success", SURFACES, UI], // success badge icons and borders (KIN-120); the badge text names the state
   ["--info", SURFACES, UI], // info badge icons and borders (KIN-120)
   ["--warn-text", ["--warn-bg"], TEXT], // text on warning surfaces (KIN-114)
@@ -184,8 +184,50 @@ function declarations(body: string): [string, string][] {
 }
 const varsIn = (value: string) => [...value.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!);
 
+/**
+ * KIN-567: fills that are a mix over whatever lies under them (an ordinary button, what is chosen), with the text a rule may
+ * set on them. No single pair says whether they read, so each is computed below over every ground, under the hover veil too.
+ */
+const MIXES: Record<string, { of: string; text: string[] }> = {
+  "--action-fill": { of: "--text", text: ["--text", "--muted"] },
+  "--state-selected": { of: "--primary", text: ["--text"] },
+  "--state-hover": { of: "--text", text: ["--text"] },
+};
+
 const declared = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]!));
-const paired = (fg: string, bg: string) => PAIRS.some(([f, bgs]) => f === fg && bgs.includes(bg));
+const paired = (fg: string, bg: string) => PAIRS.some(([f, bgs]) => f === fg && bgs.includes(bg)) || !!MIXES[bg]?.text.includes(fg);
+
+describe.each(Object.entries(themes))("%s theme, mixed fills (KIN-567)", (_, t) => {
+  const share = (token: string) => {
+    const m = new RegExp(`${token}: color-mix\\(in srgb, var\\((--[\\w-]+)\\) (\\d+)%, transparent\\)`).exec(css);
+    if (!m) throw new Error(`${token} is not a color-mix over transparent`);
+    return { of: m[1]!, part: Number(m[2]) / 100 };
+  };
+  const over = (top: string, part: number, ground: string) =>
+    `#${[1, 3, 5].map((i) => Math.round(parseInt(top.slice(i, i + 2), 16) * part + parseInt(ground.slice(i, i + 2), 16) * (1 - part)).toString(16).padStart(2, "0")).join("")}`;
+  const cases = Object.entries(MIXES).flatMap(([fill, { of, text }]) => SURFACES.flatMap((ground) => text.map((fg) => [fg, fill, ground, of] as const)));
+
+  it.each(cases)("%s on %s over %s has at least 4.5:1, hovered too if it stays that colour", (fg, fill, ground, of) => {
+    const mix = share(fill);
+    expect(mix.of).toBe(of);
+    const filled = over(t[of]!, mix.part, t[ground]!);
+    const hovered = over(t["--text"]!, share("--state-hover").part, filled);
+    // Muted words on a track (a segment not chosen) turn to --text under the pointer, so only --text meets the veil.
+    for (const bg of fg === "--muted" ? [filled] : [filled, hovered]) expect(ratio(t[fg]!, bg)).toBeGreaterThanOrEqual(TEXT);
+  });
+
+  it.each(SURFACES)("the mark of what is chosen has 3:1 on the selected tint and on the track over %s", (ground) => {
+    const selected = over(t["--primary"]!, share("--state-selected").part, t[ground]!);
+    const track = over(t["--text"]!, share("--action-fill").part, t[ground]!);
+    for (const bg of [selected, track]) expect(ratio(t["--accent"]!, bg)).toBeGreaterThanOrEqual(UI);
+  });
+
+  it("selected and hovered are different fills", () => {
+    const selected = over(t["--primary"]!, share("--state-selected").part, t["--surface"]!);
+    const hovered = over(t["--text"]!, share("--state-hover").part, t["--surface"]!);
+    expect(selected).not.toBe(hovered);
+  });
+});
 
 describe.each(Object.keys(sheets))("%s", (file) => {
   const sheetRules = rules(sheets[file]!).filter(({ selector }) => !selector.startsWith(":root"));

@@ -6,6 +6,8 @@ Two densities, one set of tokens (`web/src/styles/tokens.css`). Russian: [densit
 |---|---|---|
 | `--control-h` (button, field, sort button height) | 44 px (`--tap`) | 32 px |
 | `--size-control` / `--leading-control` (a control's text, KIN-485) | 16 / 24 px | 14 / 20 px |
+| `--size-ui` / `--leading-ui` (interface text, KIN-567) | 16 / 24 px | 14 / 20 px |
+| `--size-read` / `--leading-read` (chat, plans, Markdown) | 16 / 24 px | 16 / 24 px |
 | `--control-pad-y` (a control's top and bottom padding, derived) | 9 px | 5 px |
 | `--control-h-sm` (a small button, mouse only) | 32 px | 28 px |
 | `--control-pad` (button side padding) | 16 px | 12 px |
@@ -36,12 +38,12 @@ The bigger the element, the bigger the radius; a corner inside another is the ou
 |---|---|---|---|
 | `--radius-xs` | 4 px | 3 px | checkbox, chip |
 | `--radius-sm` | 6 px | 5 px | state badges, menu items, tooltips, inline code, a focus ring on a row |
-| `--radius` | 10 px | 8 px | buttons, fields, controls |
-| `--radius-lg` | 16 px | 12 px | cards, popovers, messages, the composer |
-| `--radius-xl` | 24 px | 18 px | dialogs and sheets |
-| `--radius-full` | pill | pill | tags, segments, dots, avatars |
+| `--radius` | 10 px | 8 px | fields, segmented tracks (`--radius-field`) |
+| `--radius-lg` | 16 px | 12 px | cards (`--radius-surface`), popovers, messages, the composer |
+| `--radius-xl` | 20 px | 16 px | dialogs, sheets, the shell's panels |
+| `--radius-full` | pill | pill | buttons (`--radius-action`), tags, dots, avatars |
 
 - Compact tiers follow the same media gate as the density tokens; a sheet names a token, never a number.
 - A card inside a card: `--radius-sm`. The concentric value (`--radius-lg` less `--card-pad`) is 0 in both densities, and a square frame in a round one looks wrong, so the small tier is the floor.
-- Known limit: a dialog is portaled to `document.body`, outside any `data-density` container, so it keeps the comfortable radii (as it keeps `--control-h`); popovers, menus and tooltips mount in the host and follow the container.
+- A dialog is portaled to `document.body` and takes the density of the section it was opened from (`ui/Dialog.tsx`, KIN-489); popovers, menus and tooltips mount in the host and follow the container.
 - A corner inside the composer or another frame: `calc(outer - gap)` (`chat.css`).

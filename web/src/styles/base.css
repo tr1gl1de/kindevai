@@ -82,6 +82,9 @@ h3 {
 :focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
+}
+/* A corner for what has none of its own (a link, a heading); anything rounded keeps its shape under the ring. */
+:where(:focus-visible) {
   border-radius: var(--radius-sm);
 }
 

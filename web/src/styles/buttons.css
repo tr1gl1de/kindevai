@@ -1,8 +1,10 @@
-/* Buttons (KIN-156, web/src/ui/Button.tsx): one Honey primary per view or section, secondary by default, ghost for
+/* Buttons (KIN-156, web/src/ui/Button.tsx): one Honey primary per page or dialog, secondary by default, ghost for
    quiet row actions, danger as an outline; only the confirming button of a ConfirmDialog is filled with danger. */
-/* KIN-485 (skill frontend-design): a button is a key. It stands on a lip one pixel deep and goes down by it when pressed;
-   the primary is the one Honey key of its place, with a deeper lip. Hover lays a veil of the text colour over the fill
-   (--state-hover-layer), so every kind of button answers the pointer the same way. */
+/* KIN-567 (skill frontend-design; docs/brand/components.md, "Direction"): the outline belongs to fields. An action is a
+   filled pill named by its words (no 3:1 edge needed, WCAG 1.4.11), a quiet one a coloured word. The primary is the one
+   Honey key of its place, on a lip it goes down by when pressed. Hover lays a veil of the text colour over the fill
+   (--state-hover-layer), so every kind of button answers the pointer the same way. The transparent frame is what forced
+   colours draw. */
 .button {
   font: inherit;
   font-size: var(--size-control);
@@ -15,11 +17,10 @@
   min-height: var(--control-h);
   min-width: var(--control-h);
   padding: var(--control-pad-y) var(--control-pad);
-  border-radius: var(--radius-full); /* a pill at any height: the keys of the floating skeleton */
-  border: var(--control-border) solid var(--border-strong);
-  background: var(--surface);
+  border-radius: var(--radius-action);
+  border: var(--control-border) solid transparent;
+  background: var(--action-fill);
   color: var(--text);
-  box-shadow: var(--shadow-lip);
   text-decoration: none;
   cursor: pointer;
   transition:
@@ -29,7 +30,6 @@
     transform var(--motion-fast) var(--ease-enter);
 }
 .button:hover:not(:disabled) {
-  border-color: var(--text);
   background-image: var(--state-hover-layer);
 }
 /* KIN-161, KIN-485: a press takes the key down by its lip. */
@@ -40,16 +40,11 @@
 .button.primary {
   background: var(--primary);
   color: var(--primary-text);
-  border-color: var(--primary);
   font-weight: var(--weight-strong);
-  box-shadow: var(--shadow-lip-strong);
-}
-.button.primary:active:not(:disabled) {
-  transform: translateY(calc(2 * var(--lip)));
+  box-shadow: var(--shadow-lip);
 }
 .button.primary:hover:not(:disabled) {
   background: var(--primary-hover);
-  border-color: var(--primary-hover);
 }
 .button.danger {
   background: transparent;
@@ -65,10 +60,11 @@
   color: var(--danger-text);
   border-color: var(--danger);
 }
-/* Quiet: no fill and no lip; a text ghost keeps the frame (a word alone would read as a label). */
+/* Quiet: a word in the link colour and the label weight, which tells it from the text around it; no fill, no frame. */
 .button.ghost {
+  padding-inline: var(--space-8); /* with no edge to see, the word itself lines up with what is beside it */
   background: transparent;
-  box-shadow: none;
+  color: var(--link);
 }
 .button.ghost:hover:not(:disabled) {
   background-color: var(--state-hover);
@@ -76,6 +72,13 @@
 }
 .button.ghost:active:not(:disabled) {
   background-color: var(--state-press);
+}
+/* A toggle that is on: the ordinary fill and a ring. Neutral, not Honey: it says "on", not "you are here", and may stay on
+   for good (the shell's panels). */
+.button[aria-pressed="true"] {
+  background: var(--action-fill);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 .button:disabled {
   opacity: var(--disabled-opacity);
@@ -122,15 +125,11 @@
     transform: scale(0.5);
   }
 }
-.icon-button {
+.icon-button,
+.button.ghost.icon-button {
   padding: var(--control-pad-icon);
 }
-/* An icon ghost goes frameless only for a fine pointer and shows its frame under it; on touch it keeps the frame. */
-@media (hover: hover) and (pointer: fine) {
-  .button.ghost.icon-button {
-    border-color: transparent;
-  }
-  .button.ghost.icon-button:hover:not(:disabled) {
-    border-color: var(--border-strong);
-  }
+/* An icon has a shape of its own, so it keeps the text colour and needs neither a fill nor a frame. */
+.button.ghost.icon-button {
+  color: var(--text);
 }

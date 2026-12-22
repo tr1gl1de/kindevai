@@ -108,9 +108,15 @@ describe("work list (KIN-392)", () => {
     await renderApp("/");
     const p = await panel();
     expect(await within(p).findByText("No agent works now.")).toBeInTheDocument();
-    await userEvent.click(within(p).getByRole("button", { name: "Projects" }));
+    // KIN-567: a radio group (Segmented), not two buttons; the choice is remembered per person.
+    const view = within(within(p).getByRole("group", { name: "Show in the panel" }));
+    expect(view.getByRole("radio", { name: "What goes on" })).toBeChecked();
+    await userEvent.click(view.getByRole("radio", { name: "Projects" }));
     expect(await within(p).findByRole("tree", { name: "Projects and tasks" })).toBeInTheDocument();
-    expect(within(p).getByRole("button", { name: "Projects" })).toHaveAttribute("aria-pressed", "true");
+    expect(view.getByRole("radio", { name: "Projects" })).toBeChecked();
+    expect(JSON.parse(localStorage.getItem(`kindevai.workbench.leftView.${owner.id}`) ?? "null")).toBe("projects");
+    await userEvent.click(view.getByRole("radio", { name: "What goes on" }));
+    expect(await within(p).findByText("No agent works now.")).toBeInTheDocument();
   });
 
   it("keeps platform failures under a project filter, names them, and ignores a project that is gone", async () => {

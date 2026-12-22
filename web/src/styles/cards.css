@@ -7,7 +7,7 @@
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   padding: var(--card-pad);
 }
 /* KIN-470: a card inside a card takes the small tier. Concentric would be the outer radius less the padding (--radius-lg less --card-pad
@@ -94,46 +94,91 @@
 .delta-bad .delta-arrow {
   color: var(--danger);
 }
-/* Segmented choice of a view (radio group as pills): storage history window, overview period (KIN-158). */
+/* A choice of one from a few, all in view (KIN-158; KIN-567): one track with the corner of a field, the chosen place marked
+   on it by the selected tint and a ring. The radios are for the keyboard and a screen reader. A place is the full height of
+   the track, so it is a whole target; what is drawn is set in by a hairline (::before). */
 .segmented {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-  border: 0;
-  padding: 0;
+  min-width: 0;
   margin: var(--space-16) 0 0;
 }
 .segmented legend {
-  padding: 0;
   margin-bottom: var(--space-4);
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
-.segmented label {
+.segments {
+  display: flex;
+  flex-wrap: wrap;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: var(--radius-field);
+  background: var(--action-fill);
+}
+.segments label {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
+  flex: 1 0 auto;
   align-items: center;
+  justify-content: center;
   gap: var(--space-8);
   min-height: var(--control-h);
-  padding: 0 var(--space-16);
-  border: var(--control-border) solid var(--border-strong);
-  border-radius: var(--radius-full);
+  padding: 0 var(--control-pad);
+  border-radius: var(--radius-field);
+  color: var(--muted);
   font-size: var(--size-control);
   line-height: var(--leading-control);
+  font-weight: var(--weight-label);
   cursor: pointer;
   white-space: nowrap;
+  transition: color var(--motion-fast) var(--ease-enter);
+}
+.segments label::before {
+  content: "";
+  position: absolute;
+  inset: var(--hairline);
+  z-index: -1;
+  border-radius: calc(var(--radius-field) - var(--hairline)); /* concentric with the track */
   transition: background-color var(--motion-fast) var(--ease-enter);
 }
-.segmented label:has(input:checked) {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent); /* 2px ring: the state is not a colour change alone */
-  background-color: color-mix(in srgb, var(--accent) var(--tint), transparent);
+/* The radio covers its segment, unseen: the pointer meets the control itself, its state shows as the place. */
+.segments input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
 }
-.segmented label:hover:not(:has(input:checked)) {
-  background-color: var(--state-hover);
+.segments label:has(:checked) {
+  color: var(--text);
 }
-/* KIN-337: without the radio dots the pill shows the focus itself. */
-.segmented label:has(.visually-hidden:focus-visible) {
+.segments label:hover {
+  color: var(--text);
+}
+.segments label:hover:not(:has(:checked, :disabled))::before {
+  background: var(--state-hover);
+}
+/* On the surface, not on the track: the tint keeps its colour and the place stands out. */
+.segments label:has(:checked)::before {
+  background-color: var(--surface);
+  background-image: var(--state-selected-layer);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.segments label:has(:disabled) {
+  color: var(--muted);
+  opacity: var(--disabled-opacity);
+  cursor: not-allowed;
+}
+.segments label:has(:focus-visible) {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .segments label:has(:checked)::before {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 .project-list {
   list-style: none;

@@ -364,8 +364,7 @@ p.overview-facts {
 
 /* A mouse on a wide screen needs no 44 px pills; the metrics fit the first screen. */
 @media (min-width: 1024px) and (pointer: fine) {
-  .kpi-section .segmented label,
-  .kpi-section .segmented input {
+  .kpi-section .segmented label {
     min-height: 32px;
   }
 }

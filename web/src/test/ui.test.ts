@@ -64,7 +64,7 @@ describe("shared components", () => {
   it("shows a disabled field and the hover of an icon button", () => {
     const base = strip(baseCss());
     expect(base).toMatch(/\ninput:not\(\[type="checkbox"\], \[type="radio"\]\):disabled,\nselect:disabled,\ntextarea:disabled \{[^}]*opacity: var\(--disabled-opacity\);/);
-    expect(base).toMatch(/\n\s*\.button\.ghost\.icon-button:hover:not\(:disabled\) \{[^}]*border-color: var\(--border-strong\);/);
+    expect(base).toMatch(/\n\.button\.ghost:hover:not\(:disabled\) \{[^}]*background-color: var\(--state-hover\);/);
   });
 
   // KIN-270: one icon module; brand art, charts and another company's mark draw their own. Shapes: ui/icons.test.ts.

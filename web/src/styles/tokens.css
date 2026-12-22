@@ -39,6 +39,11 @@
   --radius-lg: 16px; /* cards, popovers, messages */
   --radius-xl: 20px; /* the largest: dialogs, sheets and the workbench's floating panels (a little rounder looked toy-like) */
   --radius-full: 999px; /* pills, dots, avatars */
+  /* KIN-567: the radius by role (docs/brand/components.md, "Direction"): an action is a pill, a field and a segmented track
+     have the corner of a control, a surface the large one. Redeclared in the compact block, where the tiers change. */
+  --radius-action: var(--radius-full);
+  --radius-field: var(--radius);
+  --radius-surface: var(--radius-lg);
   --space-4: 4px;
   --space-8: 8px;
   --space-12: 12px;
@@ -72,7 +77,6 @@
   --shadow-ink: var(--terminal-bg);
   --lip: 1px;
   --shadow-lip: inset 0 calc(-1 * var(--lip)) 0 color-mix(in srgb, var(--shadow-ink) 16%, transparent);
-  --shadow-lip-strong: inset 0 calc(-2 * var(--lip)) 0 color-mix(in srgb, var(--shadow-ink) 24%, transparent);
   --shadow-well: inset 0 1px 2px color-mix(in srgb, var(--shadow-ink) 7%, transparent);
   /* The frame of a floating layer: a hairline in light; in dark, where shadows do not show on the dark page,
      the control boundary colour (redeclared in both dark blocks). */
@@ -88,16 +92,18 @@
   --shadow-panel:
     0 1px 2px color-mix(in srgb, var(--shadow-ink) 5%, transparent),
     0 6px 24px -12px color-mix(in srgb, var(--shadow-ink) 18%, transparent);
-  /* The dark ink pair: the text colour as a fill with the page colour on it (the --text on --bg pair, 14:1 in both themes),
-     for the one main action of a workbench view. Its hover mixes a little page colour in and keeps well above 4.5:1. */
-  --ink-fill: var(--text);
-  --ink-fill-text: var(--bg);
-  --ink-fill-hover: color-mix(in srgb, var(--text) 86%, var(--bg));
   /* State layers (Material): a veil of the text colour over whatever fill a control has, so hover and selection work on
      any surface and in any theme, Telegram's included. --tint: how much of a tone a badge or a chosen segment takes. */
   --state-hover: color-mix(in srgb, var(--text) 6%, transparent);
   --state-press: color-mix(in srgb, var(--text) 10%, transparent);
   --state-hover-layer: linear-gradient(var(--state-hover), var(--state-hover));
+  /* KIN-567: an ordinary action is a filled shape without an outline; what is chosen takes a tint of the main colour
+     (Telegram's own in the Mini App) and always a second sign in --accent: a bar or a ring. The text on both is computed in
+     contrast.test.ts (MIXES). */
+  --action-fill: color-mix(in srgb, var(--text) 8%, transparent);
+  --state-selected: color-mix(in srgb, var(--primary) 20%, transparent);
+  --state-selected-layer: linear-gradient(var(--state-selected), var(--state-selected));
+  --mark: 3px; /* the bar of what is chosen, as the current tab's */
   --tint: 14%;
   --disabled-opacity: 0.55;
   /* Type: weights by role and optical tracking (large sizes set a little tighter, The Elements of Typographic Style). */
@@ -139,6 +145,12 @@
   --leading-h3: 28px;
   --size-body: 16px;
   --leading-body: 24px;
+  /* KIN-567: text by role. The interface is 14 px in compact density (below) and 16 px on touch and in the Mini App; what is
+     read or written at length (chat, plans, Markdown) is 16 px everywhere. */
+  --size-ui: 16px;
+  --leading-ui: 24px;
+  --size-read: 16px;
+  --leading-read: 24px;
   --size-compact: 14px;
   --leading-compact: 20px; /* labels, facts, rows; sentences in this step take 1.5 (base.css) */
   --size-caption: 12px;
@@ -294,6 +306,8 @@
     --control-h: 32px;
     --size-control: var(--size-compact);
     --leading-control: var(--leading-compact);
+    --size-ui: var(--size-compact);
+    --leading-ui: var(--leading-compact);
     --control-pad-y: calc((var(--control-h) - var(--leading-control)) / 2 - var(--control-border));
     --control-pad-icon: calc((var(--control-h) - var(--icon-control)) / 2 - var(--control-border));
     --control-h-sm: 28px;
@@ -303,6 +317,8 @@
     --radius: 8px;
     --radius-lg: 12px;
     --radius-xl: 16px;
+    --radius-field: var(--radius);
+    --radius-surface: var(--radius-lg);
     --control-pad: var(--space-12);
     --card-pad: var(--space-12);
     --stack-gap: var(--space-8);

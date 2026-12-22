@@ -1,5 +1,5 @@
 // KIN-394: the talk with the agent in the workbench's right panel: the plan chat, the agent's thinking, messages to it.
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -108,6 +108,25 @@ describe("talk with the agent (KIN-394)", () => {
     await userEvent.type(field, "too many");
     await userEvent.click(within(panel).getByRole("button", { name: "Send" }));
     expect(await within(panel).findByRole("alert")).toHaveTextContent("hourly message limit (30)");
+  });
+
+  it("newer data about the task leaves the field its focus, its words and the error (KIN-595)", async () => {
+    restore = stubViewport(1440);
+    const notes: AgentNotes = { canWrite: true, maxMessageChars: 5, notes: [] };
+    serve(task("RUNNING"), notes);
+    const { client } = await renderApp("/tasks/t1");
+    const panel = await talk();
+    const field = await within(panel).findByRole("textbox", { name: "Message to the agent" });
+    await userEvent.type(field, "too long{Enter}");
+    server.use(http.get("/api/tasks/t1", () => json({ ...task("VERIFYING"), task: { ...task("VERIFYING").task, title: "Add invoices" } })));
+    notes.notes.push(note({ text: "Keep the old column." }));
+    await act(() => client.invalidateQueries());
+    await screen.findByRole("heading", { level: 1, name: "Add invoices" });
+    await within(panel).findByText("Keep the old column.");
+    expect(within(panel).getByRole("textbox", { name: "Message to the agent" })).toBe(field); // not drawn anew
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("too long");
+    expect(within(panel).getByRole("alert")).toHaveTextContent("5");
   });
 
   it("before the work: the plan chat; after it: the messages only to read", async () => {

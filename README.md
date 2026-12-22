@@ -866,6 +866,12 @@ ai-runner fingerprint                                    # compare with the runn
   approval, or resolve it by hand. A resolution leaving the step's scope is held by the scope check; it merges within the
   task's autonomy, otherwise the Owner approves it (members' tasks always, KIN-384), shown in plain words. The task's
   conversation and Telegram say what clashed, how it was resolved and what was tested; file names only as a folded list.
+- A pull request merged on GitHub by a person (KIN-611): the task notices it from the webhook, or without one within
+  about five minutes, also while it is BLOCKED or an agent works on the pull request (that round is stopped and pushes
+  nothing more). It counts when GitHub reports it as merged with a merge commit; closed is not merged. The history says who merged
+  it and that it was neither the platform nor an approval, and tells a merge at another commit than the checked one
+  apart; pending approvals about it are closed. The task completes when all its pull requests are merged, the others go
+  through the merge gate as before. A merge into another branch than the task's does not count: the task is BLOCKED.
 - Plan discussion API (KIN-43; the chat UI is KIN-44): the Owner, project admins and the member who created the task write about the current plan
   revision of a task awaiting approval or ready (`POST /api/tasks/{id}/discussion/messages`, 202; members and viewers
   read `GET /api/tasks/{id}/discussion`). Each message is one turn run by the planner role's CLI like a planner

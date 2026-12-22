@@ -448,6 +448,13 @@ function noticeText(t: TFunction, m: DiscussionMessage): string {
     case "plan_outdated":
     case "plan_not_applied":
       return t(`planDiscussion.notices.${m.notice}`);
+    case "merged_on_github": // KIN-611: details are plain text (a GitHub login, branch names)
+    case "merged_unchecked":
+    case "merged_elsewhere":
+      return t(`planDiscussion.notices.${m.notice}`, {
+        pr: m.details?.pullRequest ?? "", repository: m.details?.repository ?? "", base: m.details?.base || "dev",
+        into: m.details?.into ?? "", by: m.details?.by || t("planDiscussion.notices.merged_bySomebody"),
+      });
     default:
       return m.text;
   }

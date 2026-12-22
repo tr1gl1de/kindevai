@@ -86,6 +86,9 @@ type CIChecks interface {
 	MergePullRequest(ctx context.Context, r MergeRequest) (string, error)
 	// CheckPullRequest reads what the check runs of the head do not tell, before a merge nobody approved (KIN-291).
 	CheckPullRequest(ctx context.Context, r MergeRequest) (PullRequestCheck, error)
+	// MergedPullRequest reads whether the pull request is merged on GitHub, by whom and what (KIN-611): one call.
+	// MergePullRequest answers *MergedOnGitHub when somebody else had merged it.
+	MergedPullRequest(ctx context.Context, r MergeRequest) (PullRequestMerge, error)
 }
 
 // PullRequestCheck is GitHub's own view of a pull request. Commit statuses of CI services that do not use check
@@ -150,6 +153,9 @@ type IntegrateGate interface {
 	// AuthorizeResolution decides whether a step's conflict resolution may be merged (KIN-389): within the task's
 	// autonomy, or approved by the Owner (asked once); why says what holds it.
 	AuthorizeResolution(ctx context.Context, taskID string, r ResolutionRequest) (ok bool, why string, err error)
+	// MergedOnGitHub closes the pending approvals somebody's merge on GitHub made moot (KIN-611), with that reason and
+	// not as approved: those of the step, or with done (every pull request is merged) all of the task.
+	MergedOnGitHub(ctx context.Context, taskID, stepID string, done bool) error
 }
 
 type artifactRef struct {
@@ -218,20 +224,35 @@ func (s *Service) CIEvent(ctx context.Context, repository, branch, headSHA, deli
 }
 
 // ReconcileCI queues a CI check of every open, unmerged artifact of a VERIFYING task or of a task BLOCKED on CI
-// (one per artifact and ReconcileCIEvery window).
+// (one per artifact and ReconcileCIEvery window), and now and then a look whether somebody merged it on GitHub
+// (reconcileMerged).
 func (s *Service) ReconcileCI(ctx context.Context) error {
 	if s.ChangeSets == nil || s.Outbox == nil || s.CI == nil {
 		return nil
 	}
-	window := strconv.FormatInt(s.now().Unix()/int64(ReconcileCIEvery/time.Second), 10)
+	minute := s.now().Unix() / int64(ReconcileCIEvery/time.Second)
+	window := strconv.FormatInt(minute, 10)
 	return s.Tx.InTx(ctx, func(ctx context.Context) error {
 		arts, err := s.ChangeSets.VerifyingArtifacts(ctx, reconcileBatch)
 		if err != nil {
 			return err
 		}
 		for _, a := range arts {
+			if looked, err := s.reconcileMerged(ctx, a, minute); err != nil {
+				return err
+			} else if looked && a.Merge == domain.MergeFailed {
+				continue // CI changes nothing about a refused merge: the look takes the place of this CI read
+			}
 			key := hashKey("ci-check/", "reconcile", window, a.ExecutionID, a.Repository, a.Branch, a.HeadSHA)
 			if err := s.enqueueCICheck(ctx, key, a); err != nil {
+				return err
+			}
+		}
+		if arts, err = s.ChangeSets.WorkingArtifacts(ctx, reconcileBatch); err != nil {
+			return err
+		}
+		for _, a := range arts {
+			if _, err := s.reconcileMerged(ctx, a, minute); err != nil {
 				return err
 			}
 		}
@@ -549,6 +570,9 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 		return err
 	}
 	sha, err := s.CI.MergePullRequest(ctx, req)
+	if m := (*MergedOnGitHub)(nil); errors.As(err, &m) { // KIN-611: not the platform's merge, whatever allowed ours
+		return s.recordMergeOnGitHub(ctx, target, target.PRNumber, m.Merge)
+	}
 	var view PullRequestCheck // GitHub's view of a pull request it refused to merge: what explains an unexplained 405
 	// A closed or retargeted pull request is not asked about: a conflict with the wrong base is nobody's to resolve.
 	if errors.Is(err, ErrNotMergeable) && !neverMergeable(err) {
@@ -557,6 +581,8 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 		c, cerr := s.CI.CheckPullRequest(ctx, req)
 		gone, _ := c.neverMergeable()
 		switch {
+		case cerr == nil && c.Merged: // somebody was faster: the gate runs again and finds the merge
+			return messaging.NotReady(errMergedMeanwhile)
 		case cerr == nil && gone != "": // closed or retargeted: its mergeability is nobody's to resolve or wait for
 		case cerr == nil && c.Conflict:
 			return s.Tx.InTx(ctx, func(ctx context.Context) error {
@@ -637,23 +663,7 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 		if serr := s.record(ctx, entry); serr != nil {
 			return serr
 		}
-		if serr := s.queueRelease(ctx, t, *a); serr != nil {
-			return serr
-		}
-		if !domain.AllMerged(arts) {
-			return s.enqueueMerge(ctx, hashKey("merge/", "after", e.ID, a.Repository, a.Branch, a.HeadSHA), e.ID)
-		}
-		if t.State != domain.TaskVerifying || !currentRun(e, t) {
-			return nil
-		}
-		from := t.State
-		if serr := t.Transition(domain.TaskCompleted, domain.Reason{}, now); serr != nil {
-			return serr
-		}
-		if serr := s.saveTask(ctx, &t); serr != nil {
-			return serr
-		}
-		return s.finishedAs(ctx, from, t, EventMerged, a.PRNumber) // KIN-144: "merged" replaces "completed"
+		return s.afterMerge(ctx, e, t, arts, *a, false)
 	})
 }
 
@@ -711,7 +721,7 @@ func (s *Service) mayWaiveCI(ctx context.Context, t domain.Task, a domain.GitArt
 	if errors.Is(err, ErrHeadMoved) {
 		return false, "the pull request's head moved", ReasonNoCI, nil
 	}
-	if err != nil {
+	if err != nil || c.Merged { // merged on GitHub: nothing is left to waive
 		return false, "", "", err
 	}
 	why, code = c.withoutCIObjection()
@@ -837,7 +847,9 @@ func (s *Service) othersReady(ctx context.Context, executionID string, first dom
 		}
 		why, code := "", ReasonStatusNotGreen
 		switch {
-		case c.Merged:
+		case c.Merged && a.Repository == first.Repository && a.Branch == first.Branch: // its own merge finds that
+		case c.Merged: // KIN-611: what was merged there is recorded first; the gate runs again after it
+			return false, s.lookForMerge(ctx, a, "gate", first.HeadSHA)
 		case c.Closed || c.BaseChanged:
 			cause, why := c.neverMergeable()
 			return false, s.refuseMerge(ctx, executionID, a, cause, why)

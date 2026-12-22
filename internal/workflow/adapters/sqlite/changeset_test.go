@@ -145,6 +145,9 @@ func TestCIAndMergeStateAreStored(t *testing.T) {
 	if v, err := repo.VerifyingArtifacts(ctx, 10); err != nil || len(v) != 0 {
 		t.Fatalf("a running task's artifacts listed: %+v %v", v, err)
 	}
+	if v, err := repo.WorkingArtifacts(ctx, 10); err != nil || len(v) != 1 || v[0].PRNumber != 7 { // KIN-611
+		t.Fatalf("working %+v %v", v, err)
+	}
 	task, err := repo.Task(ctx, e.TaskID)
 	if err != nil {
 		t.Fatal(err)
@@ -157,6 +160,9 @@ func TestCIAndMergeStateAreStored(t *testing.T) {
 	}
 	if v, err := repo.VerifyingArtifacts(ctx, 10); err != nil || len(v) != 1 || v[0].PRNumber != 7 || !v[0].NoChecksSince.IsZero() {
 		t.Fatalf("verifying %+v %v", v, err)
+	}
+	if v, err := repo.WorkingArtifacts(ctx, 10); err != nil || len(v) != 0 {
+		t.Fatalf("a verifying task's artifacts listed twice: %+v %v", v, err)
 	}
 	// KIN-105: the start of the no-CI window is kept.
 	since := t0.Add(90 * time.Second)

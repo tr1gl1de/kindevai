@@ -1056,6 +1056,14 @@ func (r *Repository) VerifyingArtifacts(ctx context.Context, limit int) ([]domai
 		ORDER BY updated_at, execution_id LIMIT ?`, limit)
 }
 
+// WorkingArtifacts implements app.ChangeSets (KIN-611).
+func (r *Repository) WorkingArtifacts(ctx context.Context, limit int) ([]domain.GitArtifact, error) {
+	return r.artifacts(ctx, `SELECT `+artifactCols+` FROM change_set_artifacts
+		WHERE state = 'open' AND merge_state != 'merged' AND task_id IN (SELECT id FROM tasks
+		WHERE state = 'RUNNING' OR (state = 'BLOCKED' AND block_reason != 'ci'))
+		ORDER BY updated_at, execution_id LIMIT ?`, limit)
+}
+
 func (r *Repository) artifacts(ctx context.Context, q string, args ...any) ([]domain.GitArtifact, error) {
 	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, q, args...)
 	if err != nil {

@@ -246,7 +246,7 @@ Exact wording for administrators and for searching on this page.
 | Task `BLOCKED` (`ci`) | Red CI after 3 fix rounds, or no check runs for 30 minutes where CI is expected (a repository without any CI is merged after a short wait, unless **Require CI** is on). Fix CI, then **Resume**; after a refused merge, **Retry merge**. |
 | "No CI checks" | CI must report **check runs** (GitHub Actions does) or commit statuses. Statuses are read only when the commit has no check run, and need the App permission *Commit statuses: read*. |
 | Merge refused | The head moved or the base is protected — the task blocks with the reason instead of forcing. |
-| "Merge conflict with dev: the agent stopped" | The conflict was too large, touched protected or generated files, or the agent could not resolve it. **Retry merge** lets the agent resolve it anyway (its merge then waits for the Owner's approval); or merge `dev` into the branch yourself, merge the pull request on GitHub and cancel the task. |
+| "Merge conflict with dev: the agent stopped" | The conflict was too large, touched protected or generated files, or the agent could not resolve it. **Retry merge** lets the agent resolve it anyway (its merge then waits for the Owner's approval); or merge `dev` into the branch yourself and merge the pull request on GitHub: the task notices it within a few minutes and goes on. |
 | Webhooks return 401 | The webhook secret on GitHub and on Integrations differ. |
 
 ### GitHub Actions runners 

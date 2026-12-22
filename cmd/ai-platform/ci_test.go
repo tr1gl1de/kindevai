@@ -26,6 +26,10 @@ func (f *fakeCIGitHub) CheckPullRequest(context.Context, integrationsapp.MergeIn
 	return integrationsapp.PullRequestCheck{}, f.err
 }
 
+func (f *fakeCIGitHub) MergedPullRequest(context.Context, integrationsapp.MergeInput) (integrations.PullRequestMerge, error) {
+	return integrations.PullRequestMerge{}, f.err
+}
+
 func (f *fakeCIGitHub) MergePullRequest(context.Context, integrationsapp.MergeInput) (string, error) {
 	f.merges++
 	return "m1", f.err

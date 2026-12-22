@@ -108,6 +108,25 @@ describe("plan discussion on the task page", () => {
     expect(log).not.toHaveTextContent("<<<<<<<");
   });
 
+  // KIN-611: a merge made on GitHub is told in words: who, where, and that it was not the platform.
+  it.each([
+    ["en", /#41 of acme\/api was merged into dev on GitHub by alice, not by Kindevai/, /another commit than the one Kindevai checked/, /by somebody into release, not into dev/],
+    ["ru", /#41 в acme\/api слит в dev на GitHub, а не через Kindevai. Кто слил: alice/, /не на том коммите, который проверил Kindevai/, /слит на GitHub в release, а не в dev/],
+  ] as const)("tells a merge made on GitHub (%s)", async (lng, merged, unchecked, elsewhere) => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    const details = { base: "dev", into: "dev", repository: "acme/api", pullRequest: "41", by: "alice" };
+    const notice = (id: string, code: "merged_on_github" | "merged_unchecked" | "merged_elsewhere", more = {}) =>
+      msg({ id, role: "system", author: "system", notice: code, text: `${code}: raw`, details: { ...details, ...more } });
+    taskPage(thread({ messages: [notice("g1", "merged_on_github"), notice("g2", "merged_unchecked"),
+      notice("g3", "merged_elsewhere", { into: "release", by: "" })] }));
+    await renderApp("/tasks/t1", lng);
+    const log = await screen.findByRole("log", { name: lng === "en" ? "Task activity" : /./ });
+    expect(await within(log).findByText(merged)).toBeInTheDocument();
+    expect(within(log).getByText(unchecked)).toBeInTheDocument();
+    expect(within(log).getByText(elsewhere)).toBeInTheDocument();
+    expect(log).not.toHaveTextContent("raw");
+  });
+
   it("shows the thread with each message's revision, the AI answer and the new revision with its diff and re-approval", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)));
     taskPage(answered, task(), [approval(), approval({ id: "a1", planRevision: 1, planHash: H("a"), state: "superseded" })]);

@@ -770,6 +770,15 @@ func (s *Service) syncTask(ctx context.Context, e *domain.Execution, now time.Ti
 			return err
 		}
 	}
+	if to == domain.TaskVerifying && s.ChangeSets != nil { // KIN-611: everything was merged on GitHub while the rest ran
+		_, _, arts, err := s.mergeScope(ctx, e.ID)
+		if err != nil {
+			return err
+		}
+		if domain.AllMerged(arts) {
+			return s.completeMerged(ctx, t, arts[len(arts)-1].PRNumber)
+		}
+	}
 	from := t.State
 	if t.State == domain.TaskBlocked && t.BlockedFrom == domain.TaskRunning {
 		if err := t.Resume(now); err != nil {

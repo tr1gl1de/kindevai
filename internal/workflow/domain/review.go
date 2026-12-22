@@ -173,9 +173,22 @@ func (a *Attempt) TestStatus() string {
 	return TestsNotConfigured
 }
 
+// workEnd is the number of attempts that count for the step's work: a step that went back to its published work (its
+// round was stopped) has later attempts whose work was never published.
+func (s *Step) workEnd() int {
+	if s.State == StepSucceeded {
+		for i := len(s.Attempts) - 1; i >= s.AttemptBase; i-- {
+			if a := s.Attempts[i]; a.Role == StepRolePublisher && a.State == AttemptSucceeded {
+				return i + 1
+			}
+		}
+	}
+	return len(s.Attempts)
+}
+
 // lastImplementation is the latest succeeded implementer attempt: the work the review looks at.
 func (s *Step) lastImplementation() *Attempt {
-	for i := len(s.Attempts) - 1; i >= s.AttemptBase; i-- {
+	for i := s.workEnd() - 1; i >= s.AttemptBase; i-- {
 		if a := &s.Attempts[i]; a.Role == StepRoleImplementer && a.State == AttemptSucceeded {
 			return a
 		}
@@ -211,7 +224,7 @@ func (s *Step) LastImplementation() (Attempt, bool) {
 // HumanReport is the report for the person of the step's latest succeeded work attempt (KIN-390): an implementer
 // in the review loop, the step's own attempt outside it; "" when the agent wrote none.
 func (s *Step) HumanReport() string {
-	for i := len(s.Attempts) - 1; i >= s.AttemptBase; i-- { // work before a restarted review loop is gone
+	for i := s.workEnd() - 1; i >= s.AttemptBase; i-- { // work before a restarted review loop is gone
 		if a := s.Attempts[i]; a.State == AttemptSucceeded && (a.Role == "" || a.Role == StepRoleImplementer) {
 			return ParseHandoff(a.Report.Result).Report
 		}
@@ -242,7 +255,7 @@ func (e *Execution) HumanSummary() string {
 
 // LastReview returns a copy of the latest reviewer attempt that gave a verdict, and the verdict.
 func (s *Step) LastReview() (Attempt, Review, bool) {
-	for i := len(s.Attempts) - 1; i >= s.AttemptBase; i-- {
+	for i := s.workEnd() - 1; i >= s.AttemptBase; i-- {
 		a := s.Attempts[i]
 		if a.Role != StepRoleReviewer || a.State != AttemptSucceeded {
 			continue

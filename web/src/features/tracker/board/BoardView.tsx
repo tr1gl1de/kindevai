@@ -690,7 +690,6 @@ const SortableCard = memo(function SortableCard(props: CardProps) {
       style={style}
       className="board-card"
       data-card={card.id}
-      data-priority={card.priority}
       data-waits={needsPerson(card) || undefined}
       data-picked={picked || undefined}
       data-dragging={dragging || undefined}

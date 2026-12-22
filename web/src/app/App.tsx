@@ -7,6 +7,7 @@ import { NotifyProvider } from "../ui/notify";
 import { PageMotion } from "../ui/motion/PageMotion";
 import { Skeleton } from "../ui/Skeleton";
 import { AppShell } from "./AppShell";
+import { DocumentTitle } from "./documentTitle";
 import { navPageOf, navPath } from "./navigation";
 import { page } from "./page";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
@@ -110,6 +111,7 @@ export function App({ telegram = null }: { telegram?: TelegramLaunch | null }) {
     <TelegramContext.Provider value={telegram}>
       <NotifyProvider>
         <StepUpHost />
+        {!telegram && <DocumentTitle />}
         <ChunkErrorBoundary>
           <Suspense fallback={<Waiting />}>
             <Gate />

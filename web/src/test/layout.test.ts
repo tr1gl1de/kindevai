@@ -244,6 +244,9 @@ const SCALE: Record<string, [string, string]> = {
   code: ["13px", "21px"],
   // KIN-485: the text of a control (button, field, tab, menu item); compact density sets it to the compact step.
   control: ["16px", "24px"],
+  // KIN-567: text by role; compact density sets the interface to the compact step (direction.test.ts).
+  ui: ["16px", "24px"],
+  read: ["16px", "24px"],
 };
 
 describe("type scale", () => {
@@ -453,9 +456,9 @@ describe("atoms (KIN-485)", () => {
     }
   });
 
-  it("gives keys a lip and fields a well; only floating layers cast a shadow, cards stay flat", () => {
-    expect(decl(".button", "box-shadow")).toBe("var(--shadow-lip)");
-    expect(decl(".button.primary", "box-shadow")).toBe("var(--shadow-lip-strong)");
+  it("gives the main key a lip; only floating layers cast a shadow, cards stay flat", () => {
+    expect(decl(".button", "box-shadow")).toBeUndefined();
+    expect(decl(".button.primary", "box-shadow")).toBe("var(--shadow-lip)");
     expect(decl(".button:active:not(:disabled)", "box-shadow")).toBe("none");
     expect(find(".card").some((r) => r.decls["box-shadow"] !== undefined)).toBe(false);
     for (const sel of [".menu", ".popover", ".tooltip", ".dialog"]) expect([sel, decl(sel, "box-shadow")]).toEqual([sel, "var(--shadow-float)"]);
@@ -468,7 +471,7 @@ describe("atoms (KIN-485)", () => {
       expect(decl(`.tone-${tone}`, "background-color")).toBe(`color-mix(in srgb, var(--${tone}) var(--tint), transparent)`);
       expect(decl(`.tone-${tone}`, "color")).toBeUndefined();
     }
-    expect(decl(".tone-warning", "background-color")).toBe("color-mix(in srgb, var(--warn-border) var(--tint), transparent)");
+    expect(decl(".tone-warning", "background-color")).toBe("var(--warn-tint)"); // KIN-567: with its own text roles
   });
 
   it("shows the tooltip in reverse: page colour on text colour (the --bg on --text pair)", () => {
@@ -503,14 +506,14 @@ describe("atoms (KIN-485)", () => {
     expect([decl(sel, "min-height"), decl(sel, "padding-block"), decl(sel, "line-height")]).toEqual(["var(--control-h)", "0", "normal"]);
   });
 
-  it("frames text ghost buttons always and icon ghosts where there is no fine pointer", () => {
-    expect(decl(".button.ghost", "border-color")).toBeUndefined(); // the --border-strong frame of .button stays
-    expect(find(".button.ghost.icon-button").some((r) => r.media === "" && r.decls["border-color"] === "transparent")).toBe(false);
-    expect(decl(".button.ghost.icon-button", "border-color", "@media (hover: hover) and (pointer: fine)")).toBe("transparent");
+  it("keeps the buttons under a list of facts off its last row (KIN-567)", () => {
+    expect(decl(".details + .form-actions", "margin-block-start")).toBe("var(--space-12)");
   });
-
-  it("presses the primary key down by its whole 2 px lip", () => {
-    expect(decl(".button.primary:active:not(:disabled)", "transform")).toBe("translateY(calc(2 * var(--lip)))");
+  // KIN-567: an icon has a shape of its own: no frame and no fill at rest, the text colour; the veil answers the pointer.
+  it("draws an icon ghost in the text colour, without a frame", () => {
+    expect(decl(".button.ghost.icon-button", "color")).toBe("var(--text)");
+    expect(all.filter((r) => r.selector.includes(".button.ghost.icon-button") && (r.decls["border-color"] ?? r.decls.background))).toEqual([]);
+    expect(decl(".button.ghost:hover:not(:disabled)", "background-color")).toBe("var(--state-hover)");
   });
 
   it("edges floating layers with a hairline in light and --border-strong in dark, where shadows do not show", () => {
@@ -526,8 +529,8 @@ describe("atoms (KIN-485)", () => {
 
   it("leaves the chat composer's text at the body size and without a well (its frame is the composer)", () => {
     expect([decl(".composer-text", "font-size"), decl(".composer-text", "line-height"), decl(".composer-text", "box-shadow")]).toEqual([
-      "var(--size-body)",
-      "var(--leading-body)",
+      "var(--size-read)",
+      "var(--leading-read)",
       "none",
     ]);
   });

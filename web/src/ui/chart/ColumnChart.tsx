@@ -37,7 +37,7 @@ export function ColumnChart({ columns, label, middle, data }: {
       <line className="chart-baseline" x1="0" x2={n} y1="100" y2="100" vectorEffect="non-scaling-stroke" />
       {columns.map((c, i) => {
         const height = (100 * c.value) / max;
-        return <rect key={c.key} className={i === hover ? "chart-column active" : "chart-column"} x={i + gap / 2} width={1 - gap} y={100 - height} height={height} />;
+        return <rect key={c.key} className={i === hover ? "chart-column active" : c.value === max ? "chart-column peak" : "chart-column"} x={i + gap / 2} width={1 - gap} y={100 - height} height={height} />;
       })}
     </ChartFrame>
   );

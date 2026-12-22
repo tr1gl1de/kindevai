@@ -91,7 +91,7 @@ export function OverviewPage() {
       {!ready && <OverviewSkeleton owner={owner} />}
       <div className="overview" hidden={!ready}>
         {firstRun && (owner ? setup : <NoProjects />)}
-        {(!firstRun || waiting.items.length > 0) && <WaitingCard waiting={waiting} owner={owner} alertText={alertText} primary={!firstRun} />}
+        {(!firstRun || waiting.items.length > 0) && <WaitingCard waiting={waiting} owner={owner} alertText={alertText} />}
         {/* The checklist and the notices come after what waits for the user, on every screen. */}
         {!firstRun && owner && setup}
         {me && <FirstMergeCard userId={me.id} onSettled={onFirstMerge} />}

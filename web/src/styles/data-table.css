@@ -31,9 +31,6 @@
 .linked-row:focus-within {
   background-color: var(--state-hover);
 }
-.row-link {
-  font-weight: 600;
-}
 /* The whole row is the link's click target; other controls in the row stay above it. */
 .row-link::after {
   content: "";
@@ -278,4 +275,8 @@ tr:has(+ .details-row-line) > td {
 .cell-actions .row-actions {
   flex-wrap: nowrap;
   justify-content: flex-end;
+}
+/* KIN-567: in a card the card's own edge, or the rule above its footer, ends the table: no second line. */
+.card tbody > tr:last-child > td {
+  border-bottom-color: transparent;
 }

@@ -43,8 +43,9 @@
 .content .queue-item .item-about {
   max-width: none;
 }
-.queue-item-title {
-  font-weight: 600;
+/* What unfolds under a line of badges stands clear of it. */
+.queue-item details {
+  margin-top: var(--space-8);
 }
 
 /* KIN-544: running work side by side, row actions and a runner's slots. Small buttons keep their 44px touch targets (buttons.css). */

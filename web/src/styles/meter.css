@@ -1,8 +1,8 @@
-/* Meter (KIN-143, shared with the Overview of KIN-158): a ratio against a limit. The fill carries the tone (the Badge
-   tones: success → warning → danger; the amber accent would read as a warning) over a lighter track of the same
-   colour (dataviz meter); text keeps the text inks, never the tone. */
+/* Meter (KIN-143, shared with the Overview of KIN-158): a ratio against a limit. Within its limits the fill is
+   the calm --chart; it takes a tone (warning, danger) when the value asks for a look (KIN-567), over a lighter track of
+   the same colour (dataviz meter); text keeps the text inks, never the tone. */
 .meter {
-  --meter-fill: var(--success);
+  --meter-fill: var(--chart);
   display: grid;
   gap: var(--space-4);
   min-width: 0;
@@ -15,9 +15,6 @@
 }
 .meter-danger {
   --meter-fill: var(--danger);
-}
-.meter-muted {
-  --meter-fill: var(--border-strong);
 }
 .meter-head {
   display: flex;
@@ -38,8 +35,8 @@
   white-space: nowrap;
 }
 .meter-track {
-  --fill: var(--meter-fill, var(--control)); /* a bar outside a Meter (an upload) has the control colour */
-  --meter-track: color-mix(in srgb, var(--fill) 22%, var(--surface));
+  --fill: var(--meter-fill, var(--chart)); /* a bar outside a Meter (an upload) is as calm */
+  --meter-track: color-mix(in srgb, var(--fill) 8%, var(--surface)); /* light enough for 3:1 under its own fill */
   appearance: none;
   display: block;
   width: 100%;
@@ -71,6 +68,15 @@
 }
 .meter-planned .meter-track::-moz-progress-bar {
   background: repeating-linear-gradient(135deg, var(--meter-fill) 0 4px, color-mix(in srgb, var(--meter-fill) 45%, var(--surface)) 4px 8px);
+}
+/* Stale: a hollow bar. The figure is still there, nothing stands behind it now. */
+.meter-muted .meter-track::-webkit-progress-value {
+  border: 1px solid var(--meter-fill);
+  background: var(--surface);
+}
+.meter-muted .meter-track::-moz-progress-bar {
+  border: 1px solid var(--meter-fill);
+  background: var(--surface);
 }
 /* Unknown value: the empty track only, no indeterminate animation. */
 .meter-track:indeterminate::-moz-progress-bar {

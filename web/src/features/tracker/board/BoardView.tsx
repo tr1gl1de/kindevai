@@ -437,7 +437,6 @@ export function BoardView({
       {oneColumn && (
         <Segmented
           ref={switcherRef}
-          dotless
           className="board-switcher"
           label={t("board.switcher")}
           value={shown ?? ""}

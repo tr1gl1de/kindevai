@@ -3,6 +3,8 @@
 .md {
   max-width: 75ch;
   overflow-wrap: anywhere;
+  font-size: var(--size-read); /* running text, in any density (KIN-567) */
+  line-height: var(--leading-read);
 }
 .md > :first-child {
   margin-top: 0;

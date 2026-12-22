@@ -15,6 +15,33 @@ body {
 
 a {
   color: var(--link);
+  text-underline-offset: 0.18em;
+}
+/* KIN-567: three kinds of link. In a sentence: the link colour, underlined (above). The title of a thing in a list or a
+   table: the text itself, a little heavier; the line comes with the pointer and the focus. A way on from a card or a list
+   ("Show all") and the way back: a word on its own, so its place tells it, not a line. */
+:is(.overview-list-title, .data-list-title, .blocker-title, .inbox-title, .capacity-problems, .machine-now, .runner-list, .issue-links) a,
+.activity-subject > a:last-child,
+.row-link,
+.queue-item-title,
+.project-link,
+.gh-name,
+.runner-name {
+  color: var(--text);
+  font-weight: var(--weight-label);
+}
+:is(.card-actions, .section-head) > a,
+.tap-link,
+.wb-more {
+  font-weight: var(--weight-label);
+}
+.breadcrumbs a {
+  color: var(--muted);
+}
+:is(.overview-list-title, .data-list-title, .blocker-title, .inbox-title, .capacity-problems, .machine-now, .runner-list, .issue-links, .card-actions, .section-head, .breadcrumbs) a:not(:hover, :focus-visible),
+.activity-subject > a:last-child:not(:hover, :focus-visible),
+:is(.row-link, .queue-item-title, .project-link, .gh-name, .runner-name, .tap-link, .wb-more):not(:hover, :focus-visible) {
+  text-decoration: none;
 }
 
 /* KIN-186: every checkbox, radio and range in the brand control colour, never the browser's default blue. */
@@ -78,10 +105,27 @@ h2,
 h3 {
   overflow-wrap: anywhere;
 }
+/* KIN-567: the rhythm of a page, not the browser's: a heading stands nearer to what it heads than to what is above it. */
+h2,
+h3,
+h4 {
+  margin-block: var(--gap-section) var(--gap-head);
+}
+h2:where(:first-child),
+h3:where(:first-child),
+h4:where(:first-child) {
+  margin-block-start: 0;
+}
+p {
+  margin-block: var(--gap-text);
+}
 
 :focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
+}
+/* A corner for what has none of its own (a link, a heading); anything rounded keeps its shape under the ring. */
+:where(:focus-visible) {
   border-radius: var(--radius-sm);
 }
 
@@ -129,6 +173,7 @@ h3 {
   .runner-list a,
   .data-list-title > a:not(.row-link),
   .touch-link,
+  a.tap-link,
   .touch-links a {
     display: inline-flex;
     align-items: center;

@@ -31,6 +31,7 @@ const (
 	KindSuperseded      = "approval.superseded"
 	KindReworked        = "approval.reworked" // KIN-516: the Owner sent the pull request back with a comment
 	KindPolicyUpdated   = "risk_policy.updated"
+	KindPolicyReset     = "risk_policy.reset" // KIN-597: the project follows DefaultPolicy again
 )
 
 // Outbox: the Owner is notified of a new pending approval. The Telegram adapter (KIN-40) registers the handler;
@@ -74,6 +75,7 @@ type Filter struct {
 type Repository interface {
 	Policy(ctx context.Context, projectID string) (domain.Policy, bool, error)
 	SavePolicy(ctx context.Context, projectID string, p domain.Policy, updatedBy string, now time.Time) error
+	DeletePolicy(ctx context.Context, projectID string) error
 	Create(ctx context.Context, a domain.Approval) error // ErrDuplicatePending
 	Get(ctx context.Context, id string) (domain.Approval, error)
 	Save(ctx context.Context, a domain.Approval) error // only a pending approval changes; else ErrConflict
@@ -944,24 +946,75 @@ func (s *Service) CheckSetPolicy(ctx context.Context, p auth.Principal, projectI
 
 // checkPolicy returns the policy in force and the one that would replace it.
 func (s *Service) checkPolicy(ctx context.Context, p auth.Principal, projectID, version string, rules []domain.Rule) (prev, next domain.Policy, err error) {
-	if !p.Owner {
-		return prev, next, domain.ErrForbidden
-	}
-	if _, err := s.project(ctx, p, projectID); err != nil {
-		return prev, next, err
-	}
-	if version == "" {
-		return prev, next, &domain.ValidationError{Field: "version", Code: "required"}
-	}
-	prev, custom, err := s.policy(ctx, projectID)
+	prev, _, err = s.readForChange(ctx, p, projectID, version)
 	if err != nil {
 		return prev, next, err
 	}
-	if prev.Version(custom) != version {
-		return prev, next, domain.ErrPolicyChanged
-	}
 	next, err = prev.Revise(rules)
 	return prev, next, err
+}
+
+// readForChange is the policy in force for a change of it: by the Owner, of a project they see, based on version.
+func (s *Service) readForChange(ctx context.Context, p auth.Principal, projectID, version string) (domain.Policy, bool, error) {
+	var none domain.Policy
+	if !p.Owner {
+		return none, false, domain.ErrForbidden
+	}
+	if _, err := s.project(ctx, p, projectID); err != nil {
+		return none, false, err
+	}
+	if version == "" {
+		return none, false, &domain.ValidationError{Field: "version", Code: "required"}
+	}
+	pol, custom, err := s.policy(ctx, projectID)
+	if err != nil {
+		return none, false, err
+	}
+	if pol.Version(custom) != version {
+		return none, false, domain.ErrPolicyChanged
+	}
+	return pol, custom, nil
+}
+
+// CheckResetPolicy refuses a reset before a step-up for the same reasons ResetPolicy would.
+func (s *Service) CheckResetPolicy(ctx context.Context, p auth.Principal, projectID, version, defaultsVersion string) error {
+	_, _, err := s.readForReset(ctx, p, projectID, version, defaultsVersion)
+	return err
+}
+
+// readForReset is readForChange, and the caller saw the defaults the reset brings: an upgrade may have changed them since.
+func (s *Service) readForReset(ctx context.Context, p auth.Principal, projectID, version, defaultsVersion string) (domain.Policy, bool, error) {
+	pol, custom, err := s.readForChange(ctx, p, projectID, version)
+	switch {
+	case err != nil:
+	case defaultsVersion == "":
+		err = &domain.ValidationError{Field: "defaultsVersion", Code: "required"}
+	case defaultsVersion != domain.DefaultPolicy().Version(false):
+		err = domain.ErrPolicyChanged
+	}
+	return pol, custom, err
+}
+
+// ResetPolicy drops the project's own rules, so it follows DefaultPolicy again, also as that changes (KIN-597). Same
+// right and version check as SetPolicy. The reset itself touches no approval; as after a save, refreshPending rates a waiting
+// merge request by the rules then in force at the next look at its merge.
+func (s *Service) ResetPolicy(ctx context.Context, p auth.Principal, projectID, version, defaultsVersion string) (PolicyView, error) {
+	next := domain.DefaultPolicy()
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		prev, custom, err := s.readForReset(ctx, p, projectID, version, defaultsVersion)
+		if err != nil || !custom {
+			return err
+		}
+		if err := s.Repo.DeletePolicy(ctx, projectID); err != nil {
+			return fmt.Errorf("resetting risk policy: %w", err)
+		}
+		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindPolicyReset,
+			ProjectID: projectID, Subject: "project:" + projectID, Details: policyChange(prev, next)})
+	})
+	if err != nil {
+		return PolicyView{}, err
+	}
+	return policyView(next, false), nil
 }
 
 // SetPolicy replaces the project's risk policy the caller read as version (Owner only, KIN-A-21). The version is compared

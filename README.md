@@ -1328,6 +1328,7 @@ and the merge gate rates every changed file against the policy, so a file of a s
 projects' approvals and policy. API: `GET /api/approvals?state=pending|decided|all`, `GET /api/approvals/{id}`,
 `POST /api/approvals/{id}/{approve|reject}` (`planRevision`, `planHash`, `comment` — required to reject),
 `GET/PUT /api/projects/{id}/risk-policy` (answers `rules`, the recommended `defaults` and a `version`, which a PUT must send back: 409 `policy_changed` if the rules changed meanwhile).
+`POST /api/projects/{id}/risk-policy/reset` (`version`, `defaultsVersion`; same Owner confirmation) drops the project's own rules so that it follows the default ones again, also as they change (**Return to the default rules** in the dialog).
 Any plan revision of a task, with what changed since the previous one (steps added, removed or changed; scope,
 risk, tests, migrations), is at `/tasks/{id}/plan/revisions/{n}` for everyone who sees the task
 (`GET /api/tasks/{id}/revisions/{n}?base=m` compares with revision `m` instead).

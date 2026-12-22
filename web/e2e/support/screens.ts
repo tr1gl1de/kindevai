@@ -327,8 +327,15 @@ const suspectPaths: Screen["answer"] = {
     { category: "migrations", risk: "L2", patterns: ["**/migrations/**", "db/**.sql"], suspect: [{ pattern: "db/**.sql", code: "pattern_stars" }] },
     { category: "security", risk: "L3", patterns: ["**/auth/**"] },
     { category: "db_schema", risk: "L0", patterns: ["a/**, b/**"], suspect: [{ pattern: "a/**, b/**", code: "pattern_comma" }] },
-  ], defaults: [], version: "v1", maxPatterns: 32 }),
+  ], defaults: [], version: "v1", maxPatterns: 32, defaultsVersion: "d1" }),
 };
+
+async function openProjectSide(page: Page) {
+  if (page.viewportSize()!.width < 1024) return;
+  await page.locator(".wb-talk-head label").first().click();
+  await page.locator(".project-chat textarea").waitFor();
+  await page.mouse.move(0, 0);
+}
 
 export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
@@ -498,7 +505,7 @@ export const screens: Screen[] = [
         { category: "migrations", risk: "L2", patterns: ["**/migrations/**"] },
         { category: "security", risk: "L3", patterns: ["**/auth/**"] },
         { category: "db_schema", risk: "L2", patterns: ["**/schema.*", "**/schema/**"] },
-      ], version: "v1", maxPatterns: 32 }),
+      ], version: "v1", maxPatterns: 32, defaultsVersion: "d1" }),
     },
     open: async (page) => {
       await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
@@ -517,6 +524,30 @@ export const screens: Screen[] = [
       await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
       await page.getByRole("dialog").getByRole("checkbox").first().waitFor();
       await page.getByRole("dialog").getByRole("group").first().evaluate((e) => e.scrollIntoView());
+    },
+  },
+  // KIN-597: what a return to the default rules changes, asked before it happens.
+  {
+    name: "project-risk-policy-reset",
+    path: (ids) => `/projects/${ids.project}/risk-policy`,
+    answer: {
+      path: /^\/api\/projects\/[^/]+\/risk-policy$/,
+      json: async () => ({ custom: true, rules: [
+        { category: "paths", risk: "L2", patterns: ["billing/**", "deploy/**"] },
+        { category: "migrations", risk: "L0", patterns: ["**/migrations/**"] },
+        { category: "security", risk: "L2", patterns: ["**/auth/**", "internal/crypto"] },
+        { category: "db_schema", risk: "L2", patterns: ["**/schema.*"] },
+      ], defaults: [
+        { category: "paths", risk: "L2", patterns: [".github/workflows/**", "**/Dockerfile", "deploy/**", "**/*.tf"] },
+        { category: "migrations", risk: "L2", patterns: ["**/migrations/**", "**/*.sql"] },
+        { category: "security", risk: "L3", patterns: ["**/auth/**", "**/crypto/**", "**/secrets/**"] },
+        { category: "db_schema", risk: "L2", patterns: ["**/schema.*"] },
+      ], version: "v1", maxPatterns: 32, defaultsVersion: "d1" }),
+    },
+    open: async (page) => {
+      await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
+      await page.getByRole("dialog").locator(".dialog-actions button").first().click();
+      await page.getByRole("alertdialog").waitFor();
     },
   },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
@@ -563,6 +594,10 @@ export const screens: Screen[] = [
     },
   },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
+  // KIN-579: beside a task the manager switches the right panel to the project's chat (a phone has no right panel); with
+  // the planner's question open it is counted on "This task".
+  { name: "task-project-chat", path: (ids) => `/tasks/${ids.chatTask}`, open: openProjectSide },
+  { name: "task-project-chat-decision", path: (ids) => `/tasks/${ids.chatTask}`, answer: plannerAsks, open: openProjectSide },
   // KIN-567: the left panel's second view, with the open task selected in the tree (a phone has no left panel).
   {
     name: "workbench-projects", path: (ids) => `/tasks/${ids.chatTask}`,

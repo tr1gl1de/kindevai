@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { usePaused, useReadOnResume } from "../thinking/paused";
 import { api } from "../../api/client";
 
 /** KIN-398: a message to the agent while the task works, and the attempt that read it (null: the next one reads it). */
@@ -22,12 +23,15 @@ const path = (taskId: string) => `/api/tasks/${encodeURIComponent(taskId)}/notes
 
 /** The notes; asked again every 15 s while the task works (`live`), so "read" follows the agent. */
 export function useAgentNotes(taskId: string, live: boolean) {
-  return useQuery({
+  const paused = usePaused();
+  const q = useQuery({
     queryKey: key(taskId),
     queryFn: ({ signal }) => api<AgentNotes>("GET", path(taskId), undefined, signal),
-    refetchInterval: live ? 15_000 : false,
+    refetchInterval: live && !paused ? 15_000 : false,
     refetchIntervalInBackground: false,
   });
+  useReadOnResume(paused, () => q.refetch({ cancelRefetch: false }));
+  return q;
 }
 
 export function usePostAgentNote(taskId: string) {

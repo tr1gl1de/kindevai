@@ -1150,3 +1150,38 @@ func TestApprovingWithAnOutdatedReviewedFingerprintIsRefused(t *testing.T) {
 		t.Fatalf("current fingerprint: %v", err)
 	}
 }
+
+// KIN-597: the reset itself leaves a waiting merge request alone, but the next look at the merge rates it by the rules then in
+// force (as after a save): its risk, so also the identity check it asks for, and its reasons change. It still waits.
+func TestWaitingMergeRequestIsRatedByTheDefaultsAfterAReset(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, dev)
+	saved, err := e.svc.SetPolicy(t.Context(), owner, "p1", defaultVersion,
+		[]domain.Rule{{Category: domain.CategoryPaths, Risk: domain.RiskL3, Patterns: []string{"billing/**"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.submit(t, 1, snapshot(domain.RiskL0, "docs"))
+	e.changed("billing/invoice.go", "db/migrations/1.sql")
+	if g := e.merge(t); g.Basis != "" {
+		t.Fatalf("merged: %+v", g)
+	}
+	if _, err := e.svc.ResetPolicy(t.Context(), owner, "p1", saved.Version, defaultVersion); err != nil {
+		t.Fatal(err)
+	}
+	if req := find(t, e.pending(t), domain.ScopeIntegrateDev); req.Risk != domain.RiskL3 || !req.NeedsStepUp(true) {
+		t.Fatalf("changed by the reset itself: %+v", req)
+	}
+	if g := e.merge(t); g.Basis != "" {
+		t.Fatalf("merged without the Owner: %+v", g)
+	}
+	req := find(t, e.pending(t), domain.ScopeIntegrateDev)
+	var why []domain.Category
+	for _, f := range req.Findings {
+		why = append(why, f.Category)
+	}
+	if req.Risk != domain.RiskL2 || !slices.Equal(why, []domain.Category{domain.CategoryMigrations}) {
+		t.Fatalf("request = %s %v", req.Risk, why)
+	}
+}

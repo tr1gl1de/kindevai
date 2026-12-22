@@ -1012,6 +1012,8 @@ export interface RiskPolicy {
   version: string;
   /** How many paths a category may have. */
   maxPatterns: number;
+  /** Names `defaults`; a reset sends it back. */
+  defaultsVersion: string;
 }
 
 // Agent autonomy (KIN-291).

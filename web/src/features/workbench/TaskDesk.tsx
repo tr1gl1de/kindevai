@@ -25,6 +25,7 @@ import { chatIcon, stepsIcon, tasksIcon } from "../../ui/icons";
 import { subject } from "../approvals/ApprovalDecision";
 import { useApproval } from "../approvals/api";
 import { OpenDecisions, talkHasDecisions, useFirstDecisionsRead } from "../decisions/AgentDecisions";
+import { TalkHiddenContext } from "./RightTalk";
 import { RiskBadge } from "../approvals/badges";
 import { useTaskBlockers } from "../blockers/api";
 import { useProjects } from "../projects/queries";
@@ -84,7 +85,8 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   const [params] = useSearchParams();
   const navigate = useNavigate();
   // KIN-569: with the right panel open the talk in it says what happens to a request; the page stays silent then.
-  const talkSays = useContext(ContextPanelSlotContext) instanceof HTMLElement && talkHasDecisions(d);
+  const talkHidden = useContext(TalkHiddenContext); // KIN-579: the project's chat stands in the talk's place
+  const talkSays = useContext(ContextPanelSlotContext) instanceof HTMLElement && !talkHidden && talkHasDecisions(d);
   const readingDecisions = useFirstDecisionsRead(d);
   const blockers = useTaskBlockers(task.id, task.state !== "COMPLETED" && task.state !== "CANCELLED");
   if ((d.canManage && approvals.isPending) || projects.isPending || readingDecisions) return <PageSkeleton title={task.title} />;

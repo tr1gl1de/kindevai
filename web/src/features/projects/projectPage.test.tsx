@@ -39,6 +39,7 @@ const policy: RiskPolicy = {
   defaults: [],
   version: "v1",
   maxPatterns: 32,
+  defaultsVersion: "d1",
 };
 
 function setup(me: Me = owner, project: Project = web) {

@@ -83,6 +83,7 @@ var guardedRoutes = map[string]string{
 	"PUT /api/projects/{id}/read-access":                    "read_access (KIN-329)",
 	"PUT /api/projects/{id}/repositories/{repo}":            "repository_update (KIN-441)",
 	"PUT /api/projects/{id}/risk-policy":                    "risk_policy (KIN-441)",
+	"POST /api/projects/{id}/risk-policy/reset":             "risk_policy (KIN-597)",
 	"PUT /api/projects/{id}/youtrack/board/access":          "board_access when opening to members (KIN-452)",
 	"PUT /api/runners/{id}/resource-policy":                 "ghrunners_policy when it weakens the protection, sensitive (KIN-452)",
 	"PUT /api/runners/{id}/critical-apps":                   "ghrunners_critical_apps when clearing a set mark (KIN-452)",

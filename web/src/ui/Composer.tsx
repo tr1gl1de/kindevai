@@ -26,10 +26,15 @@ function keyboardInset(viewport: VisualViewport): number {
   return Math.round(Math.min(Math.max(0, inset), window.innerHeight * MAX_INSET));
 }
 
-/** Typed with a finger: a touch screen, or the Telegram Mini App (features/telegram/webapp.ts marks the root). */
-function useTouchTyping(): boolean {
+/**
+ * How Enter behaves here, named by the line that says it: a new line on a touch screen and in the Telegram Mini App
+ * (features/telegram/webapp.ts marks the root), else send. A touch screen has no known hardware keyboard, so its line
+ * names no shortcut; the Mini App on a computer has one.
+ */
+function useEnterKeys(): "chat.keys" | "chat.keysTouch" | "chat.keysMiniApp" {
   const coarse = useMediaQuery("(pointer: coarse)");
-  return coarse || document.documentElement.dataset.tg !== undefined;
+  if (coarse) return "chat.keysTouch";
+  return document.documentElement.dataset.tg === undefined ? "chat.keys" : "chat.keysMiniApp";
 }
 
 /** Files offered to the screen, which checks its limits and lists them (`children`, above the text). */
@@ -57,7 +62,7 @@ export interface ComposerAttachments {
  * screen's own `actions`, a named group), and Send, a square key with the composer's concentric corner, at the row's end. Send and Stop are icon buttons named by
  * their words (the accessible name and a pointer user's tooltip), as in every chat.
  */
-export function Composer({ label, value, onChange, onSend, onStop, streaming, placeholder, hint, counter, over: overLimit, attachments, actions, sendEmpty, quiet, sending, ref }: {
+export function Composer({ label, value, onChange, onSend, onStop, streaming, placeholder, hint, counter, near, over: overLimit, attachments, actions, sendEmpty, quiet, sending, ref }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -70,6 +75,8 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
   hint?: ReactNode;
   /** The length against its limit ("12 / 4000"), its own element beside the hint; `over`: the limit is passed. */
   counter?: string;
+  /** The text is close to its limit: said once by a screen reader, when it gets there. */
+  near?: boolean;
   over?: boolean;
   attachments?: ComposerAttachments;
   /** The screen's own pill actions beside Attach (small buttons with the class `composer-pill`). */
@@ -87,7 +94,8 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
   const id = useId();
   const area = useRef<HTMLTextAreaElement | null>(null);
   const frame = useRef<HTMLFormElement>(null);
-  const touch = useTouchTyping();
+  const keys = useEnterKeys();
+  const touch = keys !== "chat.keys";
   const [over, setOver] = useState(false);
 
   // On every change of the text, the screen's too (cleared after sending, a question put back to edit).
@@ -232,16 +240,17 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
             {actions}
           </div>
         )}
-        <span id={`${id}-hint`} className="composer-hint muted">{t(touch ? "chat.keysTouch" : "chat.keys")}{hint && <> {hint}</>}</span>
+        <span id={`${id}-hint`} className="composer-hint muted">{t(keys)}{hint && <> {hint}</>}</span>
         {counter && (
-          <>
-            <span id={`${id}-counter`} className={overLimit ? "composer-counter over" : "composer-counter"}>
-              {counter}
-              {overLimit && <span className="visually-hidden"> {t("chat.overLimit")}</span>}
-            </span>
-            {/* Polite, and only when the state flips (the text changes then), not on every keystroke. */}
-            <output className="visually-hidden">{overLimit ? t("chat.overLimit") : ""}</output>
-          </>
+          <span id={`${id}-counter`} className={overLimit ? "composer-counter over" : "composer-counter"}>
+            {counter}
+            {overLimit && <span className="visually-hidden"> {t("chat.overLimit")}</span>}
+          </span>
+        )}
+        {/* Polite, and only when the state flips (the text changes then), not on every keystroke. Mounted before there is
+            anything to say, or a screen reader may not say it. */}
+        {(counter || near !== undefined) && (
+          <output className="visually-hidden">{overLimit ? t("chat.overLimit") : near ? t("chat.nearLimit") : ""}</output>
         )}
         {streaming && onStop ? (
           <IconButton variant="secondary" className="composer-send" label={t("chat.stop")} icon={<Icon of={stopIcon} />} onClick={onStop} />

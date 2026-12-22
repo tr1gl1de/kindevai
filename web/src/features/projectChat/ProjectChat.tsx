@@ -17,6 +17,7 @@ import "./projectChat.css";
 
 /** The server's limit of one message: BYTES of the trimmed UTF-8 text (internal/orchestrator/domain MaxTextLen, `len(text)`). */
 export const MAX_BYTES = 8000;
+const NEAR = 0.9;
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 const EMPTY: ChatMessage[] = [];
 
@@ -111,9 +112,14 @@ function Sender({ projectId }: { projectId: string }) {
   const [failed, setFailed] = useState<string | undefined>();
   const box = useRef<HTMLTextAreaElement>(null);
   const busy = useRef(false); // set before React shows the request as pending: a second Enter sends nothing more
+  // The limit is the server's, in UTF-8 bytes; the person hears of it only near it, in characters of the kind they type.
+  const size = bytes(text.trim());
+  const near = size > MAX_BYTES * NEAR;
+  const over = size > MAX_BYTES;
+  const characters = near ? Math.abs(MAX_BYTES - size) / (size / [...text.trim()].length) : 0;
   const send = (value: string) => {
     if (busy.current || post.isPending) return;
-    const wrong = !value ? t("projectChat.emptyMessage") : bytes(value) > MAX_BYTES ? t("projectChat.tooLong", { max: MAX_BYTES, half: MAX_BYTES / 2 }) : undefined;
+    const wrong = !value ? t("projectChat.emptyMessage") : bytes(value) > MAX_BYTES ? t("projectChat.tooLong") : undefined;
     setFailed(wrong);
     if (wrong) {
       box.current?.focus();
@@ -134,7 +140,8 @@ function Sender({ projectId }: { projectId: string }) {
   return (
     <>
       <FormAlert message={failed} />
-      <Composer ref={box} label={t("projectChat.label")} placeholder={t("projectChat.placeholder")} hint={t("projectChat.hint", { max: MAX_BYTES, half: MAX_BYTES / 2 })}
+      <Composer ref={box} label={t("projectChat.label")} placeholder={t("projectChat.placeholder")} near={near} over={over}
+        counter={near ? t(over ? "projectChat.over" : "projectChat.left", { n: over ? Math.ceil(characters) : Math.floor(characters) }) : undefined}
         value={text} onChange={setText} onSend={send} sending={post.isPending} sendEmpty quiet />
     </>
   );

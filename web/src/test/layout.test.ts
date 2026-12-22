@@ -179,7 +179,7 @@ describe("tab bar", () => {
     expect(decl(".tab-bar", "position")).toBe("fixed");
     expect(decl(".tab-bar", "padding")).toBe("0 var(--safe-right) var(--safe-bottom) var(--safe-left)");
     expect(decl(".tab-link", "min-height")).toBe("var(--control-h)");
-    expect(parseInt(decl(":root:has(.tab-bar)", "--bottom-bar") ?? "", 10)).toBeGreaterThan(44);
+    expect(decl(":root:has(.tab-bar)", "--bottom-bar")).toBe("calc(60px - var(--typing-room))"); // over 44 px
     expect(decl(":root", "--bottom-bar")).toBe("0px");
     expect(decl(".shell", "padding-bottom")).toBe("var(--bottom-bar)");
     expect(decl(":root:has(.tab-bar)", "scroll-padding-bottom")).toBe("calc(var(--bottom-bar) + var(--safe-bottom))");
@@ -189,7 +189,7 @@ describe("tab bar", () => {
     expect(decl(":root[data-tg-main-button] .tab-bar", "display")).toBe("none");
     expect(decl(":root[data-tg-main-button]:has(.tab-bar)", "--bottom-bar")).toBe("0px");
     const keyboard = all.filter((r) => r.media === "@media (pointer: coarse)" && /:focus\) \.tab-bar$/.test(r.selector));
-    expect(keyboard.map((r) => r.decls.display)).toEqual(["none"]);
+    expect(keyboard.map((r) => r.decls.visibility)).toEqual(["hidden"]);
   });
 });
 
@@ -197,14 +197,29 @@ describe("tab bar", () => {
 describe("phone composer", () => {
   const coarse = all.filter((r) => r.media === "@media (pointer: coarse)");
 
+  const focused = "textarea, input:not([type=\"checkbox\"], [type=\"radio\"], [type=\"file\"], [type=\"range\"])";
+  const rule = (selector: string) => coarse.find((r) => r.selector === selector)?.decls;
+
   it("gives the tab bar's room back while the bar is hidden by focus, by the same condition", () => {
-    const hidden = coarse.find((r) => /:focus\) \.tab-bar$/.test(r.selector))!;
-    const room = coarse.find((r) => r.decls["--bottom-bar"] === "0px")!;
-    const condition = /:has\((main .*:focus)\) \.tab-bar$/.exec(hidden.selector)![1]!;
-    expect(room.selector.startsWith(":root:has(.tab-bar)")).toBe(true);
-    expect(room.selector).toContain(`:has(${condition})`);
-    // A form's bar stuck to the bottom would jump from under the finger when the field loses the focus.
-    expect(room.selector).toContain(":not(:has(main :is(.form-footer.sticky, .gh-bulkbar)))");
+    expect(rule(`.shell:has(main :is(${focused}):focus) .tab-bar`)?.visibility).toBe("hidden");
+    expect(rule(`:root:has(.tab-bar):has(main :is(${focused}):focus)`)?.["--typing-room"]).toBe("60px");
+    expect(decl(":root:has(.tab-bar)", "--bottom-bar")).toBe("calc(60px - var(--typing-room))");
+  });
+
+  // A tap elsewhere takes the focus at its mousedown: the page must not move before its click is delivered.
+  it("brings the bar and its room back late, and hides them at once, reduced motion or not", () => {
+    for (const [selector, property] of [[":root", "--typing-room"], [".tab-bar", "visibility"]] as const) {
+      expect(rule(selector)?.["transition-property"]).toBe(`${property} !important`);
+      expect(rule(selector)?.["transition-delay"]).toBe("var(--motion-slow) !important");
+    }
+    for (const hidden of coarse.filter((r) => r.selector.endsWith(":focus)") || r.selector.endsWith(":focus) .tab-bar"))) {
+      expect(hidden.decls["transition-property"]).toBe("none !important");
+    }
+  });
+
+  it("keeps a gap under the field when the page scrolls to it, so its focus ring is whole", () => {
+    expect(rule(".composer")?.["scroll-margin-block-end"]).toBe("calc(var(--space-16) + var(--safe-bottom, 0px))");
+    expect(rule(".composer-text")?.["scroll-margin-block-end"]).toBe("calc(var(--control-h) + var(--space-32) + var(--safe-bottom, 0px))");
   });
 
   it("lets an empty chat grow past its column, so nothing that follows lies on the field", () => {

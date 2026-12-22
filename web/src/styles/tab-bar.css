@@ -1,7 +1,7 @@
 /* The main navigation below 1024 px, so on phones and in the Mini App (KIN-271): five tabs at the bottom edge. --bottom-bar
    is the height it takes from the page: its end padding, the toast, the drawer and scrolling to a focused control. */
 :root:has(.tab-bar) {
-  --bottom-bar: 60px;
+  --bottom-bar: calc(60px - var(--typing-room));
 
   scroll-padding-bottom: calc(var(--bottom-bar) + var(--safe-bottom));
 }
@@ -66,13 +66,29 @@
   left: calc(50% + var(--space-4));
 }
 /* The on-screen keyboard: where it shrinks the page (Android, Telegram), the bar would sit on the field being typed in. */
+/* KIN-577: the room it takes goes while it is hidden, or the chat keeps an empty band above the keyboard. Both come back
+   late: a tap elsewhere takes the focus at its mousedown, and nothing may move before its click is delivered. Not motion
+   but timing, so it holds with reduced motion too (hence !important, over motion.css). */
+@property --typing-room {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
 @media (pointer: coarse) {
-  .shell:has(main :is(textarea, input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"])):focus) .tab-bar {
-    display: none;
+  :root {
+    transition-property: --typing-room !important;
+    transition-delay: var(--motion-slow) !important;
   }
-  /* KIN-577: the room it took goes with it, or the chat keeps an empty band above the keyboard. Not where a form's own
-     bar is stuck to the bottom: it would move from under the finger when the tap on it takes the field's focus. */
-  :root:has(.tab-bar):has(main :is(textarea, input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"])):focus):not(:has(main :is(.form-footer.sticky, .gh-bulkbar))) {
-    --bottom-bar: 0px;
+  .tab-bar {
+    transition-property: visibility !important;
+    transition-delay: var(--motion-slow) !important;
+  }
+  .shell:has(main :is(textarea, input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"])):focus) .tab-bar {
+    visibility: hidden;
+    transition-property: none !important;
+  }
+  :root:has(.tab-bar):has(main :is(textarea, input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"])):focus) {
+    --typing-room: 60px;
+    transition-property: none !important;
   }
 }

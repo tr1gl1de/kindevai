@@ -438,8 +438,19 @@
     flex-basis: 100%;
   }
 }
+/* KIN-577: brought to the edge of the screen (a browser does so to the focused field), the composer keeps a gap, so its
+   focus ring is whole; the field also keeps the row with Send under it in view. */
+@media (pointer: coarse) {
+  .composer {
+    scroll-margin-block-end: calc(var(--space-16) + var(--safe-bottom, 0px));
+  }
+  .composer-text {
+    scroll-margin-block-end: calc(var(--control-h) + var(--space-32) + var(--safe-bottom, 0px));
+  }
+}
 .composer-counter {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
   color: var(--muted);

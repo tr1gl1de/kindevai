@@ -117,20 +117,19 @@ describe("Composer", () => {
   });
 
   it.each([
-    ["on a touch screen", () => stubPointer(true)],
-    ["in the Telegram Mini App", () => {
-      document.documentElement.dataset.tg = "";
-      return () => delete document.documentElement.dataset.tg;
-    }],
-  ])("%s Enter starts a line and only the button sends (KIN-577)", async (_, setup) => {
-    const restore = setup();
+    ["on a touch screen", true, false, "Enter adds a line."],
+    ["in the Mini App on a phone", true, true, "Enter adds a line."],
+    ["in the Mini App on a computer", false, true, "Enter adds a line, Ctrl/⌘+Enter sends."],
+  ])("%s Enter starts a line and only the button sends (KIN-577)", async (_, coarse, miniApp, hint) => {
+    const restore = stubPointer(coarse);
+    if (miniApp) document.documentElement.dataset.tg = "";
     try {
       const user = userEvent.setup();
       const onSend = vi.fn<(text: string) => void>();
       const { container } = await renderWithI18n(<Box onSend={onSend} />);
       const box = screen.getByRole("textbox", { name: "Message" });
       expect(box).toHaveAttribute("enterkeyhint", "enter");
-      expect(box).toHaveAccessibleDescription("Enter starts a new line; send with the button or Ctrl/⌘+Enter.");
+      expect(box).toHaveAccessibleDescription(hint);
       await user.type(box, "Why{Enter}this way?");
       expect(box).toHaveValue("Why\nthis way?");
       expect(onSend).not.toHaveBeenCalled();
@@ -138,8 +137,25 @@ describe("Composer", () => {
       expect(onSend).toHaveBeenCalledWith("Why\nthis way?");
       await expectAccessible(container);
     } finally {
+      delete document.documentElement.dataset.tg;
       restore();
     }
+  });
+
+  it("says once, politely, that the text is close to its limit, and that it passed it (KIN-577)", async () => {
+    const view = (props: { counter?: string; near?: boolean; over?: boolean }) =>
+      <I18nextProvider i18n={i18n}><Composer label="Message" value="x" onChange={() => {}} onSend={() => {}} {...props} /></I18nextProvider>;
+    const { rerender, i18n } = await renderWithI18n(<Composer label="Message" value="x" onChange={() => {}} onSend={() => {}} near={false} />);
+    const said = () => document.querySelector("output")!.textContent;
+    expect(said()).toBe("");
+    expect(said()).toBe(""); // mounted before there is anything to say
+    rerender(view({ counter: "About 90 characters left", near: true }));
+    expect(said()).toBe("Close to the limit");
+    expect(screen.getByRole("textbox")).toHaveAccessibleDescription(/About 90 characters left/);
+    rerender(view({ counter: "About 80 characters left", near: true }));
+    expect(said()).toBe("Close to the limit"); // unchanged, so not said again
+    rerender(view({ counter: "Too long", near: true, over: true }));
+    expect(said()).toBe("Over the limit");
   });
 
   it.each([false, true])("sends with Ctrl+Enter and Cmd+Enter everywhere (touch: %s), never a word still being composed", async (touch) => {

@@ -19,6 +19,7 @@ import { Slider } from "../ui/Slider";
 import { FieldGroup } from "../ui/FieldGroup";
 import { FilePicker, FileRow } from "../ui/FilePicker";
 import { Breadcrumb, EmptyState, ErrorState, FormAlert, Loading } from "../ui/feedback";
+import { Disclosure } from "../ui/Disclosure";
 import { Intro } from "../ui/Intro";
 import { ItemAbout } from "../ui/ItemAbout";
 import { LimitGauge } from "../ui/LimitGauge";
@@ -412,6 +413,28 @@ export function Molecules({ s }: { s: Strings }) {
               <span>{s.value}</span>
               <Badge tone="info">{s.states.info}</Badge>
             </ItemAbout>
+          </Specimen>
+        </Part>
+        <Part name="Disclosure">
+          <Specimen wide label={s.rest}>
+            <div>
+              <Disclosure title={s.details}>
+                <p>{s.body}</p>
+              </Disclosure>
+              <Disclosure variant="technical" title={s.details}>
+                <p className="muted small">{s.muted}</p>
+              </Disclosure>
+            </div>
+          </Specimen>
+          <Specimen wide label={s.value}>
+            <div className="card disclosure-group">
+              <Disclosure variant="section" title={s.details} meta={s.value}>
+                <p>{s.body}</p>
+              </Disclosure>
+              <Disclosure variant="section" title={s.details} meta={<Badge tone="info">{s.states.info}</Badge>} defaultOpen>
+                <p>{s.body}</p>
+              </Disclosure>
+            </div>
           </Specimen>
         </Part>
         <Part name="Intro">

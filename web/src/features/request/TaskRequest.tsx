@@ -12,6 +12,7 @@ import { limitBytes, MessageAttachments } from "../planDiscussion/Attachments";
 import { keys } from "../tasks/queries";
 import { uploadTaskFile, useRequestLimits } from "./api";
 import { admit, fileError, newItem, type FileItem } from "./files";
+import { Disclosure } from "../../ui/Disclosure";
 import "./request.css";
 
 /** So much text is read at once; more is folded once the task is under way. */
@@ -27,10 +28,9 @@ export function TaskRequest({ d }: { d: TaskDetail }) {
   return (
     <Card title={t("request.text")} className="page-section request-shown">
       {text && (d.description!.length > LONG && d.task.state !== "CREATED" ? (
-        <details>
-          <summary>{t("request.showText")}</summary>
+        <Disclosure title={t("request.showText")}>
           {text}
-        </details>
+        </Disclosure>
       ) : text)}
       {card && (
         <p className="muted small">

@@ -37,6 +37,7 @@ import { ResourceSliders, useNodeRoom, type Field } from "./RunnerSettings";
 import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
 import { numberFormat } from "../../ui/intl";
 import { StepPanel, Steps } from "../../ui/Wizard";
+import { Disclosure } from "../../ui/Disclosure";
 import { NotApplied } from "../../ui/NotApplied";
 import "./ghRunners.css";
 
@@ -53,6 +54,9 @@ const STEP_FIELDS: Record<Exclude<Step, "review" | "progress">, DeployField[]> =
   runners: ["count", "cpu", "memory", "labels", "trusted", "swap", "priority", "drain"],
 };
 const FIELD_ORDER: DeployField[] = ["server", "repository", "count", "cpu", "memory", "labels", "trusted", "swap", "priority", "drain"];
+
+/** The fields folded under Advanced settings (the runner's own schedule is there too). */
+const ADVANCED_FIELDS: DeployField[] = ["labels", "trusted", "swap", "priority", "drain"];
 
 /** Repositories listed per page of the picker. */
 export const REPO_PAGE = 8;
@@ -73,6 +77,7 @@ export function DeployPage() {
   const [deployed, setDeployed] = useState<{ ids: string[]; at: number; scheduleFailed: number } | null>(null);
   const fe = useFieldErrors(FIELD_ORDER);
   const [schedTried, setSchedTried] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const set = <K extends keyof DeployForm>(k: K, v: DeployForm[K]) => {
     setForm((f) => ({ ...f, [k]: v }));
     if (fe.errors[k as DeployField]) fe.clear(k as DeployField);
@@ -90,6 +95,8 @@ export function DeployPage() {
     const schedBad = step === "runners" && extra.scheduleOn && scheduleIssues(extra.schedule).some((i) => i.level === "error");
     if (Object.keys(mine).length || schedBad) {
       setSchedTried(true);
+      // Each refused attempt opens what hides the reason, also when it was shut since the last one.
+      if (schedBad || ADVANCED_FIELDS.some((f) => mine[f])) setAdvancedOpen(true);
       fe.show(mine);
       return;
     }
@@ -120,7 +127,8 @@ export function DeployPage() {
         )}
         {step === "runners" && (
           <StepPanel title={t("ghDeploy.step_runners")} focus={moved} footer={<Nav onBack={back} onNext={next} />}>
-            <RunnersStep form={form} set={set} errors={fe.errors} register={fe.register} extra={extra} setExtra={setExtra} schedTried={schedTried} />
+            <RunnersStep form={form} set={set} errors={fe.errors} register={fe.register} extra={extra} setExtra={setExtra} schedTried={schedTried}
+              advancedOpen={advancedOpen} onAdvancedOpen={setAdvancedOpen} />
           </StepPanel>
         )}
         {step === "review" && (
@@ -258,8 +266,7 @@ function ServerFacts({ server }: { server: Runner }) {
       <Link className="tap-link" to={`/machines/${encodeURIComponent(server.id)}/policy`}>
         {t("ghDeploy.editBudget")}
       </Link>
-      <details className="fold gh-server-more">
-        <summary>{t("ghDeploy.serverMore")}</summary>
+      <Disclosure className="gh-server-more" title={t("ghDeploy.serverMore")}>
         <div className="gh-server-facts">
           <Card title={t("ghDeploy.budgetTitle")} headingLevel={3}>
             {policy.isPending || budget.isPending ? (
@@ -289,7 +296,7 @@ function ServerFacts({ server }: { server: Runner }) {
           <UsageCard q={metrics} headingLevel={3} />
           <AllocationCard id={server.id} metrics={metrics.data} headingLevel={3} />
         </div>
-      </details>
+      </Disclosure>
     </div>
   );
 }
@@ -407,6 +414,8 @@ function RunnersStep({
   extra,
   setExtra,
   schedTried,
+  advancedOpen,
+  onAdvancedOpen,
 }: {
   form: DeployForm;
   set: Setter;
@@ -415,12 +424,12 @@ function RunnersStep({
   extra: Extra;
   setExtra: (e: Extra) => void;
   schedTried: boolean;
+  advancedOpen: boolean;
+  onAdvancedOpen: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
   const modes = useDockerModes(form.nodeId);
   const policy = useNodePolicy(form.nodeId);
-  const advancedHasError = (["labels", "trusted", "swap", "priority", "drain"] as DeployField[]).some((f) => errors[f]) ||
-    (schedTried && extra.scheduleOn && scheduleIssues(extra.schedule).some((i) => i.level === "error"));
   const p = policy.data?.policy;
   const room = useNodeRoom(form.nodeId);
   const values = sliderValues(form);
@@ -461,8 +470,7 @@ function RunnersStep({
           <Link to={`/machines/${encodeURIComponent(form.nodeId)}/policy`}>{t("ghDeploy.autoEdit")}</Link>
         </p>
       </div>
-      <details className="gh-advanced" open={advancedHasError || undefined}>
-        <summary>{t("ghDeploy.advanced")}</summary>
+      <Disclosure variant="section" className="gh-advanced" title={t("ghDeploy.advanced")} headingLevel={3} open={advancedOpen} onOpenChange={onAdvancedOpen}>
         <div className="gh-advanced-body">
           <TextField
             ref={register("labels")}
@@ -500,7 +508,7 @@ function RunnersStep({
             </>
           )}
         </div>
-      </details>
+      </Disclosure>
     </>
   );
 }

@@ -22,17 +22,6 @@
 .card > :where(:last-child) {
   margin-block-end: 0;
 }
-/* A card that only folds is a row: its title is the whole target, one control and a little air tall. */
-.card:has(> details:only-child) {
-  padding-block: 0;
-}
-.card > details:only-child > summary {
-  padding-block: var(--space-12);
-  cursor: pointer;
-}
-.card > details:only-child[open] {
-  padding-block-end: var(--card-pad);
-}
 /* KIN-485: cards lie flat and still (KIN-161's hover lift is gone: a card is not a button, and a lift on every card is a
    template, not feedback). What a card holds answers the pointer. */
 .card h2 {

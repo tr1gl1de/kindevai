@@ -303,7 +303,7 @@ describe("approval center (owner)", () => {
     const approve = within(request).getByRole("button", { name: button });
     expect(container.querySelectorAll("main .button.primary")).toHaveLength(1);
     const fold = within(request).getAllByText(count)[0]!;
-    expect(within(fold).getByText(fresh)).toBeInTheDocument();
+    expect(within(fold.closest("summary")!).getByText(fresh)).toBeInTheDocument();
     const list = within(request).getByRole("list", { name: files, hidden: true });
     expect(within(list).getAllByRole("listitem", { hidden: true }).map((x) => x.textContent)).toEqual(["db/migrations", `internal/billing ${lng === "ru" ? "новое" : "new"}`]);
     expect(fold.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

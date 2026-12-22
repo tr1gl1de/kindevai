@@ -10,6 +10,7 @@ import { Chip } from "./Chip";
 import { CodeBlock } from "./CodeBlock";
 import { ExternalLink } from "./ExternalLink";
 import { fileIcon } from "./icons";
+import { Disclosure } from "./Disclosure";
 
 /*
  * The agent's words with Claude-style formatting (KIN-406): headings, lists, **bold**, *italic*, ~~strike~~, `code`,
@@ -86,10 +87,9 @@ function Pre({ node }: { node?: unknown }) {
   // KIN-429: the language over the block and a button that copies it; a fold wraps the whole block, head included.
   const block = <CodeBlock language={language} code={textOf(node).replace(/\n$/, "")} />;
   return label ? (
-    <details className="md-fold">
-      <summary>{label}</summary>
+    <Disclosure className="md-fold" title={label}>
       {block}
-    </details>
+    </Disclosure>
   ) : (
     block
   );

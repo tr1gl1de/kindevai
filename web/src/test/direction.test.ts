@@ -193,7 +193,6 @@ describe("fields, links, amounts and rhythm (round two)", () => {
     for (const h of ["h2", "h3", "h4"]) expect([h, decl(h, "margin-block"), decl(`${h}:where(:first-child)`, "margin-block-start")]).toEqual([h, "var(--gap-section) var(--gap-head)", "0"]);
     expect(decl("p", "margin-block")).toBe("var(--gap-text)");
     expect(decl(".stack > :where(*)", "margin-block")).toBe("0");
-    expect(decl(".card:has(> details:only-child)", "padding-block")).toBe("0");
   });
 });
 

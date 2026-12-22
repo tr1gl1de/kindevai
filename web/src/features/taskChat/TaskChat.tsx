@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { TaskChat as Chat, TaskChatMessage, TaskChatTurn } from "../../api/types";
+import { Disclosure } from "../../ui/Disclosure";
 import { ActivityFold } from "../../ui/ActivityFold";
 import { Button } from "../../ui/Button";
 import { Composer } from "../../ui/Composer";
@@ -263,10 +264,9 @@ function Waiting({ chat }: { chat: Chat }) {
 function Technical({ text }: { text: string }) {
   const { t } = useTranslation();
   return (
-    <details className="fold small">
-      <summary>{t("taskChat.technical")}</summary>
-      <p lang="en">{text}</p>
-    </details>
+    <Disclosure variant="technical" title={t("taskChat.technical")}>
+      <p className="small" lang="en">{text}</p>
+    </Disclosure>
   );
 }
 

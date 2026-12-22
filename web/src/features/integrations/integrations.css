@@ -36,15 +36,10 @@ textarea.code-value {
 .github-guide code {
   overflow-wrap: anywhere;
 }
-.github-way > summary {
-  padding-block: var(--space-12);
-  cursor: pointer;
-  font-weight: var(--weight-label);
-}
 .github-connect p {
   margin: 0;
 }
-.github-way > * + * {
+.github-way > .disclosure-body > * + * {
   margin-top: var(--space-16);
 }
 .github-notice p {

@@ -11,6 +11,7 @@ import { Slider } from "../../ui/Slider";
 import { useSaveQueue } from "../../ui/useSaveQueue";
 import { useDiscussionLimits, useSaveDiscussionLimits } from "./api";
 import { CHAT_LIMIT_KEYS, LIMIT_KEYS, LIMIT_RANGES, PLAN_LIMIT_KEYS, type LimitKey } from "./limits";
+import { Disclosure } from "../../ui/Disclosure";
 import "./planDiscussion.css";
 
 /** The server names the fields in its own units (answerTimeout, chatAnswerTokens, …). */
@@ -180,12 +181,11 @@ function LimitSliders({ limits }: { limits: DiscussionLimits }) {
       {/* KIN-421: the task chat's answers and queue, with the same limits per person and message length. */}
       <p className="limit-values">{summary(CHAT_LIMIT_KEYS)}</p>
       {/* KIN-279: the values on the page, the controls on demand, so the Agents page stays short (visual.e2e.ts). */}
-      <details className="fold">
-        <summary>{t("planDiscussion.limitsChange")}</summary>
+      <Disclosure title={t("planDiscussion.limitsChange")}>
         <div className="limit-sliders">{sliders(PLAN_LIMIT_KEYS)}</div>
         <h3 className="limit-group">{t("planDiscussion.limitsChat")}</h3>
         <div className="limit-sliders">{sliders(CHAT_LIMIT_KEYS)}</div>
-      </details>
+      </Disclosure>
     </>
   );
 }

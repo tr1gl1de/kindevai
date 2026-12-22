@@ -21,6 +21,7 @@ import { Markdown } from "../../ui/Markdown";
 import { Paths } from "./Paths";
 import { Resolution } from "./Resolution";
 import type { Review } from "./useApprovalReview";
+import { Disclosure } from "../../ui/Disclosure";
 import "./approvals.css"; // it stands outside the approval page too (the workbench's desk, KIN-393)
 
 /** What is asked: to run a plan, to accept files beyond it, to merge its result, or to merge a conflict resolution (KIN-389). */
@@ -181,11 +182,8 @@ function Risk({ a }: { a: Approval }) {
       </p>
       {a.findings.length > 0 && (
         // What raised the risk, by kind in the summary; the files under it (owner, 15.12.2026: names only folded).
-        <details className="paths-fold">
-          <summary>
-            {t("approvals.findingsFold", { count: a.findings.length,
-              kinds: [...new Set(a.findings.map((f) => t(`approvals.category_${f.category}`)))].join(", ") })}
-          </summary>
+        <Disclosure className="paths-fold" title={t("approvals.findingsFold", { count: a.findings.length,
+          kinds: [...new Set(a.findings.map((f) => t(`approvals.category_${f.category}`)))].join(", ") })}>
           <ul className="paths" aria-label={t("approvals.findingsTitle")}>
             {a.findings.map((f) => (
               <li key={`${f.category}|${f.repository}|${f.path}`}>
@@ -193,7 +191,7 @@ function Risk({ a }: { a: Approval }) {
               </li>
             ))}
           </ul>
-        </details>
+        </Disclosure>
       )}
       <p className="muted">{t(`approvals.why_${subject(a)}`, { step: a.stepKey ?? "" })}</p>
     </>

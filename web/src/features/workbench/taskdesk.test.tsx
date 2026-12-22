@@ -146,6 +146,25 @@ describe("task desk (KIN-393)", () => {
     expect(within(main).getByRole("list", { name: "Task facts" })).not.toHaveTextContent("Review");
   });
 
+  const review = (testStatus: "passed" | "failed" | "missing", verdict: "approve" | "changes_requested" | null) => ({
+    ...step.review!, handoff: { ...step.review!.handoff!, testStatus }, verdict: verdict && { ...step.review!.verdict!, verdict },
+  });
+  it.each([
+    ["passed", [review("passed", "approve")], "ChecksPassed"],
+    ["one of two failed its tests", [review("passed", null), review("failed", null)], "Checks1 of 2 failed"],
+    ["sent back by the second agent", [review("passed", "changes_requested")], "Checks1 of 1 failed"],
+    ["not known", [review("missing", null)], "Checks"],
+    ["only partly known", [review("passed", null), review("missing", null)], "Checks"],
+  ])("sums the checks up by their result: %s (KIN-585)", async (_name, reviews, text) => {
+    restore = stubViewport(1440);
+    const d = task("VERIFYING");
+    d.execution!.steps = reviews.map((r, i) => ({ ...step, id: `s${i}`, key: `k${i}`, review: r }));
+    serve(d);
+    await renderApp("/tasks/t1");
+    const heading = await screen.findByRole("heading", { level: 2, name: "Checks" }, { timeout: 15_000 });
+    expect(heading.closest("summary")!.textContent).toBe(text);
+  });
+
   it("KIN-421: the chat with the agent is a tab of the task in any state, ?tab=chat opens it", async () => {
     restore = stubViewport(1440);
     serve(task("COMPLETED"));
@@ -260,7 +279,7 @@ describe("task desk (KIN-393)", () => {
     await renderApp("/tasks/t1");
     await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
     expect(screen.queryByRole("list", { name: /api/ })).toBeNull(); // folded: not in the accessible tree
-    await userEvent.click(await screen.findByText("Steps", { selector: "summary" }));
+    await userEvent.click(await screen.findByText("Steps", { selector: ".disclosure-title" }));
     expect(await screen.findByRole("list", { name: /api/ })).toBeVisible();
   });
 

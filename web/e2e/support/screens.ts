@@ -528,7 +528,7 @@ export const screens: Screen[] = [
     path: (ids) => `/projects/${ids.project}/autonomy`,
     open: async (page) => {
       await page.locator(".autonomy > .section-head button").click();
-      await page.getByRole("dialog").locator("details.fold > summary").click();
+      await page.getByRole("dialog").locator(".disclosure > summary").click();
       const box = page.getByRole("dialog").getByRole("checkbox", { name: /No permission prompts|Без запросов разрешений/ });
       await box.click();
       // The end of what the mode means, so the warning above it is in view too.
@@ -541,7 +541,7 @@ export const screens: Screen[] = [
     path: (ids) => `/projects/${ids.project}/autonomy`,
     open: async (page) => {
       await page.locator(".autonomy > .section-head button").click();
-      await page.getByRole("dialog").locator("details.fold > summary").click();
+      await page.getByRole("dialog").locator(".disclosure > summary").click();
       const take = page.getByRole("dialog").getByRole("radio", { name: /recommends|советует агент/ });
       await take.click();
       await take.scrollIntoViewIfNeeded();
@@ -579,7 +579,7 @@ export const screens: Screen[] = [
     open: async (page) => {
       await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
       await page.getByRole("dialog").getByRole("checkbox").first().waitFor();
-      await page.getByRole("dialog").locator("details.fold > summary").last().click();
+      await page.getByRole("dialog").locator(".disclosure > summary").last().click();
       await page.getByRole("dialog").getByRole("textbox").last().scrollIntoViewIfNeeded();
     },
   },

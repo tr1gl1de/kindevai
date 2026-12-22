@@ -208,6 +208,27 @@ describe("GitHub runner deploy wizard (KIN-220)", () => {
     expect(screen.getByRole("heading", { name: "Plan and confirm" })).toBeInTheDocument();
   });
 
+  it("opens Advanced again when a second submit fails on the same field there (KIN-585)", async () => {
+    serve();
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new");
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Machine" }), "n1");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("radio", { name: /acme\/payments/ }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    const summary = await screen.findByText("Advanced settings");
+    const fold = summary.closest("details")!;
+    await user.click(summary);
+    await user.clear(screen.getByRole("textbox", { name: "Labels" }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Enter at least one label.")).toBeInTheDocument();
+    await user.click(summary);
+    await waitFor(() => expect(fold).not.toHaveAttribute("open"));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(fold).toHaveAttribute("open"));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Labels" })).toHaveFocus());
+  });
+
   it("warns about the host Docker socket and requires the trusted opt-in and a step-up", async () => {
     serve();
     let posts = 0;

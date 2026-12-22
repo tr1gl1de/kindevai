@@ -18,7 +18,7 @@
 .cli-setup-list .learn-more {
   margin-block: 0;
 }
-.cli-setup-list .learn-more > .cli-setup-option {
+.cli-setup-list .learn-more .cli-setup-option {
   margin-top: var(--space-8);
 }
 .cli-setup-list {

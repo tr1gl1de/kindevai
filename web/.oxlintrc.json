@@ -29,6 +29,12 @@
       }
     ]
   },
+  "overrides": [
+    {
+      "files": ["src/features/**/*.tsx", "src/app/**/*.tsx"],
+      "rules": { "react/forbid-elements": ["error", { "forbid": [{ "element": "details", "message": "use ui/Disclosure" }, { "element": "summary", "message": "use ui/Disclosure" }] }] }
+    }
+  ],
   "ignorePatterns": [
     "dist/**",
     "node_modules/**",

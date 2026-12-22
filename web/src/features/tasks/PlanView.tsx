@@ -8,6 +8,7 @@ import { Markdown } from "../../ui/Markdown";
 import { riskHighIcon, riskLowIcon, riskMediumIcon, riskNoneIcon } from "../../ui/ownIcons";
 import { PathChips } from "../../ui/PathChips";
 import { StepStateBadge } from "./badges";
+import { Disclosure } from "../../ui/Disclosure";
 import "./planView.css";
 
 /** What a plan says, as both the task's revision and an approval's revision carry it. */
@@ -209,10 +210,9 @@ function Step({ step: s, n, after, live, tools: notes }: { step: PlanStep; n: nu
           </p>
         )}
         {waiting && missing.length > 0 && notes?.help && (
-          <details className="plan-step-help">
-            <summary>{t("planView.howToInstall")}</summary>
+          <Disclosure className="plan-step-help" title={t("planView.howToInstall")}>
             {notes.help}
-          </details>
+          </Disclosure>
         )}
         {!!s.reads?.length && <p className="muted small">{t("tasks.reads", { repositories: s.reads.join(", ") })}</p>}
         <div className="plan-step-row">

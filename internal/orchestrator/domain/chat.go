@@ -84,8 +84,8 @@ const (
 	ReasonNotInterruptible = "not_interruptible"
 	ReasonRateLimited      = "rate_limited"
 	ReasonNeedsConfirm     = "needs_confirmation"
-	// ReasonInterrupted: the server stopped while the action ran and it is not run again by itself: whether it took effect is
-	// not known (KIN-592).
+	// ReasonInterrupted: the action was interrupted before its outcome was stored and is not run again by itself: whether it
+	// took effect is not known (KIN-592).
 	ReasonInterrupted = "interrupted"
 )
 
@@ -108,6 +108,7 @@ type ActionRecord struct {
 	ActorID                 string
 	// ConfirmedBy is who confirmed a held action; "" when nobody had to, or when it was not recorded (before KIN-592).
 	ConfirmedBy string
+	ConfirmedAt time.Time // when, with ConfirmedBy
 	CreatedAt   time.Time
 	// Result is what running the action reported: the ids a reorder skipped...
 	Result string
@@ -127,6 +128,16 @@ func (a ActionRecord) Authority() (userID string, known bool) {
 		return "", false
 	}
 	return a.ActorID, a.ActorID != ""
+}
+
+// FirstRunAfter is the earliest time the action can have run at: its confirmation or its creation, whichever is earlier (the
+// clock may have been set back in between). false: that is not known, or lies in the future.
+func (a ActionRecord) FirstRunAfter(now time.Time) (time.Time, bool) {
+	at := a.CreatedAt
+	if a.ConfirmedBy != "" && a.ConfirmedAt.Before(at) {
+		at = a.ConfirmedAt
+	}
+	return at, !at.IsZero() && !a.CreatedAt.After(now) && !a.ConfirmedAt.After(now)
 }
 
 // TaskIDs are the ids to look up for the action: the task it created, then the ones its payload names. The latter are the
@@ -177,6 +188,10 @@ type ExecError struct {
 
 func (e *ExecError) Error() string { return e.Reason + ": " + e.Err.Error() }
 func (e *ExecError) Unwrap() error { return e.Err }
+
+// ErrRefused is wrapped by an executor's error that is a decision (no right, a limit, a state that does not take the action),
+// not a failure of the platform: trying again does not help.
+var ErrRefused = errors.New("refused")
 
 // ErrRunOver: the run to stop is not the project's current one (answered, failed or stopped already, or never its).
 var ErrRunOver = errors.New("the orchestrator run is not active")

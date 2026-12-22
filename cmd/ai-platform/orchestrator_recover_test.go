@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"sync/atomic"
 	"testing"
@@ -12,6 +14,8 @@ import (
 	orchdomain "github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 	projectsdb "github.com/tr1gl1de/kindevai/internal/projects/adapters/sqlite"
 	projectsapp "github.com/tr1gl1de/kindevai/internal/projects/app"
+	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
+	workflowdomain "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
 // recoverEnv is the orchestrator on the real workflow and database, with an executor.
@@ -98,7 +102,7 @@ func TestRecoveryRefusesADisabledAccount(t *testing.T) {
 	cp.exec(t, "DELETE FROM tasks")
 	cp.exec(t, "UPDATE users SET disabled_at = '2026-12-01T00:00:00Z' WHERE id = ?", ownerP.UserID)
 	cp.recoverNow(t, svc)
-	if a := action(t, svc, rec.ID); a.Status != orchdomain.StatusFailed || a.Reason != orchdomain.ReasonForbidden || cp.count(t, "SELECT count(*) FROM tasks") != 0 {
+	if a := action(t, svc, rec.ID); a.Status != orchdomain.StatusFailed || a.Reason != orchdomain.ReasonInterrupted || cp.count(t, "SELECT count(*) FROM tasks") != 0 {
 		t.Fatalf("%+v", a)
 	}
 }
@@ -120,7 +124,7 @@ func TestStartRecoversActionsOnceMaintenanceIsOver(t *testing.T) {
 	rec := submitted(t, cp, svc, `{"type":"create_task","title":"Fix login"}`)
 	pause := &switchPause{}
 	pause.on.Store(true)
-	defer startOrchestratorRecovery(t.Context(), svc, identitydb.NewUserRepository(cp.inst.DB), pause, 5*time.Millisecond, slog.New(slog.DiscardHandler))()
+	defer startOrchestratorRecovery(t.Context(), svc, identitydb.NewUserRepository(cp.inst.DB), pause, 5*time.Millisecond, 5*time.Millisecond, slog.New(slog.DiscardHandler))()
 	waitFor(t, "a second try", func() (bool, string) { return pause.asked.Load() > 1, "" })
 	if a := action(t, svc, rec.ID); a.Status != orchdomain.StatusAccepted {
 		t.Fatalf("decided in maintenance mode: %+v", a)
@@ -130,4 +134,53 @@ func TestStartRecoversActionsOnceMaintenanceIsOver(t *testing.T) {
 		a := action(t, svc, rec.ID)
 		return a.Status == orchdomain.StatusApplied, string(a.Status)
 	})
+	// A later pass takes one stranded while the process lives.
+	late := submitted(t, cp, svc, `{"type":"create_task","title":"Fix logout"}`)
+	waitFor(t, "the stranded action to end", func() (bool, string) {
+		a := action(t, svc, late.ID)
+		return a.Status == orchdomain.StatusApplied, string(a.Status)
+	})
+}
+
+// KIN-592: the process stopped after the task was created and before it was planned: the recovery plans that task, once.
+func TestRecoveryPlansATaskThatWasOnlyCreated(t *testing.T) {
+	t.Parallel()
+	cp, svc := recoverEnv(t)
+	rec := submitted(t, cp, svc, `{"type":"create_task","title":"Fix login"}`)
+	cp.exec(t, "DELETE FROM planning_runs")
+	cp.exec(t, "UPDATE tasks SET state = 'CREATED' WHERE id = ?", rec.TaskID)
+	cp.recoverNow(t, svc)
+	if a := action(t, svc, rec.ID); a.Status != orchdomain.StatusApplied || a.TaskID != rec.TaskID {
+		t.Fatalf("%+v", a)
+	}
+	if n := cp.count(t, "SELECT count(*) FROM tasks"); n != 1 {
+		t.Fatalf("%d tasks", n)
+	}
+	if n := cp.count(t, "SELECT count(*) FROM planning_runs WHERE task_id = ?", rec.TaskID); n != 1 || cp.count(t, "SELECT count(*) FROM tasks WHERE state = 'ANALYZING'") != 1 {
+		t.Fatalf("%d planning runs", n)
+	}
+}
+
+// KIN-592: the executor tells a refusal from a failure, and a note a task does not take is refused, not done.
+func TestExecutorTellsRefusalsFromFailures(t *testing.T) {
+	t.Parallel()
+	note := orchdomain.Action{Type: orchdomain.ActionNoteTask, TaskID: "d", Text: "n"}
+	for _, c := range []struct {
+		err     error
+		refused bool
+	}{
+		{workflowapp.ErrMemberStartsOff, true},
+		{workflowdomain.ErrNotFound, true},
+		{fmt.Errorf("finished: %w", workflowdomain.ErrInvalidTransition), true},
+		{&workflowdomain.LimitError{}, true},
+		{&workflowdomain.ValidationError{Field: "text"}, true},
+		{errors.New("database is locked"), false},
+		{context.DeadlineExceeded, false},
+	} {
+		f := &fakeFlow{tasks: map[string]workflowdomain.Task{}, err: c.err}
+		_, err := orchestratorExecutor{f}.Execute(t.Context(), "act1", "p1", asOwner, note)
+		if !errors.Is(err, c.err) || errors.Is(err, orchdomain.ErrRefused) != c.refused {
+			t.Errorf("%v: %v, want refused %v", c.err, err, c.refused)
+		}
+	}
 }

@@ -10,13 +10,13 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/requestkey"
 )
 
-// Recovery of actions a restart left accepted (KIN-592): the process stopped between accepting an action and recording how
-// it ended, so nobody knows whether it ran. An action whose repeat is proven harmless runs again, on the rights the person
-// who authorised it has now; every other one is closed as interrupted, for a person to look and decide.
+// Recovery of actions left accepted (KIN-592): the process stopped, or its database failed, between accepting an action and
+// recording how it ended, so nobody knows whether it ran. An action whose repeat is proven harmless runs again, on the
+// rights the person who authorised it has now; every other one is closed as interrupted, for a person to look and decide.
 
 // Audit kinds of the recovery, recorded by the system.
 const (
-	KindActionRecovered   = "orchestrator.action_recovered"   // it is run again
+	KindActionRecovered   = "orchestrator.action_recovered"   // it was run again
 	KindActionInterrupted = "orchestrator.action_interrupted" // it is closed, its effect unknown
 )
 
@@ -24,7 +24,7 @@ const (
 const recoverPage = 100
 
 // RecoverActions brings every accepted action this process is not running itself to a final state. An action that could not
-// be decided (the database failed) stays accepted and is part of the error: call again. Safe to repeat and to run next to
+// be decided (the database failed, a try timed out) stays accepted and is part of the error: call again. Safe to repeat and to run next to
 // live requests. Without an Executor nothing is decided.
 func (s *Service) RecoverActions(ctx context.Context, actors ActorResolver) error {
 	if s.Executor == nil {
@@ -67,24 +67,27 @@ func (s *Service) recoverAction(ctx context.Context, actors ActorResolver, id st
 	if rec.Status != domain.StatusAccepted {
 		return nil
 	}
+	interrupted := func(cause string, why error) error { return s.interrupt(ctx, rec, cause, why, "") }
 	act, err := domain.ParseAction([]byte(rec.Payload))
 	if err != nil {
-		return s.closeAction(ctx, rec, KindActionFailed, domain.ReasonMalformed, "")
+		return interrupted(domain.ReasonMalformed, nil)
 	}
 	userID, known := rec.Authority()
-	switch {
-	case !known:
-		return s.closeAction(ctx, rec, KindActionInterrupted, domain.ReasonInterrupted, "confirmer_unknown")
-	case !act.Type.Repeatable():
-		return s.closeAction(ctx, rec, KindActionInterrupted, domain.ReasonInterrupted, "not_repeatable")
-	case !requestkey.Live(rec.CreatedAt, s.Now().Add(ExecuteTimeout)):
-		// What the first try created is at least as young as the row, so while the row is inside the window the key still
-		// finds it, to the end of the execution. Past it a repeat could create a second one.
-		return s.closeAction(ctx, rec, KindActionInterrupted, domain.ReasonInterrupted, "too_old")
+	if !known {
+		return interrupted("confirmer_unknown", nil)
+	}
+	if !act.Type.Repeatable() {
+		return interrupted("not_repeatable", nil)
+	}
+	// What the first try created is no older than the action, so while the action is inside the window the key still finds
+	// it, to the end of the execution. Past it a repeat could create a second one.
+	now := s.Now()
+	if at, ok := rec.FirstRunAfter(now); !ok || !requestkey.Live(at, now.Add(ExecuteTimeout)) {
+		return interrupted("too_old", nil)
 	}
 	p, err := actors.Principal(ctx, userID)
 	if errors.Is(err, domain.ErrNotFound) {
-		return s.closeAction(ctx, rec, KindActionFailed, domain.ReasonForbidden, "account_unavailable")
+		return interrupted("account_unavailable", nil)
 	}
 	if err != nil {
 		return fmt.Errorf("reading the account: %w", err)
@@ -94,38 +97,48 @@ func (s *Service) recoverAction(ctx context.Context, actors ActorResolver, id st
 		return fmt.Errorf("checking access: %w", err)
 	}
 	if !ok {
-		return s.closeAction(ctx, rec, KindActionFailed, domain.ReasonForbidden, "")
+		return interrupted(domain.ReasonForbidden, nil)
 	}
 	if err := s.sameProject(ctx, rec.ProjectID, act); errors.Is(err, errForeign) {
-		return s.closeAction(ctx, rec, KindActionFailed, domain.ReasonForeignTask, "")
+		return interrupted(domain.ReasonForeignTask, nil)
 	} else if err != nil {
 		return err
 	}
-	e := s.entry(p, rec, KindActionRecovered, rec.Status, "")
-	e.Actor, e.Details["on_behalf_of"] = auditapp.System(), p.UserID
-	if err := s.Tx.InTx(ctx, func(ctx context.Context) error { return s.Audit.Record(ctx, e) }); err != nil {
-		return err
+	out, err := s.execute(ctx, p, rec, act)
+	if errors.Is(err, domain.ErrRefused) {
+		// The refusal is of this try: the first one may have been let through.
+		return s.interrupt(ctx, rec, "refused", err, out.TaskID)
 	}
-	_, err = s.run(ctx, p, rec, act)
+	if err != nil {
+		return fmt.Errorf("running it again: %w", err) // the next pass tries, until the window ends
+	}
+	again := s.entry(p, rec, KindActionRecovered, domain.StatusAccepted, "")
+	again.Actor, again.Details["on_behalf_of"] = auditapp.System(), p.UserID
+	_, err = s.record(ctx, rec, domain.StatusApplied, "", out, again, s.entry(p, rec, KindActionApplied, domain.StatusApplied, ""))
 	return err
 }
 
-// closeAction ends an accepted action without running it. cause tells the audit log why, where the reason does not.
-func (s *Service) closeAction(ctx context.Context, rec domain.ActionRecord, kind, reason, cause string) error {
-	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
-		if err := s.Repo.SetActionOutcome(ctx, rec.ID, domain.StatusFailed, reason, domain.Outcome{}); err != nil {
-			return err
+// interrupt closes an accepted action whose effect is not known. The person is told only that, whatever the cause: a
+// refusal now says nothing about the first try. The audit log keeps the cause. taskID is the task the action is known to
+// have created; "" looks it up by its key.
+func (s *Service) interrupt(ctx context.Context, rec domain.ActionRecord, cause string, why error, taskID string) error {
+	if key := rec.CreatedUnder(); key != "" && taskID == "" {
+		refs, err := s.Tasks.InProject(ctx, rec.ProjectID, nil, []string{key})
+		if err != nil {
+			return fmt.Errorf("looking up the created task: %w", err)
 		}
-		d := map[string]string{"type": rec.Type, "status": string(domain.StatusFailed), "payload_hash": rec.PayloadHash, "reason": reason}
-		if cause != "" {
-			d["cause"] = cause
+		if len(refs) > 0 {
+			taskID = refs[0].ID
 		}
-		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: kind, ProjectID: rec.ProjectID,
-			Subject: "orchestrator_action:" + rec.ID, Details: d})
-	})
-	if errors.Is(err, domain.ErrConflict) {
-		return nil // it has its outcome already
 	}
+	d := map[string]string{"type": rec.Type, "status": string(domain.StatusFailed), "payload_hash": rec.PayloadHash,
+		"reason": domain.ReasonInterrupted, "cause": cause}
+	if why != nil {
+		d["error"] = why.Error()
+	}
+	_, err := s.record(ctx, rec, domain.StatusFailed, domain.ReasonInterrupted, domain.Outcome{TaskID: taskID},
+		auditapp.Entry{Actor: auditapp.System(), Kind: KindActionInterrupted, ProjectID: rec.ProjectID,
+			Subject: "orchestrator_action:" + rec.ID, Details: d})
 	return err
 }
 

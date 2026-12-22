@@ -139,9 +139,9 @@ type claimRepo struct {
 	onClaim func()
 }
 
-func (r *claimRepo) ConfirmAction(ctx context.Context, id, userID string) (bool, error) {
+func (r *claimRepo) ConfirmAction(ctx context.Context, id, userID string, at time.Time) (bool, error) {
 	defer r.onClaim()
-	return r.fakeRepo.ConfirmAction(ctx, id, userID)
+	return r.fakeRepo.ConfirmAction(ctx, id, userID, at)
 }
 
 // ctxTx refuses a cancelled context, as the database does.

@@ -179,13 +179,14 @@ func TestConfirmedByAcceptedListAndFirstOutcome(t *testing.T) {
 	if list, err := repo.AcceptedActions(ctx, 0, 10); err != nil || len(list) != 1 || list[0].ID != other.ID {
 		t.Fatalf("%+v %v", list, err)
 	}
+	at := time.Date(2026, 12, 22, 10, 0, 0, 5, time.UTC)
 	for i, want := range []bool{true, false} {
-		if ok, err := repo.ConfirmAction(ctx, held.ID, fmt.Sprintf("c%d", i)); err != nil || ok != want {
+		if ok, err := repo.ConfirmAction(ctx, held.ID, fmt.Sprintf("c%d", i), at); err != nil || ok != want {
 			t.Fatalf("confirm %d: %v %v", i, ok, err)
 		}
 	}
 	list, err := repo.AcceptedActions(ctx, 0, 10)
-	if err != nil || len(list) != 2 || list[0].ID != held.ID || list[0].ConfirmedBy != "c0" || list[1].ConfirmedBy != "" {
+	if err != nil || len(list) != 2 || list[0].ID != held.ID || list[0].ConfirmedBy != "c0" || !list[0].ConfirmedAt.Equal(at) || list[1].ConfirmedBy != "" {
 		t.Fatalf("%+v %v", list, err)
 	}
 	if who, known := list[0].Authority(); who != "c0" || !known {

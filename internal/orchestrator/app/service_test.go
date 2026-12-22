@@ -100,13 +100,13 @@ func (r *fakeRepo) ClaimAction(_ context.Context, id string, from, to domain.Sta
 	}
 	return false, nil
 }
-func (r *fakeRepo) ConfirmAction(ctx context.Context, id, userID string) (bool, error) {
+func (r *fakeRepo) ConfirmAction(ctx context.Context, id, userID string, at time.Time) (bool, error) {
 	ok, err := r.ClaimAction(ctx, id, domain.StatusPending, domain.StatusAccepted)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := range r.acts {
 		if ok && r.acts[i].ID == id {
-			r.acts[i].ConfirmedBy = userID
+			r.acts[i].ConfirmedBy, r.acts[i].ConfirmedAt = userID, at
 		}
 	}
 	return ok, err

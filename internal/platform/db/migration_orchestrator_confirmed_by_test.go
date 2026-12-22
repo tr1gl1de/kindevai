@@ -19,8 +19,8 @@ func TestOrchestratorConfirmedByMigrationKeepsOldRows(t *testing.T) {
 	if _, err := Migrate(t.Context(), d, Migrations()); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := pairs(t, d, "SELECT id, status || '|' || reason || '|' || actor_id || '|' || confirmed_by FROM orchestrator_actions"),
-		map[string]string{"a1": "accepted|needs_confirmation|u1|"}; !maps.Equal(got, want) {
+	if got, want := pairs(t, d, "SELECT id, status || '|' || reason || '|' || actor_id || '|' || confirmed_by || '|' || confirmed_at FROM orchestrator_actions"),
+		map[string]string{"a1": "accepted|needs_confirmation|u1||"}; !maps.Equal(got, want) {
 		t.Errorf("actions %v, want %v", got, want)
 	}
 }

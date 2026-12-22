@@ -121,38 +121,43 @@ func (o orchestratorActors) Principal(ctx context.Context, userID string) (auth.
 	return p, err
 }
 
-// orchestratorRecoveryRetry is how soon the recovery of accepted actions is tried again while it is not complete.
-const orchestratorRecoveryRetry = time.Minute
+// How often the actions left accepted are looked for: a pass that finds none is one indexed read. A pass that could not
+// decide all of them is repeated sooner.
+const (
+	orchestratorRecoveryEvery = 10 * time.Minute
+	orchestratorRecoveryRetry = time.Minute
+)
 
-// startOrchestratorRecovery brings the actions a restart left accepted to a final state (KIN-592), once: it tries again only
-// while the database fails or maintenance mode refuses changes. Call when the workflow is fully wired; stop waits for it.
+// startOrchestratorRecovery brings the actions a restart or a failed database left accepted to a final state (KIN-592): at the
+// start, then every so often, never while maintenance mode refuses changes. Call when the workflow is fully wired; stop waits
+// for a pass in progress.
 func startOrchestratorRecovery(ctx context.Context, svc *orchapp.Service, users identityapp.UserRepository, pause workflowapp.Pause,
-	every time.Duration, logger *slog.Logger) (stop func()) {
+	every, retry time.Duration, logger *slog.Logger) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	pass := func() (bool, error) {
+	pass := func() (complete bool) {
 		if pause != nil {
 			if paused, err := pause.SchedulingPaused(ctx); err != nil || paused {
-				return false, err
+				return false
 			}
 		}
 		err := svc.RecoverActions(ctx, orchestratorActors{shareAccounts{users}})
-		return err == nil, err
+		if err != nil && ctx.Err() == nil {
+			logger.Warn("orchestrator actions not recovered, trying again", "err", err)
+		}
+		return err == nil
 	}
 	go func() {
 		defer close(done)
-		t := time.NewTicker(every)
-		defer t.Stop()
 		for {
-			ok, err := pass()
-			if ok {
-				return
+			wait := every
+			if !pass() {
+				wait = retry
 			}
-			if err != nil && ctx.Err() == nil {
-				logger.Warn("orchestrator actions not recovered, trying again", "err", err)
-			}
+			t := time.NewTimer(wait)
 			select {
 			case <-ctx.Done():
+				t.Stop()
 				return
 			case <-t.C:
 			}
@@ -237,6 +242,23 @@ type orchestratorWorkflow interface {
 type orchestratorExecutor struct{ wf orchestratorWorkflow }
 
 func (e orchestratorExecutor) Execute(ctx context.Context, actionID, projectID string, actor auth.Principal, a orchdomain.Action) (orchdomain.Outcome, error) {
+	out, err := e.execute(ctx, actionID, projectID, actor, a)
+	if refusedByWorkflow(err) {
+		err = fmt.Errorf("%w: %w", orchdomain.ErrRefused, err)
+	}
+	return out, err
+}
+
+// refusedByWorkflow tells the workflow's decisions from its failures. An error it does not know counts as a failure.
+func refusedByWorkflow(err error) bool {
+	var invalid *workflowdomain.ValidationError
+	var limit *workflowdomain.LimitError
+	return errors.Is(err, workflowapp.ErrForbidden) || errors.Is(err, workflowdomain.ErrNotFound) ||
+		errors.Is(err, workflowdomain.ErrInvalidTransition) || errors.Is(err, workflowapp.ErrBoardFull) ||
+		errors.Is(err, workflowapp.ErrStartHeld) || errors.As(err, &invalid) || errors.As(err, &limit)
+}
+
+func (e orchestratorExecutor) execute(ctx context.Context, actionID, projectID string, actor auth.Principal, a orchdomain.Action) (orchdomain.Outcome, error) {
 	done := func(err error) (orchdomain.Outcome, error) {
 		if errors.Is(err, workflowdomain.ErrInvalidTransition) {
 			return orchdomain.Outcome{}, nil // already cancelled, paused, resumed... by an earlier try or by hand
@@ -268,7 +290,7 @@ func (e orchestratorExecutor) Execute(ctx context.Context, actionID, projectID s
 		return orchdomain.Outcome{}, err
 	case orchdomain.ActionNoteTask:
 		_, _, err := e.wf.PostAgentNoteKeyed(ctx, actor, a.TaskID, a.Text, actionID)
-		return done(err)
+		return orchdomain.Outcome{}, err // a replay is answered by its key: a task that takes no notes did not get this one
 	case orchdomain.ActionRevisePlan:
 		_, err := e.wf.ReviseStepsAs(ctx, actor, a.TaskID, a.Steps, actionID)
 		return orchdomain.Outcome{}, err

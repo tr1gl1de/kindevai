@@ -57,8 +57,8 @@ type Repository interface {
 	Action(ctx context.Context, id string) (domain.ActionRecord, error)
 	// ClaimAction moves the action from one status to another only if it has the first one; false: it had not.
 	ClaimAction(ctx context.Context, id string, from, to domain.Status) (bool, error)
-	// ConfirmAction moves a held action to accepted, confirmed by userID; false: it was not waiting.
-	ConfirmAction(ctx context.Context, id, userID string) (bool, error)
+	// ConfirmAction moves a held action to accepted, confirmed by userID at that time; false: it was not waiting.
+	ConfirmAction(ctx context.Context, id, userID string, at time.Time) (bool, error)
 	// AcceptedActions lists the accepted actions of every project with Seq > after, oldest first, at most limit.
 	AcceptedActions(ctx context.Context, after int64, limit int) ([]domain.ActionRecord, error)
 	// AnsweredUpTo is the newest chat position any reply of the project answered (0: none).
@@ -98,7 +98,8 @@ type Tasks interface {
 type Executor interface {
 	// Execute must be idempotent on actionID: a retry after a crash between running and recording the outcome runs it again.
 	// The outcome is what it reports (ids a reorder skipped...) and the task it created, which a retry returns again and an
-	// error keeps; an error may be a *domain.ExecError with the reason to show.
+	// error keeps; an error may be a *domain.ExecError with the reason to show, and wraps
+	// domain.ErrRefused when it is a refusal and not a failure.
 	Execute(ctx context.Context, actionID, projectID string, actor auth.Principal, a domain.Action) (domain.Outcome, error)
 }
 
@@ -427,10 +428,7 @@ func (s *Service) sameProject(ctx context.Context, projectID string, act domain.
 // must not leave the action accepted with its outcome lost.
 func (s *Service) run(ctx context.Context, p auth.Principal, rec domain.ActionRecord, act domain.Action) (domain.ActionRecord, error) {
 	status, kind, reason := domain.StatusApplied, KindActionApplied, ""
-	ctx = context.WithoutCancel(ctx)
-	execCtx, cancel := context.WithTimeout(ctx, ExecuteTimeout)
-	defer cancel()
-	out, err := s.Executor.Execute(execCtx, rec.ID, rec.ProjectID, p, act)
+	out, err := s.execute(ctx, p, rec, act)
 	if err != nil {
 		if s.Logger != nil {
 			s.Logger.Warn("orchestrator action failed", "action", rec.ID, "type", rec.Type, "project", rec.ProjectID, "err", err)
@@ -441,14 +439,34 @@ func (s *Service) run(ctx context.Context, p auth.Principal, rec domain.ActionRe
 			reason = ee.Reason
 		}
 	}
+	return s.record(ctx, rec, status, reason, out, s.entry(p, rec, kind, status, reason))
+}
+
+// execute runs the action within ExecuteTimeout, whatever becomes of the caller.
+func (s *Service) execute(ctx context.Context, p auth.Principal, rec domain.ActionRecord, act domain.Action) (domain.Outcome, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ExecuteTimeout)
+	defer cancel()
+	out, err := s.Executor.Execute(ctx, rec.ID, rec.ProjectID, p, act)
 	out.Text = prefix(out.Text, MaxResult)
-	ctx, cancelStore := context.WithTimeout(ctx, storeTimeout) // its own time: an execution that used all of its is recorded too
-	defer cancelStore()
+	return out, err
+}
+
+// record stores the outcome of an accepted action with its audit entries, whatever becomes of the caller. An action that has
+// an outcome already keeps it and is returned as stored.
+func (s *Service) record(ctx context.Context, rec domain.ActionRecord, status domain.Status, reason string, out domain.Outcome,
+	entries ...auditapp.Entry) (domain.ActionRecord, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout) // its own time: an execution that used all of its is recorded too
+	defer cancel()
 	if err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		if err := s.Repo.SetActionOutcome(ctx, rec.ID, status, reason, out); err != nil {
 			return err
 		}
-		return s.Audit.Record(ctx, s.entry(p, rec, kind, status, reason))
+		for _, e := range entries {
+			if err := s.Audit.Record(ctx, e); err != nil {
+				return err
+			}
+		}
+		return nil
 	}); errors.Is(err, domain.ErrConflict) {
 		// Closed meanwhile: a late result does not reopen it.
 		if s.Logger != nil {
@@ -492,8 +510,9 @@ func (s *Service) confirm(ctx context.Context, p auth.Principal, projectID, acti
 		return domain.ActionRecord{}, domain.ErrConflict
 	}
 	defer s.end(rec.ID)
+	at := s.Now()
 	if err := s.Tx.InTx(ctx, func(ctx context.Context) error {
-		claimed, err := s.Repo.ConfirmAction(ctx, rec.ID, p.UserID)
+		claimed, err := s.Repo.ConfirmAction(ctx, rec.ID, p.UserID, at)
 		if err != nil {
 			return err
 		}
@@ -504,7 +523,7 @@ func (s *Service) confirm(ctx context.Context, p auth.Principal, projectID, acti
 	}); err != nil {
 		return domain.ActionRecord{}, err
 	}
-	rec.Status, rec.ConfirmedBy = domain.StatusAccepted, p.UserID
+	rec.Status, rec.ConfirmedBy, rec.ConfirmedAt = domain.StatusAccepted, p.UserID, at
 	serr := s.sameProject(ctx, projectID, act)
 	if perr != nil || serr != nil && errors.Is(serr, errForeign) {
 		reason := domain.ReasonMalformed

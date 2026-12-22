@@ -169,9 +169,9 @@ func TestRecoveryChecksTheRightsOfNow(t *testing.T) {
 		actors  accounts
 		access  access
 		payload string
-		reason  string
+		cause   string
 	}{
-		"account disabled":   {accounts{}, access{"p1/u-owner": true}, createPayload, domain.ReasonForbidden},
+		"account disabled":   {accounts{}, access{"p1/u-owner": true}, createPayload, "account_unavailable"},
 		"right lost":         {everybody, access{}, createPayload, domain.ReasonForbidden},
 		"task elsewhere now": {everybody, access{"p1/u-owner": true}, `{"type":"note_task","taskId":"t-other","text":"n"}`, domain.ReasonForeignTask},
 		"unreadable":         {everybody, access{"p1/u-owner": true}, `{"type":"create_task"}`, domain.ReasonMalformed},
@@ -183,11 +183,11 @@ func TestRecoveryChecksTheRightsOfNow(t *testing.T) {
 		if err := svc.RecoverActions(t.Context(), c.actors); err != nil {
 			t.Fatal(err)
 		}
-		if a := repo.acts[0]; a.Status != domain.StatusFailed || a.Reason != c.reason || len(ex.ids) != 0 {
+		if a := repo.acts[0]; a.Status != domain.StatusFailed || a.Reason != domain.ReasonInterrupted || len(ex.ids) != 0 {
 			t.Errorf("%s: %+v, ran %v", name, a, ex.ids)
 		}
-		if got := au.kinds(); len(got) != 1 || got[0] != app.KindActionFailed {
-			t.Errorf("%s: audit %v", name, got)
+		if got := au.kinds(); len(got) != 1 || got[0] != app.KindActionInterrupted || au.entries[0].Details["cause"] != c.cause {
+			t.Errorf("%s: audit %+v", name, au.entries)
 		}
 	}
 }
@@ -227,11 +227,11 @@ func TestRecoveryRunsAConfirmedActionAsItsConfirmer(t *testing.T) {
 	})
 	t.Run("the confirmer lost the right", func(t *testing.T) {
 		t.Parallel()
-		repo, _, ex, svc := setup(t) // only the author may use the project now
+		repo, au, ex, svc := setup(t) // only the author may use the project now
 		if err := svc.RecoverActions(t.Context(), everybody); err != nil {
 			t.Fatal(err)
 		}
-		if len(ex.ids) != 0 || repo.acts[0].Reason != domain.ReasonForbidden {
+		if len(ex.ids) != 0 || au.entries[0].Details["cause"] != domain.ReasonForbidden {
 			t.Fatalf("ran as %v: %+v", ex.actors, repo.acts[0])
 		}
 	})
@@ -372,5 +372,103 @@ func TestRecoveryReadsEveryPage(t *testing.T) {
 	svc.Executor = &exec{}
 	if err := svc.RecoverActions(t.Context(), everybody); err != nil || open() != 0 {
 		t.Fatalf("%v, %d open", err, open())
+	}
+}
+
+// keyedCreated finds the tasks created under a key.
+type keyedCreated struct {
+	tasks
+	byKey map[string]string
+}
+
+func (k keyedCreated) InProject(_ context.Context, _ string, _, keys []string) ([]domain.TaskRef, error) {
+	var out []domain.TaskRef
+	for _, key := range keys {
+		if id, ok := k.byKey[key]; ok {
+			out = append(out, domain.TaskRef{ID: id, RequestKey: key})
+		}
+	}
+	return out, nil
+}
+
+// KIN-592: a try that fails during the recovery says nothing about the first one: the action waits for the next pass, and
+// when the window ends it is closed with the task the first try created.
+func TestRecoveryTriesAFailedActionAgainUntilTheWindowEnds(t *testing.T) {
+	t.Parallel()
+	for _, failure := range []error{errors.New("database is locked"), context.DeadlineExceeded} {
+		repo, au, ex := &fakeRepo{}, &fakeAudit{}, &exec{err: failure}
+		svc := newSvc(repo, au, ex)
+		now := svc.Now()
+		svc.Now = func() time.Time { return now }
+		svc.Tasks = keyedCreated{byKey: map[string]string{"a1": "t-first"}}
+		addLeft(t, repo, left(svc, "a1", createPayload))
+		for range 2 {
+			if err := svc.RecoverActions(t.Context(), everybody); !errors.Is(err, failure) {
+				t.Fatalf("reported %v", err)
+			}
+		}
+		if a := repo.acts[0]; a.Status != domain.StatusAccepted || len(ex.ids) != 2 || len(au.entries) != 0 {
+			t.Fatalf("%+v, ran %v, audit %v", a, ex.ids, au.kinds())
+		}
+		now = now.Add(requestkey.Window)
+		if err := svc.RecoverActions(t.Context(), everybody); err != nil {
+			t.Fatal(err)
+		}
+		if a := repo.acts[0]; a.Status != domain.StatusFailed || a.Reason != domain.ReasonInterrupted || a.TaskID != "t-first" || len(ex.ids) != 2 {
+			t.Fatalf("%+v, ran %v", a, ex.ids)
+		}
+	}
+}
+
+// KIN-592: a refusal during the recovery is shown as an interruption with the task there is; the audit has the real cause.
+func TestRecoveryRefusedShowsAnInterruption(t *testing.T) {
+	t.Parallel()
+	for name, reported := range map[string]string{"found by its key": "", "named by the executor": "t-first"} {
+		repo, au := &fakeRepo{}, &fakeAudit{}
+		ex := &exec{result: domain.Outcome{TaskID: reported}, err: fmt.Errorf("%w: starts are off", domain.ErrRefused)}
+		svc := newSvc(repo, au, ex)
+		if reported == "" {
+			svc.Tasks = keyedCreated{byKey: map[string]string{"a1": "t-first"}}
+		}
+		addLeft(t, repo, left(svc, "a1", createPayload))
+		if err := svc.RecoverActions(t.Context(), everybody); err != nil {
+			t.Fatal(err)
+		}
+		if a := repo.acts[0]; a.Status != domain.StatusFailed || a.Reason != domain.ReasonInterrupted || a.TaskID != "t-first" {
+			t.Errorf("%s: %+v", name, a)
+		}
+		if e := au.entries; len(e) != 1 || e[0].Kind != app.KindActionInterrupted || e[0].Details["cause"] != "refused" || e[0].Details["error"] != "refused: starts are off" {
+			t.Errorf("%s: audit %+v", name, e)
+		}
+	}
+}
+
+// KIN-592: a clock that was set back between the request and the confirmation does not stretch the window, and a time in the
+// future is not trusted.
+func TestRecoveryWindowCountsFromTheEarlierTime(t *testing.T) {
+	t.Parallel()
+	const h = time.Hour
+	for name, c := range map[string]struct {
+		created, confirmed time.Duration // before now
+		runs               bool
+	}{
+		"confirmed after the request": {2 * h, h, true},
+		"clock set back in between":   {h, 25 * h, false},
+		"requested long before":       {25 * h, h, false},
+		"requested in the future":     {-h, h, false},
+		"confirmed in the future":     {h, -h, false},
+	} {
+		repo, au, ex := &fakeRepo{}, &fakeAudit{}, &exec{}
+		svc := newSvc(repo, au, ex)
+		a := left(svc, "a1", createPayload)
+		a.Reason, a.ConfirmedBy = domain.ReasonNeedsConfirm, owner.UserID
+		a.CreatedAt, a.ConfirmedAt = svc.Now().Add(-c.created), svc.Now().Add(-c.confirmed)
+		addLeft(t, repo, a)
+		if err := svc.RecoverActions(t.Context(), everybody); err != nil {
+			t.Fatal(err)
+		}
+		if ran := len(ex.ids) == 1; ran != c.runs || !ran && au.entries[0].Details["cause"] != "too_old" {
+			t.Errorf("%s: ran %v, %+v", name, ran, repo.acts[0])
+		}
 	}
 }

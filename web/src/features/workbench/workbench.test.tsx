@@ -377,20 +377,4 @@ describe("workbench skeleton: floating panels and pills", () => {
     expect(comfy).toMatch(/--radius-xl:\s*20px/);
     expect(tokens).toMatch(/\[data-density="compact"\][^{]*\{[^}]*--radius-xl:\s*16px/);
   });
-
-  it("makes buttons and one-line fields pills; a box of several lines keeps the control radius", () => {
-    expect(rule(read("../../styles/buttons.css"), ".button")).toMatch(/border-radius:\s*var\(--radius-full\)/);
-    const forms = read("../../styles/forms.css");
-    expect(forms).toMatch(/input,\s*select,\s*textarea\s*\{[^}]*border-radius:\s*var\(--radius-full\)/);
-    expect(forms).toMatch(/textarea,\s*select\[multiple\],\s*select\[size\]\s*\{[^}]*border-radius:\s*var\(--radius\)/);
-  });
-
-  it("fills the workbench's main action with the dark ink pair, unless Telegram sets its own button colour", () => {
-    const frame = rule(wb, ".workbench");
-    expect(frame).toMatch(/--primary:\s*var\(--tg-theme-button-color,\s*var\(--ink-fill\)\)/);
-    expect(frame).toMatch(/--primary-text:\s*var\(--tg-theme-button-text-color,\s*var\(--ink-fill-text\)\)/);
-    expect(frame).toMatch(/--primary-hover:\s*var\(--tg-theme-button-color,\s*var\(--ink-fill-hover\)\)/);
-    expect(tokens).toMatch(/--ink-fill:\s*var\(--text\)/);
-    expect(tokens).toMatch(/--ink-fill-text:\s*var\(--bg\)/);
-  });
 });

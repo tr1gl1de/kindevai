@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import type { Variant } from "./support/matrix";
 import { ids, miniAppFragment, prepare, settle, test } from "./support/page";
+import { frameGap } from "./support/overviewLayout";
 import { screens } from "./support/screens";
 
 // KIN-505: the page itself never scrolls into empty space. On a desktop the frame is one screen tall and only its panes
@@ -122,5 +123,21 @@ for (const name of workbenchScreens) {
     await page.mouse.wheel(0, 5000);
     expect(await page.evaluate(() => document.scrollingElement!.scrollTop), "the window stays where it is").toBe(0);
     expect((await measure(page)).scrollHeight, "still nothing to scroll after the pane's end").toBeLessThanOrEqual(m.innerHeight + 1);
+  });
+}
+
+// KIN-567: the frame fills the window at every size, for a short page as for a long one, and nothing outside its panes scrolls.
+for (const [width, height] of [[1024, 768], [1280, 720], [1440, 900], [1440, 1080], [1920, 1200]] as const) {
+  test(`the frame fills a ${width}×${height} window under short and long pages`, async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop-light-en", "one variant: the rule depends on the window's size only");
+    const v = info.project.metadata as Variant;
+    await page.setViewportSize({ width, height });
+    for (const name of ["settings", "task-chat", "overview"]) {
+      const s = screens.find((x) => x.name === name)!;
+      await prepare(page, v, s);
+      await page.goto(s.path(ids()));
+      await settle(page);
+      expect.soft(await page.evaluate(frameGap), name).toEqual({ under: 0, scroll: 0 });
+    }
   });
 }

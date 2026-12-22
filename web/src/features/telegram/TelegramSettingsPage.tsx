@@ -201,6 +201,7 @@ export function SettingsForm({ loaded }: { loaded: TelegramSettings }) {
           saving={save.isPending}
           label={t("telegram.saveSettings")}
           sticky={dirty}
+          main
         />
       </form>
     </>

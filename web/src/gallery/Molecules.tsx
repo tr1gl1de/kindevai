@@ -281,8 +281,8 @@ export function Molecules({ s }: { s: Strings }) {
           <Specimen label={s.disabled}>
             <Segmented label={s.view} options={[views[0]!, { ...views[1]!, disabled: true }]} value="list" onChange={nothing} />
           </Specimen>
-          <Specimen label="dotless">
-            <Segmented label={s.view} dotless options={views} value={view} onChange={setView} />
+          <Specimen label={s.legendHidden}>
+            <Segmented label={s.view} hideLegend options={views} value={view} onChange={setView} />
           </Specimen>
         </Part>
         <Part name="Tabs">

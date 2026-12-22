@@ -35,10 +35,10 @@ export function useAlertTexts(needed: boolean): AlertText | null | undefined {
 }
 
 /**
- * KIN-273: what needs the user, first on the page: at most five things (three on a phone), the most urgent on top with
- * the page's one primary button. The three lists behind it are one click away with their counts.
+ * KIN-273: what needs the user, first on the page: at most five things (three on a phone), the most urgent on top. Every
+ * row's button looks the same: the order says what comes first (KIN-567). The three lists behind it are one click away with their counts.
  */
-export function WaitingCard({ waiting, owner, alertText, primary }: { waiting: Waiting; owner: boolean; alertText: AlertText | null | undefined; primary: boolean }) {
+export function WaitingCard({ waiting, owner, alertText }: { waiting: Waiting; owner: boolean; alertText: AlertText | null | undefined }) {
   const { t } = useTranslation();
   const { items, inbox, approvals, blockers, alerts, integrations } = waiting;
   const shown = items.slice(0, useMediaQuery("(max-width: 767.98px)") ? SHOWN_PHONE : SHOWN);
@@ -69,19 +69,19 @@ export function WaitingCard({ waiting, owner, alertText, primary }: { waiting: W
         !queries.some((q) => q.isError) && <p className="muted">{t("overview.waitingNone")}</p>
       ) : (
         <ul className="plain-list overview-list arrivals" aria-label={t("nav.inbox")} ref={list}>
-          {shown.map((i, n) => (
-            <Row key={i.key} i={i} alertText={alertText} primary={primary && n === 0} />
+          {shown.map((i) => (
+            <Row key={i.key} i={i} alertText={alertText} />
           ))}
         </ul>
       )}
       {items.length > shown.length && (
-        <p><Link to="/inbox" className="touch-link">{t("overview.waitingAll", { count: items.length })}</Link></p>
+        <p><Link to="/inbox" className="touch-link tap-link">{t("overview.waitingAll", { count: items.length })}</Link></p>
       )}
     </Card>
   );
 }
 
-function Row({ i, alertText, primary }: { i: WaitingItem; alertText: AlertText | null | undefined; primary: boolean }) {
+function Row({ i, alertText }: { i: WaitingItem; alertText: AlertText | null | undefined }) {
   const { t } = useTranslation();
   const a = i.alert;
   const approval = i.what === "approval_plan" || i.what === "approval_merge" || i.what === "approval_scope" ? i.what : null;
@@ -96,7 +96,7 @@ function Row({ i, alertText, primary }: { i: WaitingItem; alertText: AlertText |
         {i.risk && t("overview.waitingRisk", { level: i.risk })}
         {i.since && <RelativeTime iso={i.since} />}
       </Facts>
-      <Link className={buttonClass(primary ? "primary" : "secondary", "sm")} to={i.href}>
+      <Link className={buttonClass("secondary", "sm")} to={i.href}>
         {approval ? t(`overview.review_${approval}`) : t("overview.open")}
         <span className="visually-hidden">: {title}</span>
       </Link>

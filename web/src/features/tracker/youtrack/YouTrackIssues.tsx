@@ -78,7 +78,6 @@ export function YouTrackIssues(place: IssuesPlace) {
       <Segmented
         label={t("youtrackIssues.view")}
         hideLegend
-        dotless
         className="youtrack-view"
         value={view}
         onChange={place.onView}

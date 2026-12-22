@@ -43,7 +43,7 @@
 .place-icon {
   flex: none;
   height: var(--leading-h1);
-  color: var(--accent);
+  color: var(--muted);
 }
 .page-heading:focus {
   outline: none;

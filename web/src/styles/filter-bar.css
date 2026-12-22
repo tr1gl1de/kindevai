@@ -21,10 +21,6 @@
 .filter-bar > .field:has(> [type="date"]) {
   flex: 1 0 10.25rem;
 }
-/* The pills are as tall as the fields beside them. */
-.filter-bar .segmented input {
-  min-height: 0;
-}
 /* An error or a hint under one field leaves the others where they are. */
 .filter-bar:has(> .field > p) {
   align-items: flex-start;

@@ -4,8 +4,8 @@ import { doneIcon } from "./icons";
 import { Spinner } from "./Spinner";
 
 /**
- * Brand System v1.0 (KIN-156): one Honey primary per view or section; secondary is the default; ghost for quiet row
- * actions; danger is an outline (a filled danger button is only the confirming button of a ConfirmDialog).
+ * Brand System v1.0 (KIN-156, KIN-567): one Honey primary per page or dialog; secondary, a tonal pill, is the default; ghost,
+ * a coloured word, for quiet row actions; danger is an outline (a filled danger button is only the confirming button of a ConfirmDialog).
  */
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 export type ButtonSize = "sm" | "md";

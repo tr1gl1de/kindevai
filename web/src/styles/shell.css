@@ -7,6 +7,16 @@
   grid-template-areas: "header" "main";
   min-height: 100vh;
 }
+/* KIN-567: the interface's text by density; what is read at length sets --size-read itself (chat.css, markdown.css). */
+.shell,
+.workbench,
+.dialog {
+  font-size: var(--size-ui);
+  line-height: var(--leading-ui);
+}
+:where(.shell, .workbench, .dialog) p {
+  line-height: 1.5;
+}
 .topbar {
   grid-area: header;
   display: flex;
@@ -41,28 +51,18 @@
   gap: var(--hairline);
   background: var(--surface);
 }
-:is(.sidebar, .nav-sheet) a {
+:is(.sidebar, .nav-sheet, .project-tree) a {
   display: flex;
   align-items: center;
   gap: var(--space-12);
   min-height: var(--control-h);
   padding: 0 var(--space-12);
-  border-radius: var(--radius);
+  border-radius: var(--radius-field);
   color: var(--text);
   text-decoration: none;
   transition: background-color var(--motion-fast) var(--ease-enter);
 }
-.sidebar a:hover {
-  background: var(--bg);
-}
-.nav-sheet a:hover {
-  background: var(--surface);
-}
+/* Hovered and current: nav.css, one rule for every place of navigation. */
 :is(.sidebar, .nav-sheet) a[aria-current="page"] {
-  background: var(--bg);
-  font-weight: 700;
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-.nav-sheet a[aria-current="page"] {
-  background: var(--surface);
+  font-weight: var(--weight-strong);
 }

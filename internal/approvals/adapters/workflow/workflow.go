@@ -249,6 +249,11 @@ func (h Hooks) AuthorizeResolution(ctx context.Context, taskID string, r wfapp.R
 			Summary: r.Resolution.Summary, Tests: r.Resolution.Tests, Reviewed: r.Resolution.Approved, Beyond: r.Resolution.Beyond}})
 }
 
+// MergedOnGitHub closes the approvals a merge on GitHub made moot (KIN-611).
+func (h Hooks) MergedOnGitHub(ctx context.Context, taskID, stepID string, done bool) error {
+	return h.Svc.MergedOnGitHub(ctx, taskID, stepID, done)
+}
+
 // TaskVerifying notifies the Owner of a pending integrate_dev approval of the task's revision (KIN-106).
 func (h Hooks) TaskVerifying(ctx context.Context, t wf.Task) error {
 	return h.Svc.TaskVerifying(ctx, t.ID, t.PlanRevision)

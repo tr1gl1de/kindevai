@@ -143,7 +143,33 @@ type PullRequestState struct {
 	HeadRef        string
 	HeadSHA        string
 	Base           string
+	MergedBy       string // the login of who merged it ("" when GitHub does not say)
+	MergedByBot    bool   // an App merged it
+	URL            string
 	MergeableState string // clean | has_hooks | unstable | blocked | behind | dirty | draft | unknown ("" while computed)
+}
+
+// PullRequestMerge is the merge of a pull request as GitHub reports it (KIN-611): Merged only with its merge commit, a
+// pull request closed without a merge is not merged. HeadSHA and Base are what was merged and where. ByPlatform: the
+// platform's own App merged it.
+type PullRequestMerge struct {
+	Merged     bool
+	Commit     string
+	By         string
+	ByPlatform bool
+	HeadSHA    string
+	Base       string
+	URL        string
+	// Integration is the repository's integration branch: where the platform's pull requests go.
+	Integration string
+}
+
+// MergedOnGitHub is the answer to a merge the platform asked for when somebody else had merged the pull request, or
+// it was merged at another commit or into another branch than asked: it is no merge of the platform's.
+type MergedOnGitHub struct{ Merge PullRequestMerge }
+
+func (m *MergedOnGitHub) Error() string {
+	return fmt.Sprintf("the pull request was merged on GitHub at %s into %q", m.Merge.HeadSHA, m.Merge.Base)
 }
 
 // MergeRefusalReason says why GitHub refused a merge (KIN-364), for the UI or chat to render.

@@ -72,3 +72,13 @@ func (s *GitHubService) BaseMoved(ctx context.Context, r domain.Repository, e do
 	}
 	return s.IntegrationMoved(ctx, r.FullName(), e.Branch, e.HeadSHA, e.Delivery)
 }
+
+// PullMerged is a GitHubEventHandler (KIN-611): a merged pull request goes to the workflow, which finds out whether it
+// is one of a task. The event only says where to look: who merged what is read from GitHub.
+func (s *GitHubService) PullMerged(ctx context.Context, r domain.Repository, e domain.GitHubEvent) error {
+	if s.PullRequestMerged == nil || e.Event != domain.EventPullRequest || e.Action != "closed" || !e.Merged ||
+		e.PullRequest <= 0 || e.Branch == "" {
+		return nil
+	}
+	return s.PullRequestMerged(ctx, r.FullName(), e.Branch, e.PullRequest, e.Delivery)
+}

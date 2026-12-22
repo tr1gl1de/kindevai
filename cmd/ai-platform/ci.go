@@ -23,6 +23,9 @@ func wireCI(wf *workflowapp.Service, gate workflowapp.IntegrateGate, msg *messag
 	gh.PlatformCI = wf.CIEvent
 	gh.IntegrationMoved = wf.IntegrationMoved       // KIN-389: dev moved, its open pull requests are checked
 	gh.Handlers = append(gh.Handlers, gh.BaseMoved) // for conflicts
+	gh.PullRequestMerged = wf.PullRequestMerged     // KIN-611: a person merged a task's pull request on GitHub
+	gh.Handlers = append(gh.Handlers, gh.PullMerged)
+	msg.Outbox.Handle(workflowapp.TopicMergedCheck, wf.HandleMergedCheck)
 	msg.Outbox.Handle(workflowapp.TopicConflictCheck, wf.HandleConflictCheck)
 	msg.Outbox.Handle(workflowapp.TopicCICheck, wf.HandleCICheck)
 	msg.Outbox.Handle(workflowapp.TopicMerge, wf.HandleMerge)
@@ -55,6 +58,7 @@ type ciGitHub interface {
 	CIStatus(ctx context.Context, projectID, repository, sha string) (integrationsapp.CIResult, error)
 	MergePullRequest(ctx context.Context, in integrationsapp.MergeInput) (string, error)
 	CheckPullRequest(ctx context.Context, in integrationsapp.MergeInput) (integrationsapp.PullRequestCheck, error)
+	MergedPullRequest(ctx context.Context, in integrationsapp.MergeInput) (integrations.PullRequestMerge, error)
 }
 
 // workflowCI translates the integrations context's CI and merge results and errors for the workflow: a main/master
@@ -101,6 +105,16 @@ func (c workflowCI) CheckPullRequest(ctx context.Context, r workflowapp.MergeReq
 		Conflict: res.Conflict, Blocked: res.Blocked, Behind: res.Behind, Draft: res.Draft, Merged: res.Merged, Closed: res.Closed, BaseChanged: res.BaseChanged}, nil
 }
 
+// MergedPullRequest reads whether somebody merged the pull request on GitHub (KIN-611).
+func (c workflowCI) MergedPullRequest(ctx context.Context, r workflowapp.MergeRequest) (workflowapp.PullRequestMerge, error) {
+	m, err := c.gh.MergedPullRequest(ctx, integrationsapp.MergeInput{ProjectID: r.ProjectID, Repository: r.Repository,
+		Number: r.Number, HeadSHA: r.HeadSHA})
+	if err != nil {
+		return workflowapp.PullRequestMerge{}, readError(err)
+	}
+	return workflowapp.PullRequestMerge(m), nil
+}
+
 // readError is ciError of a read the merge gate depends on. Missing rights of the App are permanent: asking again
 // changes nothing, and a person has to be told (KIN-528).
 func readError(err error) error {
@@ -113,6 +127,10 @@ func readError(err error) error {
 
 // mergeError is readError of a merge, with its cause where GitHub's answer gives one.
 func mergeError(err error) error {
+	var merged *integrations.MergedOnGitHub
+	if errors.As(err, &merged) {
+		return &workflowapp.MergedOnGitHub{Merge: workflowapp.PullRequestMerge(merged.Merge)}
+	}
 	ref, ok := integrations.MergeRefusalOf(err)
 	if !ok {
 		return readError(err)

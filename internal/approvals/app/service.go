@@ -285,6 +285,12 @@ func (s *Service) request(ctx context.Context, r domain.Request, now time.Time, 
 
 // supersede retires the task's pending approvals that keep(a) selects.
 func (s *Service) supersede(ctx context.Context, taskID string, now time.Time, keep func(domain.Approval) bool) error {
+	return s.supersedeWith(ctx, taskID, now, nil, keep)
+}
+
+// supersedeWith is supersede with more details for the audit entries (why).
+func (s *Service) supersedeWith(ctx context.Context, taskID string, now time.Time, why map[string]string,
+	keep func(domain.Approval) bool) error {
 	all, err := s.Repo.ForTask(ctx, taskID)
 	if err != nil {
 		return fmt.Errorf("loading approvals: %w", err)
@@ -297,7 +303,7 @@ func (s *Service) supersede(ctx context.Context, taskID string, now time.Time, k
 		if err := s.Repo.Save(ctx, a); err != nil {
 			return fmt.Errorf("superseding approval %s: %w", a.ID, err)
 		}
-		if err := s.record(ctx, auditapp.System(), KindSuperseded, a, nil); err != nil {
+		if err := s.record(ctx, auditapp.System(), KindSuperseded, a, why); err != nil {
 			return err
 		}
 	}
@@ -515,6 +521,19 @@ func (s *Service) TaskVerifying(ctx context.Context, taskID string, rev int) err
 // TaskClosed runs in the workflow's transaction when a task is cancelled or failed: its pending approvals are moot.
 func (s *Service) TaskClosed(ctx context.Context, taskID string) error {
 	return s.supersede(ctx, taskID, s.now(), func(domain.Approval) bool { return true })
+}
+
+// ReasonMergedOnGitHub is the reason code of the approvals that MergedOnGitHub closed.
+const ReasonMergedOnGitHub = "merged_on_github"
+
+// MergedOnGitHub runs in the workflow's transaction when somebody merged a pull request of the task on GitHub (KIN-611):
+// the pending approvals that asked about it are moot. They are closed as not needed any more with that reason, never as
+// approved: those of the step, or with done (everything is merged) all of the task.
+func (s *Service) MergedOnGitHub(ctx context.Context, taskID, stepID string, done bool) error {
+	return s.supersedeWith(ctx, taskID, s.now(), map[string]string{"reasonCode": ReasonMergedOnGitHub,
+		"reason": "the pull request was merged on GitHub"}, func(a domain.Approval) bool {
+		return done || a.StepID != "" && a.StepID == stepID
+	})
 }
 
 // StepChanges is a runner's report of the files a step changed (from the authenticated runner channel).

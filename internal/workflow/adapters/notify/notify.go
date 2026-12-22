@@ -40,10 +40,19 @@ type Event struct {
 	Artifacts   []string `json:"artifacts,omitempty"` // KIN-134: the artifact ids, for the bot to send the files
 	Summary     string   `json:"summary,omitempty"`   // KIN-390: the agent's words for the person, plain text only
 	Question    string   `json:"question,omitempty"`  // KIN-482: the agent's decision question, plain text only
+	// KIN-611: merged on GitHub at another commit than the checked one.
+	Unchecked []UncheckedMerge `json:"unchecked,omitempty"`
 	// KIN-498: the request, its options (the agent's labels, defanged) and whether a chat may offer them as buttons.
 	DecisionID string   `json:"decisionId,omitempty"`
 	Options    []Option `json:"options,omitempty"`
 	InChat     bool     `json:"inChat,omitempty"`
+}
+
+// UncheckedMerge is a pull request with the commit that was checked and the one that was merged.
+type UncheckedMerge struct {
+	PullRequest int    `json:"pullRequest"`
+	Checked     string `json:"checked"`
+	Merged      string `json:"merged"`
 }
 
 // Option is a decision request's option as a chat shows it.
@@ -92,6 +101,9 @@ func (n Notifier) TaskEvent(ctx context.Context, t domain.Task, e app.TaskEvent)
 	ev := Event{Kind: string(e.Kind), PullRequest: e.PullRequest, Base: e.Base, Revision: e.Revision, Reason: e.Reason,
 		Count: e.Count, Names: e.Names, Auto: e.Auto, Artifacts: e.Artifacts,
 		Summary: plaintext.Defang(e.Summary), Question: plaintext.Defang(e.Question)}
+	for _, u := range e.Unchecked {
+		ev.Unchecked = append(ev.Unchecked, UncheckedMerge(u))
+	}
 	if d := e.Decision; d != nil {
 		ev.DecisionID, ev.InChat = d.ID, d.InChat
 		for _, o := range d.Options {

@@ -435,6 +435,50 @@ func TestClosedTaskSupersedesPendingApprovals(t *testing.T) {
 	}
 }
 
+// KIN-611: a merge on GitHub closes the approvals it made moot with that reason, never as approved: the other ones stay
+// while pull requests are left.
+func TestAMergeOnGitHubClosesTheMootApprovals(t *testing.T) {
+	t.Parallel()
+	held := newEnv()
+	held.runningStep(t)
+	if _, err := held.svc.CheckChanges(t.Context(), StepChanges{StepID: "s1", RunnerID: "r1", Fence: 1, Missing: true}); err != nil {
+		t.Fatal(err)
+	}
+	asked := len(held.pending(t))
+	for _, c := range []struct {
+		step string
+		left int
+	}{{"s2", asked}, {"s1", asked - 1}} { // the held step's question belongs to it alone
+		if err := held.svc.MergedOnGitHub(t.Context(), "t1", c.step, false); err != nil {
+			t.Fatal(err)
+		}
+		if p := held.pending(t); asked == 0 || len(p) != c.left {
+			t.Fatalf("merge of %s: pending %+v, want %d", c.step, p, c.left)
+		}
+	}
+	e, a := verified(t)
+	if err := e.svc.MergedOnGitHub(t.Context(), "t1", "s1", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := e.svc.PendingMerge(t.Context(), "t1"); err != nil || !ok {
+		t.Fatalf("the approval for the rest was closed: %v", err)
+	}
+	if err := e.svc.MergedOnGitHub(t.Context(), "t1", "s1", true); err != nil {
+		t.Fatal(err)
+	}
+	if p := e.pending(t); len(p) != 0 {
+		t.Fatalf("pending %+v", p)
+	}
+	got, err := e.svc.Get(t.Context(), owner, a.ID)
+	if err != nil || got.Approval.State != domain.StateSuperseded {
+		t.Fatalf("approval %+v %v", got, err)
+	}
+	last := e.audit.entries[len(e.audit.entries)-1]
+	if last.Kind != KindSuperseded || last.Details["reasonCode"] != ReasonMergedOnGitHub {
+		t.Fatalf("audit %+v", last)
+	}
+}
+
 func (e env) runningStep(t *testing.T) {
 	t.Helper()
 	e.submit(t, 1, snapshot(domain.RiskL1, "internal/api"))

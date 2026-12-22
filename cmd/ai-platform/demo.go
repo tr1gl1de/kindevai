@@ -399,6 +399,11 @@ func (g *demoGitHub) MergePullRequest(_ context.Context, r workflowapp.MergeRequ
 	return demoSHA("merge", r.Repository, strconv.Itoa(r.Number), r.HeadSHA), nil
 }
 
+// MergedPullRequest: nobody merges the demo's pull requests on GitHub.
+func (g *demoGitHub) MergedPullRequest(context.Context, workflowapp.MergeRequest) (workflowapp.PullRequestMerge, error) {
+	return workflowapp.PullRequestMerge{}, nil
+}
+
 // CheckPullRequest: the demo's pull requests have nothing failing beyond their check runs.
 func (g *demoGitHub) CheckPullRequest(_ context.Context, _ workflowapp.MergeRequest) (workflowapp.PullRequestCheck, error) {
 	return workflowapp.PullRequestCheck{Clean: true, HasCI: true}, nil

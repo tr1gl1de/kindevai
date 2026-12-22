@@ -497,7 +497,7 @@ describe("task detail", () => {
           mergeError: "integrate_dev is not approved", updatedAt: "2026-11-24T10:06:00Z" },
         { repository: "acme/docs", branch: "feature/t1--s3", headSha: "dddddddddddd", state: "open", number: 9,
           url: "https://github.com/acme/docs/pull/9", base: "dev", ci: "passed", ciRound: 0, ciMaxRounds: 3, merge: "merged",
-          mergeSha: "eeeeeeeeeeeeeeee", updatedAt: "2026-11-24T10:06:00Z" },
+          mergeSha: "eeeeeeeeeeeeeeee", mergedHead: "ffffffffffffffff", updatedAt: "2026-11-24T10:06:00Z" },
       ] }))),
       http.get("/api/approvals", () => json([])),
     );
@@ -509,6 +509,8 @@ describe("task detail", () => {
     expect(within(prs).getByText("Merge waiting")).toBeInTheDocument();
     expect(within(prs).getByText("integrate_dev is not approved")).toBeInTheDocument();
     expect(within(prs).getByText("Merged into dev as eeeeeeeeee")).toBeInTheDocument();
+    // KIN-611: merged on GitHub at another commit than the checked one.
+    expect(within(prs).getByText("Merged on GitHub at commit ffffffffff. Kindevai checked dddddddddd; commits after it were not checked by Kindevai.")).toBeInTheDocument();
     await expectAccessible(container);
   });
 

@@ -21,6 +21,7 @@ const (
 	CauseClosed               MergeCause = "closed"                 // the pull request is closed
 	CauseMergeCommitsDisabled MergeCause = "merge_commits_disabled" // the repository forbids merge commits
 	CauseMergeQueue           MergeCause = "merge_queue"            // the branch takes changes through a merge queue
+	CauseMergedElsewhere      MergeCause = "merged_elsewhere"       // somebody merged it on GitHub into another branch (KIN-611)
 	CausePermission           MergeCause = "permission"             // the GitHub App lacks the right, or is not installed
 	CauseUnknown              MergeCause = "unknown"
 )
@@ -28,4 +29,4 @@ const (
 // MergeCauses lists every cause.
 var MergeCauses = []MergeCause{CauseConflict, CauseHeadMoved, CauseBaseChanged, CauseBaseModified, CauseBehind,
 	CauseCheckRequired, CauseReviewRequired, CauseChangesRequested, CauseBlocked, CauseProtectedBranch, CauseNotGreen, CauseDraft, CauseClosed,
-	CauseMergeCommitsDisabled, CauseMergeQueue, CausePermission, CauseUnknown}
+	CauseMergeCommitsDisabled, CauseMergeQueue, CauseMergedElsewhere, CausePermission, CauseUnknown}

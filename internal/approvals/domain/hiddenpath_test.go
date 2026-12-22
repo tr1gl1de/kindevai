@@ -1,8 +1,11 @@
 package domain
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // KIN-618: a reported path with what a person cannot see is shown quoted, never as the path it reads like.
@@ -31,5 +34,21 @@ func TestCheckChangesRatesADisguisedPathHighest(t *testing.T) {
 			v.Sensitive[0].Path != DisplayPath(f) {
 			t.Errorf("%+q sensitive %+v", f, v.Sensitive)
 		}
+	}
+}
+
+// KIN-620 review: bytes that are no UTF-8 arrive as U+FFFD after the runner channel's JSON.
+func TestBadBytesAreDisguisedAfterJSON(t *testing.T) {
+	t.Parallel()
+	sent, err := json.Marshal([]string{"internal/au\xffth/x.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	if err := json.Unmarshal(sent, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !Disguised(got[0]) || DisplayPath(got[0]) != `"internal/au\ufffdth/x.go"` || plaintext.ShownPath(got[0]) != DisplayPath(got[0]) {
+		t.Errorf("%q: disguised %v, shown %q", got[0], Disguised(got[0]), plaintext.ShownPath(got[0]))
 	}
 }

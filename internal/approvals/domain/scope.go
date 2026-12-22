@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
@@ -26,7 +25,7 @@ func ValidChangedPath(p string) bool {
 
 // Disguised reports a changed path that could read as another one (KIN-620): it holds what a person cannot see, so no
 // policy glob can be trusted to have matched it.
-func Disguised(p string) bool { return !utf8.ValidString(p) || plaintext.HiddenInPath(p) }
+func Disguised(p string) bool { return plaintext.HiddenInPath(p) }
 
 // HiddenPathPattern is the finding pattern of a disguised changed path.
 const HiddenPathPattern = "hidden_characters"

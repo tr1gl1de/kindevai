@@ -8,7 +8,7 @@ import (
 // KIN-620: a tracker action is cleaned by the one set before it is stored and before its key is hashed.
 func TestTrackerActionTextsAreCleanedBeforeStoringAndHashing(t *testing.T) {
 	t.Parallel()
-	hidden := "\U000E0070\u3164\u2800\ufe0f\u200b"
+	hidden := "\U000E0070\u3164\ufe0f\u200b"
 	parse := func(text string) TrackerAction {
 		t.Helper()
 		as, err := ParseTrackerActions([]byte(`{"version":1,"actions":[{"kind":"comment","issue":"KIN-1","text":"`+text+`"}]}`), "KIN")

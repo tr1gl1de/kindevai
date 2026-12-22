@@ -18,14 +18,14 @@ var _ app.DiscussionRepository = (*Repository)(nil)
 const messageCols = `id, task_id, role, author, plan_revision, text, status, reason, notice, revision, reply_to, run_id,
 	agent, model, usage_json, work_ms, delivered_at, sent_at, created_at, updated_at, version, details_json`
 
-func scanMessage(row scanner) (domain.DiscussionMessage, error) {
+func scanMessage(row scanner, more ...any) (domain.DiscussionMessage, error) {
 	var m domain.DiscussionMessage
 	var usage, created, updated, details string
 	var workMs int64
 	var delivered, sent sql.NullString
-	err := row.Scan(&m.ID, &m.TaskID, &m.Role, &m.Author, &m.PlanRevision, &m.Text, &m.Status, &m.Reason, &m.Notice,
+	err := row.Scan(append([]any{&m.ID, &m.TaskID, &m.Role, &m.Author, &m.PlanRevision, &m.Text, &m.Status, &m.Reason, &m.Notice,
 		&m.Revision, &m.ReplyTo, &m.RunID, &m.Agent, &m.Model, &usage, &workMs, &delivered, &sent, &created, &updated, &m.Version,
-		&details)
+		&details}, more...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, domain.ErrNotFound
 	}
@@ -131,7 +131,7 @@ func (r *Repository) SaveMessage(ctx context.Context, m *domain.DiscussionMessag
 
 // Messages returns the task's newest limit messages, oldest first.
 func (r *Repository) Messages(ctx context.Context, taskID string, limit int) ([]domain.DiscussionMessage, error) {
-	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT `+messageCols+` FROM (SELECT rowid AS rid, * FROM
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT `+messageCols+`, COALESCE(request_key, '') FROM (SELECT rowid AS rid, * FROM
 		plan_discussion_messages WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?) ORDER BY created_at, rid`,
 		taskID, limit)
 	if err != nil {
@@ -140,10 +140,12 @@ func (r *Repository) Messages(ctx context.Context, taskID string, limit int) ([]
 	defer rows.Close()
 	out := []domain.DiscussionMessage{}
 	for rows.Next() {
-		m, err := scanMessage(rows)
+		var key string
+		m, err := scanMessage(rows, &key)
 		if err != nil {
 			return nil, err
 		}
+		m.RequestKey = key
 		out = append(out, m)
 	}
 	return out, rows.Err()

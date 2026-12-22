@@ -11,8 +11,7 @@ func TestCleanDropsEveryClassOfInvisibleCharacter(t *testing.T) {
 		"tags": "\U000E0001\U000E0070\U000E007F", "soft hyphen": "\u00ad", "interlinear": "\ufff9\ufffa\ufffb",
 		"invisible math": "\u2061\u2062\u2063\u2064", "deprecated format": "\u206a\u206f", "bidi": "\u202e\u2066\u061c\u200e\u200f",
 		"zero width": "\u200b\u2060\ufeff", "musical format": "\U0001D173", "selectors supplement": "\U000E0100\U000E01EF",
-		"mongolian separator": "\u180e", "hangul fillers": "\u115f\u1160\u3164\uffa0", "braille blank": "\u2800",
-		"grapheme joiner": "\u034f", "khmer inherent vowels": "\u17b4\u17b5",
+		"mongolian separator": "\u180e", "hangul fillers": "\u115f\u1160\u3164\uffa0", "grapheme joiner": "\u034f", "khmer inherent vowels": "\u17b4\u17b5",
 		"unassigned default ignorable": "\u2065\ufff0\ufff8\U000E0000\U000E0FFF",
 		"selectors after a letter":     "\ufe00\ufe0f\ufe0e\u180b",
 	} {

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // Conflict resolution by the agent (KIN-389, KB KIN-A-20). When a published step's pull request conflicts with the
@@ -167,7 +169,7 @@ func fileCount(n int) string {
 
 func listPaths(paths []string) string {
 	const shown = 5
-	s := strings.Join(paths[:min(len(paths), shown)], ", ")
+	s := strings.Join(plaintext.ShownPaths(paths[:min(len(paths), shown)]), ", ")
 	if len(paths) > shown {
 		s += fmt.Sprintf(" and %d more", len(paths)-shown)
 	}

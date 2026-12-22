@@ -72,3 +72,24 @@ func TestShownPathQuotesWhatCanReadAsAnother(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// The Arabic and Syriac signs that stand before a number are format characters people see: they stay, one at a time.
+func TestCleanKeepsPrependedConcatenationMarks(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{"\u0600\u0661\u0662", "\u06dd\u0665", "\u070f\u0710", "\U000110BD\u0967"} {
+		if got := Clean(text); got != text {
+			t.Errorf("%+q != %+q", got, text)
+		}
+	}
+	for in, want := range map[string]string{
+		"a" + strings.Repeat("\u0600\u0601", 50) + "b":              "a\u0600b",
+		"a" + strings.Repeat("\u06dd\u200b", 50) + "b":              "a\u06ddb",
+		"\u0600\u0661 \u0600\u0662":                                 "\u0600\u0661 \u0600\u0662",
+		"a\u2800\u2800b":                                            "a  b", // the blank Braille pattern reads as a space and is one
+		"flag \U0001F3F4\U000E0067\U000E0062\U000E007F, \U000E0100": "flag \U0001F3F4, ",
+	} {
+		if got := Clean(in); got != want || Clean(got) != got {
+			t.Errorf("Clean(%+q) = %+q, want %+q", in, got, want)
+		}
+	}
+}

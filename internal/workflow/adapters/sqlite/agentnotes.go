@@ -57,7 +57,7 @@ func (r *Repository) ForgetAgentNoteRequestKey(ctx context.Context, id string) e
 // AgentNotes returns the task's newest limit notes, oldest first.
 func (r *Repository) AgentNotes(ctx context.Context, taskID string, limit int) ([]domain.AgentNote, error) {
 	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT id, task_id, author, text, created_at, read_step_id, read_fence,
-		read_at FROM (SELECT rowid AS rid, * FROM agent_notes WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)
+		read_at, COALESCE(request_key, '') FROM (SELECT rowid AS rid, * FROM agent_notes WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)
 		ORDER BY created_at, rid`, taskID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("listing agent notes: %w", err)
@@ -68,7 +68,7 @@ func (r *Repository) AgentNotes(ctx context.Context, taskID string, limit int) (
 		var n domain.AgentNote
 		var created string
 		var read sql.NullString
-		if err := rows.Scan(&n.ID, &n.TaskID, &n.Author, &n.Text, &created, &n.ReadStepID, &n.ReadFence, &read); err != nil {
+		if err := rows.Scan(&n.ID, &n.TaskID, &n.Author, &n.Text, &created, &n.ReadStepID, &n.ReadFence, &read, &n.RequestKey); err != nil {
 			return nil, fmt.Errorf("reading agent note: %w", err)
 		}
 		if n.CreatedAt, err = parseTS(created); err == nil {

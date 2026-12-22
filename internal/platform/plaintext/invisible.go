@@ -14,15 +14,20 @@ const zwnj, zwj = '\u200c', '\u200d'
 
 func joiner(r rune) bool { return r == zwnj || r == zwj }
 
+// prepended reports the format characters that are drawn, before the digits they belong to. One stays at a time.
+func prepended(r rune) bool { return unicode.Is(unicode.Prepended_Concatenation_Mark, r) }
+
 // invisible reports the characters that are dropped wherever they stand: every format character (bidi controls, zero
-// widths, Unicode tags) but the two joiners that writing systems and emoji need, the default-ignorable code points that
-// are no format characters (the grapheme joiner, the fillers, the unassigned ones), the plane 14 block (tags,
-// supplementary variation selectors) and the blank Braille pattern.
+// widths, Unicode tags) but the two joiners that writing systems and emoji need and the signs that stand before an
+// Arabic, Syriac or Kaithi number (they are seen), the default-ignorable code points that are no format characters (the
+// grapheme joiner, the fillers, the unassigned ones) and the plane 14 block. Known losses of that block: the
+// ideographic variation selectors of rare CJK glyph forms, and the tags of the subdivision flags (England, Scotland,
+// Wales show as a black flag).
 func invisible(r rune) bool {
 	switch {
-	case joiner(r):
+	case joiner(r), prepended(r):
 		return false
-	case r >= 0xE0000 && r <= 0xE0FFF, r == '\u2800':
+	case r >= 0xE0000 && r <= 0xE0FFF:
 		return true
 	}
 	return unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point)
@@ -62,10 +67,10 @@ func selects(last, sel rune, rest string) bool {
 // maxMarks bounds the combining marks in a row (KIN-620): real writing stacks a few, a longer run is noise or data.
 const maxMarks = 8
 
-// typographic reports the spaces of typesetting that nobody types and nobody tells from a space (KIN-620). The no-break
-// spaces and the ideographic one stay.
+// typographic reports the spaces of typesetting that nobody types and nobody tells from a space, and the blank Braille
+// pattern (KIN-620). The no-break spaces and the ideographic one stay.
 func typographic(r rune) bool {
-	return r == '\u1680' || r >= '\u2000' && r <= '\u200a' || r == '\u205f'
+	return r == '\u1680' || r >= '\u2000' && r <= '\u200a' || r == '\u205f' || r == '\u2800'
 }
 
 func plainSpaces(s string) string {
@@ -98,6 +103,7 @@ func Clean(s string) string {
 			joiners++
 		case unicode.Is(unicode.Variation_Selector, r) && (joiners > 0 || !selects(last, r, s[i+n:])):
 		case marks >= maxMarks && unicode.In(r, unicode.Mn, unicode.Me):
+		case prepended(r) && prepended(last):
 		default:
 			if unicode.In(r, unicode.Mn, unicode.Me) {
 				marks++
@@ -121,11 +127,12 @@ func Clean(s string) string {
 }
 
 // HiddenInPath reports a path or key holding anything that could make it read as another one (KIN-618): all that
-// Clean changes, every joiner, variation selector and line separator, and control characters. Such a value is refused
+// Clean changes, every joiner, variation selector and line separator, control characters and U+FFFD, which is what bad
+// bytes of a name become on their way here in JSON. Such a value is refused
 // where the platform takes it, and rated highest and quoted where it only reports it (KIN-620).
 func HiddenInPath(s string) bool {
 	return strings.ContainsFunc(s, func(r rune) bool {
-		return invisible(r) || joiner(r) || unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || unicode.Is(unicode.Variation_Selector, r)
+		return invisible(r) || joiner(r) || unicode.IsControl(r) || r == utf8.RuneError || r == '\u2028' || r == '\u2029' || unicode.Is(unicode.Variation_Selector, r)
 	}) || Clean(s) != s
 }
 
@@ -133,9 +140,9 @@ func HiddenInPath(s string) bool {
 const maxShownPath = 200
 
 // ShownPath is a reported path as a person reads it: as it is, or quoted with every hidden character spelled out when
-// it could read as another one or is not UTF-8.
+// it could read as another one.
 func ShownPath(p string) string {
-	if utf8.ValidString(p) && !HiddenInPath(p) {
+	if !HiddenInPath(p) {
 		return p
 	}
 	return strconv.QuoteToASCII(p[:min(len(p), maxShownPath)])

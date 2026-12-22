@@ -26,3 +26,19 @@ func TestDisguisedChangedPathNeedsTheOwnerAtL3(t *testing.T) {
 		t.Fatalf("merge grant %+v %v", g, err)
 	}
 }
+
+// A conflict resolution is asked about at the risk of what was really changed, not the plan's.
+func TestAResolutionIsAskedAtTheRiskOfTheChanges(t *testing.T) {
+	t.Parallel()
+	ae := newAutoEnv()
+	ae.set(t, dev)
+	e := ae.env
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.wf.changed = map[string][]ChangedFiles{"t1": {{Repository: "api", Head: "h1", Files: []string{"au\u200dth/x.go"}}}}
+	if ok, why := authorize(t, e, resolutionIn(1, false)); ok || why != ResolutionWaits {
+		t.Fatalf("ok %v why %q", ok, why)
+	}
+	if got := resolutionApprovals(t, e); len(got) != 1 || got[0].Risk != domain.RiskL3 {
+		t.Fatalf("asked %+v", got)
+	}
+}

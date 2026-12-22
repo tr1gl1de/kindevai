@@ -180,14 +180,13 @@ export function ProjectChat({ projectId, userId, screen, decorate, tail = EMPTY 
       {/* A chat that could not be read yet still shows what waits to go into it. */}
       {!data && unsent.line && <MessageList label={t("projectChat.history")} messages={[unsent.line]} />}
       <output className="visually-hidden">{said.words && <span key={said.n}>{said.words}</span>}</output>
-      <Sender projectId={projectId} userId={userId} draft={draft} unsent={unsent} box={box} />
+      <Sender projectId={projectId} draft={draft} unsent={unsent} box={box} />
     </section>
   );
 }
 
-function Sender({ projectId, userId, draft, unsent, box }: {
+function Sender({ projectId, draft, unsent, box }: {
   projectId: string;
-  userId: string;
   draft: ChatDraft;
   unsent: ReturnType<typeof useUnsent>;
   box: RefObject<HTMLTextAreaElement | null>;
@@ -217,7 +216,7 @@ function Sender({ projectId, userId, draft, unsent, box }: {
       // The orchestrator acts on what it is told: "merge it" may mean something else after an answer nobody has read.
       mark: () => {
         const seen = new Set(oldestFirst(qc.getQueryData<InfiniteData<ProjectChatPage>>(keys.chat(projectId))?.pages).map((m) => m.id));
-        return async (tried) => noNews(seen, (await readNewest(projectId)).messages.map((m) => ({ id: m.id, text: m.text, mine: m.authorId === userId })), value, tried);
+        return async (tried, requestKey) => noNews(seen, (await readNewest(projectId)).messages, requestKey, tried);
       },
     }).catch((err: unknown) => setFailed(unsent.say(err))); // the text stays: nothing is lost
   };

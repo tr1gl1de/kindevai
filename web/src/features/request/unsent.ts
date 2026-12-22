@@ -28,11 +28,11 @@ export interface Sending {
   post: (signal: AbortSignal) => Promise<unknown>;
   /**
    * Notes what the message is written for as it is now; the answer tells before the message goes by itself whether that is
-   * still so. `tried`: an earlier try may have arrived, its answer lost. Left out: the words mean the same whenever they come.
+   * still so. `tried`: an earlier try may have arrived, its answer lost; `requestKey`: the draft's. Left out: the words mean the same whenever they come.
    */
   mark?: () => Still;
 }
-export type Still = (tried: boolean) => Promise<boolean>;
+export type Still = (tried: boolean, requestKey: string) => Promise<boolean>;
 
 export interface Unsent extends Message, Sending {
   /** When it was sent, for the drafts' day (forget.ts reads it). */
@@ -166,7 +166,7 @@ async function go(place: string) {
     const s = await api<SessionStatus>("GET", "/api/auth/session");
     if (!s.authenticated || s.user?.id !== place.split("/")[0]) return hold(place, m, { error: new ApiError(401, "unauthenticated") });
     if (Date.now() - m.at > DRAFT_TTL_MS) return hold(place, m, "old");
-    if (m.still && !(await m.still(m.tried))) return hold(place, m, "moved");
+    if (m.still && !(await m.still(m.tried, m.requestKey))) return hold(place, m, "moved");
     if (!same(place, m) || holdTaken(place, m)) return;
     put(place, { ...m, state: "sending" });
     await attempt(m.post);
@@ -189,12 +189,13 @@ async function go(place: string) {
 }
 
 /**
- * For `mark`: whether the conversation is as the person saw it. `seen`: the ids on screen then. One's own message with the
- * same words that came since is this one, if it was tried: its answer was lost, and sending it again gives it back.
+ * For `mark`: whether the conversation is as the person saw it. `seen`: the ids on screen then. One's own message with this
+ * draft's request key is this one, if it was tried: its answer was lost, and sending it again gives it back. Not by its
+ * words: the server stores what a person can see (KIN-620).
  */
-export function noNews(seen: ReadonlySet<string>, now: { id: string; text: string; mine: boolean }[], text: string, tried: boolean): boolean {
+export function noNews(seen: ReadonlySet<string>, now: { id: string; requestKey?: string }[], requestKey: string, tried: boolean): boolean {
   const news = now.filter((m) => !seen.has(m.id));
-  return news.length === 0 || (tried && news.some((m) => m.mine && m.text === text));
+  return news.length === 0 || (tried && !!requestKey && news.some((m) => m.requestKey === requestKey));
 }
 
 const places = () => [...kept.keys()].filter((key) => key.endsWith(TAIL)).map((key) => key.slice(0, -TAIL.length));

@@ -23,7 +23,7 @@ function changeField(t: TFunction, c: PlanChange) {
 export function Changes({ previous, changes, ref }: { previous: PlanRevision; changes: PlanChange[]; ref?: Ref<HTMLHeadingElement> }) {
   const { t } = useTranslation();
   return (
-    <Card title={<span ref={ref} tabIndex={-1}>{t("approvals.diffTitle", { number: previous.number })}</span>}>
+    <Card flat title={<span ref={ref} tabIndex={-1}>{t("approvals.diffTitle", { number: previous.number })}</span>}>
       {changes.length === 0 ? (
         <p className="muted">{t("approvals.diffEmpty")}</p>
       ) : (
@@ -64,7 +64,7 @@ export function Request({ text }: { text?: string }) {
   const { t } = useTranslation();
   if (!text) return null;
   return (
-    <Card title={t("approvals.requestTitle")}>
+    <Card flat title={t("approvals.requestTitle")}>
       <Markdown breaks text={text} />
     </Card>
   );
@@ -74,7 +74,7 @@ export function Request({ text }: { text?: string }) {
 export function PlanDetails({ revision: r }: { revision: PlanRevision }) {
   const { t } = useTranslation();
   return (
-    <Card title={t("approvals.planTitle", { number: r.number })}>
+    <Card flat title={t("approvals.planTitle", { number: r.number })}>
       <PlanView plan={r.plan} header={false} />
     </Card>
   );
@@ -86,7 +86,7 @@ export function Others({ d }: { d: ApprovalDetail }) {
   const others = d.related.filter((r) => r.id !== d.approval.id);
   if (others.length === 0) return null;
   return (
-    <Card title={t("approvals.relatedTitle")}>
+    <Card flat title={t("approvals.relatedTitle")}>
       <ul className="project-list">
         {others.map((r: Approval) => (
           <li key={r.id}>
@@ -106,7 +106,7 @@ export function Technical({ d }: { d: ApprovalDetail }) {
   const { t } = useTranslation();
   const a = d.approval;
   return (
-    <Card title={t("approvals.details")}>
+    <Card flat title={t("approvals.details")}>
       <Disclosure variant="technical" className="approval-technical" title={t("approvals.technical")}>
         <dl className="details">
           <dt>{t("approvals.request")}</dt>

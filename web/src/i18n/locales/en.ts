@@ -2028,6 +2028,16 @@ export const en = {
     allDone: "All finished tasks",
   },
   overview: {
+    integrationsAttention: "Integrations need attention",
+    ghAllDown: "GitHub runners: all unavailable",
+    ghSomeDown: "GitHub runners: {{count}} unavailable",
+    attentionMore: "and {{count}} more",
+    shortDisk: "{{name}}: disk {{percent}}% full",
+    shortPaused: "{{name}}: disk-heavy steps paused",
+    shortStale: "{{name}}: no fresh disk data",
+    shortDropped: "{{name}}: some events dropped",
+    moreTitle: "Statistics and activity",
+    capacityDetails: "Details",
     sinceNew: "New",
     waitingNone: "Nothing is waiting for you.",
     waitingAll: "Show all {{count}}",
@@ -2145,6 +2155,7 @@ export const en = {
     back: "Projects",
   },
   projectPage: {
+    newTask: "New task",
     tabs: "Project sections",
     tab_overview: "Overview",
     tab_members: "Members",
@@ -6162,7 +6173,6 @@ export const en = {
     ev_other: "Changed {{field}}",
   },
   blockers: {
-    intro: "What holds each task, who has to act and where.",
     filtersLabel: "Filter blockers",
     scope: "Show",
     scopeAll: "All ({{count}})",

@@ -4,19 +4,12 @@
   flex-direction: column;
 }
 .tracker-row {
-  padding: var(--space-12) 0 var(--space-12) var(--space-12);
+  padding: var(--space-12) 0;
   border-top: 1px solid var(--border);
-  border-left: 3px solid transparent;
   min-width: 0;
 }
 .tracker-row:first-child {
   border-top: 0;
-}
-.tracker-rejected {
-  border-left-color: var(--danger);
-}
-.tracker-pending {
-  border-left-color: var(--warn-border);
 }
 .tracker-head {
   display: flex;

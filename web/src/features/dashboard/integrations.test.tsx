@@ -35,7 +35,14 @@ function installation({ yt = null, gh = null, tg, usesYouTrack = true, projects 
   if (tg) server.use(http.get("/api/telegram/settings", () => json(tg)));
 }
 
-const card = (name = "Integrations") => screen.findByRole("region", { name });
+/** The card, with the folded part of the Overview it stands in opened (KIN-486). */
+const card = async (name = "Integrations") => {
+  const found = await screen.findByRole("region", { name });
+  const fold = found.closest("details");
+  if (fold) fold.open = true;
+  return found;
+};
+const ATTENTION = "Integrations need attention";
 const row = (c: HTMLElement, name: string) => within(c).getByText(name).closest("li")!;
 
 describe("integrations on the overview", () => {
@@ -71,18 +78,17 @@ describe("integrations on the overview", () => {
   it("says so when a later look fails: the last state may not be the real one", async () => {
     installation({ yt: youtrack(), gh: github(), tg: bot });
     const { client } = await renderApp("/");
-    const c = await card();
-    expect(row(c, "GitHub")).toHaveTextContent("Connected");
+    expect(row(await card(), "GitHub")).toHaveTextContent("Connected");
     server.use(http.get("/api/integrations", () => apiError(500, "internal")));
     await act(() => client.refetchQueries({ queryKey: ["integrations"] }));
-    expect(await within(c).findByRole("alert")).toHaveTextContent(/This may be out of date/);
+    expect(await within(await card(ATTENTION)).findByRole("alert")).toHaveTextContent(/This may be out of date/);
   });
 
   it("does not guess about YouTrack when the setup state could not be read", async () => {
     installation({ gh: github(), tg: bot });
     server.use(http.get("/api/setup/guide", () => apiError(500, "internal")));
     await renderApp("/");
-    const c = await card();
+    const c = await card(ATTENTION);
     await waitFor(() => expect(row(c, "YouTrack")).toHaveTextContent("Could not load"));
     expect(c).not.toHaveClass("warn");
   });
@@ -98,7 +104,9 @@ describe("integrations on the overview", () => {
   ] as const)("does not call saved settings a connection (%s, check %s, %o): %s", async (lng, status, more, text, tone) => {
     installation({ gh: github(status, more as unknown as Partial<GitHubApp>) });
     await renderApp("/", lng);
-    const c = await card(lng === "ru" ? "Интеграции" : "Integrations");
+    const calm = lng === "ru" ? "Интеграции" : "Integrations";
+    const wrong = lng === "ru" ? "Интеграции требуют внимания" : ATTENTION;
+    const c = await card(tone === "danger" || tone === "warning" ? wrong : calm);
     expect(within(row(c, "GitHub")).getByText(text)).toHaveClass(`tone-${tone}`);
   });
 
@@ -114,10 +122,10 @@ describe("integrations on the overview", () => {
     installation({ yt: youtrack(), gh: github() });
     server.use(http.get("/api/telegram/settings", () => apiError(500, "internal")));
     await renderApp("/");
-    const c = await card();
+    const c = await card(ATTENTION);
     expect(await within(c).findByRole("alert")).toHaveTextContent(/went wrong on the server/i);
     expect(row(c, "Telegram bot")).toHaveTextContent("Could not load");
-    expect(row(c, "GitHub")).toHaveTextContent("Connected");
+    expect(row(await card(), "GitHub")).toHaveTextContent("Connected");
     expect(within(c).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
@@ -139,9 +147,9 @@ describe("integrations on the overview", () => {
 
   // KIN-268: YouTrack is optional while every project uses the built-in board.
   it.each([
-    ["en", false, "Not used", "neutral", "Manage integrations", "card integrations-card"],
-    ["ru", false, "Не используется", "neutral", "Управлять интеграциями", "card integrations-card"],
-    ["en", true, "Not set up", "warning", "Manage integrations", "card warn integrations-card"],
+    ["en", false, "Not used", "neutral", "Manage integrations", "page-section integrations-card"],
+    ["ru", false, "Не используется", "neutral", "Управлять интеграциями", "page-section integrations-card"],
+    ["en", true, "Not set up", "warning", "Manage integrations", "page-section integrations-card"],
   ] as const)("shows a missing YouTrack (%s, a project on YouTrack: %s) as %s", async (lng, usesYouTrack, text, tone, link, classes) => {
     installation({ gh: github(), tg: bot, usesYouTrack });
     await renderApp("/", lng);
@@ -164,4 +172,44 @@ describe("integrations on the overview", () => {
       expect(c).not.toHaveTextContent(/Not set up|Finish|Не настроено/);
       expect(within(c).getByRole("link")).toHaveAttribute("href", "/integrations");
     });
+});
+
+// KIN-486: the fold holds only what is healthy; what needs the Owner stands outside it, with its action.
+describe("integrations that need attention", () => {
+  const folded = (el: HTMLElement) => el.closest("details") !== null;
+  const attention = (name = "Integrations need attention") => screen.findByRole("region", { name });
+
+  it.each([
+    ["failed", { gh: github("failed") }, "GitHub", "Check failed"],
+    ["suspended", { gh: github("ok", { installations: [{ account: "acme", suspended: true, missing: [], runners: true }] as unknown as GitHubApp["installations"] }) }, "GitHub", "Access incomplete"],
+    ["incomplete", { gh: github("ok", { installations: [] }) }, "GitHub", "Access incomplete"],
+  ] as const)("stands a %s row outside the fold, with its action", async (_, more, name, text) => {
+    installation({ ...more, yt: youtrack(), tg: bot });
+    await renderApp("/");
+    const c = await attention();
+    expect(folded(c)).toBe(false);
+    expect(row(c, name)).toHaveTextContent(text);
+    expect(within(c).queryByText("YouTrack")).not.toBeInTheDocument();
+    expect(within(c).getByRole("link", { name: "Manage integrations" })).toHaveAttribute("href", "/integrations");
+    const healthy = screen.getByRole("region", { name: "Integrations", hidden: true });
+    expect(folded(healthy)).toBe(true);
+    expect(within(healthy).queryByText(name)).not.toBeInTheDocument();
+  });
+
+  it("stands a row it cannot know, and a load that failed, outside the fold", async () => {
+    installation({ gh: github(), tg: bot });
+    server.use(http.get("/api/setup/guide", () => apiError(500, "internal")));
+    await renderApp("/");
+    const c = await attention();
+    expect(folded(c)).toBe(false);
+    expect(row(c, "YouTrack")).toHaveTextContent("Could not load");
+    expect(within(c).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("has nothing outside when all are healthy", async () => {
+    installation({ yt: youtrack(), gh: github(), tg: bot });
+    await renderApp("/");
+    await screen.findByRole("region", { name: "Integrations", hidden: true });
+    expect(screen.queryByRole("region", { name: "Integrations need attention" })).not.toBeInTheDocument();
+  });
 });

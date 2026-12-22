@@ -253,3 +253,16 @@
     border-radius: var(--radius-sm);
   }
 }
+
+/* KIN-486 (ui/Card `flat`): the card reads as a section of the page: no frame, its title over a line. */
+.card.flat {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+.card.flat > .card-header {
+  min-height: var(--control-h);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border);
+}

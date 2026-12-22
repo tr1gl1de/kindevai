@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Project, TaskListItem } from "../../api/types";
 import { Badge } from "../../ui/Badge";
-import { Card } from "../../ui/Card";
+import { Section } from "../../ui/Card";
+import { buttonClass } from "../../ui/Button";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { DescriptionList, type DescriptionItem } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState } from "../../ui/feedback";
@@ -39,7 +40,7 @@ export function Overview({ project, owner, manages }: { project: Project; owner:
   };
   return (
     <div className="project-overview">
-      <section aria-labelledby="project-glance" className="card project-kpis">
+      <section aria-labelledby="project-glance" className="project-kpis">
         <h2 id="project-glance" className="visually-hidden">
           {t("projectPage.glance")}
         </h2>
@@ -52,7 +53,7 @@ export function Overview({ project, owner, manages }: { project: Project; owner:
         </StatTiles>
       </section>
       <SetUp project={project} owner={owner} manages={manages} />
-      <RecentTasks project={project} tasks={tasks} list={list} />
+      <RecentTasks project={project} tasks={tasks} list={list} manages={manages} />
     </div>
   );
 }
@@ -121,13 +122,13 @@ function SetUp({ project, owner, manages }: { project: Project; owner: boolean; 
   ];
   if (loading) return <Skeleton variant="card" lines={owner ? 6 : 2} />;
   return (
-    <Card title={t("projectPage.setUp")} className="project-setup">
+    <Section title={t("projectPage.setUp")} className="project-setup">
       <DescriptionList items={items} />
-    </Card>
+    </Section>
   );
 }
 
-function RecentTasks({ project, tasks, list }: { project: Project; tasks: ReturnType<typeof useTasks>; list: TaskListItem[] | undefined }) {
+function RecentTasks({ project, tasks, list, manages }: { project: Project; tasks: ReturnType<typeof useTasks>; list: TaskListItem[] | undefined; manages: boolean }) {
   const { t } = useTranslation();
   const recent = list && [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, RECENT);
   const columns: Column<TaskListItem>[] = [
@@ -142,14 +143,7 @@ function RecentTasks({ project, tasks, list }: { project: Project; tasks: Return
     { key: "updated", inList: "facts", header: t("projectPage.updated"), render: (x) => <RelativeTime iso={x.updatedAt} />, className: "cell-nowrap" },
   ];
   return (
-    <Card
-      title={t("projectPage.recentTasks")}
-      footer={
-        <Link to={`/tasks?projectId=${encodeURIComponent(project.id)}&state=all`} className="tap-link">
-          {t("projectPage.allTasks")}
-        </Link>
-      }
-    >
+    <Section title={t("projectPage.recentTasks")}>
       <DataTable
         caption={t("projectPage.recentTasks")}
         columns={columns}
@@ -158,8 +152,16 @@ function RecentTasks({ project, tasks, list }: { project: Project; tasks: Return
         rowHref={(x) => `/tasks/${encodeURIComponent(x.id)}`}
         listBelow={RECENT_LIST_BELOW}
         error={tasks.isError && !list ? <ErrorState message={errorMessage(t, tasks.error)} onRetry={() => void tasks.refetch()} /> : undefined}
-        empty={<EmptyState title={t("projectPage.noTasks")} mood="none" level={3} />}
+        empty={
+          <EmptyState title={t("projectPage.noTasks")} mood="none" level={3}
+            action={manages && <Link className={buttonClass("secondary", "sm")} to={`/tasks?new=1&projectId=${encodeURIComponent(project.id)}`}>{t("projectPage.newTask")}</Link>} />
+        }
       />
-    </Card>
+      <p>
+        <Link to={`/tasks?projectId=${encodeURIComponent(project.id)}&state=all`} className="tap-link">
+          {t("projectPage.allTasks")}
+        </Link>
+      </p>
+    </Section>
   );
 }

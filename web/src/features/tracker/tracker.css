@@ -266,7 +266,6 @@
   padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-sm);
   background: var(--warn-bg);
-  border-inline-start: 3px solid var(--warn-border);
   color: var(--warn-text);
   --text: var(--warn-text);
   --muted: var(--warn-muted);
@@ -279,7 +278,8 @@
 .board-card-refused {
   margin: 0;
   padding: var(--space-4) var(--space-8);
-  border-inline-start: 3px solid var(--danger);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
   color: var(--danger);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
@@ -459,7 +459,6 @@
   padding: var(--space-8) var(--space-12);
   border-radius: var(--radius);
   background: var(--warn-bg);
-  border-inline-start: 3px solid var(--warn-border);
   color: var(--warn-text);
   --text: var(--warn-text);
   --muted: var(--warn-muted);
@@ -574,7 +573,6 @@
   margin: var(--space-12) 0;
   padding: var(--space-12);
   border: 1px solid var(--border);
-  border-inline-start: 4px solid var(--accent);
   border-radius: var(--radius);
   background: var(--bg);
 }
@@ -605,9 +603,6 @@
 .issue-history li {
   padding: var(--space-8) 0 var(--space-8) var(--space-12);
   border-inline-start: 2px solid var(--border);
-}
-.issue-history li[data-author="agent"] {
-  border-inline-start-color: var(--accent);
 }
 .issue-history li p {
   margin: 0;

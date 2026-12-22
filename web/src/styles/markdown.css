@@ -72,7 +72,7 @@
 }
 .md blockquote {
   padding-left: var(--space-12);
-  border-left: 3px solid var(--border-strong);
+  border-left: 2px solid var(--border);
   color: var(--muted);
 }
 .md hr {

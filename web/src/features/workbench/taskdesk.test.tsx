@@ -1,5 +1,5 @@
 // KIN-393: the task in the workbench's centre — what is needed first, what was done in plain words, no code anywhere.
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -89,6 +89,38 @@ describe("task desk (KIN-393)", () => {
     expect(screen.queryByRole("region", { name: "Run plan revision 2" })).toBeNull();
     serve(task("AWAITING_APPROVAL"), [approval]);
     expect(await screen.findByRole("region", { name: "Run plan revision 2" }, { timeout: 10_000 })).toBeInTheDocument();
+  });
+
+  // KIN-608: whether the approvals are read again depends on the task, which may be loaded, or come to life, after them.
+  describe.each([["ide", "region", "Run plan revision 2"], ["classic", "link", "Review and approve"]] as const)("approvals known before the task moves: %s", (shell, role, name) => {
+    const decision = () => screen.findByRole(role, { name }, { timeout: 10_000 });
+
+    it("reads them again once the task is loaded", async () => {
+      restore = stubViewport(1440);
+      serve(task("ANALYZING"));
+      sessionStorage.setItem("kindevai.shell", shell);
+      let loaded = () => {};
+      const slow = new Promise<void>((resolve) => { loaded = resolve; });
+      server.use(http.get("/api/tasks/t1", async () => { await slow; return json(task("ANALYZING")); }));
+      const { client } = await renderApp("/tasks/t1", "en", null, { retry: false, staleTime: 30_000 });
+      client.setQueryData(["approvals", "task", "t1"], []);
+      loaded();
+      await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
+      serve(task("AWAITING_APPROVAL"), [approval]);
+      expect(await decision()).toBeInTheDocument();
+    });
+
+    it("reads them again once an ended task is started anew", async () => {
+      restore = stubViewport(1440);
+      serve(task("FAILED"));
+      sessionStorage.setItem("kindevai.shell", shell);
+      const { client } = await renderApp("/tasks/t1", "en", null, { retry: false, staleTime: 30_000 });
+      await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
+      expect(client.getQueryData(["approvals", "task", "t1"])).toEqual([]);
+      serve(task("AWAITING_APPROVAL"), [approval]);
+      act(() => { client.setQueryData(["tasks", "one", "t1"], task("ANALYZING")); }); // what Retry does with its answer
+      expect(await decision()).toBeInTheDocument();
+    });
   });
 
   it("shows no code: no diff, log, test output, handoff or review text; results, counts and the pull request instead", async () => {

@@ -157,7 +157,7 @@ function Gate() {
     return <Waiting />;
   }
   // KIN-574: what was read once stays when reading it again fails; signed out is an answer too.
-  const failed = setup.isError && !setup.data ? setup : me.isError && me.data === undefined ? me : null;
+  const failed = setup.isLoadingError ? setup : me.isLoadingError ? me : null;
   if (failed) {
     return (
       <main id="main" className="center">

@@ -21,6 +21,10 @@ export interface AgentNotes {
 const key = (taskId: string) => ["tasks", taskId, "notes"] as const;
 const path = (taskId: string) => `/api/tasks/${encodeURIComponent(taskId)}/notes`;
 
+/** The notes as last read, and read now. */
+export const notesKey = key;
+export const readNotes = (taskId: string) => api<AgentNotes>("GET", path(taskId));
+
 /** The notes; asked again every 15 s while the task works (`live`), so "read" follows the agent. */
 export function useAgentNotes(taskId: string, live: boolean) {
   const paused = usePaused();
@@ -34,11 +38,12 @@ export function useAgentNotes(taskId: string, live: boolean) {
   return q;
 }
 
-export function usePostAgentNote(taskId: string) {
+/** The task is part of the message: one that waited goes where it was written, whatever is on screen by then (KIN-581). */
+export function usePostAgentNote() {
   const qc = useQueryClient();
   return useMutation({
     // requestKey (KIN-430): the same for every try of one draft, so a retry after a lost answer stores the note once.
-    mutationFn: ({ text, requestKey }: { text: string; requestKey: string }) => api<AgentNote>("POST", path(taskId), { text, requestKey }),
-    onSettled: () => qc.invalidateQueries({ queryKey: key(taskId) }),
+    mutationFn: ({ taskId, text, requestKey, signal }: { taskId: string; text: string; requestKey: string; signal?: AbortSignal }) => api<AgentNote>("POST", path(taskId), { text, requestKey }, signal),
+    onSettled: (_, _e, { taskId }) => qc.invalidateQueries({ queryKey: key(taskId) }),
   });
 }

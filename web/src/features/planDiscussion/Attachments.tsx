@@ -57,8 +57,15 @@ export function useDraftAttachments(taskId: string, limits: AttachmentLimits | u
   );
   useEffect(() => () => now.current.forEach((i) => i.upload?.abort()), []);
 
-  // Drafts uploaded in another tab, or whose response was lost, show up with the next poll.
+  // Drafts uploaded in another tab, or whose response was lost, show up with the next poll; one the server listed and lists
+  // no more has gone with its message (sent while this chat was closed, or in another tab: KIN-581).
+  const listed = useRef(new Set<string>());
   useEffect(() => {
+    if (!drafts) return;
+    const lists = new Set(drafts.map((a) => a.id));
+    const left = now.current.filter((i) => !i.attachment || lists.has(i.attachment.id) || !listed.current.has(i.attachment.id));
+    listed.current = lists;
+    if (left.length < now.current.length) commit(left);
     const known = new Set(now.current.map((i) => i.attachment?.id));
     const fresh = (drafts ?? []).filter((a) => !known.has(a.id) && !gone.current.has(a.id));
     if (fresh.length) commit([...now.current, ...fresh.map(fromDraft)]);
@@ -140,8 +147,17 @@ export function useDraftAttachments(taskId: string, limits: AttachmentLimits | u
     },
     [commit],
   );
+  /** KIN-581: a message that waited with these files was taken back. */
+  const back = useCallback(
+    (files: DiscussionAttachment[]) => {
+      files.forEach((a) => gone.current.delete(a.id));
+      const here = new Set(now.current.map((i) => i.attachment?.id));
+      commit([...files.filter((a) => !here.has(a.id)).map(fromDraft), ...now.current]);
+    },
+    [commit],
+  );
   return {
-    items, add, remove, sent,
+    items, add, remove, sent, back,
     busy: items.some((i) => i.upload ?? i.file ?? i.removing),
     failed: items.some((i) => i.error),
     ids: items.flatMap((i) => (i.attachment ? [i.attachment.id] : [])),

@@ -5,7 +5,7 @@ import type { OrchestratorAction, OrchestratorActionsPage, OrchestratorLive, Pro
 import { mergeToolCalls } from "../taskChat/api";
 import { usePaused, useReadOnResume } from "../thinking/paused";
 
-const keys = { chat: (projectId: string) => ["project-chat", projectId] as const };
+export const keys = { chat: (projectId: string) => ["project-chat", projectId] as const };
 const path = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/messages`;
 
 export const PAGE_SIZE = 30;
@@ -61,11 +61,12 @@ export function useAwaiting(list: ProjectChatMessage[]): boolean {
   return until !== null && now < until;
 }
 
-export function usePostProjectMessage(projectId: string) {
+/** The project is part of the message: one that waited goes where it was written, whatever is on screen by then (KIN-581). */
+export function usePostProjectMessage() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (m: { text: string; requestKey: string }) => api<ProjectChatMessage>("POST", path(projectId), m),
-    onSuccess: (m) => {
+    mutationFn: ({ projectId, signal, ...m }: { projectId: string; text: string; requestKey: string; signal?: AbortSignal }) => api<ProjectChatMessage>("POST", path(projectId), m, signal),
+    onSuccess: (m, { projectId }) => {
       // The line shows at once, without waiting for the next read; the read then confirms it.
       qc.setQueryData<InfiniteData<ProjectChatPage, number>>(keys.chat(projectId), (old) => {
         if (!old || old.pages.length === 0 || old.pages.some((pg) => pg.messages.some((x) => x.id === m.id))) return old;
@@ -76,6 +77,9 @@ export function usePostProjectMessage(projectId: string) {
     },
   });
 }
+
+/** The newest lines, read now. */
+export const readNewest = (projectId: string) => api<ProjectChatPage>("GET", `${path(projectId)}?limit=${PAGE_SIZE}`);
 
 const actionsPath = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/actions`;
 /** The newest actions read at once: the cards belong to the lines on screen, which are the newest too. */

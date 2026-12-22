@@ -1,3 +1,4 @@
+import { answered, checkConnection, gatewayStatus, isOffline } from "./connection";
 import type { ApiErrorBody, Health, StepUpMethod } from "./types";
 
 /** A failed API call. status 0 means the server could not be reached. */
@@ -84,6 +85,7 @@ export async function api<T>(method: string, path: string, body?: unknown, signa
 
 async function send<T>(method: string, path: string, body: unknown, signal: AbortSignal | undefined): Promise<T> {
   let res: Response;
+  let text: string;
   try {
     res = await fetch(path, {
       method,
@@ -92,18 +94,20 @@ async function send<T>(method: string, path: string, body: unknown, signal: Abor
       headers: body === undefined ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+    text = await res.text();
   } catch (e) {
-    if (signal?.aborted) throw e;
-    throw new ApiError(0, "network");
+    return unanswered(signal, e);
   }
-  if (res.status === 204) return undefined as T;
-  const text = await res.text();
   let data: unknown;
+  let json = true;
   try {
     data = text ? JSON.parse(text) : undefined;
   } catch {
-    data = undefined;
+    json = false;
   }
+  // Somebody else's page instead of the answer (the sign-in of a Wi-Fi): the server did not hear of it.
+  if (res.ok && !json) return unanswered(signal);
+  answered(json && !(gatewayStatus(res.status) && data === undefined));
   if (!res.ok) {
     const err = data as Partial<ApiErrorBody> | undefined;
     let extra = data !== null && typeof data === "object" ? (data as Record<string, unknown>) : undefined;
@@ -113,6 +117,14 @@ async function send<T>(method: string, path: string, body: unknown, signal: Abor
     throw new ApiError(res.status, err?.error ?? "unknown", err?.field, err?.message, extra);
   }
   return data as T;
+}
+
+/** KIN-581: whether it is this request or the network is found out first, so that it is said right. */
+export async function unanswered(signal?: AbortSignal, cause?: unknown): Promise<never> {
+  if (signal?.aborted && cause) throw cause;
+  if (!isOffline()) await checkConnection();
+  if (signal?.aborted && cause) throw cause;
+  throw new ApiError(0, "network");
 }
 
 export function fetchHealth(signal?: AbortSignal): Promise<Health> {

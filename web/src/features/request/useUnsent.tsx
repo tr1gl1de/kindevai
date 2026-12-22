@@ -1,0 +1,122 @@
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
+import { noNetworkIcon, warningIcon } from "../../ui/icons";
+import type { ChatMessage } from "../../ui/MessageList";
+import { Spinner } from "../../ui/Spinner";
+import { holdClosing } from "../telegram/webapp";
+import { looksSecret } from "./secret";
+import { takeLeft } from "./textDrafts";
+import { leftAt, OneAtATime, sendAnyway, sendOrWait, takeBack, unsentOf, watchUnsent, type Sending, type Unsent } from "./unsent";
+import type { ChatDraft } from "./useDraft";
+import "./request.css";
+
+/**
+ * KIN-581: how a chat sends the words of its field (`draft`, of the same `place`). Without a network the message waits as a
+ * line of the list (`line`); `status` says so to a screen reader and stands beside the field.
+ * `say` words a refusal the way the chat does; `onBack` hears that a message returned to the field.
+ */
+export function useUnsent(place: string, draft: ChatDraft, box: RefObject<HTMLTextAreaElement | null>, say: (e: unknown) => string, onBack?: (m: Unsent) => void) {
+  const { t } = useTranslation();
+  const waiting = useSyncExternalStore(watchUnsent, () => unsentOf(place));
+  const [out, setOut] = useState(false);
+  const busy = useRef(false); // set before React shows it: a second Enter sends nothing more
+
+  const left = useRef(draft);
+  useEffect(() => {
+    left.current = draft;
+  });
+  // What waited when the page went away is words in the field again; only the person sends it.
+  useEffect(() => {
+    if (!place || unsentOf(place)) return;
+    const m = takeLeft(leftAt(place), !left.current.text.trim());
+    if (m?.text) left.current.putBack(m, true);
+  }, [place]);
+  const waits = !!waiting;
+  useEffect(() => (waits ? holdClosing() : undefined), [waits]);
+
+  /**
+   * Sends `text` (`sent`: with what else makes it this message, its files). Resolves to true when the server has it, false
+   * when it waits, undefined when an earlier send is still out; rejects with what `say` words.
+   */
+  const send = async (text: string, how: { post: (requestKey: string, signal: AbortSignal) => Promise<unknown>; mark?: Sending["mark"] }, { sent = text, files }: { sent?: string; files?: Unsent["files"] } = {}) => {
+    if (busy.current) return undefined;
+    busy.current = true;
+    setOut(true);
+    try {
+      const requestKey = unsentOf(place) ? "" : draft.requestKey(sent);
+      const done = await sendOrWait(place, { text, sent, requestKey, files }, { post: (signal) => how.post(requestKey, signal), mark: how.mark });
+      if (done) draft.delivered(text); // words typed meanwhile stay
+      else draft.handOver(text);
+      return done;
+    } finally {
+      busy.current = false;
+      setOut(false);
+    }
+  };
+
+  // A message taken back after a try without an answer: the server may have it. Said until the field is empty or sends.
+  const [doubt, setDoubt] = useState("");
+  if (doubt && (doubt !== place || !draft.text.trim())) setDoubt("");
+  const cancel = () => {
+    const m = takeBack(place);
+    if (!m) return;
+    setDoubt(m.tried ? place : "");
+    draft.putBack(m);
+    onBack?.(m);
+    box.current?.focus();
+  };
+  const why = !waiting?.why ? "" : typeof waiting.why === "object" ? t("request.unsentError", { error: say(waiting.why.error) }) : t(`request.unsent_${waiting.why}`);
+  const line: ChatMessage | undefined = waiting && {
+    id: "unsent",
+    author: "user",
+    text: waiting.text,
+    pending: true,
+    under: <UnsentState m={waiting} why={why} onCancel={cancel} onSend={() => void sendAnyway(place)} box={box} />,
+  };
+  const state = waiting?.state === "waiting" ? t("request.unsentWaiting") : why;
+  const told = !waiting ? doubt && t("request.unsentDoubt")
+    : state && mayHaveArrived(waiting) ? `${state.replace(/\.$/, "")}. ${t("request.unsentTried")}` : state;
+  return {
+    send,
+    /** A send is out, or its fate is being found out. */
+    sending: out,
+    waiting,
+    line,
+    status: (
+      <>
+        <output className="visually-hidden">{told}</output>
+        {doubt && !waiting && <p className="small muted">{t("request.unsentDoubt")}</p>}
+      </>
+    ),
+    /** What to say of a send that was rejected. */
+    say: (e: unknown) => (e instanceof OneAtATime ? t("request.unsentFirst") : say(e)),
+  };
+}
+
+/** An earlier try may have arrived, its answer lost. `moved` has looked for it in the chat: it did not. */
+const mayHaveArrived = (m: Unsent) => m.tried && m.why !== "moved";
+
+function UnsentState({ m, why, onCancel, onSend, box }: { m: Unsent; why: string; onCancel: () => void; onSend: () => void; box: RefObject<HTMLTextAreaElement | null> }) {
+  const { t } = useTranslation();
+  // The buttons go as the message goes: whoever had the focus on one is taken to the field.
+  const [handOn] = useState(() => (el: HTMLElement | null) => () => {
+    if (el?.contains(document.activeElement)) box.current?.focus();
+  });
+  if (m.state === "sending") return <div className="unsent small muted"><Spinner size="sm" /> {t("chat.sending")}</div>;
+  return (
+    <div className="unsent small">
+      <p className="muted">
+        <Icon of={m.state === "held" ? warningIcon : noNetworkIcon} size={16} />
+        {m.state === "held" ? why : t("request.unsentWaiting")}
+      </p>
+      {mayHaveArrived(m) && <p className="muted">{t("request.unsentTried")}</p>}
+      {looksSecret(m.text) && <p className="muted">{t("request.draftSecret")}</p>}
+      <div className="actions">
+        {m.state === "held" && <Button ref={handOn} size="sm" onClick={onSend}>{t("request.unsentSend")}</Button>}
+        <Button ref={handOn} size="sm" variant="ghost" onClick={onCancel}>{t("request.unsentCancel")}</Button>
+      </div>
+    </div>
+  );
+}

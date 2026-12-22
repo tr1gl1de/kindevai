@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 )
@@ -42,6 +43,23 @@ func TestParseReplyBoundsActions(t *testing.T) {
 	r := domain.ParseReply(`{"reply":"r","actions":[` + strings.Join(parts, ",") + `]}`)
 	if len(r.Actions) != domain.MaxActionsPerRun || r.Dropped != 5 {
 		t.Fatalf("actions %d dropped %d", len(r.Actions), r.Dropped)
+	}
+}
+
+// KIN-596: a reply that was cut says so, within the limit and without half a character.
+func TestCutReplyIsMarked(t *testing.T) {
+	t.Parallel()
+	for name, text := range map[string]string{"ascii": strings.Repeat("a", domain.MaxReplyLen+1), "cyrillic": "a" + strings.Repeat("ж", domain.MaxReplyLen)} {
+		for form, in := range map[string]string{"object": `{"reply":"` + text + `"}`, "plain": text} {
+			got := domain.ParseReply(in).Text
+			if len(got) > domain.MaxReplyLen || len(got) < domain.MaxReplyLen-1 || !utf8.ValidString(got) || !strings.HasSuffix(got, "\n\n[…]") {
+				t.Errorf("%s, %s: %d bytes, ...%q", name, form, len(got), got[len(got)-20:])
+			}
+		}
+	}
+	whole := strings.Repeat("a", domain.MaxReplyLen)
+	if got := domain.ParseReply(whole).Text; got != whole {
+		t.Error("a reply that fits was changed")
 	}
 }
 

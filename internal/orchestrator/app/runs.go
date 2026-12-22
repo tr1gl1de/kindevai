@@ -127,8 +127,8 @@ type projectState struct {
 	messageID string              // the newest message the run answers
 	prompt    string              // of the waiting run
 	session   SessionRef
-	again     bool // messages arrived while the run was active
-	// needsStart: starting a run failed (the database did); Tick tries again.
+	// needsStart: Tick starts a run once none is active. Set when starting one failed (the database did) and when a message
+	// arrives during a run; start clears it, as its run takes up every message of its author.
 	needsStart bool
 	failures   int // runs in a row that ended without an answer
 	since      time.Time
@@ -142,8 +142,9 @@ type projectState struct {
 // report applies a runner's report of the running run that step, runner and fence name. The channel calls it inside its
 // own transaction, whose commit comes later and may fail (KIN-596). So fn works on a draft of the project's state, which
 // replaces the state together with that commit; without it the run is still running and the runner reports again. r.mu is
-// not held while fn runs: nobody else changes the state meanwhile, as that takes the transaction first. At most one report
-// per transaction: a second one would not see the first one's draft.
+// not held while fn runs: whatever else changes the state takes the transaction first, but for needsStart, which startLater
+// sets when the database cannot be reached. At most one report per transaction: a second one would not see the first
+// one's draft.
 func (r *Runs) report(ctx context.Context, step, runnerID string, fence int64, fn func(ctx context.Context, projectID string, st *projectState) error) error {
 	return r.Svc.Tx.InTx(ctx, func(ctx context.Context) error {
 		projectID, draft, err := r.draft(step, runnerID, fence)
@@ -153,7 +154,13 @@ func (r *Runs) report(ctx context.Context, step, runnerID string, fence int64, f
 		if err := fn(ctx, projectID, draft); err != nil {
 			return err
 		}
-		r.Svc.Tx.AtCommit(ctx, &r.mu, func() { *r.state(projectID) = *draft })
+		r.Svc.Tx.AtCommit(ctx, &r.mu, func() {
+			st := r.state(projectID)
+			// A Kick that failed meanwhile left its mark on the state. Its message was stored before this transaction began,
+			// so a run the draft started has taken it into account.
+			draft.needsStart = draft.run == nil && (draft.needsStart || st.needsStart)
+			*st = *draft
+		})
 		return nil
 	})
 }
@@ -217,16 +224,17 @@ func (r *Runs) next(ctx context.Context, projectID string) error {
 		return nil
 	})
 	if err != nil {
-		r.startLater(projectID)
+		r.startLater(projectID, false)
 	}
 	return err
 }
 
-// startLater has Tick start the project's run. start checks the author's rights itself.
-func (r *Runs) startLater(projectID string) {
+// startLater has Tick start the project's run; start checks the author's rights itself. An active run is left alone: with
+// afterRun Tick starts the next one when it is over, for a message it does not answer, without it nothing is needed.
+func (r *Runs) startLater(projectID string, afterRun bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if st := r.state(projectID); st.run == nil {
+	if st := r.state(projectID); st.run == nil || afterRun {
 		st.needsStart = true
 	}
 }
@@ -259,21 +267,22 @@ func (r *Runs) Kick(ctx context.Context, p auth.Principal, projectID string) err
 	defer cancel()
 	if err := r.Svc.authorize(ctx, p, projectID); err != nil {
 		if !errors.Is(err, domain.ErrNotFound) { // not refused, only not known now
-			r.startLater(projectID)
+			r.startLater(projectID, true)
 		}
 		return err
 	}
+	own := false // the run is this message's
 	err := r.change(ctx, projectID, func(ctx context.Context, st *projectState) error {
 		r.remember(p)
 		if st.run != nil {
-			st.again = true
+			st.needsStart = true
 			return nil
 		}
-		st.failures = 0
+		own, st.failures = true, 0
 		return r.start(ctx, projectID, st)
 	})
 	if err != nil {
-		r.startLater(projectID)
+		r.startLater(projectID, !own)
 	}
 	return err
 }
@@ -386,7 +395,7 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	}
 	last := group[len(group)-1]
 	run := &domain.Run{ID: r.Svc.NewID(), ProjectID: projectID, Fence: r.fence(), State: domain.RunWaiting, Covers: last.Seq}
-	st.run, st.again, st.since = run, false, r.Svc.Now()
+	st.run, st.since = run, r.Svc.Now()
 	st.author, st.ownerText, st.keys, st.messageID = actor, own.String(), keys, last.ID
 	st.prompt = domain.Prompt(domain.PromptInput{Tasks: tasks, History: history, Pending: group, Resumed: st.session.ID != ""})
 	return r.place(ctx, st)
@@ -431,7 +440,7 @@ func (r *Runs) Tick(ctx context.Context) {
 	for _, pid := range due {
 		if err := r.change(ctx, pid, func(ctx context.Context, st *projectState) error { return r.tick(ctx, pid, st) }); err != nil {
 			r.log().Warn("orchestrator run not placed", "project", pid, "err", err)
-			r.startLater(pid) // only if there is still no run
+			r.startLater(pid, false) // only if there is still no run
 		}
 	}
 }
@@ -460,7 +469,7 @@ func (r *Runs) tick(ctx context.Context, projectID string, st *projectState) err
 func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, why domain.RunFailure, detail string) {
 	run := st.run
 	run.State = domain.RunFailed
-	st.run, st.last, st.again = nil, run, false
+	st.run, st.last = nil, run
 	st.failures++
 	retry := st.failures < MaxAttempts
 	detail = oneLine(detail)
@@ -541,7 +550,7 @@ func (r *Runs) stop(ctx context.Context, p auth.Principal, projectID, runID stri
 		return domain.Message{}, fmt.Errorf("stopping the orchestrator run: %w", err)
 	}
 	st.run.State = domain.RunStopped
-	st.run, st.last, st.again, st.failures = nil, st.run, false, 0
+	st.run, st.last, st.failures = nil, st.run, 0
 	return m, nil
 }
 
@@ -635,7 +644,7 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 		dropped = fmt.Sprintf("\n\n(%d more actions were dropped: at most %d per answer.)", reply.Dropped, domain.MaxActionsPerRun)
 	}
 	// Within the limit: an answer that is refused for its length would be reported again and again.
-	out = prefix(out, domain.MaxTextLen-len(dropped)) + dropped
+	out = domain.CutReply(out, domain.MaxTextLen-len(dropped)) + dropped
 	if _, err := r.Svc.AddAssistantMessage(ctx, pid, out, run.Covers); err != nil {
 		return fmt.Errorf("storing the reply: %w", err)
 	}

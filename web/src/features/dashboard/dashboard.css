@@ -209,6 +209,14 @@ p.overview-facts {
   border-radius: var(--radius-full);
   background: var(--chart);
 }
+@media (forced-colors: active) {
+  .state-track {
+    outline: 1px solid CanvasText;
+  }
+  .state-bar {
+    background: CanvasText;
+  }
+}
 
 /* Agent hours per day: columns in the accent hue on a baseline, 2 px surface gaps between them. KIN-185: the plot
    grows to the height of the card beside it, so no blank area is left under the chart. */

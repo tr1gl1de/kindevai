@@ -83,6 +83,30 @@
   border: 1px solid var(--meter-fill);
   background: var(--surface);
 }
+/* KIN-573: 0 % is an empty track: no fill, so no border of a hollow or hatched one is left as a sliver that reads as 1 %. */
+.meter-track[value="0"]::-webkit-progress-value {
+  visibility: hidden;
+}
+.meter-track[value="0"]::-moz-progress-bar {
+  visibility: hidden;
+}
+/* Forced colours drop the shadow that draws the track's end: an outline takes its place. */
+@media (forced-colors: active) {
+  .meter-track {
+    outline: 1px solid CanvasText;
+  }
+  .meter-track::-webkit-progress-bar {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  /* The fill is a background too: without a system colour it is painted out. */
+  .meter-track::-webkit-progress-value {
+    background: CanvasText;
+  }
+  .meter-track::-moz-progress-bar {
+    background: CanvasText;
+  }
+}
 /* Unknown value: the empty track only, no indeterminate animation. */
 .meter-track:indeterminate::-moz-progress-bar {
   background: transparent;

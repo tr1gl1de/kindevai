@@ -358,3 +358,8 @@ td.ws-path {
 .rule-files li {
   overflow-wrap: anywhere;
 }
+/* Why a file was not applied as it is: part of its line. */
+.rule-status {
+  color: var(--danger);
+  font-weight: var(--weight-label);
+}

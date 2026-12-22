@@ -3,8 +3,6 @@ export const en = {
   ui: {
     notices: "Notifications",
     sortable: "sortable",
-    sortedAscending: "sorted ascending",
-    sortedDescending: "sorted descending",
     deltaUp: "Up:",
     deltaDown: "Down:",
     sortBy: "Sort by",

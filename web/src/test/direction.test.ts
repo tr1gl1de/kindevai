@@ -52,12 +52,19 @@ describe("a gauge's track is seen on any ground (KIN-573)", () => {
   });
 });
 
-describe("a dialog that scrolls says so (KIN-573)", () => {
-  it("draws an edge at the foot of its body only while more is below", () => {
-    const background = decl(".dialog-body", "background")!;
-    // The cover moves with the content and hides the edge at the end of the scroll; a body that fits shows none.
-    expect(background).toMatch(/no-repeat local,/);
-    expect(background).toContain("var(--border)");
+describe("forced colours keep the edges (KIN-573)", () => {
+  const FORCED = "(forced-colors: active)";
+  it.each([".meter-track", ".meter-track::-webkit-progress-bar"])("%s has an outline", (selector) => {
+    expect(decl(selector, "outline", FORCED)).toContain("CanvasText");
+  });
+
+  it.each([".meter-track::-webkit-progress-value", ".meter-track::-moz-progress-bar"])("%s still shows how much", (selector) => {
+    expect(decl(selector, "background", FORCED)).toBe("CanvasText");
+  });
+
+  it("the foot of a dialog with more below is a border, above the content", () => {
+    expect(decl(".dialog[data-more] .dialog-actions", "border-top")).toBe("1px solid var(--border)");
+    expect(decl(".dialog-actions", "position")).toBe("relative");
   });
 });
 

@@ -19,7 +19,7 @@ export function meterTone(percent: number | null, { warning = METER_WARNING, dan
 /**
  * One ratio against a limit (dataviz "meter"; KIN-143, shared with the Overview of KIN-158): a label and its figure
  * on one row, the bar under them so a narrow column keeps its width. The bar is a native `progress` (role
- * progressbar) named by the label with the figure as its value text — unknown is an empty bar whose value text says so; the fill carries the tone over a lighter track of the same colour. Colour is
+ * progressbar) named by the label with the figure as its value text — unknown draws no bar, only the words (KIN-573); the fill carries the tone over a lighter track of the same colour. Colour is
  * never the only signal — pair a warning or danger tone with a Badge or text. "mini" draws only the bar (still named), for
  * table cells; "bar" does the same across the width of its place. `children` is a detail line under the bar (e.g. when the window resets).
  */
@@ -50,6 +50,8 @@ export function Meter({
   const id = useId();
   const width = value === null ? null : Math.min(100, Math.max(0, value));
   const bare = size === "mini" || size === "bar";
+  // KIN-573: without data there is no gauge (an empty one reads as a small figure), only the words that say so.
+  if (width === null && bare) return <span className="visually-hidden">{`${label}: ${valueText}`}</span>;
   const classes = ["meter", `meter-${tone}`, size !== "default" && `meter-${size}`, planned && "meter-planned", className].filter(Boolean).join(" ");
   return (
     <div className={classes}>
@@ -58,12 +60,12 @@ export function Meter({
           <span id={id} className="meter-label">
             {label}
           </span>
-          <span className="meter-value" aria-hidden="true">
+          <span className="meter-value" aria-hidden={width === null ? undefined : true}>
             {valueText}
           </span>
         </div>
       )}
-      <Progress {...(bare ? { "aria-label": label } : { "aria-labelledby": id })} max={100} value={width} aria-valuetext={valueText} active={active} />
+      {width !== null && <Progress {...(bare ? { "aria-label": label } : { "aria-labelledby": id })} max={100} value={width} aria-valuetext={valueText} active={active} />}
       {children && <div className="muted tiny">{children}</div>}
     </div>
   );

@@ -203,7 +203,7 @@ export function DataTable<T>({
                     <button type="button" className="sort-button" onClick={() => toggle(c.key)}>
                       {c.header}
                       <Icon of={dir === "asc" ? sortAscendingIcon : dir === "desc" ? sortDescendingIcon : sortNoneIcon} className="sort-icon" size={16} />
-                      <span className="visually-hidden">{t(dir === "asc" ? "ui.sortedAscending" : dir === "desc" ? "ui.sortedDescending" : "ui.sortable")}</span>
+                      {!dir && <span className="visually-hidden">{t("ui.sortable")}</span>}
                     </button>
                   ) : (
                     c.header

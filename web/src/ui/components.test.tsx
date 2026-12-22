@@ -192,10 +192,11 @@ describe("DataTable", () => {
     expect(button).toHaveTextContent(/^Sizesortable$/);
     const unsorted = icon();
     await user.click(button);
-    expect(button).toHaveTextContent(/^Sizesorted ascending$/);
+    // aria-sort on the header says the direction; words of its own would say it twice.
+    expect(button).toHaveTextContent(/^Size$/);
     const ascending = icon();
     await user.click(button);
-    expect(button).toHaveTextContent(/^Sizesorted descending$/);
+    expect(button).toHaveTextContent(/^Size$/);
     expect(new Set([unsorted, ascending, icon()]).size).toBe(3);
   });
 

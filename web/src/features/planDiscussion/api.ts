@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../../api/client";
+import { usePaused, useReadOnResume } from "../thinking/paused";
 import { uploadFile, type Upload as UploadOf } from "../../api/upload";
 import type {
   AttachmentErrorCode,
@@ -29,18 +30,21 @@ export const isOpen = (m: DiscussionMessage) => m.role === "user" && (m.status =
 
 /** The plan chat; `enabled` false (no plan yet) asks nothing. */
 export function useDiscussion(taskId: string, enabled = true) {
-  return useQuery({
+  const paused = usePaused();
+  const thread = useQuery({
     queryKey: keys.thread(taskId),
     enabled,
     queryFn: ({ signal }) => api<DiscussionThread>("GET", path(taskId), undefined, signal),
     refetchInterval: (q) => {
       const d = q.state.data;
-      if (!d) return false;
+      if (!d || paused) return false;
       if (d.messages.some((m) => m.role === "user" && m.status === "DELIVERED")) return ACTIVE_POLL_MS;
       return d.inFlight || d.messages.some(isOpen) ? QUEUED_POLL_MS : IDLE_POLL_MS;
     },
     refetchIntervalInBackground: false,
   });
+  useReadOnResume(paused, () => enabled && thread.refetch({ cancelRefetch: false }));
+  return thread;
 }
 
 function useThreadAction<V>(taskId: string, fn: (v: V) => Promise<DiscussionMessage>) {

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ApiError, api } from "../../api/client";
 import type { OrchestratorAction, OrchestratorActionsPage, OrchestratorLive, ProjectChatMessage, ProjectChatPage, ToolCalls } from "../../api/types";
 import { mergeToolCalls } from "../taskChat/api";
+import { usePaused, useReadOnResume } from "../thinking/paused";
 
 const keys = { chat: (projectId: string) => ["project-chat", projectId] as const };
 const path = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/messages`;
@@ -17,15 +18,18 @@ export const WAIT_MS = 2 * 60_000;
 
 /** The project's chat, newest page first, older pages on request. Polled only while the tab is shown. */
 export function useProjectChat(projectId: string) {
-  return useInfiniteQuery({
+  const paused = usePaused();
+  const chat = useInfiniteQuery({
     queryKey: keys.chat(projectId),
     initialPageParam: 0,
     queryFn: ({ pageParam, signal }) =>
       api<ProjectChatPage>("GET", `${path(projectId)}?limit=${PAGE_SIZE}${pageParam ? `&before=${pageParam}` : ""}`, undefined, signal),
     getNextPageParam: (last) => last.nextBefore || undefined,
-    refetchInterval: (q) => (awaitingAnswer(oldestFirst(q.state.data?.pages)) ? ACTIVE_POLL_MS : IDLE_POLL_MS),
+    refetchInterval: (q) => !paused && (awaitingAnswer(oldestFirst(q.state.data?.pages)) ? ACTIVE_POLL_MS : IDLE_POLL_MS),
     refetchIntervalInBackground: false,
   });
+  useReadOnResume(paused, () => chat.refetch({ cancelRefetch: false }));
+  return chat;
 }
 
 /** The pages (each newest first) as one list, oldest first. */
@@ -83,7 +87,8 @@ export const ACTIONS_LIMIT = 100;
  * itself cannot be read (`enabled`); a refusal (403/404) is not retried.
  */
 export function useProjectActions(projectId: string, waiting: boolean, enabled: boolean) {
-  return useInfiniteQuery({
+  const paused = usePaused();
+  const acts = useInfiniteQuery({
     queryKey: ["project-actions", projectId],
     enabled,
     initialPageParam: 0,
@@ -91,9 +96,11 @@ export function useProjectActions(projectId: string, waiting: boolean, enabled: 
       api<OrchestratorActionsPage>("GET", `${actionsPath(projectId)}?limit=${ACTIONS_LIMIT}${pageParam ? `&before=${pageParam}` : ""}`, undefined, signal),
     getNextPageParam: (last) => last.nextBefore || undefined,
     retry: (n, err) => !(err instanceof ApiError && [403, 404].includes(err.status)) && n < 2,
-    refetchInterval: waiting ? ACTIVE_POLL_MS : false,
+    refetchInterval: waiting && !paused ? ACTIVE_POLL_MS : false,
     refetchIntervalInBackground: false,
   });
+  useReadOnResume(paused, () => enabled && acts.refetch({ cancelRefetch: false }));
+  return acts;
 }
 
 const livePath = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/live`;
@@ -132,7 +139,8 @@ export function gatherRun(was: RunStream | undefined, r: OrchestratorLive): RunS
 export function useRunStream(projectId: string, enabled: boolean) {
   const qc = useQueryClient();
   const key = ["project-live", projectId] as const;
-  return useQuery({
+  const paused = usePaused();
+  const live = useQuery({
     queryKey: key,
     enabled,
     queryFn: async ({ signal }) => {
@@ -146,9 +154,11 @@ export function useRunStream(projectId: string, enabled: boolean) {
       return gatherRun(was, r);
     },
     retry: (n, err) => !(err instanceof ApiError && [403, 404].includes(err.status)) && n < 2,
-    refetchInterval: (q) => (q.state.data?.state === "running" || q.state.data?.state === "waiting" ? (q.state.data.capped ? 200 : LIVE_POLL_MS) : LIVE_IDLE_MS),
+    refetchInterval: (q) => !paused && (q.state.data?.state === "running" || q.state.data?.state === "waiting" ? (q.state.data.capped ? 200 : LIVE_POLL_MS) : LIVE_IDLE_MS),
     refetchIntervalInBackground: false,
   });
+  useReadOnResume(paused, () => enabled && live.refetch({ cancelRefetch: false }));
+  return live;
 }
 
 /**

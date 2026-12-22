@@ -136,7 +136,11 @@ export function useDeploy() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (req: GHDeployRequest) => api<{ runners: GHRunner[] }>("POST", "/api/ghrunners", req),
-    onSettled: () => qc.invalidateQueries({ queryKey: ghRunnersKey }),
+    onSettled: (_data, _error, req) =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ghRunnersKey }),
+        ...req.nodeIds.map((id) => qc.invalidateQueries({ queryKey: ["runners", id, "budget"] })),
+      ]),
   });
 }
 

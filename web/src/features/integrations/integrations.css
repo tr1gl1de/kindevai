@@ -167,6 +167,19 @@ p.system-state {
 .candidate-notice {
   margin-bottom: var(--gap-section);
 }
+/* KIN-613: a new App or key that is not in use, the last part of its card. */
+.github-candidate {
+  margin-top: var(--space-12);
+}
+/* KIN-613: what each repository loses with a new App. */
+.losses {
+  display: grid;
+  gap: var(--space-16);
+  margin-bottom: var(--space-16);
+}
+.losses p {
+  margin: 0 0 var(--space-4);
+}
 .runner-right-steps {
   display: grid;
   gap: var(--space-8);

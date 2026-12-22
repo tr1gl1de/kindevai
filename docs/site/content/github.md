@@ -132,6 +132,22 @@ the key has changed? Click **Set up** there.
 
 Now [add a repository to your project](first-project.md#repository).
 
+## Change the key or the App later { #change }
+
+On the **GitHub** card click **Set up** and enter the new key, or the App ID and key of another App. Kindevai tests them first
+and works with the old ones until GitHub accepts the new. If GitHub refuses, the card says why and nothing changes; enter the
+key again.
+
+Another App may reach fewer repositories. Then it does not take over at once: the card names every repository that would lose
+access and the reason. You have 24 hours to choose:
+
+- **Open the App on GitHub**, install it on these repositories or accept its permissions, and come back. It takes over by itself.
+- **Use it anyway**: agents and runners stop in the named repositories until you fix the access.
+- **Discard the new App**: everything stays as it was.
+
+Another App has its own webhook secret: enter it with the key. A new webhook secret alone works at once, so change it on
+GitHub at the same time.
+
 ## Add the runners' permission later { #administration }
 
 GitHub Actions runners need **Administration**; everything else works without it. The page **GitHub runners** says when it is

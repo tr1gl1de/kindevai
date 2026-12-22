@@ -165,7 +165,7 @@ describe("one-click GitHub App (KIN-280)", () => {
     await user.click(screen.getByRole("menuitem", { name: "Replace with a new App" }));
     await user.click(screen.getByRole("button", { name: "Create a new App" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Replace GitHub App 42?" });
-    expect(dialog).toHaveTextContent(/agents cannot push.*old App stays on GitHub/);
+    expect(dialog).toHaveTextContent(/new App then waits until you install it.*old App stays on GitHub/);
     expect(bodies).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Continue to GitHub" }));
     await waitFor(() => expect(leaveTo).toHaveBeenCalled());

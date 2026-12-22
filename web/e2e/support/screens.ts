@@ -200,6 +200,21 @@ const githubApp = (installations: unknown[]) => ({
 });
 const manifest = (flow: unknown = null) => ({ "/api/integrations/github/manifest": { available: true, webhook: true, flow } });
 
+/** KIN-613: a connected App with a new one that is not in use. */
+const newGitHubApp = (candidate: object) => {
+  const { github } = githubApp([{ account: "acme", url: "https://github.com/organizations/acme/settings/installations/7", suspended: false, missing: [], runners: true }]);
+  return { "/api/integrations": { youtrack: null, github: { ...github, candidate: { webhookSecret: false, ...candidate } } }, ...manifest() };
+};
+const waitingGitHubApp = {
+  appId: 2230981, slug: "kindevai-8h3m1c", state: "waiting", check: { status: "ok", detail: "kindevai-8h3m1c", requestedAt: at, checkedAt: at }, waitsUntil: "2026-12-02T08:30:00Z",
+  losing: [
+    { fullName: "acme/orders", project: "Online shop", reason: "not_installed" },
+    { fullName: "acme/payments", project: "Online shop", reason: "not_installed" },
+    { fullName: "acme/web", project: "Platform", reason: "permission_missing", missing: ["pull_requests", "checks"] },
+    { fullName: "acme/build-images", reason: "runners" },
+  ],
+};
+
 /** KIN-322: what the YouTrack of `connectedSystems` has to link. */
 const youtrackProjects = {
   projects: [
@@ -1024,6 +1039,10 @@ export const screens: Screen[] = [
       ...manifest(),
     },
   },
+  // KIN-613: a new App beside the one in use: refused, and waiting because repositories would lose access.
+  { name: "integrations-github-key-refused", path: () => "/integrations", answers: newGitHubApp({ appId: 2104417, state: "refused", check: { status: "failed", code: "unauthorized", detail: "HTTP 401", requestedAt: at, checkedAt: at }, losing: [] }) },
+  { name: "integrations-github-waiting", path: () => "/integrations", answers: newGitHubApp(waitingGitHubApp) },
+  { name: "integrations-github-use", path: () => "/integrations", answers: newGitHubApp(waitingGitHubApp), open: (page) => openDialog(page, ".github-candidate .form-actions .button:nth-of-type(2)") },
   { name: "integrations-github-refused", path: () => "/integrations/github/callback" },
   // KIN-284: the pages of the user menu, and an Owner's page opened by somebody else. The sign-ins are the suite's own.
   {

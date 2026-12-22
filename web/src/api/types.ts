@@ -712,6 +712,28 @@ export interface GitHubApp {
   slug?: string;
   /** Where the App is installed, as of the last successful test; null or absent: not read yet (KIN-280). */
   installations?: GitHubInstallation[] | null;
+  /** A new App or key that is not in use (yet); the one above works on (KIN-613). */
+  candidate?: GitHubCandidate | null;
+}
+
+/** A new App or key: under test, waiting for the Owner because repositories would lose access, or refused (check.code). */
+export interface GitHubCandidate {
+  appId: number;
+  slug?: string;
+  state: "testing" | "waiting" | "refused";
+  check: ConnectionCheck;
+  webhookSecret: boolean;
+  /** GitHub accepted it before; it waits until then, also while it is tested again. */
+  waitsUntil?: string;
+  losing: LosingRepository[];
+}
+
+/** A repository that loses access with the new App. */
+export interface LosingRepository {
+  fullName: string;
+  project?: string;
+  reason: "not_installed" | "suspended" | "permission_missing" | "runners" | "unchecked";
+  missing?: GitHubInstallation["missing"];
 }
 
 /** An account the GitHub App is installed on. */

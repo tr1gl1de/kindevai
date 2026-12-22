@@ -81,7 +81,8 @@ func (a *Adapter) App(ctx context.Context) (int64, error) {
 }
 
 // Repositories implements app.GitHub: every installation's repositories. A suspended installation is returned apart
-// instead of failing the listing (KIN-619); any other failure fails it.
+// instead of failing the listing (KIN-619); any other failure fails it, and the suspensions found by then are returned
+// with it.
 func (a *Adapter) Repositories(ctx context.Context) ([]domain.Repository, domain.Suspensions, error) {
 	creds, err := a.Credentials(ctx)
 	if err != nil {
@@ -93,19 +94,26 @@ func (a *Adapter) Repositories(ctx context.Context) ([]domain.Repository, domain
 	}
 	var out []domain.Repository
 	var suspended domain.Suspensions
+	suspend := func(i idomain.Installation) {
+		suspended = append(suspended, domain.Suspension{InstallationID: i.ID, Account: i.Account})
+	}
 	for _, inst := range insts {
-		var rs []idomain.InstalledRepository
-		var err error
-		if !inst.Suspended {
-			rs, err = a.API.InstallationRepositories(ctx, creds, inst.ID, "")
+		if inst.Suspended {
+			suspend(inst)
 		}
+	}
+	for _, inst := range insts {
+		if inst.Suspended {
+			continue
+		}
+		rs, err := a.API.InstallationRepositories(ctx, creds, inst.ID, "")
 		// Suspended since the installations were listed: GitHub says so in its refusal.
-		if inst.Suspended || errors.Is(err, idomain.ErrGitHubSuspended) {
-			suspended = append(suspended, domain.Suspension{InstallationID: inst.ID, Account: inst.Account})
+		if errors.Is(err, idomain.ErrGitHubSuspended) {
+			suspend(inst)
 			continue
 		}
 		if err != nil {
-			return nil, nil, mapErr(err)
+			return nil, suspended, mapErr(err)
 		}
 		for _, r := range rs {
 			out = append(out, domain.Repository{ID: r.ID, InstallationID: inst.ID, FullName: r.FullName,

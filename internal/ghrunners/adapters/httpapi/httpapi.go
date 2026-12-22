@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -242,16 +243,19 @@ func view(x domain.Runner, now time.Time) RunnerView {
 	return v
 }
 
-func (h *Handler) view(x domain.Runner) RunnerView {
+func (h *Handler) view(ctx context.Context, x domain.Runner) RunnerView {
 	v := view(x, h.Service.Now())
-	v.InstallationSuspended = h.Service.Suspended(x.Repo)
+	v.InstallationSuspended = h.Service.Suspended(ctx, x.Repo)
 	return v
 }
 
-func (h *Handler) views(rs []domain.Runner) []RunnerView {
+func (h *Handler) views(ctx context.Context, rs []domain.Runner) []RunnerView {
+	now, suspended := h.Service.Now(), h.Service.Suspensions(ctx)
 	out := make([]RunnerView, 0, len(rs))
 	for _, x := range rs {
-		out = append(out, h.view(x))
+		v := view(x, now)
+		v.InstallationSuspended = !x.Repo.Gone && suspended.Holds(x.Repo)
+		out = append(out, v)
 	}
 	return out
 }
@@ -266,7 +270,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"runners": h.views(rs)})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"runners": h.views(r.Context(), rs)})
 }
 
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
@@ -279,7 +283,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, h.view(x))
+	httpx.WriteJSON(w, http.StatusOK, h.view(r.Context(), x))
 }
 
 // DeployRequest deploys Count runners of one repository on each node; zero spec fields take the defaults.
@@ -324,7 +328,7 @@ func (h *Handler) deploy(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, err)
 			return
 		}
-		httpx.WriteJSON(w, http.StatusCreated, map[string]any{"runners": h.views(rs)})
+		httpx.WriteJSON(w, http.StatusCreated, map[string]any{"runners": h.views(r.Context(), rs)})
 	})
 	if req.DockerMode == protocol.DockerModeHostSocket {
 		h.guard(func(*http.Request) string { return HostSocketScope }, run).ServeHTTP(w, r)
@@ -374,7 +378,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, h.view(x))
+	httpx.WriteJSON(w, http.StatusOK, h.view(r.Context(), x))
 }
 
 func (h *Handler) runOp(w http.ResponseWriter, r *http.Request, p auth.Principal, id, op string) {
@@ -387,7 +391,7 @@ func (h *Handler) runOpConfirmed(w http.ResponseWriter, r *http.Request, p auth.
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusAccepted, h.view(x))
+	httpx.WriteJSON(w, http.StatusAccepted, h.view(r.Context(), x))
 }
 
 func (h *Handler) remove(w http.ResponseWriter, r *http.Request) {
@@ -866,5 +870,5 @@ func (h *Handler) setRunnerSchedule(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, h.view(x))
+	httpx.WriteJSON(w, http.StatusOK, h.view(r.Context(), x))
 }

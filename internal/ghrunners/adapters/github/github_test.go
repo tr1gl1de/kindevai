@@ -162,3 +162,25 @@ func TestAnUnknownInstallationIsNotAMissingRunner(t *testing.T) {
 		}
 	}
 }
+
+// KIN-619: a listing that fails still returns the suspensions, those listed after the failing installation too.
+func TestAFailedListingKeepsTheSuspensions(t *testing.T) {
+	t.Parallel()
+	a := adapter(&fakeAPI{}, nil)
+	a.API = failingListing{&fakeAPI{}}
+	repos, suspended, err := a.Repositories(t.Context())
+	if !errors.Is(err, app.ErrGitHubUnavailable) || repos != nil || len(suspended) != 1 || suspended[0] != (domain.Suspension{InstallationID: 6, Account: "beta"}) {
+		t.Fatalf("%v %v %v", repos, suspended, err)
+	}
+}
+
+// failingListing has acme's repositories unreadable and beta suspended.
+type failingListing struct{ *fakeAPI }
+
+func (failingListing) Installations(context.Context, iapp.AppCredentials) ([]idomain.Installation, error) {
+	return []idomain.Installation{{ID: 5, Account: "acme"}, {ID: 6, Account: "beta", Suspended: true}}, nil
+}
+
+func (failingListing) InstallationRepositories(context.Context, iapp.AppCredentials, int64, string) ([]idomain.InstalledRepository, error) {
+	return nil, idomain.ErrGitHubUnavailable
+}

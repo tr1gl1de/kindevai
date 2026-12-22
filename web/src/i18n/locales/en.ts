@@ -3965,6 +3965,8 @@ export const en = {
     err_node_unavailable: "The machine is not approved.",
     err_repo_unavailable: "The repository is not available to the GitHub App.",
     err_installation_suspended: "The repository's account has suspended the GitHub App. Unsuspend it on GitHub first.",
+    confirmRemoveSuspendedText: "Its container and volumes are deleted. The GitHub App is suspended, so the runner's entry stays on GitHub until someone removes it there. This cannot be undone.",
+    bulkRemoveSuspendedNote: "The GitHub App is suspended for some of them: their entries stay on GitHub until someone removes them there.",
     appSuspended: "App suspended",
     suspendedTitle: "GitHub App suspended",
     suspendedWhy: "{{account}} has suspended the GitHub App, so Kindevai cannot register this runner or change it on GitHub. The runner and its settings are kept. If you remove it now, its entry stays on GitHub.",

@@ -3961,6 +3961,8 @@ export const ru: Messages = {
     err_node_unavailable: "Машина не одобрена.",
     err_repo_unavailable: "Репозиторий недоступен GitHub App.",
     err_installation_suspended: "Аккаунт репозитория приостановил GitHub App. Сначала возобновите его в GitHub.",
+    confirmRemoveSuspendedText: "Контейнер и тома раннера будут удалены. GitHub App приостановлен, поэтому запись о раннере останется в GitHub, пока её не удалят там. Это нельзя отменить.",
+    bulkRemoveSuspendedNote: "Для части из них GitHub App приостановлен: их записи останутся в GitHub, пока их не удалят там.",
     appSuspended: "App приостановлен",
     suspendedTitle: "GitHub App приостановлен",
     suspendedWhy: "Аккаунт {{account}} приостановил GitHub App, поэтому Kindevai не может зарегистрировать этот раннер или изменить его в GitHub. Раннер и его настройки сохраняются. Если удалить его сейчас, запись о нём останется в GitHub.",

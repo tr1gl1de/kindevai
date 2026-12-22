@@ -343,6 +343,18 @@ describe("GitHub runner deploy form (KIN-588)", () => {
     expect(bodies).toHaveLength(1);
   });
 
+  it("says on a new runner that the App is suspended, not that the repository is gone (KIN-619)", async () => {
+    const cut = ghRunner({ id: "r1", nodeId: "n1", repositoryId: 7, actual: "failed", reason: "repo_unavailable", installationSuspended: true });
+    serve({ runners: () => [cut] });
+    posts();
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new");
+    await chooseBoth(user);
+    await user.click(deployButton());
+    expect(await screen.findByText("App suspended")).toBeInTheDocument();
+    expect(screen.queryByText("Repository unavailable")).not.toBeInTheDocument();
+  });
+
   it("finds the runners a lost answer created instead of offering to deploy again", async () => {
     let listed: GHRunner[] = [ghRunner({ id: "old", nodeId: "n1", repositoryId: 7 })];
     serve({ runners: () => listed });

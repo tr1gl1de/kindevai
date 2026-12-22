@@ -94,11 +94,14 @@
 .gh-name-id {
   flex: none;
 }
-/* The repository shows whole or almost whole, or it is left to the details: never a sliver of it after a long reason. */
+/* The repository shows whole or almost whole, or it takes a line of its own: never a sliver of it after a long reason. */
 .gh-list .data-list-line {
   flex-wrap: wrap;
-  height: 28px;
-  overflow: hidden;
+}
+/* KIN-619: states wrap under each other; the repository's name may be cut, a state never. */
+.gh-list .data-list-status {
+  flex-wrap: wrap;
+  min-width: 0;
 }
 .gh-list .data-list-facts {
   flex-basis: 4rem;

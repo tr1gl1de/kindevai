@@ -738,4 +738,27 @@ describe("GitHub App suspended by the repository's account (KIN-619)", () => {
     expect(screen.queryByRole("region", { name: "Why it is not running" })).not.toBeInTheDocument();
     await expectAccessible(container);
   });
+
+  it("says in the remove dialogs that the runner's entry stays on GitHub", async () => {
+    serve([idle, cut]);
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g4");
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    const one = screen.getByRole("alertdialog", { name: "Remove kdv-build01-d?" });
+    expect(one).toHaveTextContent("stays on GitHub until someone removes it there");
+    expect(one).not.toHaveTextContent("GitHub registration are deleted");
+  });
+
+  it("says so for a bulk removal that includes such a runner, and only then", async () => {
+    serve([idle, cut]);
+    const user = userEvent.setup();
+    await renderApp("/github-runners");
+    await user.click(await screen.findByRole("checkbox", { name: "Select kdv-build01-a" }));
+    await user.click(screen.getByRole("button", { name: "Remove selected" }));
+    expect(screen.getByRole("alertdialog")).not.toHaveTextContent("stay on GitHub");
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select kdv-build01-d" }));
+    await user.click(screen.getByRole("button", { name: "Remove selected" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("stay on GitHub until someone removes them there");
+  });
 });

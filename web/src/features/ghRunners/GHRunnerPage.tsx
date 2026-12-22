@@ -235,7 +235,9 @@ function Actions({ r }: { r: GHRunner }) {
       {confirm && (
         <ConfirmDialog
           title={t(confirm === "remove" ? "ghRunners.confirmRemoveTitle" : "ghRunners.confirmForceStopTitle", { name: r.name })}
-          text={t(confirm === "remove" ? "ghRunners.confirmRemoveText" : "ghRunners.confirmForceStopText")}
+          text={t(
+            confirm !== "remove" ? "ghRunners.confirmForceStopText" : r.installationSuspended ? "ghRunners.confirmRemoveSuspendedText" : "ghRunners.confirmRemoveText",
+          )}
           confirmLabel={label(confirm)}
           cancelLabel={t("ghRunners.cancel")}
           busy={op.isPending}

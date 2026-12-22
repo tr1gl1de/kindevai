@@ -147,7 +147,7 @@ func (s *Service) Deploy(ctx context.Context, actor auth.Principal, in DeployInp
 		} else if err != nil {
 			return err
 		}
-		if s.Suspended(repo) {
+		if s.Suspended(ctx, repo) {
 			return domain.ErrInstallationSuspended
 		}
 		now := s.Now()
@@ -359,7 +359,7 @@ func (s *Service) operateAs(ctx context.Context, actor auditapp.Actor, id, op st
 		return domain.Runner{}, err
 	}
 	// Reregistering drops the registration the runner has, and no new one can be made meanwhile.
-	if op == domain.OpReregister && s.Suspended(r.Repo) {
+	if op == domain.OpReregister && s.Suspended(ctx, r.Repo) {
 		return domain.Runner{}, domain.ErrInstallationSuspended
 	}
 	actionID := strings.ToLower(s.NewID())
@@ -538,7 +538,6 @@ func (s *Service) ServedRepositories(ctx context.Context) ([]domain.Repository, 
 // AppReplaced gives every repository, and the runners in it, the installation of the GitHub App that takes over (0: not known
 // yet), in the caller's transaction (KIN-613): the replaced App's installation never meets the new key.
 func (s *Service) AppReplaced(ctx context.Context, installationOn func(fullName string) int64) error {
-	s.setSuspended(nil) // the replaced App's; the switch queues a sync that reads the new one's
 	repos, err := s.Repo.Repositories(ctx)
 	if err != nil {
 		return err
@@ -565,7 +564,7 @@ func (s *Service) AppReplaced(ctx context.Context, installationOn func(fullName 
 // SyncRepositories queues a sync with GitHub in the caller's transaction: the App's installations were just read
 // (KIN-280), so a repository the Owner gave the App shows up without waiting for the next scheduled sync.
 func (s *Service) SyncRepositories(ctx context.Context) error {
-	return s.enqueueGitHub(ctx, TopicSync, "", map[string]string{"reason": "app_checked"})
+	return s.enqueueSync(ctx, "", "app_checked")
 }
 
 // RefreshRepositories queues a sync with GitHub now (Owner only, audited).
@@ -574,7 +573,7 @@ func (s *Service) RefreshRepositories(ctx context.Context, actor auth.Principal)
 		return err
 	}
 	return s.Tx.InTx(ctx, func(ctx context.Context) error {
-		if err := s.enqueueGitHub(ctx, TopicSync, "", map[string]string{"reason": "owner"}); err != nil {
+		if err := s.enqueueSync(ctx, "", "owner"); err != nil {
 			return err
 		}
 		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindReposSyncRequested,

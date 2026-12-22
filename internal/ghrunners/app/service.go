@@ -94,7 +94,7 @@ type GitHub interface {
 	// App is the id of the App in use (ErrGitHubNotSetUp: none); it asks nothing of GitHub and may run in a transaction.
 	App(ctx context.Context) (int64, error)
 	// Repositories lists the repositories of every installation of the App but the suspended ones, which are
-	// returned apart.
+	// returned apart. With an error the suspensions are those found before it: a part of them, never all for sure.
 	Repositories(ctx context.Context) ([]domain.Repository, domain.Suspensions, error)
 	Runners(ctx context.Context, repo domain.Repository) ([]GitHubRunner, error)
 	// Token mints a registration or remove token (protocol.TokenRegistration/TokenRemove) just in time.
@@ -199,8 +199,10 @@ type Service struct {
 	dropped  map[string]int64          // node id → governor decisions dropped over the limit since start
 	audited  map[string]string         // node id + runner id → the last audited decision class and reason
 	statusMu map[string]*sync.Mutex    // node id → serializes its statuses
-	// suspended are the installations the last sync found suspended. Not stored: GitHub says it again at every sync.
-	suspended domain.Suspensions
+	// suspended are the installations of the App suspendedApp found suspended by the syncs. Not stored: GitHub says it
+	// again at every sync.
+	suspended    domain.Suspensions
+	suspendedApp int64
 }
 
 type liveSession struct {

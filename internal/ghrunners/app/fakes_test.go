@@ -308,6 +308,7 @@ type fakeGitHub struct {
 	repos []domain.Repository
 	// suspended are the installations Repositories reports as suspended (KIN-619).
 	suspended domain.Suspensions
+	listErr   error // of Repositories alone
 	runners   map[int64][]GitHubRunner
 	token     string
 	err       error
@@ -329,6 +330,10 @@ func (f *fakeGitHub) App(context.Context) (int64, error) { return f.app, f.appEr
 func (f *fakeGitHub) Repositories(context.Context) ([]domain.Repository, domain.Suspensions, error) {
 	if err := f.call("repositories"); err != nil {
 		return nil, nil, err
+	}
+	// A listing that fails still tells the suspensions it found before.
+	if f.listErr != nil {
+		return nil, f.suspended, f.listErr
 	}
 	return slices.Clone(f.repos), f.suspended, nil
 }

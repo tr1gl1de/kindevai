@@ -427,7 +427,11 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
       {confirm && (
         <ConfirmDialog
           title={t(`ghRunners.bulk${keyOf(confirm)}Title`, { count: picked.length })}
-          text={t(`ghRunners.bulk${keyOf(confirm)}Text`)}
+          text={[
+            t(`ghRunners.bulk${keyOf(confirm)}Text`),
+            // KIN-619: GitHub refuses the removal of a registration while the App is suspended.
+            ...(confirm === "remove" && picked.some((r) => r.installationSuspended) ? [t("ghRunners.bulkRemoveSuspendedNote")] : []),
+          ].join(" ")}
           confirmLabel={t(`ghRunners.bulk${keyOf(confirm)}`)}
           cancelLabel={t("ghRunners.cancel")}
           tone={confirm === "start" ? "primary" : "danger"}

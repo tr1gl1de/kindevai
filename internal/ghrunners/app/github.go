@@ -53,17 +53,44 @@ func (s *Service) githubFailed(ctx context.Context, r domain.Runner, call, code 
 	})
 }
 
-// Suspended reports that the repository's installation is suspended: its runners cannot be registered or managed.
-func (s *Service) Suspended(r domain.Repository) bool {
+// Suspensions are the suspended installations of the App in use: none when the syncs found them for another App.
+func (s *Service) Suspensions(ctx context.Context) domain.Suspensions {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return !r.Gone && s.suspended.Holds(r)
+	found, of := slices.Clone(s.suspended), s.suspendedApp
+	s.mu.Unlock()
+	if len(found) == 0 {
+		return nil
+	}
+	if current, err := s.GitHub.App(ctx); err != nil || current != of {
+		return nil
+	}
+	return found
 }
 
-func (s *Service) setSuspended(x domain.Suspensions) {
+// Suspended reports that the repository's installation is suspended: its runners cannot be registered or managed.
+func (s *Service) Suspended(ctx context.Context, r domain.Repository) bool {
+	return !r.Gone && s.Suspensions(ctx).Holds(r)
+}
+
+// setSuspended takes the whole list of a listing of the App appID.
+func (s *Service) setSuspended(appID int64, x domain.Suspensions) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.suspended = x
+	s.suspended, s.suspendedApp = x, appID
+}
+
+// addSuspended takes what a failed listing found: a part of the list, so it removes nothing of the same App's.
+func (s *Service) addSuspended(appID int64, found domain.Suspensions) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.suspendedApp != appID {
+		s.suspended, s.suspendedApp = nil, appID
+	}
+	for _, x := range found {
+		if !slices.ContainsFunc(s.suspended, func(y domain.Suspension) bool { return y.InstallationID == x.InstallationID }) {
+			s.suspended = append(s.suspended, x)
+		}
+	}
 }
 
 // HandleToken mints the registration or remove token the agent asked for and sends it on the agent's live session
@@ -171,16 +198,22 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 	if errors.Is(err, ErrGitHubNotSetUp) {
 		return nil
 	}
-	if errors.Is(err, ErrGitHubPermission) {
-		return messaging.Permanent(err)
-	}
 	if err != nil {
+		// A restarted Control Plane learns of suspensions even while the listing fails.
+		if len(suspended) > 0 {
+			if current, appErr := s.GitHub.App(ctx); appErr == nil && current == appID {
+				s.addSuspended(appID, suspended)
+			}
+		}
+		if errors.Is(err, ErrGitHubPermission) {
+			return messaging.Permanent(err)
+		}
 		return err
 	}
 	if stale, err := s.syncRepositories(ctx, appID, repos, suspended); err != nil || stale {
 		return err
 	}
-	s.setSuspended(suspended)
+	s.setSuspended(appID, suspended)
 	rs, err := s.Repo.Runners(ctx, "")
 	if err != nil {
 		return err
@@ -413,14 +446,23 @@ const SyncInterval = 5 * time.Minute
 // ScheduleSync queues the periodic sync of the current 5-minute slot (once per slot, whoever asks).
 func (s *Service) ScheduleSync(ctx context.Context) error {
 	slot := s.Now().Unix() / int64(SyncInterval/time.Second)
-	return s.enqueueGitHub(ctx, TopicSync, "ghrunners-sync/"+strconv.FormatInt(slot, 10),
-		map[string]string{"reason": "periodic"})
+	return s.enqueueSync(ctx, "ghrunners-sync/"+strconv.FormatInt(slot, 10), "periodic")
 }
 
-// RunSync queues a sync now and every SyncInterval (with up to 30 s of jitter) until ctx ends.
+// enqueueSync queues a sync. All share one ordering key: an older sync never runs beside or after a newer one, so it
+// cannot restore what the newer one corrected.
+func (s *Service) enqueueSync(ctx context.Context, key, reason string) error {
+	return s.enqueueOrdered(ctx, AdapterGitHub, TopicSync, key, syncOrder, map[string]string{"reason": reason})
+}
+
+const syncOrder = "ghrunners-sync"
+
+// RunSync queues a sync now and every SyncInterval (with up to 30 s of jitter) until ctx ends. The first has no key, so
+// it is never dropped as a duplicate of the slot's: a restarted process has to learn what only GitHub knows (KIN-619).
 func (s *Service) RunSync(ctx context.Context) {
+	err := s.enqueueSync(ctx, "", "start")
 	for {
-		if err := s.ScheduleSync(ctx); err != nil && ctx.Err() == nil {
+		if err != nil && ctx.Err() == nil {
 			s.logger().Warn("scheduling the GitHub runners sync", "err", err)
 		}
 		jitter := time.Duration(rand.Int64N(int64(30 * time.Second))) //nolint:gosec // G404: spreading load, not security
@@ -431,5 +473,6 @@ func (s *Service) RunSync(ctx context.Context) {
 			return
 		case <-t.C:
 		}
+		err = s.ScheduleSync(ctx)
 	}
 }

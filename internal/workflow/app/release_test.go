@@ -114,3 +114,17 @@ func TestAReleasePullRequestThatCannotOpenIsTold(t *testing.T) {
 		t.Errorf("audit %v events %v", e.audit.kinds(), n.kinds())
 	}
 }
+
+// KIN-611: the release pull request says which commits of a merge made on GitHub the platform did not check.
+func TestTheReleasePullRequestNamesUncheckedCommits(t *testing.T) {
+	t.Parallel()
+	e, r, _ := releaseEnv(t)
+	_, a := e.opened(t)
+	m := byPerson("h9")
+	m.Commit = "merge-h1" // the commit the release environment lists as unreleased
+	e.onGitHub("api", m)
+	e.webhook(t, a, a.PRNumber, "d1")
+	if len(r.bodies) != 1 || !strings.Contains(r.bodies[0], "Merged on GitHub at `h9`. Kindevai checked `h1`") {
+		t.Fatalf("%q", r.bodies)
+	}
+}

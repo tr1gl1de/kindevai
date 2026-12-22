@@ -58,6 +58,7 @@ func newMergeRace(t *testing.T) *mergeRace {
 		Now: func() time.Time { return time.Now().Add(r.ahead) }})
 	r.outbox.Handle(workflowapp.TopicCICheck, e.cp.wf.HandleCICheck)
 	r.outbox.Handle(workflowapp.TopicMerge, e.cp.wf.HandleMerge)
+	r.outbox.Handle(workflowapp.TopicMergedCheck, e.cp.wf.HandleMergedCheck)
 	return r
 }
 

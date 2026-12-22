@@ -157,6 +157,8 @@ type GitArtifact struct {
 	MergeError       string
 	// MergeCause is why a refused merge was refused (KIN-528); "" otherwise, or for a refusal stored before causes were.
 	MergeCause MergeCause
+	// MergedHead is the head somebody merged on GitHub when it is not HeadSHA, the one the platform checked (KIN-611).
+	MergedHead string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 }

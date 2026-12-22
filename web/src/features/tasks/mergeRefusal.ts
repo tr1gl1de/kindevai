@@ -5,7 +5,7 @@ import type { MergeCause, PullRequest, TaskDetail } from "../../api/types";
 const KNOWN: Record<MergeCause, true> = {
   conflict: true, head_moved: true, base_changed: true, base_modified: true, behind: true, check_required: true,
   review_required: true, changes_requested: true, blocked: true, protected_branch: true, not_green: true, draft: true, closed: true,
-  merge_commits_disabled: true, merge_queue: true, permission: true, unknown: true,
+  merge_commits_disabled: true, merge_queue: true, merged_elsewhere: true, permission: true, unknown: true,
 };
 export const MERGE_CAUSES = Object.keys(KNOWN) as MergeCause[];
 

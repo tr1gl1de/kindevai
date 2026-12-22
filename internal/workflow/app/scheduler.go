@@ -1013,7 +1013,7 @@ func (s *Service) releaseRunner(ctx context.Context, runnerID, cancelReason stri
 			err := s.updateExecutionByID(ctx, id, func(ctx context.Context, e *domain.Execution, now time.Time) error {
 				waiting := waitingDecisions(e)
 				released = release(e, now)
-				return s.decisionsLost(ctx, waiting, e, now) // KIN-480
+				return s.decisionsLost(ctx, waiting, e, DecisionRunnerLost, now) // KIN-480
 			})
 			if err != nil {
 				return fmt.Errorf("releasing execution %s: %w", id, err)

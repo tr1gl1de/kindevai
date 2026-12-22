@@ -62,8 +62,6 @@ func TestARefusedMergeOfAMergedPullRequestIsItsMerge(t *testing.T) {
 	open := domain.PullRequestState{Number: 9, State: "open", HeadRef: "feature/t1--s1", HeadSHA: "h1", Base: "dev"}
 	merged := open
 	merged.State, merged.Merged, merged.MergeCommitSHA = "closed", true, "m0"
-	other := merged
-	other.HeadSHA = "h2"
 	for name, c := range map[string]struct {
 		refusal error
 		after   domain.PullRequestState
@@ -72,7 +70,6 @@ func TestARefusedMergeOfAMergedPullRequestIsItsMerge(t *testing.T) {
 		"not mergeable, merged":       {domain.ErrNotMergeable, merged, "m0"},
 		"conflict, merged":            {domain.ErrHeadMoved, merged, "m0"},
 		"not mergeable, still open":   {domain.ErrNotMergeable, open, ""},
-		"merged at another commit":    {domain.ErrHeadMoved, other, ""},
 		"GitHub fails, not an answer": {errors.New("503"), merged, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -263,5 +260,96 @@ func TestCheckPullRequestSaysClosedAndRetargeted(t *testing.T) {
 		if err != nil || got.Closed != c.closed || got.BaseChanged != c.retarget {
 			t.Errorf("%s: %+v %v", name, got, err)
 		}
+	}
+}
+
+// KIN-611: who merged what is told apart. Only GitHub's own merged state with its merge commit counts; the platform's App
+// at the asked commit and base is the platform's merge, anything else is a merge on GitHub, whatever its base is.
+func TestAMergeSomebodyElseMadeIsToldApart(t *testing.T) {
+	t.Parallel()
+	person := domain.PullRequestState{Number: 9, State: "closed", Merged: true, MergeCommitSHA: "m0", MergedBy: "alice",
+		HeadRef: "feature/t1--s1", HeadSHA: "h1", Base: "dev", URL: "u"}
+	with := func(fn func(p *domain.PullRequestState)) domain.PullRequestState { p := person; fn(&p); return p }
+	for name, c := range map[string]struct {
+		pr               domain.PullRequestState
+		merged, platform bool
+		commit           string // MergePullRequest's answer; "" with merged: *domain.MergedOnGitHub
+	}{
+		"a person":              {person, true, false, ""},
+		"the App":               {with(func(p *domain.PullRequestState) { p.MergedBy, p.MergedByBot = "kindevai[bot]", true }), true, true, "m0"},
+		"another bot":           {with(func(p *domain.PullRequestState) { p.MergedBy, p.MergedByBot = "other[bot]", true }), true, false, ""},
+		"a person of its name":  {with(func(p *domain.PullRequestState) { p.MergedBy = "kindevai[bot]" }), true, false, ""},
+		"GitHub does not say":   {with(func(p *domain.PullRequestState) { p.MergedBy = "" }), true, false, "m0"},
+		"another commit":        {with(func(p *domain.PullRequestState) { p.HeadSHA = "h2" }), true, false, ""},
+		"into a protected base": {with(func(p *domain.PullRequestState) { p.Base = "main" }), true, false, ""},
+		"no merge commit yet":   {with(func(p *domain.PullRequestState) { p.MergeCommitSHA = "" }), false, false, ""},
+	} {
+		for _, refused := range []bool{false, true} { // seen before the merge, or after GitHub refused it
+			t.Run(name+" refused="+strconv.FormatBool(refused), func(t *testing.T) {
+				t.Parallel()
+				e := newGitHubEnv(t)
+				e.configure(t)
+				if a, err := e.store.GitHubApp(t.Context()); err != nil {
+					t.Fatal(err)
+				} else if a.Slug = "kindevai"; e.store.SaveGitHubApp(t.Context(), a) != nil {
+					t.Fatal("saving the app")
+				}
+				e.addRepo(t, "p1", "acme", "api")
+				e.api.read = domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{InstallationID: 7, DefaultBranch: "dev"}}
+				e.deliver(t, app.TopicRepositorySync)
+				in := app.MergeInput{ProjectID: "p1", Repository: "acme/api", Number: 9, HeadSHA: "h1"}
+				e.api.pr = c.pr
+				m, err := e.gh.MergedPullRequest(t.Context(), in)
+				if err != nil || m.Merged != c.merged || m.ByPlatform != c.platform || m.HeadSHA != c.pr.HeadSHA || m.Base != c.pr.Base ||
+					m.Integration != "dev" || c.merged && (m.Commit != "m0" || m.By != c.pr.MergedBy) {
+					t.Fatalf("%+v %v", m, err)
+				}
+				if refused {
+					e.api.pr = domain.PullRequestState{Number: 9, State: "open", HeadRef: "feature/t1--s1", HeadSHA: "h1", Base: "dev"}
+					e.api.mergeErr, e.api.prAfterMerge = domain.ErrNotMergeable, c.pr
+				}
+				sha, err := e.gh.MergePullRequest(t.Context(), in)
+				var by *domain.MergedOnGitHub
+				if sha != c.commit || errors.As(err, &by) != (c.merged && c.commit == "") || c.commit == "" && err == nil {
+					t.Fatalf("merge %q %v", sha, err)
+				}
+				if by != nil && by.Merge != m {
+					t.Fatalf("merge %+v, read %+v", by.Merge, m)
+				}
+			})
+		}
+	}
+	// A closed pull request is not merged.
+	e := newGitHubEnv(t)
+	e.configure(t)
+	e.addRepo(t, "p1", "acme", "api")
+	e.api.read = domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{InstallationID: 7, DefaultBranch: "dev"}}
+	e.deliver(t, app.TopicRepositorySync)
+	e.api.pr = with(func(p *domain.PullRequestState) { p.Merged = false })
+	if m, err := e.gh.MergedPullRequest(t.Context(), app.MergeInput{ProjectID: "p1", Repository: "acme/api", Number: 9}); err != nil || m.Merged {
+		t.Fatalf("closed: %+v %v", m, err)
+	}
+}
+
+// KIN-611: only the webhook of a merged pull request goes to the workflow, without a call to GitHub.
+func TestAMergedPullRequestWebhookGoesToTheWorkflow(t *testing.T) {
+	t.Parallel()
+	e := newGitHubEnv(t)
+	var seen []string
+	e.gh.PullRequestMerged = func(_ context.Context, repository, branch string, number int, delivery string) error {
+		seen = append(seen, repository+" "+branch+" #"+strconv.Itoa(number)+" "+delivery)
+		return nil
+	}
+	repo := domain.Repository{ID: "r1", ProjectID: "p1", Owner: "acme", Name: "api", IntegrationBranch: "dev"}
+	ev := domain.GitHubEvent{Event: domain.EventPullRequest, Action: "closed", Merged: true, Branch: "feature/t1--s1", PullRequest: 9, Delivery: "d1"}
+	closed, opened := ev, ev
+	closed.Merged, opened.Action = false, "opened"
+	for _, x := range []domain.GitHubEvent{closed, opened, ev} {
+		if err := e.gh.PullMerged(t.Context(), repo, x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(seen) != 1 || seen[0] != "acme/api feature/t1--s1 #9 d1" || len(e.api.calls) != 0 {
+		t.Fatalf("seen %q calls %q", seen, e.api.calls)
 	}
 }

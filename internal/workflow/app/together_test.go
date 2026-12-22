@@ -205,7 +205,11 @@ func TestAPullRequestMergedByHandDoesNotHoldTheOthers(t *testing.T) {
 	t.Parallel()
 	e, task := togetherEnv(t)
 	e.ci.checks = map[string]PullRequestCheck{"web": {Merged: true, Unknown: true}}
+	e.onGitHub("web", byPerson("h-web"))
 	e.bothGreen(t, task, "d1")
+	if got := e.mergedRepositories(); got != "api" { // KIN-611: web is recorded as merged on GitHub, not asked for
+		t.Fatalf("merges asked %q", got)
+	}
 	if tk, _ := e.state(t, task.ID); tk.State != domain.TaskCompleted {
 		t.Fatalf("task %s: %s", tk.State, tk.Reason.Detail)
 	}

@@ -145,6 +145,9 @@ func TestCIAndMergeStateAreStored(t *testing.T) {
 	if v, err := repo.VerifyingArtifacts(ctx, 10); err != nil || len(v) != 0 {
 		t.Fatalf("a running task's artifacts listed: %+v %v", v, err)
 	}
+	if v, err := repo.WorkingArtifacts(ctx, 10); err != nil || len(v) != 1 || v[0].PRNumber != 7 { // KIN-611
+		t.Fatalf("working %+v %v", v, err)
+	}
 	task, err := repo.Task(ctx, e.TaskID)
 	if err != nil {
 		t.Fatal(err)
@@ -157,6 +160,9 @@ func TestCIAndMergeStateAreStored(t *testing.T) {
 	}
 	if v, err := repo.VerifyingArtifacts(ctx, 10); err != nil || len(v) != 1 || v[0].PRNumber != 7 || !v[0].NoChecksSince.IsZero() {
 		t.Fatalf("verifying %+v %v", v, err)
+	}
+	if v, err := repo.WorkingArtifacts(ctx, 10); err != nil || len(v) != 0 {
+		t.Fatalf("a verifying task's artifacts listed twice: %+v %v", v, err)
 	}
 	// KIN-105: the start of the no-CI window is kept.
 	since := t0.Add(90 * time.Second)
@@ -177,9 +183,12 @@ func TestCIAndMergeStateAreStored(t *testing.T) {
 	if got, err := repo.Artifact(ctx, a.ExecutionID, a.Repository, a.Branch); err != nil || got.CIWaivedHead != "h1" || !got.CIWaivedOnHead() {
 		t.Fatalf("CI waiver %+v %v", got, err)
 	}
-	a.Merged("m1", t0)
+	a.MergedAt("m1", "h2", t0)
 	if err := repo.SaveArtifact(ctx, a); err != nil {
 		t.Fatal(err)
+	}
+	if got, err := repo.Artifact(ctx, a.ExecutionID, a.Repository, a.Branch); err != nil || got.MergedHead != "h2" || got.HeadSHA != "h1" { // KIN-611
+		t.Fatalf("merged head %+v %v", got, err)
 	}
 	if v, err := repo.VerifyingArtifacts(ctx, 10); err != nil || len(v) != 0 {
 		t.Fatalf("a merged artifact listed: %+v %v", v, err)

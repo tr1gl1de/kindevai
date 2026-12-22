@@ -236,6 +236,6 @@ func PartlyMerged(arts []GitArtifact) string {
 		}
 	}
 	return "Merged and staying merged: " + named(merged) + ". Not merged: " + named(left) +
-		". Remove the cause on GitHub and retry the merge, or merge the pull request there yourself and then retry; " +
+		". Remove the cause on GitHub and retry the merge, or merge the pull request there yourself: the task notices it and goes on; " +
 		"to go back, revert the merged ones on GitHub."
 }

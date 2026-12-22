@@ -92,6 +92,11 @@ func (m *memChangeSets) VerifyingArtifacts(_ context.Context, limit int) ([]doma
 	return out, nil
 }
 
+// WorkingArtifacts: the memory store lists every open artifact under VerifyingArtifacts already.
+func (m *memChangeSets) WorkingArtifacts(context.Context, int) ([]domain.GitArtifact, error) {
+	return nil, nil
+}
+
 // fakeGitHub keeps the open pull requests per repository and branch, like GitHub: opening one twice reuses it.
 type fakeGitHub struct {
 	mu    sync.Mutex

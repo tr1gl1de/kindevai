@@ -147,7 +147,11 @@ func (s *Service) releaseEntries(ctx context.Context, projectID, repository stri
 			if err != nil {
 				return err
 			}
-			out = append(out, domain.ReleaseEntry{PullRequest: a.PRNumber, Issue: t.Issue().Key, Title: t.Title})
+			entry := domain.ReleaseEntry{PullRequest: a.PRNumber, Issue: t.Issue().Key, Title: t.Title}
+			if a.MergedHead != "" {
+				entry.Checked, entry.Merged = a.HeadSHA, a.MergedHead
+			}
+			out = append(out, entry)
 		}
 		return nil
 	})

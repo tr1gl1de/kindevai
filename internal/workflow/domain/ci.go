@@ -146,10 +146,13 @@ func (a *GitArtifact) RestartNoChecksWindow() bool {
 }
 
 // RetryMerge clears a refused merge so the merge gate runs again (the Owner's "Retry merge"); it reports whether
-// there was one.
+// there was one. One merged into another branch stays refused: only a new look at GitHub can change that.
 func (a *GitArtifact) RetryMerge(now time.Time) bool {
 	if a.Merge != MergeFailed {
 		return false
+	}
+	if a.MergeCause == CauseMergedElsewhere {
+		return true
 	}
 	a.Merge, a.MergeError, a.MergeCause, a.UpdatedAt = "", "", "", now
 	return true
@@ -243,6 +246,14 @@ func (a *GitArtifact) MergeHeld(why string, now time.Time) bool {
 // Merged records the merge commit sha.
 func (a *GitArtifact) Merged(sha string, now time.Time) {
 	a.Merge, a.MergeSHA, a.MergeError, a.MergeCause, a.UpdatedAt = MergeMerged, cutUTF8(sha, 64), "", "", now
+}
+
+// MergedAt is Merged for a pull request that was merged at head, which may be another commit than the checked one.
+func (a *GitArtifact) MergedAt(sha, head string, now time.Time) {
+	a.Merged(sha, now)
+	if head != a.HeadSHA {
+		a.MergedHead = cutUTF8(head, 64)
+	}
 }
 
 // MergeFailed records why the merge was refused: its typed cause and the text behind it.

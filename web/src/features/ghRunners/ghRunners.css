@@ -159,7 +159,8 @@
 
 /* Runner page */
 .gh-summary {
-  margin-top: 0;
+  /* On a phone the head's actions stand right above this line. */
+  margin-top: var(--space-8);
 }
 .gh-reason-label {
   margin-top: 0;

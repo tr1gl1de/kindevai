@@ -3920,7 +3920,6 @@ export const en = {
     resume_other: "Check the machine and its logs.",
     reasonDetail: "Machine detail: {{detail}}",
     cpuLimit: "{{cpu}} CPU",
-    usageCpu: "CPU use: {{percent}}% of the machine",
     usageMemory: "Memory: {{used}} of {{limit}}",
     usageMemoryLabel: "Memory use of {{name}}",
     usageUnknown: "Usage not reported",

@@ -13,6 +13,7 @@ import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage, useLoadFailed, useShownData } from "../../ui/errors";
 import { formatDateTime, formatDuration } from "../../ui/format";
 import { formatGib } from "./limits";
+import { numberFormat } from "../../ui/intl";
 import { Meter, meterTone } from "../../ui/Meter";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useFirstLoad } from "../../ui/useFirstLoad";
@@ -24,6 +25,7 @@ import { desiredLabel, opErrorMessage, ReasonLabel, StateBadge } from "./parts";
 import { useRunnerActions } from "./RunnerActions";
 import { RunnerNotice } from "./RunnerNotice";
 import { DockerRisk, RunnerSettings } from "./RunnerSettings";
+import { useRunners } from "../runners/queries";
 import "./ghRunners.css";
 
 /**
@@ -36,8 +38,9 @@ export function GHRunnerPage() {
   const runner = useGHRunner(id);
   const failed = useLoadFailed(runner);
   const back = { to: "/github-runners", label: t("ghRunners.back") };
-  // The reason's text quotes the server's policy: the page waits for it, so the text does not push the rest (KIN-271).
-  const loading = useFirstLoad(runner, useResourcePolicy(runner.data?.nodeId ?? "", !!runner.data?.reason), useNodeSchedule(runner.data?.nodeId ?? "", !!runner.data && !runner.data.schedule));
+  // The reason's text quotes the server's policy, and the head and the schedule's line name the machine and its
+  // schedule: the page waits for them, so their arrival does not push the rest (KIN-271).
+  const loading = useFirstLoad(runner, useResourcePolicy(runner.data?.nodeId ?? "", !!runner.data?.reason), useNodeSchedule(runner.data?.nodeId ?? "", !!runner.data && !runner.data.schedule), useRunners());
   if (runner.isPending || loading) return <PageSkeleton back={back} title={t("ghRunners.title")} />;
   if (isApiError(runner.error, "not_found")) {
     return <PageError title={t("ghRunners.title")} back={back} message={t("ghRunners.notFound")} />;
@@ -74,7 +77,7 @@ function RunnerView({ r }: { r: GHRunner }) {
       <p className="muted gh-summary">
         <Name>{r.repository}</Name> ·{" "}
         {server ? (
-          <Link className="tap-link" to={`/machines/${encodeURIComponent(r.nodeId)}`}>
+          <Link to={`/machines/${encodeURIComponent(r.nodeId)}`}>
             {server}
           </Link>
         ) : (
@@ -163,7 +166,7 @@ function Usage({ r }: { r: GHRunner }) {
         items={[
           {
             label: t("ghRunners.cpuUsageLabel"),
-            value: r.usage ? t("ghRunners.usageCpu", { percent: Math.round(r.usage.cpuPercent * 10) / 10 }) : t("ghRunners.usageUnknown"),
+            value: r.usage ? t("ghRunners.cpuOfServer", { percent: numberFormat(lng, { maximumFractionDigits: 1 }).format(r.usage.cpuPercent) }) : t("ghRunners.usageUnknown"),
           },
         ]}
       />

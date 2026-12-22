@@ -3916,7 +3916,6 @@ export const ru: Messages = {
     resume_other: "Проверьте машину и её логи.",
     reasonDetail: "Подробности от машины: {{detail}}",
     cpuLimit: "{{cpu}} CPU",
-    usageCpu: "CPU: {{percent}}% машины",
     usageMemory: "Память: {{used}} из {{limit}}",
     usageMemoryLabel: "Потребление памяти {{name}}",
     usageUnknown: "Потребление неизвестно",

@@ -23,6 +23,7 @@ import { ProjectTree } from "./ProjectTree";
 import { Search } from "./Search";
 import { SetupReminder } from "./SetupReminder";
 import { TabBar } from "./TabBar";
+import { NoticeLine } from "../ui/notify";
 import { UserMenu } from "./UserMenu";
 
 // Only inside Telegram, so not in the first visit's JS (KIN-249). The page works without it if its chunk fails to load.
@@ -80,6 +81,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
           <UserMenu me={me} themeChoice={!telegram} />
         </div>
       </header>
+      {!desktop && <NoticeLine />}
       {telegram && (
         <Suspense fallback={null}>
           <TelegramBackButton />

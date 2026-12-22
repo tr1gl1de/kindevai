@@ -18,6 +18,7 @@ export const CORE_KEYS = [
   // KIN-270: what ui/coreErrors.ts names; the codes only pages meet (ui/errors.ts) load with the rest
   "errors.unknown",
   "errors.network",
+  "errors.offline",
   "errors.rate_limited",
   "errors.forbidden",
   "errors.internal",

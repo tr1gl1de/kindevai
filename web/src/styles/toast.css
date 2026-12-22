@@ -16,7 +16,7 @@
   pointer-events: none;
 }
 .notices[data-edge="top"] {
-  top: calc(var(--header) + var(--space-16) + var(--safe-top));
+  top: calc(var(--page-top) + var(--space-16) + var(--safe-top));
   bottom: auto;
 }
 .notice {
@@ -88,6 +88,40 @@
 }
 .notice-action:focus-visible {
   outline-color: currentcolor;
+}
+/* KIN-581: below 1024 px the one that stays is a line under the header, part of the frame like it: the page gives it room
+   and nothing lies under it. It keeps to the top while the page scrolls. */
+.notice-line {
+  position: sticky;
+  top: var(--safe-top);
+  z-index: var(--z-drawer);
+  grid-area: main;
+  align-self: start;
+}
+.notice-line .notice {
+  gap: var(--space-8);
+  min-height: var(--tap);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-16);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+
+  --notice-shift: calc(-1 * var(--tap));
+}
+/* The page makes room at once and glides there with the line. */
+.shell:has(.notice-line > .notice) .content {
+  animation: make-room var(--motion-base) var(--ease-enter);
+}
+@keyframes make-room {
+  from {
+    transform: translateY(calc(-1 * var(--tap)));
+  }
+}
+.notice-line .notice-close {
+  margin-inline: auto 0;
 }
 @media (min-width: 768px) {
   .notices {

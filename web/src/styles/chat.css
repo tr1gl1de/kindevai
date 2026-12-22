@@ -22,6 +22,8 @@
   --jump-clear: calc(var(--control-h) + var(--space-16) + var(--space-8));
 }
 .message-list {
+  /* The names for a screen reader are positioned: they scroll with the list and add nothing to the page's height. */
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   /* Takes the column's width: a long line of code scrolls in its block, never widens the list (WCAG 1.4.10). */
@@ -72,6 +74,12 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.5;
+}
+/* KIN-581: not in the conversation yet: an outline where a message will be. */
+.message[data-pending] > .message-bubble {
+  background: none;
+  border: 1px dashed var(--border-strong);
+  box-shadow: none;
 }
 .message-answer {
   min-width: 0;
@@ -149,7 +157,7 @@
 }
 .chat-column > .message-list-frame {
   min-block-size: 8rem;
-  max-block-size: max(8rem, calc(100dvh - var(--header) - var(--bottom-bar) - var(--safe-bottom, 0px) - 16rem));
+  max-block-size: max(8rem, calc(100dvh - var(--page-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - 16rem));
 }
 
 /* The actions under a message (with .row-actions): always there, for touch and keyboard too. */
@@ -584,6 +592,6 @@
 @media (max-width: 767.98px) {
   .chat-column.discussion-chat > .message-list-frame {
     min-block-size: 24rem;
-    max-block-size: max(24rem, calc(100dvh - var(--header) - var(--bottom-bar) - var(--safe-bottom, 0px) - 16rem));
+    max-block-size: max(24rem, calc(100dvh - var(--page-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - 16rem));
   }
 }

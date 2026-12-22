@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
-import type { ProjectChatMessage } from "../../api/types";
+import type { ProjectChatMessage, ProjectChatPage } from "../../api/types";
 import { Composer } from "../../ui/Composer";
 import { Button } from "../../ui/Button";
 import { ErrorState, FormAlert } from "../../ui/feedback";
@@ -11,11 +11,13 @@ import { MessageList, type ChatMessage } from "../../ui/MessageList";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { ActionCards, byMessage } from "./ActionCards";
-import { oldestFirst, useAwaiting, useProjectActions, useProjectChat, usePostProjectMessage, useRunStream } from "./api";
+import { keys, oldestFirst, readNewest, useAwaiting, useProjectActions, useProjectChat, usePostProjectMessage, useRunStream } from "./api";
 import { ProjectStream } from "./ProjectStream";
 import { usePaused } from "../thinking/paused";
 import { DraftNotice } from "../request/DraftNotice";
-import { useDraft } from "../request/useDraft";
+import { noNews } from "../request/unsent";
+import { useDraft, type ChatDraft } from "../request/useDraft";
+import { useUnsent } from "../request/useUnsent";
 import "./projectChat.css";
 
 /** The server's limit of one message: BYTES of the trimmed UTF-8 text (internal/orchestrator/domain MaxTextLen, `len(text)`). */
@@ -87,6 +89,13 @@ export function ProjectChat({ projectId, userId, decorate, tail = EMPTY }: { pro
     all.push({ id: "waiting", author: "agent", text: t("projectChat.waiting"), body: <p>{t("projectChat.waiting")}</p>, streaming: true });
   }
 
+  // By person and project: the chat is taken down when another project's stands in its place (KIN-579), the draft is not.
+  const place = `${userId}/chat/project/${projectId}`;
+  const draft = useDraft(place);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const unsent = useUnsent(place, draft, box, (e) => errorMessage(t, e));
+  if (unsent.line) all.push(unsent.line);
+
   return (
     <section className="chat-column project-chat" aria-label={t("projectChat.title")}>
       {q.isPending ? (
@@ -103,54 +112,57 @@ export function ProjectChat({ projectId, userId, decorate, tail = EMPTY }: { pro
           {all.length === 0 ? <p className="muted project-chat-empty">{t("projectChat.empty")}</p> : <MessageList label={t("projectChat.history")} messages={all} />}
         </>
       )}
-      <Sender projectId={projectId} userId={userId} />
+      {/* A chat that could not be read yet still shows what waits to go into it. */}
+      {!q.data && unsent.line && <MessageList label={t("projectChat.history")} messages={[unsent.line]} />}
+      <Sender projectId={projectId} userId={userId} draft={draft} unsent={unsent} box={box} />
     </section>
   );
 }
 
-function Sender({ projectId, userId }: { projectId: string; userId: string }) {
+function Sender({ projectId, userId, draft, unsent, box }: {
+  projectId: string;
+  userId: string;
+  draft: ChatDraft;
+  unsent: ReturnType<typeof useUnsent>;
+  box: RefObject<HTMLTextAreaElement | null>;
+}) {
   const { t } = useTranslation();
-  const post = usePostProjectMessage(projectId);
+  const post = usePostProjectMessage();
   const paused = usePaused(); // off screen: nothing is sent by a key that still reaches the field
-  // By person and project: the chat is taken down when another project's stands in its place (KIN-579), the draft is not.
-  const draft = useDraft(`${userId}/chat/project/${projectId}`);
-  const { text, setText, delivered } = draft;
+  const qc = useQueryClient();
+  const { text, setText } = draft;
   const [failed, setFailed] = useState<string | undefined>();
-  const box = useRef<HTMLTextAreaElement>(null);
-  const busy = useRef(false); // set before React shows the request as pending: a second Enter sends nothing more
   // The limit is the server's, in UTF-8 bytes; the person hears of it only near it, in characters of the kind they type.
   const size = bytes(text.trim());
   const near = size > MAX_BYTES * NEAR;
   const over = size > MAX_BYTES;
   const characters = near ? Math.abs(MAX_BYTES - size) / (size / [...text.trim()].length) : 0;
   const send = (value: string) => {
-    if (busy.current || post.isPending || paused) return;
+    if (paused) return;
     const wrong = !value ? t("projectChat.emptyMessage") : bytes(value) > MAX_BYTES ? t("projectChat.tooLong") : undefined;
     setFailed(wrong);
     if (wrong) {
       box.current?.focus();
       return;
     }
-    busy.current = true;
     // The promise, not the callbacks of mutate(): those are dropped when the chat is taken down while the words are on their way.
-    post.mutateAsync({ text: value, requestKey: draft.requestKey(value) }).then(
-      () => {
-        busy.current = false;
-        delivered(value); // words typed meanwhile stay
+    unsent.send(value, {
+      post: (requestKey, signal) => post.mutateAsync({ projectId, text: value, requestKey, signal }),
+      // The orchestrator acts on what it is told: "merge it" may mean something else after an answer nobody has read.
+      mark: () => {
+        const seen = new Set(oldestFirst(qc.getQueryData<InfiniteData<ProjectChatPage>>(keys.chat(projectId))?.pages).map((m) => m.id));
+        return async (tried) => noNews(seen, (await readNewest(projectId)).messages.map((m) => ({ id: m.id, text: m.text, mine: m.authorId === userId })), value, tried);
       },
-      (err: unknown) => {
-        busy.current = false;
-        setFailed(errorMessage(t, err)); // the text stays: nothing is lost
-      },
-    );
+    }).catch((err: unknown) => setFailed(unsent.say(err))); // the text stays: nothing is lost
   };
   return (
     <>
       <FormAlert message={failed} />
+      {unsent.status}
       <DraftNotice draft={draft} onDiscard={() => box.current?.focus()} />
       <Composer ref={box} label={t("projectChat.label")} placeholder={t("projectChat.placeholder")} near={near} over={over}
         counter={near ? t(over ? "projectChat.over" : "projectChat.left", { n: over ? Math.ceil(characters) : Math.floor(characters) }) : undefined}
-        value={text} onChange={setText} onSend={send} sending={post.isPending} sendEmpty quiet />
+        value={text} onChange={setText} onSend={send} sending={unsent.sending} sendEmpty quiet />
     </>
   );
 }

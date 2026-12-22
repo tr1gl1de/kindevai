@@ -104,17 +104,18 @@ describe("task cards (KIN-582)", () => {
   it("shows a new plan against the old one: a dropped step in view, every step with its files and order", async () => {
     const { container } = await show({ actions: [act("a1", { type: "revise_plan", status: "pending_confirmation", tasks: [task("t1", "Plan me")], proposal: {
       planRevision: 2,
-      steps: [{ key: "tests", title: "Write the tests", repository: "acme/web", scope: ["src/**"], dependsOn: ["api"], change: "changed", changed: ["scope"] }, { key: "ship", change: "added" }],
+      steps: [{ key: "tests", title: "Write the tests", repository: "acme/web", scope: ["src/**", "a, b/**"], dependsOn: ["api"], change: "changed", changed: ["scope"] }, { key: "ship", change: "added" }],
       removed: [{ key: "auth", title: "Check the auth" }],
     } })] });
     expect(await screen.findByText("1 step will be dropped")).toBeVisible();
     expect(screen.getByText("Check the auth")).toBeVisible();
     expect(screen.getByRole("button", { name: "Yes, change the plan" })).toHaveClass("danger");
-    await userEvent.click(screen.getByText("New plan: 2 steps"));
-    expect(screen.getByText("added 1, changed 1")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("New plan: 2 steps (added 1, changed 1)"));
     expect(screen.getByText("Repository: acme/web")).toBeVisible();
-    expect(screen.getByText("Files: src/**")).toBeVisible();
-    expect(screen.getByText("After: api")).toBeVisible();
+    // Each path is an item of its own: a comma in one is not a second path.
+    const files = screen.getByRole("list", { name: "Files" });
+    expect(within(files).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["src/**", "a, b/**"]);
+    expect(within(screen.getByRole("list", { name: "After" })).getByRole("listitem")).toHaveTextContent("api");
     expect(screen.getByText("Changed: files")).toBeVisible();
     await expectAccessible(container);
   });
@@ -156,6 +157,66 @@ describe("task cards (KIN-582)", () => {
     await waitFor(() => expect(screen.getByRole("list", { name: "Actions of the orchestrator" }).querySelector("li")).toHaveFocus());
     expect(screen.getByText(words, { selector: "output > span" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    ["wrong_state", "COMPLETED", /Why: the task cannot do this now: it is “Completed”\./],
+    ["wrong_state", "PAUSED", /it is “Paused”/],
+  ])("says what state the task is in when a confirmed step was refused (%s %s), never that it was done", async (reason, result, words) => {
+    await show({ actions: [act("a1", { type: "resume_task", status: "pending_confirmation", tasks: [task("t1", "Old")], proposal: {} })] });
+    server.use(http.post(`${base}/actions/a1/confirm`, () => json(act("a1", { type: "resume_task", status: "failed", reason, result, tasks: [task("t1", "Old", "COMPLETED")] }))));
+    await userEvent.click(await screen.findByRole("button", { name: "Resume the task" }));
+    expect(await screen.findByRole("note")).toHaveTextContent(words);
+    expect(screen.queryByText(`Result: ${result}`)).toBeNull();
+    expect(screen.queryByText("Confirmed.")).toBeNull();
+    expect(screen.getByText(words, { selector: "output > span" })).toBeInTheDocument();
+  });
+
+  it("takes a failed read of the newest actions for stale: no Confirm on what may have changed (KIN-582)", async () => {
+    await show({ actions: [] });
+    let reads = 0;
+    server.use(http.get(`${base}/actions`, () => (++reads === 1
+      ? json({ actions: [act("a1", { status: "pending_confirmation", tasks: [task("t1", "Old")], proposal: {} })], nextBefore: 0 })
+      : json({ error: "internal" }, 500))));
+    await waitFor(() => expect(reads).toBeGreaterThan(1));
+    await screen.findByRole("list", { name: "Actions of the orchestrator" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Yes, cancel the task" })).toBeDisabled());
+  });
+
+  it("a read that was in flight does not bring the buttons back after the decision (KIN-582)", async () => {
+    let release = () => {};
+    const held = new Promise<void>((r) => { release = r; });
+    let reads = 0;
+    let answered = false;
+    const pending = act("a1", { status: "pending_confirmation", tasks: [task("t1", "Old")], proposal: {} });
+    await show({ actions: [] });
+    server.use(
+      http.get(`${base}/actions`, async () => {
+        if (++reads > 1) {
+          await held;
+          answered = true;
+        }
+        return json({ actions: [pending], nextBefore: 0 });
+      }),
+      http.post(`${base}/actions/a1/confirm`, () => json(act("a1", { tasks: [task("t1", "Old", "CANCELLED")] }))),
+    );
+    const button = await screen.findByRole("button", { name: "Yes, cancel the task" });
+    await waitFor(() => expect(reads).toBeGreaterThan(1));
+    await userEvent.click(button);
+    await screen.findByText("Task cancelled");
+    release();
+    await waitFor(() => expect(answered).toBe(true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByText("Task cancelled")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Yes, cancel the task" })).toBeNull();
+  });
+
+  it("writes who and when as one line of text, so the dot stands evenly (KIN-582)", async () => {
+    await show({ actions: [] });
+    await screen.findByText("I did it.");
+    const meta = document.querySelector(".message-meta")!;
+    expect(meta.childNodes).toHaveLength(1);
+    expect(meta.textContent).toMatch(/^Orchestrator · /);
   });
 
   it("gives the main button to a card that is on screen", async () => {

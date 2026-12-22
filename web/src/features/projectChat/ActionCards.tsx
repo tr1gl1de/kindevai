@@ -1,7 +1,7 @@
 import { useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
-import type { OrchestratorAction, OrchestratorProposal, OrchestratorStep, OrchestratorTaskRef } from "../../api/types";
+import type { OrchestratorAction, OrchestratorProposal, OrchestratorStep, OrchestratorTaskRef, TaskState } from "../../api/types";
 import { Badge, type Tone } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { Disclosure } from "../../ui/Disclosure";
@@ -37,6 +37,7 @@ const REASON_KEY = {
   not_interruptible: "projectChat.actions.reason_not_interruptible",
   rate_limited: "projectChat.actions.reason_rate_limited",
   interrupted: "projectChat.actions.reason_interrupted",
+  wrong_state: "projectChat.actions.reason_wrong_state",
 } as const;
 const STATUS_KEY = {
   accepted: "projectChat.actions.status_accepted",
@@ -138,13 +139,23 @@ const stepName = (s: OrchestratorStep) => s.title || s.key || "—";
 function Plan({ proposal: { steps = [], removed = [], planRevision } }: { proposal: OrchestratorProposal }) {
   const { t } = useTranslation();
   const count = (c: OrchestratorStep["change"]) => steps.filter((s) => s.change === c).length;
+  // Where the step works and what it waits for is said even when empty; the rest only when set. A list is a list: a comma
+  // inside a path is not a second path.
   const fields = (s: OrchestratorStep) =>
     (["key", "repository", "scope", "dependsOn", "reads", "role", "capabilities"] as const).flatMap((f) => {
       const v = s[f];
-      const words = Array.isArray(v) ? v.join(", ") : v;
-      // Where the step works and what it waits for is said even when empty; the rest only when set.
-      if (!words && f !== "repository" && f !== "scope" && f !== "dependsOn") return [];
-      return [<li key={f} className="project-chat-text">{t(FIELD_KEY[f])}: {words || t("projectChat.plan.none")}</li>];
+      if (!v?.length && f !== "repository" && f !== "scope" && f !== "dependsOn") return [];
+      const name = t(FIELD_KEY[f]);
+      return [
+        <li key={f} className="project-chat-text">
+          {Array.isArray(v) && v.length > 0 ? (
+            <>
+              {name}:
+              <ul className="action-steps" aria-label={name}>{v.map((x, i) => <li key={i} className="project-chat-text">{x}</li>)}</ul>
+            </>
+          ) : `${name}: ${typeof v === "string" && v ? v : t("projectChat.plan.none")}`}
+        </li>,
+      ];
     });
   return (
     <>
@@ -159,8 +170,8 @@ function Plan({ proposal: { steps = [], removed = [], planRevision } }: { propos
           </ul>
         </div>
       )}
-      <Disclosure title={t("projectChat.plan.steps", { count: steps.length })}
-        meta={planRevision ? t("projectChat.plan.summary", { added: count("added"), changed: count("changed") }) : undefined}>
+      <Disclosure title={[t("projectChat.plan.steps", { count: steps.length }),
+        planRevision ? `(${t("projectChat.plan.summary", { added: count("added"), changed: count("changed") })})` : ""].join(" ").trim()}>
         <ol className="action-steps small">
           {steps.map((s, i) => (
             <li key={i}>
@@ -185,14 +196,16 @@ function Plan({ proposal: { steps = [], removed = [], planRevision } }: { propos
  * refused or failed is a card that says who proposes, what, and why. Tasks and links come from the server's `tasks`, the
  * model's words from the server's `proposal` only (KIN-582).
  */
-export function ActionCard({ action: a, projectId, primary = false, onSaid }: {
+export function ActionCard({ action: a, projectId, primary = false, stale = false, onSaid }: {
   action: OrchestratorAction;
   projectId?: string;
   primary?: boolean;
+  /** The actions on screen may be old: nothing is confirmed on them. */
+  stale?: boolean;
   /** What a tap came to, said once by the chat. */
   onSaid?: (words: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const decide = useDecideAction(projectId ?? "");
   const card = useRef<HTMLLIElement>(null);
   const q = a.proposal;
@@ -203,7 +216,14 @@ export function ActionCard({ action: a, projectId, primary = false, onSaid }: {
   // Every action but create_task is about a task that must be there; a rejection already says why.
   const gone = !!type && tasks.length === 0 && (type === "create_task" ? a.status === "applied" : done || pending);
   const goneLine = gone && <p className="project-chat-text muted small">{t("projectChat.actions.taskGone")}</p>;
-  const result = a.result && <p className="project-chat-text muted small" role="note">{t("projectChat.actions.result", { result: a.result })}</p>;
+  // A refusal over the task's state: the result is that state (KIN-582), said in the reader's words.
+  const wrongState = a.reason === "wrong_state";
+  const why = (x: OrchestratorAction) => {
+    const code = own(REASON_KEY, x.reason);
+    const state = x.result === "PAUSED" ? t("projectChat.actions.state_paused") : x.result && i18n.exists(`tasks.state_${x.result}`) ? t(`tasks.state_${x.result as TaskState}`) : (x.result ?? "");
+    return t("projectChat.actions.why", { reason: code ? t(REASON_KEY[code], { state }) : t("projectChat.actions.reason_unknown") });
+  };
+  const result = a.result && !wrongState && <p className="project-chat-text muted small" role="note">{t("projectChat.actions.result", { result: a.result })}</p>;
   // Why it cannot be confirmed: nothing to show, or a plan with nothing to compare it with.
   const unreadable = !gone && (!q ? "projectChat.actions.unreadable" : type === "revise_plan" && !q.planRevision ? "projectChat.actions.noPlan" : undefined);
   const changed = isApiError(decide.error) && decide.error.code === "changed";
@@ -211,7 +231,8 @@ export function ActionCard({ action: a, projectId, primary = false, onSaid }: {
 
   const tap = (decision: Decision["decision"]) =>
     void decide.mutateAsync({ action: a, decision }).then(
-      () => onSaid?.(t(decision === "confirm" ? "projectChat.actions.saidConfirmed" : "projectChat.actions.saidDismissed")),
+      (d) => onSaid?.(d.status === "failed" || d.status === "rejected" ? why(d)
+        : t(decision === "confirm" ? "projectChat.actions.saidConfirmed" : "projectChat.actions.saidDismissed")),
       (e: unknown) => {
         if (isApiError(e) && e.status === 409) onSaid?.(t(e.code === "changed" ? "projectChat.actions.changed" : "projectChat.actions.taken"));
       },
@@ -246,7 +267,6 @@ export function ActionCard({ action: a, projectId, primary = false, onSaid }: {
     );
   } else {
     const label = type ? t(TYPE_KEY[type]) : t("projectChat.actions.type_unknown");
-    const code = own(REASON_KEY, a.reason);
     const status = own(STATUS_KEY, a.status);
     body = (
       <>
@@ -260,7 +280,7 @@ export function ActionCard({ action: a, projectId, primary = false, onSaid }: {
         {q?.text && <Words text={q.text} />}
         {q?.steps && <Plan proposal={q} />}
         {(a.status === "rejected" || a.status === "failed") && (
-          <p className="project-chat-text small" role="note">{t("projectChat.actions.why", { reason: code ? t(REASON_KEY[code]) : t("projectChat.actions.reason_unknown") })}</p>
+          <p className="project-chat-text small" role="note">{why(a)}</p>
         )}
         {result}
         {changed && <p className="project-chat-text small">{t("projectChat.actions.changed")}</p>}
@@ -269,7 +289,7 @@ export function ActionCard({ action: a, projectId, primary = false, onSaid }: {
             {!gone && <p className="project-chat-text small">{t(unreadable || (type === "create_task" ? "projectChat.actions.needsConfirmCreate" : "projectChat.actions.needsConfirm"))}</p>}
             <div className="actions">
               {!gone && !unreadable && (
-                <Button size="sm" variant={destructive(a) ? "danger" : primary ? "primary" : "secondary"} disabled={decide.isPending} onClick={() => tap("confirm")}>
+                <Button size="sm" variant={destructive(a) ? "danger" : primary ? "primary" : "secondary"} disabled={decide.isPending || stale} onClick={() => tap("confirm")}>
                   {type ? t(destructive(a) && own(DESTRUCTIVE_KEY, type) ? DESTRUCTIVE_KEY[type as keyof typeof DESTRUCTIVE_KEY] : CONFIRM_KEY[type]) : t("projectChat.actions.confirm")}
                 </Button>
               )}
@@ -293,17 +313,18 @@ export function ActionCard({ action: a, projectId, primary = false, onSaid }: {
 }
 
 /** The cards of the actions that came from one chat line. `primaryId`: the one held action whose button is the main one. */
-export function ActionCards({ actions, projectId, primaryId, onSaid }: {
+export function ActionCards({ actions, projectId, primaryId, stale, onSaid }: {
   actions: OrchestratorAction[];
   projectId?: string;
   primaryId?: string;
+  stale?: boolean;
   onSaid?: (words: string) => void;
 }) {
   const { t } = useTranslation();
   if (actions.length === 0) return null;
   return (
     <ul className="plain-list action-cards" aria-label={t("projectChat.actions.list")}>
-      {actions.map((a) => <ActionCard key={a.id} action={a} projectId={projectId} primary={a.id === primaryId} onSaid={onSaid} />)}
+      {actions.map((a) => <ActionCard key={a.id} action={a} projectId={projectId} primary={a.id === primaryId} stale={stale} onSaid={onSaid} />)}
     </ul>
   );
 }

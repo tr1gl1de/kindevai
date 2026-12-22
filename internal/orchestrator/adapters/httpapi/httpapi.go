@@ -306,7 +306,7 @@ func (h *Handler) confirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.decide(w, r, func(ctx context.Context, p auth.Principal, project, action string) (domain.ActionRecord, error) {
-		return h.Service.ConfirmShown(ctx, p, project, action, app.Seen{PayloadHash: req.PayloadHash, PlanRevision: req.PlanRevision})
+		return h.Service.Confirm(ctx, p, project, action, app.Seen{PayloadHash: req.PayloadHash, PlanRevision: req.PlanRevision})
 	})
 }
 

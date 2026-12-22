@@ -86,8 +86,10 @@ const (
 	ReasonExecuteFailed = "execute_failed"
 	// ReasonNotInterruptible: the task does not work (paused, finished...), so nothing would read the interrupt.
 	ReasonNotInterruptible = "not_interruptible"
-	ReasonRateLimited      = "rate_limited"
-	ReasonNeedsConfirm     = "needs_confirmation"
+	// ReasonWrongState: the task is in no state for what was asked (KIN-582); the result names the state.
+	ReasonWrongState   = "wrong_state"
+	ReasonRateLimited  = "rate_limited"
+	ReasonNeedsConfirm = "needs_confirmation"
 	// ReasonInterrupted: the action was interrupted before its outcome was stored and is not run again by itself: whether it
 	// took effect is not known (KIN-592).
 	ReasonInterrupted = "interrupted"

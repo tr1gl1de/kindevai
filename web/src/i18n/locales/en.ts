@@ -5850,6 +5850,8 @@ export const en = {
       reason_execute_failed: "it could not be carried out; try again",
       reason_not_interruptible: "the task is paused or finished, so there is nothing to interrupt",
       reason_rate_limited: "too many actions in the last hour",
+      reason_wrong_state: "the task cannot do this now: it is “{{state}}”.",
+      state_paused: "Paused",
       reason_interrupted: "it was interrupted, so it may or may not have taken effect. Check the result before you ask again",
       reason_unknown: "not specified",
     },

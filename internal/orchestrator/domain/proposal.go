@@ -51,7 +51,8 @@ func ProposalOf(payload string) (Proposal, bool) {
 	return p, true
 }
 
-// DiffPlan compares the proposed steps with the current plan's, matching them by key.
+// DiffPlan compares the proposed steps with the current plan's, matching them by key. The current plan is compared as it
+// is, so that nothing cleaning would hide there passes for unchanged; a removed step is shown cleaned.
 func DiffPlan(current, proposed []Step) (steps []PlanStepView, removed []Step) {
 	was := map[string]Step{}
 	for _, s := range current {
@@ -73,10 +74,23 @@ func DiffPlan(current, proposed []Step) (steps []PlanStepView, removed []Step) {
 	}
 	for _, s := range current {
 		if s = s.normal(); !kept[s.Key] {
-			removed = append(removed, s)
+			removed = append(removed, s.shown())
 		}
 	}
 	return steps, removed
+}
+
+// shown is a step of the current plan as a card may show it.
+func (s Step) shown() Step {
+	s.Key, s.Title, s.Repository, s.Role = line(s.Key), line(s.Title), line(s.Repository), line(s.Role)
+	for _, xs := range []*[]string{&s.Scope, &s.DependsOn, &s.Reads, &s.Capabilities} {
+		var out []string
+		for _, x := range *xs {
+			out = append(out, line(x))
+		}
+		*xs = out
+	}
+	return s
 }
 
 func (s Step) differs(o Step) []string {
@@ -108,9 +122,10 @@ func role(r string) string {
 	return r
 }
 
-// normal is the workflow's normal form of a step (trimmed, sets sorted, own repository not read), cleaned.
+// normal is the workflow's normal form of a step: trimmed, sets sorted, own repository not read.
 func (s Step) normal() Step {
-	s.Key, s.Title, s.Repository, s.Role = line(s.Key), line(s.Title), line(s.Repository), line(s.Role)
+	s.Key, s.Title = strings.TrimSpace(s.Key), strings.TrimSpace(s.Title)
+	s.Repository, s.Role = strings.TrimSpace(s.Repository), strings.TrimSpace(s.Role)
 	s.Scope, s.DependsOn, s.Capabilities = set(s.Scope), set(s.DependsOn), set(s.Capabilities)
 	s.Reads = slices.DeleteFunc(set(s.Reads), func(r string) bool { return strings.EqualFold(r, s.Repository) })
 	if len(s.Reads) == 0 {
@@ -122,10 +137,26 @@ func (s Step) normal() Step {
 func set(xs []string) []string {
 	var out []string
 	for _, x := range xs {
-		out = append(out, line(x))
+		out = append(out, strings.TrimSpace(x))
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// visible makes the step's title what a person sees, and refuses a name (a key, a repository, a path) that cleaning would
+// change: a name is never rewritten.
+func (s Step) visible() (Step, error) {
+	for _, name := range slices.Concat([]string{s.Key, s.Repository, s.Role}, s.Scope, s.DependsOn, s.Reads, s.Capabilities) {
+		if line(name) != strings.TrimSpace(name) {
+			return Step{}, invalid("a step names something with characters that cannot be shown")
+		}
+	}
+	title := line(s.Title)
+	if title == "" && s.Title != "" {
+		return Step{}, invalid("a step's title has nothing to see")
+	}
+	s.Title = title
+	return s, nil
 }
 
 var stepFields = []string{"key", "title", "repository", "role", "scope", "dependsOn", "reads", "capabilities"}
@@ -151,6 +182,10 @@ func parseSteps(raw []json.RawMessage) ([]Step, error) {
 		var s Step
 		if err := json.Unmarshal(b, &s); err != nil {
 			return nil, invalid("a step's field has the wrong type")
+		}
+		s, err = s.visible()
+		if err != nil {
+			return nil, err
 		}
 		out = append(out, s.normal())
 	}

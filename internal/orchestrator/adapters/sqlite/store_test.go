@@ -237,7 +237,7 @@ func TestConfirmationIsStoredWithItsAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.Audit, svc.Executor = brokenAudit{}, noExec{t}
-	if _, err := svc.Confirm(ctx, p, "p1", held.ID); err == nil {
+	if _, err := svc.Confirm(ctx, p, "p1", held.ID, app.Seen{PayloadHash: held.PayloadHash}); err == nil {
 		t.Fatal("the failure is not reported")
 	}
 	if a, err := sqlite.New(d).Action(ctx, held.ID); err != nil || a.Status != domain.StatusPending || a.ConfirmedBy != "" {

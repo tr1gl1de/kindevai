@@ -831,7 +831,7 @@ func (s *Service) applyProposedPlan(ctx context.Context, t domain.Task, m domain
 			"the proposed plan was written for revision %d, but revision %d is current; it was not applied", m.PlanRevision, t.PlanRevision)}
 	}
 	if t.State == domain.TaskRunning { // KIN-534: no approval; the revision may not widen what the plan allows
-		rev, err := s.ReviseRunningPlan(ctx, t.ID, plan, PlannerAuthorPrefix+run.Agent, m.ID)
+		rev, err := s.ReviseRunningPlan(ctx, t.ID, plan, PlannerAuthorPrefix+run.Agent, m.ID, 0)
 		var ve *domain.ValidationError
 		switch {
 		case errors.As(err, &ve):

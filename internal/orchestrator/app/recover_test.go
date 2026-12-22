@@ -205,7 +205,7 @@ func TestRecoveryRunsAConfirmedActionAsItsConfirmer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := old.Confirm(t.Context(), member, "p1", held.ID); err == nil {
+		if _, err := old.Confirm(t.Context(), member, "p1", held.ID, app.Seen{PayloadHash: held.PayloadHash}); err == nil {
 			t.Fatal("the outcome was stored")
 		}
 		if a := repo.acts[0]; a.Status != domain.StatusAccepted || a.ActorID != owner.UserID || a.ConfirmedBy != member.UserID {
@@ -263,7 +263,7 @@ func TestRecoveryLeavesRunningActionsAlone(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			_, err = svc.Confirm(ctx, owner, "p1", held.ID)
+			_, err = svc.Confirm(ctx, owner, "p1", held.ID, app.Seen{PayloadHash: held.PayloadHash})
 			return err
 		},
 	} {

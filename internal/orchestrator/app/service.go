@@ -562,14 +562,6 @@ const (
 // MaxResult bounds the text an executed action reports.
 const MaxResult = 1 << 10
 
-// Confirm runs a held action on the confirming person's authority: the same checks as Submit (rights, the project's tasks),
-// then the executor with p as the actor, never the model or the message's author. Domain.ErrNotFound for an unknown action
-// or a project p may not use; domain.ErrConflict when it is not waiting (decided already, by another device too).
-func (s *Service) Confirm(ctx context.Context, p auth.Principal, projectID, actionID string) (domain.ActionRecord, error) {
-	rec, err := s.confirm(ctx, p, projectID, actionID, nil)
-	return s.decided(ctx, rec, err)
-}
-
 // Seen is what the confirming person was shown (KIN-582): the payload and, for a plan revision, the revision it was
 // compared with.
 type Seen struct {
@@ -577,33 +569,33 @@ type Seen struct {
 	PlanRevision int
 }
 
-// ConfirmShown is Confirm bound to what was shown: domain.ErrChanged, with nothing decided, when that is not what would be
-// applied now.
-func (s *Service) ConfirmShown(ctx context.Context, p auth.Principal, projectID, actionID string, seen Seen) (domain.ActionRecord, error) {
-	rec, err := s.confirm(ctx, p, projectID, actionID, &seen)
+// Confirm runs a held action on the confirming person's authority: the same checks as Submit (rights, the project's tasks),
+// then the executor with p as the actor, never the model or the message's author. Domain.ErrNotFound for an unknown action
+// or a project p may not use; domain.ErrConflict when it is not waiting (decided already, by another device too). It is bound to what was shown:
+// domain.ErrChanged, with nothing decided, when that is not what would be applied now.
+func (s *Service) Confirm(ctx context.Context, p auth.Principal, projectID, actionID string, seen Seen) (domain.ActionRecord, error) {
+	rec, err := s.confirm(ctx, p, projectID, actionID, seen)
 	return s.decided(ctx, rec, err)
 }
 
-func (s *Service) confirm(ctx context.Context, p auth.Principal, projectID, actionID string, seen *Seen) (domain.ActionRecord, error) {
+func (s *Service) confirm(ctx context.Context, p auth.Principal, projectID, actionID string, seen Seen) (domain.ActionRecord, error) {
 	rec, err := s.heldAction(ctx, p, projectID, actionID)
 	if err != nil {
 		return domain.ActionRecord{}, err
 	}
 	act, perr := domain.ParseAction([]byte(rec.Payload))
-	if seen != nil {
-		if seen.PayloadHash != rec.PayloadHash {
+	if seen.PayloadHash != rec.PayloadHash {
+		return domain.ActionRecord{}, domain.ErrChanged
+	}
+	if perr == nil && act.Type == domain.ActionRevisePlan && s.Plans != nil {
+		rev, _, err := s.Plans.CurrentSteps(ctx, act.TaskID)
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return domain.ActionRecord{}, fmt.Errorf("reading the plan of task %s: %w", act.TaskID, err)
+		}
+		if rev != seen.PlanRevision {
 			return domain.ActionRecord{}, domain.ErrChanged
 		}
-		if perr == nil && act.Type == domain.ActionRevisePlan && s.Plans != nil {
-			rev, _, err := s.Plans.CurrentSteps(ctx, act.TaskID)
-			if err != nil && !errors.Is(err, domain.ErrNotFound) {
-				return domain.ActionRecord{}, fmt.Errorf("reading the plan of task %s: %w", act.TaskID, err)
-			}
-			if rev != seen.PlanRevision {
-				return domain.ActionRecord{}, domain.ErrChanged
-			}
-			act.BaseRevision = rev // a revision made since is refused when it is applied
-		}
+		act.BaseRevision = rev // a revision made since is refused when it is applied
 	}
 	// Nothing claims the action a second time, so from here on the decision is carried through even if the client is gone.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)

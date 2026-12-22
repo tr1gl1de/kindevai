@@ -253,6 +253,7 @@ type orchestratorWorkflow interface {
 	PauseTaskAs(ctx context.Context, p auth.Principal, taskID string) (workflowdomain.Task, error)
 	ResumeTaskAs(ctx context.Context, p auth.Principal, taskID string) (workflowdomain.Task, error)
 	RaiseTaskAs(ctx context.Context, p auth.Principal, taskID string) (workflowdomain.Task, error)
+	TaskWithPause(ctx context.Context, taskID string) (workflowdomain.Task, error)
 }
 
 // orchestratorExecutor runs an accepted action through the workflow's own commands as the person who asked or confirmed,
@@ -285,6 +286,24 @@ func (e orchestratorExecutor) execute(ctx context.Context, actionID, projectID s
 		}
 		return orchdomain.Outcome{}, err
 	}
+	// reached is done for a change of state: a refusal is success only when the task is in the wanted state already.
+	reached := func(err error, wanted func(workflowdomain.Task) bool) (orchdomain.Outcome, error) {
+		if !errors.Is(err, workflowdomain.ErrInvalidTransition) {
+			return orchdomain.Outcome{}, err
+		}
+		t, rerr := e.wf.TaskWithPause(ctx, a.TaskID)
+		if rerr != nil {
+			return orchdomain.Outcome{}, rerr
+		}
+		if wanted(t) {
+			return orchdomain.Outcome{}, nil
+		}
+		state := string(t.State)
+		if t.Paused {
+			state = "PAUSED"
+		}
+		return orchdomain.Outcome{Text: state}, &orchdomain.ExecError{Reason: orchdomain.ReasonWrongState, Err: err}
+	}
 	switch a.Type {
 	case orchdomain.ActionCreateTask:
 		t, err := e.wf.CreateTaskAs(ctx, actor, workflowapp.ManualTask{ProjectID: projectID, Title: a.Title, Description: a.Text,
@@ -301,7 +320,7 @@ func (e orchestratorExecutor) execute(ctx context.Context, actionID, projectID s
 		return out, err
 	case orchdomain.ActionCancelTask:
 		_, err := e.wf.CancelTaskAs(ctx, actor, a.TaskID, "cancelled by the orchestrator at the owner's request")
-		return done(err)
+		return reached(err, func(t workflowdomain.Task) bool { return t.State == workflowdomain.TaskCancelled })
 	case orchdomain.ActionInterruptTask:
 		_, err := e.wf.InterruptTask(ctx, actor, a.TaskID, "The owner asks you to stop and wait for their next message.", actionID)
 		if errors.Is(err, workflowapp.ErrNotInterruptible) {
@@ -316,10 +335,17 @@ func (e orchestratorExecutor) execute(ctx context.Context, actionID, projectID s
 		return orchdomain.Outcome{}, err
 	case orchdomain.ActionPauseTask:
 		_, err := e.wf.PauseTaskAs(ctx, actor, a.TaskID)
-		return done(err)
+		return reached(err, func(t workflowdomain.Task) bool { return t.Paused })
 	case orchdomain.ActionResumeTask:
 		_, err := e.wf.ResumeTaskAs(ctx, actor, a.TaskID)
-		return done(err)
+		return reached(err, func(t workflowdomain.Task) bool {
+			switch t.State {
+			case workflowdomain.TaskAnalyzing, workflowdomain.TaskReady, workflowdomain.TaskAwaitingApproval,
+				workflowdomain.TaskRunning, workflowdomain.TaskVerifying:
+				return !t.Paused
+			}
+			return false
+		})
 	case orchdomain.ActionReorder:
 		// The first id ends up first; a replay reaches the same order. A task that cannot be raised (finished, cancelled)
 		// is skipped, not fatal: the others still move, and the skipped ids are the action's result.

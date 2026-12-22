@@ -213,10 +213,6 @@ func (s *Service) ReviseStepsAs(ctx context.Context, p auth.Principal, taskID st
 			return rev, nil
 		}
 	}
-	// KIN-582: the person confirmed against revision base; a later one is not replaced unseen.
-	if base != 0 && rev.Number() != base {
-		return domain.PlanRevision{}, fmt.Errorf("task %s: the plan is at revision %d, not %d: %w", t.ID, rev.Number(), base, domain.ErrInvalidTransition)
-	}
 	plan.Steps = next
-	return s.ReviseRunningPlan(ctx, taskID, plan, p.UserID, messageID)
+	return s.ReviseRunningPlan(ctx, taskID, plan, p.UserID, messageID, base)
 }

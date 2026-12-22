@@ -188,7 +188,11 @@ func ParseAction(payload []byte) (Action, error) {
 		}
 	}
 	// Titles and texts lose what a person cannot see (KIN-582): what is shown on a card is what runs.
-	a.TaskID, a.Title, a.Text = strings.TrimSpace(a.TaskID), line(a.Title), clean(a.Text)
+	title, text := line(a.Title), clean(a.Text)
+	if title == "" && a.Title != "" || text == "" && a.Text != "" {
+		return Action{}, invalid("a title or a text has nothing to see")
+	}
+	a.TaskID, a.Title, a.Text = strings.TrimSpace(a.TaskID), title, text
 	if len(a.TaskID) > MaxIDLen || len(a.Title) > MaxTitleLen || len(a.Text) > MaxTextLen {
 		return Action{}, invalid("a field is too long")
 	}

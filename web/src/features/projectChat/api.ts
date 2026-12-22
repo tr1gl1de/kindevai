@@ -4,6 +4,7 @@ import { ApiError, api } from "../../api/client";
 import type { OrchestratorAction, OrchestratorActionsPage, OrchestratorLive, ProjectChatMessage, ProjectChatPage, ToolCalls } from "../../api/types";
 import { mergeToolCalls } from "../taskChat/api";
 import { useShownData } from "../../ui/errors";
+import { refused } from "../../ui/stale";
 import { usePaused, useReadOnResume } from "../thinking/paused";
 
 export const keys = { chat: (projectId: string) => ["project-chat", projectId] as const };
@@ -162,9 +163,13 @@ export function useProjectActions(projectId: string, waiting: boolean, enabled: 
     refetchInterval: paused ? false : every,
     refetchIntervalInBackground: false,
   });
-  const newestData = useShownData(newest);
+  // KIN-582: a failed read of the newest page leaves only older data on the screen, which may be old just the same.
+  const behind = newest.isError && newest.data === undefined && !refused(newest.error);
+  const newestData = useShownData(behind ? { ...newest, data: { actions: [], nextBefore: 0 }, dataUpdatedAt: older.dataUpdatedAt } : newest);
   useReadOnResume(paused, () => enabled && older.refetch({ cancelRefetch: false }));
   return {
+    /** What is on the screen may be old: nothing is confirmed on it. */
+    stale: older.isError || newest.isError,
     actions: merge(olderData?.pages, older.dataUpdatedAt, newestData, newest.dataUpdatedAt),
     hasNextPage: older.hasNextPage,
     isFetchingNextPage: older.isFetchingNextPage,
@@ -252,7 +257,9 @@ export function useDecideAction(projectId: string) {
     mutationFn: ({ action: a, decision }: Decision) =>
       api<OrchestratorAction>("POST", `${actionsPath(projectId)}/${encodeURIComponent(a.id)}/${decision}`,
         decision === "confirm" ? { payloadHash: a.payloadHash, planRevision: a.proposal?.planRevision } : {}),
-    onSuccess: (done) => {
+    onSuccess: async (done) => {
+      // A read already on its way was asked before the decision: it must not bring the buttons back.
+      await qc.cancelQueries({ queryKey: actionsKey(projectId) });
       const put = (p: OrchestratorActionsPage) => ({ ...p, actions: p.actions.map((x) => (x.id === done.id ? done : x)) });
       qc.setQueryData<InfiniteData<OrchestratorActionsPage, number>>(actionsKey(projectId), (old) => old && { ...old, pages: old.pages.map(put) });
       qc.setQueryData<OrchestratorActionsPage>(newestKey(projectId), (old) => old && put(old));

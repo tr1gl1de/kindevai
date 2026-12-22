@@ -102,14 +102,14 @@ export function ProjectChat({ projectId, userId, screen, decorate, tail = EMPTY 
     const notice = m.role !== "user" && !!m.code;
     return {
       ...own,
-      under: cards ? <>{own?.under}<ActionCards actions={cards} projectId={projectId} primaryId={primaryId} onSaid={say} /></> : own?.under,
+      under: cards ? <>{own?.under}<ActionCards actions={cards} projectId={projectId} primaryId={primaryId} stale={acts.stale} onSaid={say} /></> : own?.under,
       id: m.id,
       author: m.role === "system" ? "notice" : m.role === "user" ? "user" : "agent",
       authorName: name,
       text: notice ? headline(m) : m.text,
       // The agent's words are plain text here too: no Markdown from the model's output until it is checked (KIN-543).
       body: notice ? <Notice message={m} /> : <p className="project-chat-text">{m.text}</p>,
-      meta: <>{name ?? t("projectChat.orchestrator")} · <RelativeTime iso={m.createdAt} /></>,
+      meta: <span>{name ?? t("projectChat.orchestrator")} · <RelativeTime iso={m.createdAt} /></span>,
     };
   });
   const taken = new Set([...stored.map((m) => m.id), "working"]);

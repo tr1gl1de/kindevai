@@ -778,6 +778,17 @@ describe("project risk policy", () => {
     expect(puts).toEqual([unset.rules]);
   });
 
+  it("sends a category without paths back at its stored level while another one is switched (KIN-570)", async () => {
+    const some: RiskPolicy = { custom: true, rules: [{ category: "paths", risk: "L2", patterns: [] }, { category: "migrations", risk: "L0", patterns: ["**/migrations/**"] }] };
+    const puts = stored(some);
+    const user = userEvent.setup();
+    const dialog = await openForm(user);
+    await user.click(within(dialog).getByRole("checkbox", { name: "Migrations" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save risk policy" }));
+    await expectStatus("Risk policy saved.");
+    expect(puts).toEqual([[some.rules[0], { ...some.rules[1], risk: "L2" }]]);
+  });
+
   it("is read-only for a project admin", async () => {
     server.use(
       http.get("/api/auth/me", () => json(alice)),

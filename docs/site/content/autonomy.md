@@ -54,7 +54,7 @@ itself rated as risky (L2 or L3, see [the risk levels](first-task.md#plan)).
 - **CI has to be green.** Failing checks are never merged.
 - **A second agent has to approve** the change. When the attempts to fix it run out, the task stops and asks.
 - **`main` and `master` are yours.** The platform can open a pull request there, but it cannot merge or push.
-- Files changed outside the plan do not stop the agent: they are shown to you in the review. The [sandbox](security.md#sandbox) and the [address check](network.md#ipv4) are optional and set up separately.
+- Files changed outside the plan's list are shown to you when a merge waits for your review, but do not stop the agent. The [sandbox](security.md#sandbox) and the [address check](network.md#ipv4) are optional and set up separately.
 
 ??? info "A repository without any CI"
     The switch **Require CI** appears under both levels. On, a repository without any CI check is never merged: the task waits for you. Off (the default), a merge that is already allowed goes ahead if, for 3 minutes after the push, GitHub shows no check or commit status, the target branch has no checks or workflows either, and GitHub calls the pull request ready to merge.

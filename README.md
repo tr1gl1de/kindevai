@@ -1319,7 +1319,7 @@ autonomy allows it; L2/L3 ones wait under **Waiting for you → Decisions** for 
 verification. On the **Risk policy** tab the Owner sets one switch per category ("ask me before merging"): on is L2 (L3 for
 security), off is L0, and a level left untouched is saved as stored. A decision
 names the plan revision and its `planHash`; a newer revision supersedes pending approvals and approving an older one
-returns 409. A running step that changes files outside its approved scope is not stopped: they are shown in the review,
+returns 409. Files changed outside the plan's list are shown to you when a merge waits for your review, but do not stop the step,
 and the merge gate rates every changed file against the policy, so a file of a switched-on category makes the merge wait. Only the Owner decides and edits the policy; Project Admins see their
 projects' approvals and policy. API: `GET /api/approvals?state=pending|decided|all`, `GET /api/approvals/{id}`,
 `POST /api/approvals/{id}/{approve|reject}` (`planRevision`, `planHash`, `comment` — required to reject),

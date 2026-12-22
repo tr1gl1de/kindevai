@@ -970,7 +970,7 @@ export const en = {
   autonomy: {
     title: "Agent autonomy",
     intro: "How far the agent goes before it asks you.",
-    introMore: "The independent review and the limits on fix rounds stay on whatever you choose. Files changed outside the plan's list are shown to you in the review but do not stop the agent. Kindevai never merges or pushes into main or master: that is yours.",
+    introMore: "The independent review and the limits on fix rounds stay on whatever you choose. Files changed outside the plan's list are shown to you when a merge waits for your review, but do not stop the agent. Kindevai never merges or pushes into main or master: that is yours.",
     change: "Change",
     changeTitle: "How far the agent goes",
     changeRepository: "Change autonomy of {{repository}}",
@@ -1092,7 +1092,7 @@ export const en = {
     change: "Change the rules",
     saved: "Risk policy saved.",
     readOnly: "Only the Owner can change the policy.",
-    withReview: "With review, every merge waits for you, so these switches change merging only in Full. In every mode, a switched-off category also does not raise a plan's risk: unless the agent rated the plan risky itself, it may take its own advised option (if you allowed that), and approving needs no extra identity check.",
+    withReview: "With review, every merge waits for you, so these switches change merging only in Full. In every mode, a switched-off category also does not raise a plan's risk: unless the agent or a switched-on category rates the plan risky, the agent may take its own advised option (if you allowed that), and approving needs no extra identity check.",
     listTitle: "Before a merge into dev",
     waits: "Waits for you",
     passes: "Does not wait",

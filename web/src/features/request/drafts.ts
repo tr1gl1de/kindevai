@@ -1,4 +1,4 @@
-import { DRAFT_TTL_MS, draftsDatabase, kept, markDrafts, session, type Draft } from "./forget";
+import { DRAFT_TTL_MS, draftsDatabase, kept, markDrafts, session, TAIL, type Draft } from "./forget";
 
 // KIN-369: what a person has written and attached for a new task or card, kept on this device until it is created, so that a
 // closed form, a failed request or a reload loses nothing. IndexedDB, because files do not fit anywhere else; where it is not
@@ -76,13 +76,18 @@ async function put(key: string, value: unknown, since: number): Promise<boolean>
   const words = value as Partial<Draft>;
   const all = `${words.title ?? ""}\n${words.text ?? ""}`;
   if (looksSecret(all) || all.length > MAX_CHARS) {
+    dropTail(key);
     await run("readwrite", (s) => s.delete(key)).catch(() => undefined); // nor an earlier part of it
     return false;
   }
   await prune(key).catch(() => undefined);
   // Asked again once the database is open: a sign-out while this waited must not find the words written back.
-  await run<unknown>("readwrite", (s) => (since === session() ? s.put(part, key) : s.count()) as IDBRequest<unknown>).catch(() => undefined);
-  return since === session();
+  const written = await run<unknown>("readwrite", (s) => (since === session() ? s.put(part, key) : s.count()) as IDBRequest<unknown>).then(
+    () => true,
+    () => false,
+  );
+  if (written && (tail(key)?.at ?? Infinity) <= part.at) dropTail(key);
+  return since === session() && written;
 }
 
 // Two tabs (KIN-580): each says what it saved, so that none writes over another's words without the person knowing.
@@ -119,19 +124,44 @@ export function watchDraft(key: string, from: object, hear: (value: Said) => voi
   };
 }
 
+const local = <T>(f: (s: Storage) => T): T | undefined => {
+  try {
+    return f(localStorage);
+  } catch {
+    return undefined; // closed or full: the database and the page have what they have
+  }
+};
+const tail = (key: string) => local((s) => JSON.parse(s.getItem(TAIL + key) ?? "null") as Part | null) ?? undefined;
+const dropTail = (key: string) => local((s) => s.removeItem(TAIL + key));
+
+/** Writes the words at once, as the page is left (see TAIL). The database takes them when it is next written. */
+export function saveNow(key: string, value: Omit<Draft, "files">, since: number) {
+  if (since !== session()) return;
+  const all = `${value.title}\n${value.text}`;
+  if (looksSecret(all) || all.length > MAX_CHARS) return void dropTail(key);
+  markDrafts(key.split("/")[0]!);
+  local((s) => s.setItem(TAIL + key, JSON.stringify({ at: Date.now(), value })));
+}
+
 async function get<T>(key: string): Promise<T | undefined> {
-  const part = (kept.get(key) ?? (await run("readonly", (s) => s.get(key)).catch(() => undefined))) as Part | undefined;
+  let part = (kept.get(key) ?? (await run("readonly", (s) => s.get(key)).catch(() => undefined))) as Part | undefined;
+  const last = tail(key);
+  if (last && (!part || last.at >= part.at)) part = last;
   if (!part) return undefined;
   if (Date.now() - part.at < DRAFT_TTL_MS) return part.value as T;
   kept.delete(key);
+  dropTail(key);
   await run("readwrite", (s) => s.delete(key)).catch(() => undefined);
   return undefined;
 }
 
 /** `since` is the session() the form was opened in. */
+/** Resolves to whether the device has it: not where it keeps nothing, and never a secret. */
 export const saveText = (key: string, text: Omit<Draft, "files">, since: number, from?: object) =>
   inTurn(async () => {
-    if (await put(key, text, since)) tell(key, text, from);
+    const written = await put(key, text, since);
+    if (since === session() && !looksSecret(`${text.title}\n${text.text}`)) tell(key, text, from);
+    return written;
   });
 export const saveFiles = (key: string, files: File[], since: number) => inTurn(() => put(`${key}/files`, files, since));
 
@@ -143,6 +173,7 @@ export const loadDraft = (key: string) =>
   });
 
 export const dropDraft = (key: string, from?: object) => {
+  dropTail(key); // at once: a reload right after a send must not bring the words back
   tell(key, undefined, from);
   return inTurn(async () => {
     for (const k of [key, `${key}/files`]) {

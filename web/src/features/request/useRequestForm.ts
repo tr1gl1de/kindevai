@@ -7,7 +7,7 @@ import { useNotify } from "../../ui/notify";
 import { useMe } from "../identity/api";
 import { isBusy, useCreateRequest, useRequestLimits, type Created, type Target, type Values } from "./api";
 import { holdClosing } from "../telegram/webapp";
-import { dropDraft, loadDraft, looksSecret, saveFiles, saveText, watchDraft } from "./drafts";
+import { dropDraft, loadDraft, looksSecret, saveFiles, saveNow, saveText, watchDraft } from "./drafts";
 import { session } from "./forget";
 import { newRequestKey } from "./requestKey";
 import { admit, canRetry, newItem, type FileItem } from "./files";
@@ -108,13 +108,21 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- read once, when the form opens
   }, [key]);
   useEffect(() => {
-    const onHide = () => document.visibilityState === "hidden" && flush();
-    document.addEventListener("visibilitychange", onHide); // a closed tab, a phone that switches apps
-    return () => {
-      document.removeEventListener("visibilitychange", onHide);
+    // A reload, a closed tab, a phone that switches apps: the words are written at once (KIN-580), the rest as usual.
+    const leave = () => {
+      const { title, text, projectId, repository, requestKey } = now.current.values;
+      if (key && touched.current && !created.current && (title.trim() || text.trim())) saveNow(key, { title, text, projectId, repository, requestKey }, since);
       flush();
     };
-  }, [flush]);
+    const onHide = () => document.visibilityState === "hidden" && leave();
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", leave);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", leave);
+      flush();
+    };
+  }, [flush, key, since]);
 
   const take = (from: Partial<Values> | undefined) => {
     const { projectId } = now.current.values;

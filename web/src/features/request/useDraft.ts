@@ -3,7 +3,7 @@
 // page lives. Never for a field that takes a password, a token or a code.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { holdClosing } from "../telegram/webapp";
-import { dropDraft, elsewhere, loadDraft, looksSecret, saveText, watchDraft } from "./drafts";
+import { dropDraft, elsewhere, loadDraft, looksSecret, saveNow, saveText, watchDraft } from "./drafts";
 import { DRAFT_TTL_MS, kept, session } from "./forget";
 import { newRequestKey } from "./requestKey";
 
@@ -30,9 +30,18 @@ const cancel = (place: string) => {
   window.clearTimeout(waiting.get(place)?.timer);
   waiting.delete(place);
 };
-const flushAll = () => [...waiting.keys()].forEach(flush);
-window.addEventListener("pagehide", flushAll);
-document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flushAll()); // a phone that switches apps
+/** The places whose words the database has not confirmed yet, with the session they were typed in. */
+const unsaved = new Map<string, number>();
+/** A reload, a closed tab, a phone that switches apps: what the database may not get in time is written at once. */
+const leave = () => {
+  for (const [place, since] of unsaved) {
+    const value = held(place);
+    if (value) saveNow(place, value, since);
+  }
+  [...waiting.keys()].forEach(flush);
+};
+window.addEventListener("pagehide", leave);
+document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && leave());
 
 const initial = (place: string): State => {
   const text = held(place)?.text ?? "";
@@ -63,9 +72,14 @@ export function useDraft(place: string) {
     const from = self.current;
     const opened = (since.current ??= session());
     cancel(at);
+    unsaved.set(at, opened);
     const write = () => {
       const value = held(at);
-      if (value) void saveText(at, value, opened, from);
+      if (value) {
+        void saveText(at, value, opened, from).then((written) => {
+          if (written && held(at)?.text === value.text) unsaved.delete(at);
+        });
+      }
     };
     if (now) return write();
     waiting.set(at, { write, timer: window.setTimeout(() => flush(at), SAVE_AFTER_MS) });
@@ -81,6 +95,7 @@ export function useDraft(place: string) {
     if (!place || text === now) return;
     if (text === "") {
       cancel(place);
+      unsaved.delete(place);
       kept.delete(place);
       elsewhere.delete(place);
       void dropDraft(place, self.current);

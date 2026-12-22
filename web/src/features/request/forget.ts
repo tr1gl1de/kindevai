@@ -33,6 +33,12 @@ const storage = <T>(f: (s: Storage) => T): T | undefined => {
     return undefined;
   }
 };
+/**
+ * KIN-580: what could not wait for the database as the page was left, by key: localStorage is written at once, an
+ * IndexedDB write begun on the way out is not finished.
+ */
+export const TAIL = "kindevai.drafts/";
+
 export const markDrafts = (owner: string) => storage((s) => s.setItem(MARK, `${owner} ${Date.now()}`));
 
 // KIN-580: signed out in another tab: what this one still holds is not written back.
@@ -46,7 +52,10 @@ globalThis.addEventListener?.("storage", (e) => {
 export function forgetDrafts() {
   sessions++;
   kept.clear();
-  storage((x) => x.removeItem(MARK));
+  storage((x) => {
+    x.removeItem(MARK);
+    for (const k of Object.keys(x)) if (k.startsWith(TAIL)) x.removeItem(k);
+  });
   globalThis.indexedDB?.deleteDatabase(draftsDatabase);
 }
 

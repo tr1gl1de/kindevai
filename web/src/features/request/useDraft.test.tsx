@@ -65,6 +65,33 @@ describe("a draft (KIN-580)", () => {
     expect(await stored()).toBe("closing now");
   });
 
+  it("survives a reload that does not wait for the database", async () => {
+    const user = userEvent.setup();
+    const view = await renderWithI18n(<Field />);
+    await user.type(field(), "no time to spare");
+    hide();
+    // Read before the database has had a turn: what is there now is what a page left at once keeps.
+    expect(localStorage.getItem(`kindevai.drafts/${PLACE}`)).toContain("no time to spare");
+    view.unmount();
+    await loadDraft(PLACE);
+    reload();
+    await renderWithI18n(<Field />);
+    await waitFor(() => expect(field()).toHaveValue("no time to spare"));
+  });
+
+  it("leaves no words in localStorage once the database has them, or after sign-out", async () => {
+    const user = userEvent.setup();
+    await renderWithI18n(<Field />);
+    await user.type(field(), "abc");
+    hide();
+    await stored();
+    expect(localStorage.getItem(`kindevai.drafts/${PLACE}`)).toBeNull();
+    await user.type(field(), "d");
+    hide();
+    forgetDrafts();
+    expect(Object.keys(localStorage).filter((k) => k.startsWith("kindevai.drafts"))).toEqual([]);
+  });
+
   it("is discarded by one button, on the device too", async () => {
     await saveText(PLACE, { title: "", text: "old words" }, session());
     reload();

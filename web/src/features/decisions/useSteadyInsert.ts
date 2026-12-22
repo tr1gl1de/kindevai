@@ -9,9 +9,10 @@ function scrollerOf(el: Element): Element {
 }
 
 /**
- * KIN-569: cards that come in (or go) after the screen is drawn must not move what the reader is using. The change is
+ * KIN-569: cards that come in after the screen is drawn must not move what the reader is using. A change of the list is
  * put on the screen one step later than it arrives: where the focused element stands is read before and after, and its
- * box is scrolled by the difference. Returns the ids to draw now.
+ * box is scrolled by the difference. A card that goes away leaves at once and is not compensated; without a focused
+ * element the reading place is left to the browser's scroll anchoring. Returns the ids to draw now.
  */
 export function useSteadyInsert(ids: string[]): ReadonlySet<string> {
   const wanted = ids.join(" ");

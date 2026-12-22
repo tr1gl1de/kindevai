@@ -246,4 +246,38 @@ describe("talk with the agent (KIN-394)", () => {
     await waitFor(() => expect(answers).toEqual([{ option: "files" }]));
     await waitFor(() => expect(within(panel).queryByRole("region", { name: "The agent asks you to choose" })).toBeNull());
   });
+
+  // The app's own query options (main.tsx): one retry, so a failure is met twice before it is shown.
+  it("a plan discussion that cannot be read stays an error with Retry, beside the decision cards, without reading on and on (KIN-569)", async () => {
+    restore = stubViewport(1440);
+    serve({ ...task("READY"), revision: { number: 1, hash: "h", risk: "L1", summary: "Plan", maxParallel: 1, contracts: [], migrations: [], tests: [], docs: [],
+      repositories: [], createdBy: "planner", createdAt: "2026-12-15T10:00:00Z", steps: [] } } as TaskDetail, { canWrite: false, maxMessageChars: 1000, notes: [] });
+    let reads = 0;
+    let down = true;
+    server.use(
+      http.get("/api/tasks/t1/decisions", () => json({ canAnswer: true, decisions: [{ id: "pd1", stepId: "planner_run1", stepKey: "planner", fence: 1,
+        kind: "choice", question: "Which store?", options: [{ id: "files", label: "Files" }, { id: "db", label: "Database" }], state: "open",
+        createdAt: "2026-12-15T10:05:00Z", expiresAt: "2026-12-18T10:05:00Z" }] })),
+      http.get("/api/tasks/t1/discussion", () => {
+        reads++;
+        return down ? HttpResponse.json({ error: "internal", message: "boom" }, { status: 500 })
+          : json({ messages: [], limits: { messagesPerHour: 30, maxMessageChars: 4000 }, canWrite: true, inFlight: false, used: 0, hasSession: false });
+      }),
+    );
+    await renderApp("/tasks/t1", "en", null, { retry: 1, staleTime: 30_000, refetchOnWindowFocus: true });
+    const panel = await talk();
+    const card = await within(panel).findByRole("region", { name: "The agent asks you to choose" }, { timeout: 15_000 });
+    const retry = await within(panel).findByRole("button", { name: "Try again" }, { timeout: 15_000 });
+    await new Promise((r) => setTimeout(r, 2500)); // longer than the retry's wait: a loop would read again and again
+    const read = reads;
+    expect(read).toBeLessThanOrEqual(4);
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(reads).toBe(read);
+    expect(retry).toBeInTheDocument();
+    expect(card).toBeInTheDocument();
+    down = false;
+    await userEvent.click(retry);
+    expect(await within(panel).findByRole("textbox", { name: /message/i }, { timeout: 15_000 })).toBeInTheDocument();
+    expect(card).toBeInTheDocument();
+  }, 60_000);
 });

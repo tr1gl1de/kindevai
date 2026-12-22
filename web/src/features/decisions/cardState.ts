@@ -27,6 +27,11 @@ function createStore() {
       version++;
       for (const l of listeners) l();
     },
+    clear: () => {
+      cards.clear();
+      version++;
+      for (const l of listeners) l();
+    },
     version: () => version,
     subscribe: (l: () => void) => {
       listeners.add(l);
@@ -38,12 +43,17 @@ function createStore() {
 // One store per query client: it lives as long as the data the cards are drawn from.
 const stores = new WeakMap<QueryClient, ReturnType<typeof createStore>>();
 
+export function cardStoreOf(client: QueryClient) {
+  const store = stores.get(client) ?? createStore();
+  stores.set(client, store);
+  return store;
+}
+
+/** Signing out (app/queryClient resetUserData): nothing typed stays in memory. */
+export const forgetCards = (client: QueryClient) => stores.get(client)?.clear();
+
 export function useCardStore() {
   const client = useQueryClient();
-  const [store] = useState(() => {
-    const known = stores.get(client) ?? createStore();
-    stores.set(client, known);
-    return known;
-  });
+  const [store] = useState(() => cardStoreOf(client));
   return store;
 }

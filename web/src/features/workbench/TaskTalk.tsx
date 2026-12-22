@@ -53,7 +53,9 @@ function Talk({ d, userId }: { d: TaskDetail; userId: string }) {
   const readingDecisions = useFirstDecisionsRead(d);
   const planChat = useDiscussion(d.task.id, planOpen && !!d.revision);
   if (planOpen && d.revision) {
-    if (readingDecisions || planChat.isPending) return <Skeleton variant="card" />;
+    // Only the first read is waited for: a failed one is pending again when the panel below reads it, and waiting for
+    // that would take the panel away, which reads again, without end. The panel shows the failure and its Retry.
+    if (readingDecisions || (planChat.isPending && planChat.errorUpdateCount === 0)) return <Skeleton variant="card" />;
     return (
       <>
         {/* KIN-569: the planner's options are cards to answer, above the chat they were asked in. */}

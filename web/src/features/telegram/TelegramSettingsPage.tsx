@@ -17,6 +17,7 @@ import type { TelegramSettings } from "../../api/types";
 import { useSetupGuide } from "../setup/guide";
 import { useSaveTelegramSettings, useTelegramSettings } from "./api";
 import { miniAppAddress } from "./miniAppAddress";
+import { Disclosure } from "../../ui/Disclosure";
 import "./telegram.css";
 
 const fields = ["botUsername", "appShortName", "botToken"] as const;
@@ -62,8 +63,7 @@ function Steps({ open, publicUrl }: { open: boolean; publicUrl?: string }) {
           {t("setupGuide.telegramHttps")}
         </p>
       )}
-      <details className="fold" open={open}>
-        <summary>{t("telegram.stepsTitle")}</summary>
+      <Disclosure title={t("telegram.stepsTitle")} defaultOpen={open}>
         <ol className="steps">
           <li>{t("telegram.stepBot")}</li>
           <li>
@@ -81,7 +81,7 @@ function Steps({ open, publicUrl }: { open: boolean; publicUrl?: string }) {
           </li>
           <li>{t("telegram.stepShort")}</li>
         </ol>
-      </details>
+      </Disclosure>
     </>
   );
 }

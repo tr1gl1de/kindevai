@@ -40,6 +40,7 @@ import { decidable } from "../tasks/taskActivity";
 import { TaskHeader } from "../tasks/TaskHeader";
 import { WhatWasDone } from "../tasks/WhatWasDone";
 import { PrBadges, TestsBadge, VerdictBadge } from "../tasks/workBadges";
+import { Disclosure } from "../../ui/Disclosure";
 
 const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "RunnerStatusCard");
 // KIN-421: the task chat loads when its tab is first chosen.
@@ -137,42 +138,46 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
       </Suspense>
     </ChunkErrorBoundary>
   );
+  const stepCount = (n: number) => t("workbench.deskStepCount", { count: n });
+  const checked = checkedSteps(d);
   const summary = (
     <div className="stack">
       <TaskAutonomy taskId={task.id} state={task.state} />
       <TaskRequest d={d} />
-      <Folded title={t("workbench.deskPlan")}>
-        <Plan d={d} />
-      </Folded>
-      <Folded title={t("workbench.deskChecks")}>
-        <Checks d={d} />
-      </Folded>
-      <Folded title={t("tasks.details")}>
-        <dl className="details">
-          <dt>{t("tasks.project")}</dt>
-          <dd>
-            <Link to={tasksPath(task)} className="touch-link">{projectName}</Link>
-          </dd>
-          <dt>{t("tasks.createdAt")}</dt>
-          <dd><RelativeTime iso={task.createdAt} /></dd>
-          <dt>{t("tasks.updatedAt")}</dt>
-          <dd><RelativeTime iso={task.updatedAt} /></dd>
-          <dt>{t("tasks.agentTime")}</dt>
-          <dd><AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} /></dd>
-        </dl>
-        {/* The machine and its CLI limits: details, not the talk (the right panel is the conversation). */}
-        <ChunkErrorBoundary>
-          <Suspense fallback={<Skeleton variant="card" />}>
-            <RunnerStatusCard taskId={task.id} isOwner={isOwner} />
-          </Suspense>
-        </ChunkErrorBoundary>
-      </Folded>
-      {/* KIN-564: no tab on a phone or in the Mini App: the steps are a section of the screen, open when linked (?tab=steps). */}
-      {talkScreen && (
-        <Folded title={t("tasks.stepsTitle")} open={stepsOpen} id="desk-steps">
-          {steps}
+      <div className="card disclosure-group">
+        <Folded title={t("workbench.deskPlan")} meta={d.revision && stepCount(d.revision.steps.length)}>
+          <Plan d={d} />
         </Folded>
-      )}
+        <Folded title={t("workbench.deskChecks")} meta={checked.length > 0 && stepCount(checked.length)}>
+          <Checks d={d} />
+        </Folded>
+        <Folded title={t("tasks.details")} meta={projectName}>
+          <dl className="details">
+            <dt>{t("tasks.project")}</dt>
+            <dd>
+              <Link to={tasksPath(task)} className="touch-link">{projectName}</Link>
+            </dd>
+            <dt>{t("tasks.createdAt")}</dt>
+            <dd><RelativeTime iso={task.createdAt} /></dd>
+            <dt>{t("tasks.updatedAt")}</dt>
+            <dd><RelativeTime iso={task.updatedAt} /></dd>
+            <dt>{t("tasks.agentTime")}</dt>
+            <dd><AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} /></dd>
+          </dl>
+          {/* The machine and its CLI limits: details, not the talk (the right panel is the conversation). */}
+          <ChunkErrorBoundary>
+            <Suspense fallback={<Skeleton variant="card" />}>
+              <RunnerStatusCard taskId={task.id} isOwner={isOwner} />
+            </Suspense>
+          </ChunkErrorBoundary>
+        </Folded>
+        {/* KIN-564: no tab on a phone or in the Mini App: the steps are a section of the screen, open when linked (?tab=steps). */}
+        {talkScreen && (
+          <Folded title={t("tasks.stepsTitle")} meta={d.execution && stepCount(d.execution.steps.length)} open={stepsOpen} id="desk-steps">
+            {steps}
+          </Folded>
+        )}
+      </div>
       {/* The files the agents returned: the right panel on a computer, the page on a phone (ContextPanelContent). */}
       <TaskTrackerActionsPanel taskId={task.id} state={task.state} />
       <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />
@@ -308,14 +313,14 @@ function Decision({ a }: { a: Approval }) {
   );
 }
 
-function Folded({ title, children, open, id: anchor }: { title: string; children: ReactNode; open?: boolean; id?: string }) {
+/** A part of the desk that opens; `meta` says what is inside without opening it. */
+function Folded({ title, meta, children, open, id: anchor }: { title: string; meta?: ReactNode; children: ReactNode; open?: boolean; id?: string }) {
   const id = useId();
   return (
-    <section className="card" aria-labelledby={id} id={anchor}>
-      <details open={open || undefined}>
-        <summary id={id} className="wb-fold-title">{title}</summary>
+    <section aria-labelledby={id} id={anchor}>
+      <Disclosure variant="section" title={title} titleId={id} meta={meta} reveal={open}>
         {children}
-      </details>
+      </Disclosure>
     </section>
   );
 }
@@ -343,9 +348,12 @@ function Plan({ d }: { d: TaskDetail }) {
 }
 
 /** What was checked, as results only: tests and the second agent's verdict with a count (the pull requests stand above). */
+/** The steps that have test results or the second agent's verdict. */
+const checkedSteps = (d: TaskDetail) => (d.execution?.steps ?? []).filter((s) => s.review?.handoff || s.review?.verdict);
+
 function Checks({ d }: { d: TaskDetail }) {
   const { t } = useTranslation();
-  const steps = (d.execution?.steps ?? []).filter((s) => s.review?.handoff || s.review?.verdict);
+  const steps = checkedSteps(d);
   if (steps.length === 0) return <p className="muted">{t("workbench.deskNoChecks")}</p>;
   return (
     <>

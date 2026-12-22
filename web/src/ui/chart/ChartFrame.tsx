@@ -1,4 +1,5 @@
 import type { PointerEvent, ReactNode } from "react";
+import { Disclosure } from "../Disclosure";
 
 export interface ChartData {
   /** The disclosure's label ("Show data") and the table's caption. */
@@ -56,8 +57,7 @@ export function ChartFrame({ kind, width = 100, label, axis, tooltip, onPoint, o
         ))}
       </figcaption>
       {note}
-      <details>
-        <summary>{data.toggle}</summary>
+      <Disclosure title={data.toggle}>
         <div className="table-wrap">
           <table>
             <caption className="visually-hidden">{data.caption}</caption>
@@ -81,7 +81,7 @@ export function ChartFrame({ kind, width = 100, label, axis, tooltip, onPoint, o
             </tbody>
           </table>
         </div>
-      </details>
+      </Disclosure>
     </figure>
   );
 }

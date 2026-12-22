@@ -38,6 +38,7 @@ export const LAYERS = {
     "CopyButton",
     "DecisionCard", // KIN-481: an agent's question with its options
     "DescriptionList",
+    "Disclosure", // KIN-585: every thing that opens
     "Field",
     "FieldGroup",
     "FilePicker",

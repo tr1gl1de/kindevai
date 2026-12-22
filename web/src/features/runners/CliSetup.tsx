@@ -16,6 +16,7 @@ import { Meter } from "../../ui/Meter";
 import { Spinner } from "../../ui/Spinner";
 import { useInstallCli } from "./api";
 import { cliPathDocsUrl } from "./install";
+import { Disclosure } from "../../ui/Disclosure";
 import "./cliSetup.css";
 
 /*
@@ -208,10 +209,9 @@ function Cli({ cli: c, name, level, folded, online, busy, failed, onInstall }: {
         </div>
       )}
       {absent && c.install && (c.installable ? (
-        <details className="learn-more">
-          <summary>{t("cliSetup.orByHand", { name })}</summary>
+        <Disclosure className="learn-more" title={t("cliSetup.orByHand", { name })}>
           {byHand}
-        </details>
+        </Disclosure>
       ) : (
         <>
           <p>{t("cliSetup.byHand", { name })}</p>
@@ -220,10 +220,9 @@ function Cli({ cli: c, name, level, folded, online, busy, failed, onInstall }: {
       ))}
       {signIn &&
         (folded ? (
-          <details className="learn-more">
-            <summary>{t("cliSetup.howToSignIn", { name })}</summary>
+          <Disclosure className="learn-more" title={t("cliSetup.howToSignIn", { name })}>
             <div className="cli-setup-option">{signIn}</div>
-          </details>
+          </Disclosure>
         ) : (
           signIn
         ))}

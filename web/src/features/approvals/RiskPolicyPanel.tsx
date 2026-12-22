@@ -19,6 +19,7 @@ import { ResetRulesDialog } from "./ResetRulesDialog";
 import { matches, mayNotWait, missingPaths, nextRisk, pathLines, suspects, waits, wrongPath } from "./risk";
 import "./approvals.css";
 import { Intro } from "../../ui/Intro";
+import { Disclosure } from "../../ui/Disclosure";
 
 /** The project's deterministic risk policy: everyone here reads it, the Owner changes it in a dialog (KIN-315). */
 export function RiskPolicyPanel({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
@@ -328,11 +329,10 @@ function CategoryFields({ draft, stored, recommended, max, error, open, onOpen, 
           </Button>
         </div>
       )}
-      <details className="fold" open={open} onToggle={(e) => onOpen(e.currentTarget.open)}>
-        <summary>
+      <Disclosure open={open} onOpenChange={onOpen} title={<>
           {t("riskPolicy.pathsFold")}
           <span className="visually-hidden">: {name}</span>
-        </summary>
+        </>}>
         <TextAreaField
           ref={pathsRef}
           label={t("riskPolicy.pathsLabel")}
@@ -346,7 +346,7 @@ function CategoryFields({ draft, stored, recommended, max, error, open, onOpen, 
           value={draft.text}
           onChange={(e) => onChange({ text: e.target.value })}
         />
-      </details>
+      </Disclosure>
     </div>
   );
 }

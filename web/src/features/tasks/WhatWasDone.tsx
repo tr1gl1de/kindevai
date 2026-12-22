@@ -4,6 +4,7 @@ import type { PullRequest, Step, TaskDetail } from "../../api/types";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { StepStateBadge } from "./badges";
 import { TestsBadge, VerdictBadge } from "./workBadges";
+import { Disclosure } from "../../ui/Disclosure";
 import "./tasks.css"; // KIN-393: it stands outside the task page too (the workbench's desk)
 
 
@@ -98,14 +99,13 @@ function FileLine({ files, total }: { files: string[]; total: number }) {
   const { t } = useTranslation();
   const more = total - files.length;
   return (
-    <details>
-      <summary>{t("tasks.doneFilesCount", { count: total })}</summary>
+    <Disclosure title={t("tasks.doneFilesCount", { count: total })}>
       <ul className="plain-list">
         {files.map((f) => (
           <li key={f}>{f}</li>
         ))}
         {more > 0 && <li className="muted">{t("tasks.handoffFilesMore", { n: more })}</li>}
       </ul>
-    </details>
+    </Disclosure>
   );
 }

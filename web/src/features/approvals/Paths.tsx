@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Badge } from "../../ui/Badge";
+import { Disclosure } from "../../ui/Disclosure";
 
 /**
  * Files and folders, never shortened: this is what an approval allows. `isNew` marks what the last revision did not have.
@@ -19,13 +20,10 @@ export function Paths({ paths, label, isNew }: { paths: string[]; label?: string
   }
   const fresh = isNew ? paths.filter(isNew).length : 0;
   return (
-    <details className="paths-fold">
-      <summary>
-        {t("approvals.pathsCount", { count: paths.length })}
-        {fresh > 0 && <> <Badge tone="info">{t("approvals.newPaths", { count: fresh })}</Badge></>}
-      </summary>
+    <Disclosure className="paths-fold" title={t("approvals.pathsCount", { count: paths.length })}
+      meta={fresh > 0 && <Badge tone="info">{t("approvals.newPaths", { count: fresh })}</Badge>}>
       <List paths={paths} label={label} isNew={isNew} />
-    </details>
+    </Disclosure>
   );
 }
 

@@ -5,6 +5,7 @@ import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { ApprovalDecision } from "./ApprovalDecision";
 import { Changes, Others, PlanDetails, Request, Technical } from "./ApprovalEvidence";
 import type { Review } from "./useApprovalReview";
+import { Disclosure } from "../../ui/Disclosure";
 import "./approvals.css";
 
 /**
@@ -49,9 +50,8 @@ function Discussion({ d, thread }: { d: ApprovalDetail; thread: DiscussionThread
   const panel = <DiscussionPanel taskId={d.task.id} currentRevision={d.task.planRevision} approvals={d.related} level={2} />;
   if (!folded) return panel;
   return (
-    <details className="card approval-talk" open={thread.messages.length > 0 || undefined}>
-      <summary>{t("approvals.talk")}</summary>
+    <Disclosure variant="section" className="card approval-talk" title={t("approvals.talk")} reveal={thread.messages.length > 0}>
       {panel}
-    </details>
+    </Disclosure>
   );
 }

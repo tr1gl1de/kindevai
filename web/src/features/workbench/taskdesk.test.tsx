@@ -260,7 +260,7 @@ describe("task desk (KIN-393)", () => {
     await renderApp("/tasks/t1");
     await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
     expect(screen.queryByRole("list", { name: /api/ })).toBeNull(); // folded: not in the accessible tree
-    await userEvent.click(await screen.findByText("Steps", { selector: "summary" }));
+    await userEvent.click(await screen.findByText("Steps", { selector: ".disclosure-title" }));
     expect(await screen.findByRole("list", { name: /api/ })).toBeVisible();
   });
 

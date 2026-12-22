@@ -454,7 +454,7 @@ describe("GitHub App (owner)", () => {
     expect(within(section).getByRole("link", { name: link })).toHaveAttribute("href", "https://github.com/settings/apps");
     await user.click(within(section).getByText(guide));
     // The README and the docs site list the same steps in the same order.
-    const items = [...section.querySelectorAll("details > ol > li")].map((li) => li.textContent);
+    const items = [...section.querySelectorAll("details ol > li")].map((li) => li.textContent);
     steps.forEach((step, i) => expect(items[i]).toMatch(step));
     for (const note of notes) expect(within(section).getByText(note)).toBeInTheDocument();
 

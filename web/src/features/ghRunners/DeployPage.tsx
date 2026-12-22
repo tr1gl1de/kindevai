@@ -37,6 +37,7 @@ import { ResourceSliders, useNodeRoom, type Field } from "./RunnerSettings";
 import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
 import { numberFormat } from "../../ui/intl";
 import { StepPanel, Steps } from "../../ui/Wizard";
+import { Disclosure } from "../../ui/Disclosure";
 import "./ghRunners.css";
 
 // KIN-220 (KIN-A-30 §14.4): the deploy wizard. The spec's eleven steps are grouped into five screens: 1 server (pick
@@ -256,8 +257,7 @@ function ServerFacts({ server }: { server: Runner }) {
       <Link className="tap-link" to={`/machines/${encodeURIComponent(server.id)}/policy`}>
         {t("ghDeploy.editBudget")}
       </Link>
-      <details className="fold gh-server-more">
-        <summary>{t("ghDeploy.serverMore")}</summary>
+      <Disclosure className="gh-server-more" title={t("ghDeploy.serverMore")}>
         <div className="gh-server-facts">
           <Card title={t("ghDeploy.budgetTitle")} headingLevel={3}>
             {policy.isPending || budget.isPending ? (
@@ -287,7 +287,7 @@ function ServerFacts({ server }: { server: Runner }) {
           <UsageCard q={metrics} headingLevel={3} />
           <AllocationCard id={server.id} metrics={metrics.data} headingLevel={3} />
         </div>
-      </details>
+      </Disclosure>
     </div>
   );
 }
@@ -456,8 +456,7 @@ function RunnersStep({
           <Link to={`/machines/${encodeURIComponent(form.nodeId)}/policy`}>{t("ghDeploy.autoEdit")}</Link>
         </p>
       </div>
-      <details className="gh-advanced" open={advancedHasError || undefined}>
-        <summary>{t("ghDeploy.advanced")}</summary>
+      <Disclosure variant="section" className="gh-advanced" title={t("ghDeploy.advanced")} reveal={advancedHasError}>
         <div className="gh-advanced-body">
           <TextField
             ref={register("labels")}
@@ -495,7 +494,7 @@ function RunnersStep({
             </>
           )}
         </div>
-      </details>
+      </Disclosure>
     </>
   );
 }

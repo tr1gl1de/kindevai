@@ -206,24 +206,31 @@ function declarations(css: string, selector: string): string[] {
   return out;
 }
 
-// KIN-186: a flex summary loses the browser's disclosure triangle, so every flex summary draws its own chevron that
-// turns when open, and shows a hover state; otherwise "Log of attempt N" reads as plain text.
-describe("disclosure summaries", () => {
-  const css = all
-    .filter((f) => f.endsWith(".css"))
-    .map((f) => readFileSync(join(src, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""))
-    .join("\n");
+// KIN-186, KIN-585: every disclosure is ui/Disclosure, so one set of rules gives it its chevron, its open state, its
+// hover, focus, 44 px on touch and what paper and reduced motion get.
+describe("disclosure", () => {
+  const css = (name: string) => readFileSync(join(src, name), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const blocks = css("styles/blocks.css");
   const ruleBodies = (selector: string) =>
-    [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    [...blocks.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .filter((m) => m[1]!.split(",").map((s) => s.trim().replace(/\s+/g, " ")).includes(selector))
-      .map((m) => m[2]!);
+      .map((m) => m[2]!)
+      .join(";");
 
-  it.each([
-    [".attempt-details summary", ".attempt-details[open] > summary"],
-    [".review-loop details summary", ".review-loop details[open] > summary"],
-  ])("%s has a marker, an open state and hover", (sel, open) => {
-    expect(ruleBodies(`${sel}::before`).join(";")).toMatch(/content\s*:/);
-    expect(ruleBodies(`${open}::before`).join(";")).toMatch(/transform\s*:/);
-    expect(ruleBodies(`${sel}:hover`).join(";")).toMatch(/text-decoration/);
+  it("has a chevron that turns, a hover and a focus state, and no triangle of the browser", () => {
+    expect(ruleBodies(".disclosure > summary")).toMatch(/list-style:\s*none/);
+    expect(ruleBodies(".disclosure[open] > summary > .disclosure-chevron")).toMatch(/transform:\s*rotate/);
+    expect(ruleBodies(".disclosure > summary:hover")).toMatch(/background/);
+    expect(ruleBodies(".disclosure > summary:focus-visible")).toMatch(/outline/);
+  });
+
+  it("is 44 px high on touch and on a narrow screen", () => {
+    expect(blocks).toMatch(/@media \(pointer: coarse\), \(max-width: 767\.98px\) \{\s*\.disclosure > summary \{\s*min-height: var\(--tap\)/);
+  });
+
+  it("shows what is folded on paper, and fades in by opacity alone, which reduced motion switches off", () => {
+    expect(blocks).toMatch(/@media print \{\s*\.disclosure::details-content \{[^}]*content-visibility: visible/);
+    expect(ruleBodies(".disclosure[open] > .disclosure-body")).toMatch(/animation:\s*disclosure-in/);
+    expect(css("styles/motion.css")).toMatch(/\* \{\s*animation: none !important/);
   });
 });

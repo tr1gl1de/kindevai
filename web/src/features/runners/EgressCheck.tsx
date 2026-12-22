@@ -16,6 +16,7 @@ import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useRecheckRunner, useRunnerChecks, useSetRunnerCheck } from "../network/runnerChecks";
+import { Disclosure } from "../../ui/Disclosure";
 
 type State = "undecided" | "legacy" | "skip" | "passed" | "failed" | "unknown";
 const stateOf = (c: RunnerCheck): State => (c.mode === "check" ? c.state : c.mode);
@@ -158,12 +159,11 @@ function Check({ runner, check: c }: { runner: Runner; check: RunnerCheck }) {
           {t("egressCheck.skip")}
         </Checkbox>
       )}
-      <details className="learn-more egress-more">
-        <summary>{t("egressCheck.moreTitle")}</summary>
+      <Disclosure className="egress-more" title={t("egressCheck.moreTitle")}>
         <p>{t("egressCheck.more")}</p>
         <p>{t("egressCheck.moreLimits")}</p>
         <p>{t("egressCheck.moreGitHub")}</p>
-      </details>
+      </Disclosure>
       {confirmSkip && (
         <ConfirmDialog
           title={t("egressCheck.skipTitle", { name })}
@@ -191,8 +191,7 @@ function Addresses({ check, busy, onSave }: { check: RunnerCheck; busy: boolean;
     else void onSave({ mode: "check", ipv4: ipv4.trim(), ipv6: ipv6.trim() });
   };
   return (
-    <details className="learn-more egress-more">
-      <summary>{t("egressCheck.manual")}</summary>
+    <Disclosure className="egress-more" title={t("egressCheck.manual")}>
       <form noValidate onSubmit={submit}>
         <TextField
           label={t("network.expectedIpv4")}
@@ -213,7 +212,7 @@ function Addresses({ check, busy, onSave }: { check: RunnerCheck; busy: boolean;
           </Button>
         </div>
       </form>
-    </details>
+    </Disclosure>
   );
 }
 

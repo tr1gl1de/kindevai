@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { CliText } from "./CliText";
+import { Disclosure } from "./Disclosure";
 
 /**
  * What the platform or another program says about a problem, for whoever looks into it (KIN-351). Folded: the sentence
@@ -9,11 +10,10 @@ import { CliText } from "./CliText";
 export function TechnicalDetails({ children }: { children: string }) {
   const { t, i18n } = useTranslation();
   return (
-    <details className="learn-more technical-details">
-      <summary>{t("ui.technicalDetails")}</summary>
+    <Disclosure variant="technical" className="technical-details" title={t("ui.technicalDetails")}>
       <p className="muted small" lang={i18n.language === "en" ? undefined : "en"}>
         <CliText>{children}</CliText>
       </p>
-    </details>
+    </Disclosure>
   );
 }

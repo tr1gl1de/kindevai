@@ -18,6 +18,7 @@ import { useCancelGitHubManifest, useCheckGitHub, useReachableRepositories, useS
 import { fieldError } from "./fieldError";
 import { leaveTo, rememberStart } from "./leave";
 import { incomplete } from "./status";
+import { Disclosure } from "../../ui/Disclosure";
 
 /** Failure codes of a one-click attempt with their own message. */
 const flowCodes = ["expired", "code_refused", "unreachable", "bad_response", "app_changed"] as const;
@@ -267,12 +268,9 @@ export function AppInstallations({ app, fold }: { app: GitHubApp; fold?: boolean
   );
   if (fold && !todo) {
     return (
-      <details className="fold">
-        <summary>
-          {t("githubConnect.installedTitle")}: {list.map((i) => i.account).join(", ")}
-        </summary>
+      <Disclosure title={t("githubConnect.installedTitle")} meta={list.map((i) => i.account).join(", ")}>
         {body}
-      </details>
+      </Disclosure>
     );
   }
   return (

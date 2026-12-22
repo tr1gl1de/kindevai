@@ -28,6 +28,7 @@ import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
 import { numberFormat } from "../../ui/intl";
 import { useRunner } from "../runners/api";
 import { useNodeBudget, useNodeMetrics, useNodePolicy } from "../servers/api";
+import { Disclosure } from "../../ui/Disclosure";
 import "./ghRunners.css";
 
 /**
@@ -359,11 +360,8 @@ function PolicyForm({ runner, current, schedule }: { runner: Runner; current: No
           {flag("forceStop")}
         </div>
       </Card>
-      <details className="card gh-tuning" open={tuning} onToggle={(e) => setTuning(e.currentTarget.open)}>
-        <summary>
-          <h2>{t("ghPolicy.tuningTitle")}</h2>
-          <span className="muted">{t(standard ? "ghPolicy.tuningDefault" : "ghPolicy.tuningChanged")}</span>
-        </summary>
+      <Disclosure variant="section" className="card gh-tuning" open={tuning} onOpenChange={setTuning}
+        title={t("ghPolicy.tuningTitle")} headingLevel={2} meta={t(standard ? "ghPolicy.tuningDefault" : "ghPolicy.tuningChanged")}>
         <p className="muted">{t("ghPolicy.tuningIntro")}</p>
         <Group title={t("ghPolicy.suspendTitle")}>
           <p className="muted">{t("ghPolicy.suspendIntro")}</p>
@@ -413,7 +411,7 @@ function PolicyForm({ runner, current, schedule }: { runner: Runner; current: No
         >
           {t("ghPolicy.resetDefaults")}
         </Button>
-      </details>
+      </Disclosure>
       {/* In view from anywhere on the page while there is something to save. */}
       <FormFooter dirty={dirty} saving={save.isPending || saveSchedule.isPending} label={t("ghPolicy.save")} sticky={dirty} />
     </form>

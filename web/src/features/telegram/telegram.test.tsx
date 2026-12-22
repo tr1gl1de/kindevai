@@ -262,6 +262,38 @@ describe("Link Telegram — website side", () => {
 });
 
 describe("Telegram settings (owner)", () => {
+  it.each([
+    ["folds the BotFather steps once the bot is saved (KIN-585)", 0, false],
+    ["leaves the BotFather steps open when the person opened them (KIN-585)", 2, true],
+  ])("%s", async (_name, clicks, staysOpen) => {
+    let settings: TelegramSettings = { configured: false, botUsername: "", appShortName: "", tokenSet: false, updatedAt: null };
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/telegram/settings", () => json(settings)),
+      http.put("/api/telegram/settings", () => {
+        settings = { configured: true, botUsername: "kindev_bot", appShortName: "app", tokenSet: true, updatedAt: "2026-11-24T12:00:00Z" };
+        return json(settings);
+      }),
+    );
+    await renderApp("/settings/telegram");
+    const user = userEvent.setup();
+    const form = await screen.findByRole("form", { name: "Telegram" });
+    const summary = screen.getByText(/send \/newbot/).closest("details")!.querySelector("summary")!;
+    const steps = summary.closest("details")!;
+    expect(steps).toHaveAttribute("open");
+    // Shutting and opening them again is the person's own choice.
+    for (let i = 0; i < clicks; i++) {
+      await user.click(summary);
+      await waitFor(() => expect(steps.hasAttribute("open")).toBe(i % 2 === 1));
+    }
+    await fill(user, within(form).getByLabelText("Bot username"), "@kindev_bot");
+    await fill(user, within(form).getByLabelText("Mini App short name"), "app");
+    await fill(user, within(form).getByLabelText("Bot token"), "123456789:TEST_token-for-unit-tests_only_000");
+    await user.click(within(form).getByRole("button", { name: "Save Telegram settings" }));
+    await screen.findByText("Set up");
+    await waitFor(() => expect(steps.hasAttribute("open")).toBe(staysOpen));
+  });
+
   it("saves the bot and keeps the token write-only", async () => {
     let settings: TelegramSettings = { configured: false, botUsername: "", appShortName: "", tokenSet: false, updatedAt: null };
     let saved: unknown;

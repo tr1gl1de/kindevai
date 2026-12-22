@@ -20,6 +20,7 @@ import { docsUrl } from "../runners/install";
 import { useProjectAutonomy, useSaveAutonomy, useSetPause } from "./api";
 import { MembersCard } from "./MembersCard";
 import { levelLabel, loosens, pick, resultKeys } from "./result";
+import { Disclosure } from "../../ui/Disclosure";
 import "./autonomy.css";
 
 /**
@@ -358,17 +359,14 @@ function Additional({ d, onChange }: { d: Draft; onChange: (d: Draft) => void })
     ...(d.bypassPermissions ? (["more_bypass"] as const) : []),
   ];
   return (
-    <details className="fold">
-      <summary>
-        {t("autonomy.more")}
-        {changed.length > 0 && <span className="muted">{`: ${changed.map((k) => t(`autonomy.${k}`)).join(", ")}`}</span>}
-      </summary>
+    <Disclosure title={t("autonomy.more")}
+      meta={changed.length > 0 && changed.map((k) => t(`autonomy.${k}`)).join(", ")}>
       <div className="stack">
         <Switches d={d} onChange={onChange} />
         <DecideField d={d} onChange={onChange} />
         <BypassField d={d} onChange={onChange} />
       </div>
-    </details>
+    </Disclosure>
   );
 }
 

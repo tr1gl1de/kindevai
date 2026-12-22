@@ -5,6 +5,7 @@ import { agentLabel } from "../../ui/labels";
 import { useMachineName } from "../runners/queries";
 import { TestsBadge, VerdictBadge } from "./workBadges";
 import { numberFormat } from "../../ui/intl";
+import { Disclosure } from "../../ui/Disclosure";
 
 const shownFiles = 20;
 
@@ -52,8 +53,7 @@ function HandoffBlock({ h }: { h: Handoff }) {
       )}
       <TestEvidence status={h.testStatus} run={h.tests} />
       {h.files.length > 0 && (
-        <details>
-          <summary>{t("tasks.handoffFiles", { n: h.filesTotal })}</summary>
+        <Disclosure title={t("tasks.handoffFiles", { n: h.filesTotal })}>
           <ul className="file-list">
             {h.files.slice(0, shownFiles).map((f) => (
               <li key={f}>
@@ -62,7 +62,7 @@ function HandoffBlock({ h }: { h: Handoff }) {
             ))}
           </ul>
           {h.filesTotal > shownFiles && <p className="muted">{t("tasks.handoffFilesMore", { n: h.filesTotal - shownFiles })}</p>}
-        </details>
+        </Disclosure>
       )}
       {h.docs.length > 0 && <TextList title={t("tasks.handoffDocs")} items={h.docs} />}
       {h.openQuestions.length > 0 && <TextList title={t("tasks.handoffQuestions")} items={h.openQuestions} />}
@@ -100,13 +100,12 @@ function TestEvidence({ status, run }: { status: Handoff["testStatus"]; run: Tes
         )}
       </p>
       {run && run.output && (
-        <details>
-          <summary>{t("tasks.testsOutput")}</summary>
+        <Disclosure title={t("tasks.testsOutput")}>
           {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable log must be reachable by keyboard (WCAG 2.1.1) */}
           <pre className="log" tabIndex={0} aria-label={t("tasks.testsOutput")}>
             {run.output}
           </pre>
-        </details>
+        </Disclosure>
       )}
     </div>
   );

@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { Approval } from "../../api/types";
+import { Disclosure } from "../../ui/Disclosure";
 
 /**
  * A conflict resolution the agent made (KIN-389), in plain words only: what clashed, how the agent says it resolved it,
@@ -20,14 +21,13 @@ export function Resolution({ a }: { a: Approval }) {
       </p>
       {r.beyond && <p>{t("approvals.resolutionBeyond")}</p>}
       {a.paths.length > 0 && (
-        <details>
-          <summary>{t("approvals.resolutionFiles", { count: a.paths.length })}</summary>
+        <Disclosure title={t("approvals.resolutionFiles", { count: a.paths.length })}>
           <ul className="paths">
             {a.paths.map((p) => (
               <li key={p}>{p}</li>
             ))}
           </ul>
-        </details>
+        </Disclosure>
       )}
     </div>
   );

@@ -14,6 +14,7 @@ import { AgentTimeValue, AttemptStateBadge } from "./badges";
 import { VerdictBadge } from "./workBadges";
 import { numberFormat } from "../../ui/intl";
 import { FieldError } from "../../ui/FieldError";
+import { Disclosure } from "../../ui/Disclosure";
 
 /** Where an attempt's log and workspace are read from. */
 export interface AttemptRef {
@@ -40,10 +41,7 @@ export function AttemptDisclosure({ line, facts, of: { agent, ...of }, id }: {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
-    <details id={id} className="attempt-details" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>
-        <span className="attempt-line">{line}</span>
-      </summary>
+    <Disclosure id={id} className="attempt-details" open={open} onOpenChange={setOpen} title={<span className="attempt-line">{line}</span>}>
       {open && (
         <div className="attempt-body">
           {facts}
@@ -54,7 +52,7 @@ export function AttemptDisclosure({ line, facts, of: { agent, ...of }, id }: {
           <AttemptWorkspace {...of} />
         </div>
       )}
-    </details>
+    </Disclosure>
   );
 }
 

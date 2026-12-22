@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } fr
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Approval, DiscussionMessage, DiscussionThread } from "../../api/types";
+import { Disclosure } from "../../ui/Disclosure";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { Composer } from "../../ui/Composer";
@@ -419,14 +420,13 @@ function ConflictNotice({ m }: { m: DiscussionMessage }) {
         </>
       )}
       {files.length > 0 && (
-        <details>
-          <summary>{t("planDiscussion.notices.conflict_files", { count: files.length })}</summary>
+        <Disclosure title={t("planDiscussion.notices.conflict_files", { count: files.length })}>
           <ul>
             {files.map((f) => (
               <li key={f}>{f}</li>
             ))}
           </ul>
-        </details>
+        </Disclosure>
       )}
     </div>
   );

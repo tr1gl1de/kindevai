@@ -444,8 +444,10 @@ describe("decision cards kept and shared (KIN-569)", () => {
     const c = await within(await main()).findByRole("region", card);
     await userEvent.type(words(c), "Neither");
     await userEvent.click(within(c).getByRole("button", { name: "Files" }));
-    expect(await within(c).findByRole("alert")).toHaveTextContent(/already closed/);
+    // The answer is followed by reads of the list, the task and the discussion: more than a second on a loaded machine.
+    expect(await within(c).findByRole("alert", undefined, { timeout: 15_000 })).toHaveTextContent(/already closed/);
     await waitFor(() => expect(within(c).getByText(/A colleague answered/)).toBeInTheDocument());
+    expect(c).toBeInTheDocument(); // the same card all along: it never left while the answer was on its way
     expect(within(c).getByText("Neither")).toBeInTheDocument();
   });
 

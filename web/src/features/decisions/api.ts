@@ -46,13 +46,15 @@ export function useTaskDecisions(taskId: string, live: boolean) {
  * in api() and the answer is sent again once confirmed. The list and the task are read again either way: the step
  * resumes, or the request was closed meanwhile.
  */
-export function useAnswerDecision(taskId: string) {
+export function useAnswerDecision(taskId: string, onSent?: () => void) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ decision, option, text }: { decision: string; option?: string; text?: string }) =>
       api<AgentDecision>("POST", `${path(taskId)}/${encodeURIComponent(decision)}/answer`, text !== undefined ? { text } : { option }),
-    onSuccess: (d) =>
-      qc.setQueryData<AgentDecisions>(key(taskId), (old) => old && { ...old, decisions: old.decisions.map((x) => (x.id === d.id ? d : x)) }),
+    onSuccess: (d) => {
+      onSent?.(); // before the list changes, so the card knows the answer was the reader's own (KIN-569)
+      qc.setQueryData<AgentDecisions>(key(taskId), (old) => old && { ...old, decisions: old.decisions.map((x) => (x.id === d.id ? d : x)) });
+    },
     onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: key(taskId) }), qc.invalidateQueries({ queryKey: taskKeys.one(taskId) }),
       // KIN-518: an answer to the planner's options is the owner's next message of the plan discussion.
       qc.invalidateQueries({ queryKey: ["plan-discussion"] })]),

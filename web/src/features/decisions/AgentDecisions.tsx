@@ -81,7 +81,9 @@ export function useDecisionLines(d: TaskDetail, userId: string, openOnly = false
   const stays = (x: AgentDecision) => {
     if (x.state === "open") return true;
     const card = cards.get(cardKey(userId, x.id));
-    return seenOpen.has(x.id) && !(x.state === "answered" && (card.sent || card.sending !== undefined));
+    // The reader's own answer takes the card away; a read may bring it before the answer to the request itself does.
+    const own = card.sent || (card.sending !== undefined && x.answeredBy === userId);
+    return seenOpen.has(x.id) && !(x.state === "answered" && own);
   };
   const steps = new Map((d.execution?.steps ?? []).map((s) => [s.id, s.title]));
   const lines = list.filter((x) => !openOnly || stays(x)).map((x) => ({
@@ -163,9 +165,9 @@ function Decision({ taskId, d, step, canAnswer, userId, quiet, onClosed }: {
   taskId: string; d: AgentDecision; step?: string; canAnswer: boolean; userId: string; quiet: boolean; onClosed: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const answer = useAnswerDecision(taskId);
   const cards = useCardStore();
   const key = cardKey(userId, d.id);
+  const answer = useAnswerDecision(taskId, () => cards.patch(key, { sent: true, words: "" }));
   const card = useSyncExternalStore(cards.subscribe, () => cards.get(key));
   const send = (option: string, text?: string) => {
     // Read at once, not from the drawn card: a second press in the same moment, here or in the other place, sends nothing.
@@ -173,7 +175,7 @@ function Decision({ taskId, d, step, canAnswer, userId, quiet, onClosed }: {
     cards.patch(key, { sending: text !== undefined ? WORDS : option, failed: undefined });
     // The promise, not the callbacks of mutate(): those are dropped when this card goes while the answer is on its way.
     answer.mutateAsync(text !== undefined ? { decision: d.id, text } : { decision: d.id, option }).then(
-      () => cards.patch(key, { sending: undefined, sent: true, words: "" }),
+      () => cards.patch(key, { sending: undefined }),
       (e: unknown) => {
         // The step-up prompt said that nothing changed.
         const closed = isApiError(e, "decision_closed");

@@ -96,13 +96,15 @@ export function WorkList({ userId }: { userId: string }) {
   function needRow(item: WaitingItem): Row {
     const task = taskOf(item);
     const first = item.entries[0]!;
+    // KIN-568: a task with the agent's question needs an answer: say so, whatever else holds it.
+    const asking = item.entries.some((e) => e.type === "blocker" && e.blocker.kind === "decision");
     const projectId = item.entries
       .map((e) => (e.type === "approval" ? e.approval.projectId : e.type === "blocker" ? e.blocker.projectId : e.alert.projectId))
       .find(Boolean);
     // Without a task: a blocker by its own title, a failure by what it says.
     const title = task?.title || (first.type === "alert" ? alertText(first.alert) : first.type === "blocker" ? first.blocker.title : "");
     return { key: item.key, title, href: task?.href ?? (first.type === "alert" ? "/alerts" : "/inbox"), project: task?.project,
-      projectId, kind: KIND[first.type] };
+      projectId, kind: asking ? KIND.approval : KIND[first.type], note: asking ? t("decisions.waitsForYou") : undefined };
   }
 }
 

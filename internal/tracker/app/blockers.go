@@ -34,6 +34,7 @@ type BlockerAction string
 const (
 	ActionWait           BlockerAction = "wait" // nothing: it ends by itself
 	ActionApprovePlan    BlockerAction = "approve_plan"
+	ActionAnswerDecision BlockerAction = "answer_decision" // answer the agent's question (KIN-568)
 	ActionApproveScope   BlockerAction = "approve_scope"
 	ActionApproveMerge   BlockerAction = "approve_merge"
 	ActionResumeCI       BlockerAction = "resume_ci" // fix CI, then resume the task
@@ -243,6 +244,7 @@ const taskPage = "/tasks/{task}"
 
 // blockerRules covers every workflow kind (a test compares it with the workflow's list).
 var blockerRules = map[BlockerKind]blockerRule{
+	"decision":               {WhoOwner, ActionAnswerDecision, taskPage, false},
 	"approval_plan":          {WhoOwner, ActionApprovePlan, "/approvals/{approval}", false},
 	"approval_scope":         {WhoOwner, ActionApproveScope, "/approvals/{approval}", false},
 	"approval_merge":         {WhoOwner, ActionApproveMerge, "/approvals/{approval}", false},

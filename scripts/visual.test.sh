@@ -93,6 +93,7 @@ want_variants=$(sed -n 's/.*variant("\([a-z]*\)", [A-Za-z]*, theme, "\(en\|ru\)"
 got_variants=$(sed -n 's/^ *variants: //p' "$here/../.github/workflows/visual.yml" | tr ' ' '\n' | sort)
 [ -n "$want_variants" ] && [ "$want_variants" = "$got_variants" ] ||
   { echo "FAIL: the shards of visual.yml must list every variant of matrix.ts exactly once"; echo "want: $want_variants"; echo "got: $got_variants"; fail=1; }
+check "a newer push does not cancel a running demo flow (KIN-615)" "$(cat "$here/../.github/workflows/demo-flow.yml")" "cancel-in-progress: false"
 check "terminal has its own shard" "$(cat "$here/../.github/workflows/visual.yml")" "screens: terminal"
 
 # ---- visual-baselines.sh ----

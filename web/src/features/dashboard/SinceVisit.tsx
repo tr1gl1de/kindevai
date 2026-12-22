@@ -5,11 +5,12 @@ import { Link } from "react-router";
 import { api } from "../../api/client";
 import type { OverviewNews, OverviewNewsList } from "../../api/types";
 import { loadFullCatalogue } from "../../i18n";
-import { Card } from "../../ui/Card";
+import { Section } from "../../ui/Card";
 import { NameText } from "../../ui/CliText";
 import { Icon } from "../../ui/Icon";
 import { errorIcon, inboxIcon, successIcon } from "../../ui/icons";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { useMediaQuery } from "../../ui/useMediaQuery";
 import { useSettled, type useWaitingItems } from "./api";
 import { looked, readVisit, useVisit, writeVisit, type Visit } from "./since";
 import { useOnDemand } from "./useOnDemand";
@@ -17,6 +18,7 @@ import { newSince, type WaitingItem } from "./waiting";
 import { useShownWaiting } from "./WaitingCard";
 
 const ROWS = 3;
+const ROWS_PHONE = 2;
 const taskPath = (id: string) => `/tasks/${encodeURIComponent(id)}`;
 
 /** What finished and failed since the visit's start, refreshed with the rest of the page. */
@@ -74,7 +76,7 @@ function Summary({ news, waiting }: { news: OverviewNews; waiting: readonly Wait
   const done = news.finished;
   if (!news.since || (!further && failed.tasks.length === 0 && done.tasks.length === 0)) return null;
   return (
-    <Card
+    <Section
       title={t(news.clamped ? "sinceVisit.long" : "sinceVisit.title")}
       className="since-card"
       actions={!news.clamped && <RelativeTime iso={news.since} className="muted" />}
@@ -93,13 +95,14 @@ function Summary({ news, waiting }: { news: OverviewNews; waiting: readonly Wait
           <Ended list={done} kind="done" />
         </div>
       )}
-    </Card>
+    </Section>
   );
 }
 
 function Ended({ list, kind }: { list: OverviewNewsList; kind: "failed" | "done" }) {
   const { t } = useTranslation();
   const { tasks, more } = list;
+  const rows = useMediaQuery("(max-width: 767.98px)") ? ROWS_PHONE : ROWS;
   if (tasks.length === 0) return null;
   // A list cut by the server has no true total: "50+" says so.
   const n = more ? `${tasks.length}+` : tasks.length;
@@ -110,7 +113,7 @@ function Ended({ list, kind }: { list: OverviewNewsList; kind: "failed" | "done"
         {t(kind === "failed" ? "sinceVisit.failed" : "sinceVisit.done", { n })}
       </h3>
       <ul className="plain-list since-list">
-        {tasks.slice(0, ROWS).map((x) => (
+        {tasks.slice(0, rows).map((x) => (
           <li key={x.taskId}>
             <Link to={taskPath(x.taskId)}>
               <span><NameText>{x.taskTitle}</NameText></span>
@@ -119,7 +122,7 @@ function Ended({ list, kind }: { list: OverviewNewsList; kind: "failed" | "done"
           </li>
         ))}
       </ul>
-      {(more || tasks.length > ROWS) && (
+      {(more || tasks.length > rows) && (
         <p>
           <Link to={`/tasks?state=${kind === "failed" ? "FAILED" : "COMPLETED"}`} className="touch-link tap-link">
             {t(kind === "failed" ? "sinceVisit.allFailed" : "sinceVisit.allDone")}

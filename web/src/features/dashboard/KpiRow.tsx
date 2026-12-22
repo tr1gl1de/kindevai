@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Overview, OverviewPeriod, OverviewTrend } from "../../api/types";
-import { Card } from "../../ui/Card";
+import { Section } from "../../ui/Card";
 import { Segmented } from "../../ui/Segmented";
 import { StatTile, StatTiles, type StatDelta } from "../../ui/StatTile";
 import { formatDuration } from "../../ui/format";
@@ -33,7 +33,7 @@ const PERIODS: { id: OverviewPeriod; days: number }[] = [
 export function KpiCard({ period, onPeriod, busy, children }: { period: OverviewPeriod; onPeriod: (p: OverviewPeriod) => void; busy?: boolean; children: ReactNode }) {
   const { t } = useTranslation();
   return (
-    <Card
+    <Section
       title={t("overview.kpiTitle")}
       className="kpi-section"
       actions={
@@ -46,7 +46,7 @@ export function KpiCard({ period, onPeriod, busy, children }: { period: Overview
       }
     >
       <div aria-busy={busy} className="overview-body">{children}</div>
-    </Card>
+    </Section>
   );
 }
 

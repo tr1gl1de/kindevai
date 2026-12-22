@@ -157,7 +157,8 @@
   display: block;
   margin-bottom: var(--space-8);
   padding: var(--space-8) var(--space-12);
-  border-left: 4px solid var(--info);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 .gh-op p {
@@ -323,11 +324,12 @@
 .gh-progress-done {
   display: block;
   padding: var(--space-8) var(--space-12);
-  border-left: 4px solid var(--border-strong);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--bg);
 }
 .gh-progress-done {
-  border-left-color: var(--success);
+  border-color: var(--success);
   font-weight: var(--weight-label);
 }
 .gh-progress-list,

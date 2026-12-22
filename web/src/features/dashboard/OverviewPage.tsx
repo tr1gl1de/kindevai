@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { OverviewPeriod } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
+import { Disclosure } from "../../ui/Disclosure";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { coreErrorMessage } from "../../ui/coreErrors";
 import { Skeleton } from "../../ui/Skeleton";
@@ -87,6 +88,7 @@ export function OverviewPage() {
   );
   return (
     <>
+      {/* Not a PageHeader: the heading's action arrives with the content, the heading stays the same element. */}
       <div className="page-head">
         <PageHeading>{t("overview.title")}</PageHeading>
         {ready && details.got && <details.got.ProjectChatEntry />}
@@ -126,13 +128,16 @@ export function OverviewPage() {
               )}
               {q.data && <KpiRow o={q.data} />}
             </KpiCard>
-            <div className="overview-grid">
-              {q.data && details.got && <details.got.AgentHoursChart o={q.data} quiet={q.notApplied} />}
-              {q.data && details.got && <details.got.TasksByState o={q.data} quiet={q.notApplied} />}
-              {owner && details.got && <details.got.IntegrationsCard onSettled={onIntegrations} />}
-              {q.data && details.got && <details.got.ActivityFeed o={q.data} quiet={q.notApplied} />}
-              {missing}
-            </div>
+            {/* KIN-486: first what waits and what runs; the rest is read when wanted. */}
+            <Disclosure variant="section" title={t("overview.moreTitle")} className="overview-more">
+              <div className="overview-grid">
+                {q.data && details.got && <details.got.AgentHoursChart o={q.data} quiet={q.notApplied} />}
+                {q.data && details.got && <details.got.TasksByState o={q.data} quiet={q.notApplied} />}
+                {owner && details.got && <details.got.IntegrationsCard onSettled={onIntegrations} />}
+                {q.data && details.got && <details.got.ActivityFeed o={q.data} quiet={q.notApplied} />}
+              </div>
+            </Disclosure>
+            {missing}
           </>
         )}
       </div>
@@ -151,7 +156,7 @@ function NoProjects({ owner }: { owner?: boolean }) {
   );
 }
 
-/** The blocks in their places: waiting, the pair under it, the metrics and the row of details. */
+/** The blocks in their places: waiting, the pair under it, the metrics and the folded details. */
 function OverviewSkeleton({ owner }: { owner: boolean }) {
   const { t } = useTranslation();
   const blocks = (n: number, lines: number) => Array.from({ length: n }, (_, i) => <Skeleton key={i} variant="card" lines={lines} />);
@@ -161,7 +166,7 @@ function OverviewSkeleton({ owner }: { owner: boolean }) {
       {blocks(1, 6)}
       <div className="overview-now">{blocks(owner ? 2 : 1, 5)}</div>
       {blocks(1, 2)}
-      <div className="overview-grid">{blocks(owner ? 3 : 2, 6)}</div>
+      <Skeleton lines={1} />
     </div>
   );
 }

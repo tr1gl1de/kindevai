@@ -35,7 +35,13 @@ function installation({ yt = null, gh = null, tg, usesYouTrack = true, projects 
   if (tg) server.use(http.get("/api/telegram/settings", () => json(tg)));
 }
 
-const card = (name = "Integrations") => screen.findByRole("region", { name });
+/** The card, with the folded part of the Overview it stands in opened (KIN-486). */
+const card = async (name = "Integrations") => {
+  const found = await screen.findByRole("region", { name });
+  const fold = found.closest("details");
+  if (fold) fold.open = true;
+  return found;
+};
 const row = (c: HTMLElement, name: string) => within(c).getByText(name).closest("li")!;
 
 describe("integrations on the overview", () => {
@@ -139,9 +145,9 @@ describe("integrations on the overview", () => {
 
   // KIN-268: YouTrack is optional while every project uses the built-in board.
   it.each([
-    ["en", false, "Not used", "neutral", "Manage integrations", "card integrations-card"],
-    ["ru", false, "Не используется", "neutral", "Управлять интеграциями", "card integrations-card"],
-    ["en", true, "Not set up", "warning", "Manage integrations", "card warn integrations-card"],
+    ["en", false, "Not used", "neutral", "Manage integrations", "page-section integrations-card"],
+    ["ru", false, "Не используется", "neutral", "Управлять интеграциями", "page-section integrations-card"],
+    ["en", true, "Not set up", "warning", "Manage integrations", "page-section integrations-card"],
   ] as const)("shows a missing YouTrack (%s, a project on YouTrack: %s) as %s", async (lng, usesYouTrack, text, tone, link, classes) => {
     installation({ gh: github(), tg: bot, usesYouTrack });
     await renderApp("/", lng);

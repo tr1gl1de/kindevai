@@ -81,6 +81,18 @@ describe("approval center (owner)", () => {
     expect(reasons.compareDocumentPosition(decide) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  // KIN-486: a question, a plan and a merge wear one shell (ui/DecisionCard).
+  it.each([["a plan", exec], ["a merge", { ...integ, id: "a2" }]] as const)("shows %s that waits in the decision shell", async (_, a) => {
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(detail({ ...a, id: "a2" }, true, "VERIFYING"))));
+    await renderApp("/approvals/a2");
+    await screen.findByRole("button", { name: "Approve revision 2" });
+    const shell = document.querySelector("section.approval-decision")!;
+    expect(shell.querySelector(".decision-card-head h2")).not.toBeNull();
+    expect(shell).toHaveClass("decision-card");
+    expect(shell).toHaveAttribute("data-state", "open");
+    expect(shell.querySelector(".decision-card-stamp")).not.toBeNull();
+  });
+
   it("does not list repositories for a plan in one", async () => {
     const d = detail(exec, true);
     d.revision.plan.repositories = [{ repository: "acme/api" }];

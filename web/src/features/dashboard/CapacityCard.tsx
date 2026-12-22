@@ -3,13 +3,15 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { CLIUsageWindowState, Runner, StorageLevel, StorageMachine, StorageOverview, StorageVolume } from "../../api/types";
 import { Badge, LevelBadge } from "../../ui/Badge";
-import { Card } from "../../ui/Card";
+import { Section } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
+import { Disclosure } from "../../ui/Disclosure";
 import { Meter, meterTone, type MeterTone } from "../../ui/Meter";
 import { formatBytes, formatDateTime } from "../../ui/format";
 import { cliName } from "../../ui/labels";
 import { Skeleton } from "../../ui/Skeleton";
 import { useFirstLoad } from "../../ui/useFirstLoad";
+import { useMediaQuery } from "../../ui/useMediaQuery";
 import { useGHRunners } from "../ghRunners/queries";
 import { summarize, type Summary } from "../ghRunners/model";
 import { Drops } from "../runners/OutputStorageSummary";
@@ -83,10 +85,26 @@ export function CapacityCard({ onSettled, optional }: { onSettled?: () => void; 
   const summary = gh.data?.length ? summarize(gh.data) : null;
   const queries = [runners, storage, gh];
   const problems = useProblems(approved, limits, storage.data);
+  const phone = useMediaQuery("(max-width: 767.98px)");
+  const details = (
+    <>
+      {summary && <GHLine s={summary} />}
+      {problems.length > 0 && (
+        <ul className="plain-list capacity-problems touch-links" aria-label={t("overview.attention")}>
+          {problems.map((p) => (
+            <li key={p.key}>
+              <Link to={p.href}><Name>{p.name}</Name></Link>
+              {p.notes}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
   // An installation without projects: nothing to say until a machine is there or something is wrong.
   if (optional && approved.length === 0 && !summary && problems.length === 0 && !queries.some((q) => q.isError)) return null;
   return (
-    <Card title={t("overview.capacityTitle")} className="capacity-card" actions={
+    <Section title={t("overview.capacityTitle")} className="capacity-card" actions={
       <>
         {approved.length > 0 && <Link to="/machines">{t("overview.machinesOnline", { online, total: approved.length })}</Link>}
         <Link to="/infrastructure/storage">{t("overview.disks")}</Link>
@@ -116,18 +134,15 @@ export function CapacityCard({ onSettled, optional }: { onSettled?: () => void; 
           )}
         </ul>
       )}
-      {summary && <GHLine s={summary} />}
-      {problems.length > 0 && (
-        <ul className="plain-list capacity-problems touch-links" aria-label={t("overview.attention")}>
-          {problems.map((p) => (
-            <li key={p.key}>
-              <Link to={p.href}><Name>{p.name}</Name></Link>
-              {p.notes}
-            </li>
-          ))}
-        </ul>
+      {/* KIN-594: on a phone the reasons and the machines open on demand; the meters above say what limits the work. */}
+      {phone && (summary || problems.length > 0) ? (
+        <Disclosure title={t("overview.capacityDetails")} meta={problems.length > 0 ? problems.length : undefined}>
+          {details}
+        </Disclosure>
+      ) : (
+        details
       )}
-    </Card>
+    </Section>
   );
 }
 

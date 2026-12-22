@@ -2024,6 +2024,8 @@ export const ru: Messages = {
     allDone: "Все завершённые задачи",
   },
   overview: {
+    moreTitle: "Статистика и события",
+    capacityDetails: "Что не так и раннеры GitHub",
     sinceNew: "Новое",
     waitingNone: "Вас ничего не ждёт.",
     waitingAll: "Показать все: {{count}}",
@@ -2141,6 +2143,7 @@ export const ru: Messages = {
     back: "Проекты",
   },
   projectPage: {
+    newTask: "Создать задачу",
     tabs: "Разделы проекта",
     tab_overview: "Обзор",
     tab_members: "Участники",

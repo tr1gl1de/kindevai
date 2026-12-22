@@ -52,7 +52,7 @@ export function MachinesPage() {
   return (
     <>
       <PageHeader title={t("machines.title")} secondary={listed && <UpdateOutdatedAgents runners={listed} />} action={listed && !empty && add} />
-      <Intro text={t("machines.intro")} more={t("machines.introMore")} />
+      {empty && <Intro text={t("machines.intro")} more={t("machines.introMore")} />}
       <MachineList runners={runners} add={add} />
       <PendingJobs />
       <PendingTokens />

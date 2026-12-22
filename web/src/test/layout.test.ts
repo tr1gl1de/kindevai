@@ -395,11 +395,8 @@ describe("motion", () => {
     expect(r?.decls["border-color"]).toBe("var(--border)");
   });
 
-  it("stacks the machine load meters as rows only in compact density, behind the gate (KIN-468)", () => {
-    const r = all.find((x) => x.selector.includes(".machine-tiles.card-rows"));
-    expect(r?.media).toContain("(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))");
-    expect(r?.selector).toContain(":root:not([data-tg]) [data-density=\"compact\"]");
-    expect(r?.decls["grid-template-columns"]).toBe("1fr");
+  it("draws the machine load meters without boxes (KIN-486)", () => {
+    expect(all.filter((x) => x.selector.includes(".machine-tiles.card-rows"))).toEqual([]);
   });
 
   it("gives feedback to press, hover, state change, toasts, the drawer, skeletons and new timeline items (KIN-161)", () => {

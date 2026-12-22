@@ -2028,6 +2028,8 @@ export const en = {
     allDone: "All finished tasks",
   },
   overview: {
+    moreTitle: "Statistics and activity",
+    capacityDetails: "Problems and GitHub runners",
     sinceNew: "New",
     waitingNone: "Nothing is waiting for you.",
     waitingAll: "Show all {{count}}",
@@ -2145,6 +2147,7 @@ export const en = {
     back: "Projects",
   },
   projectPage: {
+    newTask: "New task",
     tabs: "Project sections",
     tab_overview: "Overview",
     tab_members: "Members",

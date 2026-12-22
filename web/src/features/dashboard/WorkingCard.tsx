@@ -3,8 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { QueueItem } from "../../api/types";
 import { Badge } from "../../ui/Badge";
-import { Card } from "../../ui/Card";
-import { ErrorState } from "../../ui/feedback";
+import { Section } from "../../ui/Card";
+import { EmptyState, ErrorState } from "../../ui/feedback";
 import { coreErrorMessage } from "../../ui/coreErrors";
 import { formatDuration } from "../../ui/format";
 import { agentLabel } from "../../ui/labels";
@@ -33,7 +33,7 @@ export function WorkingCard() {
   const held = (q.data?.queue.length ?? 0) - next;
   const host = new Map(q.data?.runners.map((r) => [r.id, r.name]));
   return (
-    <Card
+    <Section
       title={<Counted n={running.length}>{t("overview.workingTitle")}</Counted>}
       className="working-card"
       actions={<Link to="/queues">{t("overview.workingQueue")}</Link>}
@@ -46,7 +46,7 @@ export function WorkingCard() {
         <>
           {q.data.paused && <p className="warning">{t("overview.workingPaused")}</p>}
           {running.length === 0 ? (
-            <p className="muted">{t("overview.workingNone")}</p>
+            <EmptyState title={t("overview.workingNone")} mood="none" level={3} />
           ) : (
             <ul className="plain-list overview-list arrivals" aria-label={t("overview.workingTitle")} ref={list}>
               {running.slice(0, limit).map((i) => <Row key={i.id} i={i} now={q.data.generatedAt} host={i.runnerId && host.get(i.runnerId)} />)}
@@ -60,7 +60,7 @@ export function WorkingCard() {
           )}
         </>
       )}
-    </Card>
+    </Section>
   );
 }
 

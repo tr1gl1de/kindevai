@@ -16,10 +16,7 @@
   overflow-wrap: anywhere;
 }
 .discussion-user {
-  border-left: 4px solid var(--accent);
-}
-.discussion-assistant {
-  border-left: 4px solid var(--muted);
+  background: var(--action-fill);
 }
 .discussion-system {
   padding: 0;

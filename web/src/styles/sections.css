@@ -33,9 +33,17 @@
 }
 .section-head h2 {
   margin: 0;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+/* KIN-486: the blocks of a page are sections, each under its own line — one rhythm, no box around them. */
+.page-section > .section-head {
+  min-height: var(--control-h);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border);
 }
 .section-head {
-  margin-bottom: var(--space-8);
+  margin-bottom: var(--gap-head);
 }
 .details-row {
   display: contents;

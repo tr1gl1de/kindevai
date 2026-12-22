@@ -64,10 +64,13 @@
     grid-template-columns: minmax(0, 36rem) minmax(0, 1fr);
   }
 }
+/* KIN-486: under the head of the decision shell. */
 .approval-decision h2 {
-  margin: 0 0 var(--space-8);
-  font-size: var(--size-h3);
-  line-height: var(--leading-h3);
+  margin: 0;
+}
+.approval-decision-body {
+  padding: 0 var(--space-16);
+  min-width: 0;
 }
 .approval-decision p {
   margin: 0;
@@ -155,10 +158,10 @@
 .approval-gone,
 .approval-come {
   padding-left: var(--space-12);
-  border-left: 3px solid var(--border-strong);
+  border-left: 2px solid var(--border);
 }
 .approval-come {
-  border-color: var(--accent);
+  background: var(--bg);
 }
 .approval-come ins {
   text-decoration: none;

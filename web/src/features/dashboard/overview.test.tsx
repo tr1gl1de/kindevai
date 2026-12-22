@@ -257,8 +257,8 @@ describe("overview dashboard", () => {
     server.use(http.get("/api/overview", () => json(busy)), http.get("/api/agent-queues", () => held.then(() => apiError(500, "internal"))));
     await renderApp("/");
     await screen.findByText("Loading metrics");
-    // What waits, the pair under it, the metrics and the three details.
-    expect(document.querySelectorAll(".skeleton-card")).toHaveLength(7);
+    // What waits, the pair under it and the metrics; the details are folded (KIN-486).
+    expect(document.querySelectorAll(".skeleton-card")).toHaveLength(4);
     expect(document.querySelector(".overview[hidden]")).not.toBeNull();
     answer();
     expect(await tile("Tasks completed")).toBeVisible();
@@ -511,5 +511,24 @@ describe("overview: the way into the project chat", () => {
     await screen.findByRole("region", { name: "Recent activity" });
     expect(screen.queryByRole("link", { name: "Project chat" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Project chat" })).not.toBeInTheDocument();
+  });
+});
+
+// KIN-486/KIN-594: one clear main thing: what waits, then what runs; statistics and events are folded away.
+describe("the overview's rhythm", () => {
+  it("draws its blocks as sections and folds statistics and activity", async () => {
+    signedIn();
+    serve();
+    const user = userEvent.setup();
+    const { container } = await renderApp("/");
+    await tile("Tasks completed");
+    const overview = container.querySelector<HTMLElement>("div.overview:not([hidden])")!;
+    expect(overview.querySelector(".card")).toBeNull();
+    const summary = within(overview).getByText("Statistics and activity");
+    const more = summary.closest("details")!;
+    expect(more).not.toHaveAttribute("open");
+    expect(more).toContainElement(within(overview).getByRole("heading", { name: "Recent activity", hidden: true }));
+    await user.click(summary);
+    expect(more).toHaveAttribute("open");
   });
 });

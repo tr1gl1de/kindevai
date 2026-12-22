@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
-import { Card } from "../../ui/Card";
+import { Section } from "../../ui/Card";
 import { coreErrorMessage } from "../../ui/coreErrors";
 import { Skeleton } from "../../ui/Skeleton";
 import { useFirstLoad } from "../../ui/useFirstLoad";
@@ -44,16 +44,14 @@ export function IntegrationsCard({ onSettled }: { onSettled?: () => void }) {
       status: of(telegram, () => (bot?.configured ? "configured" : "missing")),
     },
   ];
-  const is = (...s: IntegrationStatus[]) => !demo && rows.some((r) => r.status !== null && s.includes(r.status));
   const failed = [integrations, telegram, guide].filter((q) => q.isError);
   const error = coreErrorMessage(t, failed[0]?.error);
   // The guide sets up GitHub; the rest is optional (KIN-282) and, like a failed check, starts on the Integrations page.
   const inGuide = !demo && rows[1]!.status === "missing";
   return (
-    <Card
+    <Section
       title={t("overview.integrationsTitle")}
       className="integrations-card"
-      tone={is("missing", "failed", "incomplete") ? "warn" : undefined}
       actions={inGuide ? <Link to="/setup">{t("overview.finishSetup")}</Link> : <Link to="/integrations">{t("overview.manageIntegrations")}</Link>}
     >
       <ul className="plain-list integration-status" aria-label={t("overview.integrationStatus")}>
@@ -73,6 +71,6 @@ export function IntegrationsCard({ onSettled }: { onSettled?: () => void }) {
           <Button size="sm" onClick={() => failed.forEach((q) => void q.refetch())}>{t("app.retry")}</Button>
         </div>
       )}
-    </Card>
+    </Section>
   );
 }

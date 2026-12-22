@@ -271,6 +271,39 @@ test("the policy page keeps own thresholds, returns the standard ones on request
   await expect.poll(async () => ((await (await page.request.get(`/api/runners/${id}/schedule`)).json()) as { schedule: unknown }).schedule).toBeNull();
 });
 
+// KIN-623: one notice, the actions that make sense in the head and the rest in the menu, each setting on one line.
+test("the runner page says why it stands, asks before an action and edits one setting on its own line", async ({ page }) => {
+  await signIn(page);
+  const id = "demoghbuild2aaae";
+  await page.goto(`/github-runners/${id}`);
+  await expect(page.getByRole("region", { name: "Why it is not running" })).toContainText("Low memory");
+
+  // A rare action is in the menu; its effect is said where it is confirmed.
+  await page.getByRole("button", { name: /^More actions for / }).click();
+  await page.getByRole("menuitem", { name: "Update image" }).click();
+  const ask = page.getByRole("alertdialog", { name: /^Update the image of / });
+  await expect(ask).toContainText("recreates the container");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(ask).toBeHidden();
+
+  const settings = page.getByRole("region", { name: "Settings of this runner" });
+  const line = settings.locator("details", { has: page.getByRole("heading", { name: "Priority" }) });
+  await expect(line.locator("summary")).toContainText("30");
+  await line.locator("summary").click();
+  const exact = line.getByRole("spinbutton", { name: "Priority: exact value" });
+  await exact.fill("35");
+  await exact.press("Tab");
+  // Closed, the line keeps what was typed and says it is not saved.
+  await line.locator("summary").click();
+  await expect(line.locator("summary")).toContainText("Unsaved changes");
+  await line.locator("summary").click();
+  await expect(exact).toHaveValue("35");
+  await line.getByRole("button", { name: "Save priority" }).click();
+  await expect(notice(page, /^Settings of .* saved\.$/)).toBeVisible();
+  await expect(line.locator("summary")).toContainText("35");
+  await expect(line.locator("summary")).not.toContainText("Unsaved changes");
+});
+
 test("bulk start and stop, then force-stop and remove with a step-up, from the runner list", async ({ page }) => {
   await signIn(page);
   const node = await serverId(page);

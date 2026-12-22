@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isApiError } from "../../api/client";
-import type { GHRunner, GHRunnerUpdate, NodeBudget, Schedule } from "../../api/types";
-import { Card } from "../../ui/Card";
+import type { GHRunner, GHRunnerUpdate, NodeBudget, Schedule, Weekday } from "../../api/types";
+import { Section } from "../../ui/Card";
 import { Radio, RadioGroup } from "../../ui/Choice";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { Disclosure } from "../../ui/Disclosure";
 import { FormAlert } from "../../ui/feedback";
 import { FormFooter } from "../../ui/FormFooter";
 import { numberFormat } from "../../ui/intl";
@@ -14,11 +15,12 @@ import { useNotify } from "../../ui/notify";
 import { Slider } from "../../ui/Slider";
 import { useSaveQueue } from "../../ui/useSaveQueue";
 import { useNodeBudget, useNodeMetrics } from "../servers/api";
-import { useSetGHRunnerSchedule, useUpdateGHRunner } from "./api";
+import { useNodeSchedule, useSetGHRunnerSchedule, useUpdateGHRunner } from "./api";
+import { cores } from "./model";
 import { DEFAULT_DRAIN_MINUTES } from "./deploy";
-import { FALLBACK, firstPositive, fromCores, fromGib, GIB, GIB_STEP, LIMITS, runnerCpuScale, scaleEnd, toCores, toGib } from "./limits";
+import { FALLBACK, firstPositive, formatGib, fromCores, fromGib, GIB, GIB_STEP, LIMITS, runnerCpuScale, scaleEnd, toCores, toGib } from "./limits";
 import { opErrorMessage } from "./parts";
-import { browserTimezone, newWindow, scheduleIssues } from "./schedule";
+import { browserTimezone, newWindow, scheduleIssues, sortDays, WEEKDAYS } from "./schedule";
 import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
 
 const RISK = { dind: "dind_privileged", isolated: "isolated_no_docker", "host-socket": "host_socket_root" } as const;
@@ -41,21 +43,62 @@ export function DockerRisk({ r }: { r: GHRunner }) {
 /**
  * KIN-220 (KIN-A-30 §14.5, per-runner overrides): the runner's limits, priority and drain timeout (PATCH; 409
  * oversubscribed asks to confirm), and its own schedule over the server's. The thresholds and the CI budget are the
- * server's policy (one per server, KIN-215), edited on the server's policy page.
+ * server's policy (one per server, KIN-215), edited on the server's policy page. KIN-623: one line each, with the value
+ * in use and where it comes from; a line opens to edit, and what was typed stays when it is closed.
  */
 export function RunnerSettings({ r }: { r: GHRunner }) {
   const { t } = useTranslation();
+  // The schedule's line stays open over a new value from the server, which starts its form over.
+  const [scheduleOpenLine, setScheduleOpenLine] = useState(false);
   return (
-    <Card title={t("ghRunners.settingsTitle")} className="page-section" id="settings">
-      <p className="muted">
-        {t("ghRunners.settingsIntro")}{" "}
-        <Link to={`/machines/${encodeURIComponent(r.nodeId)}/policy`}>{t("ghRunners.serverPolicyLink")}</Link>
-      </p>
-      {/* The limits keep what is changed over a save (only what was sent is taken back); the schedule starts over only
-          when its own value changes on the server, so saving one keeps the other's edits. */}
-      <LimitsForm r={r} />
-      <RunnerScheduleForm key={JSON.stringify(r.schedule)} r={r} />
-    </Card>
+    <Section
+      title={t("ghRunners.settingsTitle")}
+      description={
+        <>
+          {t("ghRunners.settingsIntro")}{" "}
+          <Link to={`/machines/${encodeURIComponent(r.nodeId)}/policy`}>{t("ghRunners.serverPolicyLink")}</Link>
+        </>
+      }
+    >
+      <div className="disclosure-group">
+        {/* The limits keep what is changed over a save (only what was sent is taken back); the schedule starts over only
+            when its own value changes on the server, so saving one keeps the other's edits. */}
+        <LimitsForms r={r} />
+        <RunnerScheduleForm key={JSON.stringify(r.schedule)} r={r} open={scheduleOpenLine} onOpenChange={setScheduleOpenLine} />
+      </div>
+    </Section>
+  );
+}
+
+/** One setting: its name, the value in use, where it comes from, and whether an edit waits to be saved. */
+function SettingLine({ title, value, source, dirty, open, onOpenChange, children }: {
+  title: string;
+  value: string;
+  source: string;
+  dirty: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Disclosure
+      variant="section"
+      className="gh-line"
+      headingLevel={3}
+      title={title}
+      open={open}
+      onOpenChange={onOpenChange}
+      meta={
+        <>
+          {value && <span className="gh-line-value">{value}</span>}
+          <span>{source}</span>
+          {dirty && <span className="gh-line-dirty">{t("unsaved.label")}</span>}
+        </>
+      }
+    >
+      {children}
+    </Disclosure>
   );
 }
 
@@ -226,8 +269,20 @@ export function ResourceSliders({ values, onChange, room, others, count = 1, kee
   );
 }
 
-function LimitsForm({ r }: { r: GHRunner }) {
-  const { t } = useTranslation();
+/** The lines the limits are edited on, and the fields of each: a line saves only its own. */
+const GROUPS = { limits: ["cpu", "memory", "swap"], priority: ["priority"], drain: ["drain"] } as const satisfies Record<string, readonly Field[]>;
+type Group = keyof typeof GROUPS;
+const STANDARD: Values = {
+  cpu: LIMITS.runner.defaultCpuMillis,
+  memory: LIMITS.runner.defaultMemoryBytes,
+  swap: 0,
+  priority: LIMITS.runner.defaultPriority,
+  drain: DEFAULT_DRAIN_MINUTES * 60,
+};
+
+function LimitsForms({ r }: { r: GHRunner }) {
+  const { t, i18n } = useTranslation();
+  const lng = i18n.language;
   const notify = useNotify();
   const update = useUpdateGHRunner(r.id);
   const room = useNodeRoom(r.nodeId);
@@ -235,9 +290,9 @@ function LimitsForm({ r }: { r: GHRunner }) {
   // Only what the Owner changed: the rest follows the server, and a change made while a save is on its way stays.
   const [edit, setEdit] = useState<Partial<Values>>({});
   const draft: Values = { ...initial, ...edit };
-  const [error, setError] = useState<string>();
-  const [askOver, setAskOver] = useState(false);
-  const dirty = ALL_FIELDS.some((f) => draft[f] !== initial[f]);
+  const [open, setOpen] = useState<Partial<Record<Group, boolean>>>({});
+  const [errors, setErrors] = useState<Partial<Record<Group, string>>>({});
+  const [askOver, setAskOver] = useState<Group | null>(null);
   const b = room.budget;
   // The node's other runners: what is allocated without this one.
   const others = b && { cpuMillis: Math.max(0, b.allocated.cpuMillis - initial.cpu), memoryBytes: Math.max(0, b.allocated.memoryBytes - initial.memory) };
@@ -249,10 +304,12 @@ function LimitsForm({ r }: { r: GHRunner }) {
   useEffect(() => {
     current.current = { initial, edit };
   });
-  const send = (confirmOversubscription: boolean) =>
+  const send = (group: Group, confirmOversubscription: boolean) =>
     enqueue(async () => {
-      setError(undefined);
-      const { initial: base, edit: sent } = current.current;
+      setErrors((e) => ({ ...e, [group]: undefined }));
+      const { initial: base, edit: typed } = current.current;
+      const fields: readonly Field[] = GROUPS[group];
+      const sent = Object.fromEntries(Object.entries(typed).filter(([f]) => fields.includes(f as Field))) as Partial<Values>;
       const want: Values = { ...base, ...sent };
       // Only what was changed is sent: an untouched limit is never rounded onto the slider's steps.
       const changed: GHRunnerUpdate = {};
@@ -267,23 +324,64 @@ function LimitsForm({ r }: { r: GHRunner }) {
         setEdit((now) => Object.fromEntries(Object.entries(now).filter(([f, v]) => sent[f as Field] !== v)));
         notify(t("ghRunners.settingsSaved", { name: r.name }));
       } catch (e) {
-        if (isApiError(e, "oversubscribed")) setAskOver(true);
-        else setError(opErrorMessage(t, e));
+        if (isApiError(e, "oversubscribed")) setAskOver(group);
+        else {
+          setErrors((now) => ({ ...now, [group]: opErrorMessage(t, e) }));
+          setOpen((now) => ({ ...now, [group]: true }));
+        }
       }
     });
+
+  // What is in use: the server's values, not what is being typed.
+  const unit = t("ghPolicy.unitShort_gib");
+  const value: Record<Group, string> = {
+    limits: [
+      t("ghRunners.cpuLimit", { cpu: cores(initial.cpu, lng) }),
+      formatGib(initial.memory, lng, unit),
+      initial.swap ? t("ghRunners.swapValue", { swap: formatGib(initial.swap, lng, unit) }) : t("ghRunners.noSwap"),
+    ].join(" · "),
+    priority: numberFormat(lng).format(initial.priority),
+    drain: `${numberFormat(lng).format(Math.round(initial.drain / 60))} ${t("ui.units.minutes")}`,
+  };
   return (
-    <form
-      noValidate
-      aria-label={t("ghRunners.limitsFormLabel")}
-      onSubmit={(e: FormEvent) => {
-        e.preventDefault();
-        send(false);
-      }}
-    >
-      <FormAlert message={error} />
-      <ResourceSliders values={draft} keep={initial} room={room} others={others} onChange={(f, v) => setEdit((e) => ({ ...e, [f]: v }))} />
-      <p className="muted small">{t("ghRunners.settingsApply")}</p>
-      <FormFooter dirty={dirty} saving={update.isPending} label={t("ghRunners.settingsSave")} />
+    <>
+      {(Object.keys(GROUPS) as Group[]).map((group) => {
+        const fields: readonly Field[] = GROUPS[group];
+        const dirty = fields.some((f) => draft[f] !== initial[f]);
+        return (
+          <SettingLine
+            key={group}
+            title={t(`ghRunners.line_${group}`)}
+            value={value[group]}
+            source={t(fields.every((f) => initial[f] === STANDARD[f]) ? "ghRunners.sourceStandard" : "ghRunners.sourceRunner")}
+            dirty={dirty}
+            open={!!open[group]}
+            onOpenChange={(o) => setOpen((now) => ({ ...now, [group]: o }))}
+          >
+            <form
+              noValidate
+              aria-label={t(`ghRunners.line_${group}`)}
+              onSubmit={(e: FormEvent) => {
+                e.preventDefault();
+                send(group, false);
+              }}
+            >
+              <FormAlert message={errors[group]} />
+              <ResourceSliders
+                fields={fields}
+                gauges={group === "limits"}
+                values={draft}
+                keep={initial}
+                room={room}
+                others={others}
+                onChange={(f, v) => setEdit((e) => ({ ...e, [f]: v }))}
+              />
+              {group === "limits" && <p className="muted small">{t("ghRunners.settingsApply")}</p>}
+              <FormFooter dirty={dirty} saving={update.isPending} label={t(`ghRunners.save_${group}`)} />
+            </form>
+          </SettingLine>
+        );
+      })}
       {askOver && (
         <ConfirmDialog
           title={t("ghDeploy.confirm_oversubscribed_title")}
@@ -292,21 +390,44 @@ function LimitsForm({ r }: { r: GHRunner }) {
           cancelLabel={t("ghRunners.cancel")}
           tone="primary"
           busy={update.isPending}
-          onCancel={() => setAskOver(false)}
+          onCancel={() => setAskOver(null)}
           onConfirm={() => {
-            setAskOver(false);
-            send(true);
+            const group = askOver;
+            setAskOver(null);
+            send(group, true);
           }}
         />
       )}
-    </form>
+    </>
   );
 }
 
-function RunnerScheduleForm({ r }: { r: GHRunner }) {
+/** A schedule in one line: its windows (consecutive days as a range) and time zone. */
+function useScheduleText(): (s: Schedule) => string {
+  const { t } = useTranslation();
+  const day = (d: Weekday) => t(`ghSchedule.day_${d}`);
+  const days = (all: Weekday[]) => {
+    const at = sortDays(all).map((d) => WEEKDAYS.indexOf(d));
+    const runs: number[][] = [];
+    for (const i of at) {
+      const run = runs.at(-1);
+      if (run && run.at(-1) === i - 1) run.push(i);
+      else runs.push([i]);
+    }
+    return runs.map((x) => (x.length > 2 ? `${day(WEEKDAYS[x[0]!]!)}–${day(WEEKDAYS[x.at(-1)!]!)}` : x.map((i) => day(WEEKDAYS[i]!)).join(", "))).join(", ");
+  };
+  return (s) =>
+    s.windows.length === 0
+      ? t("ghRunners.scheduleNever")
+      : `${s.windows.map((w) => `${days(w.days)} ${w.start}–${w.stop}`).join("; ")} (${s.timezone})`;
+}
+
+function RunnerScheduleForm({ r, open, onOpenChange }: { r: GHRunner; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const save = useSetGHRunnerSchedule(r.id);
+  const machine = useNodeSchedule(r.nodeId, !r.schedule);
+  const scheduleText = useScheduleText();
   const initial = useMemo(
     () => ({ own: !!r.schedule, schedule: r.schedule ?? ({ timezone: browserTimezone(), windows: [newWindow()] } as Schedule) }),
     [r.schedule],
@@ -329,11 +450,20 @@ function RunnerScheduleForm({ r }: { r: GHRunner }) {
       notify(t("ghRunners.scheduleSaved", { name: r.name }));
     } catch (err) {
       setError(isApiError(err, "validation") ? t("ghSchedule.refused") : opErrorMessage(t, err));
+      onOpenChange(true);
     }
   }
+  const inUse = r.schedule ?? machine.data?.schedule;
   return (
+    <SettingLine
+      title={t("ghRunners.scheduleTitle")}
+      value={inUse ? scheduleText(inUse) : r.schedule || machine.data ? t("ghRunners.scheduleAlways") : ""}
+      source={t(r.schedule ? "ghRunners.sourceOwnSchedule" : "ghRunners.sourceMachineSchedule")}
+      dirty={dirty}
+      open={open}
+      onOpenChange={onOpenChange}
+    >
     <form noValidate aria-label={t("ghRunners.scheduleTitle")} onSubmit={(e) => void submit(e)} className="gh-schedule-form">
-      <h3>{t("ghRunners.scheduleTitle")}</h3>
       <FormAlert message={tried && errors.length ? t("form.summary", { count: errors.length }) : error} />
       <RadioGroup legend={t("ghRunners.scheduleLegend")} name={`own-${r.id}`} value={draft.own ? "own" : "server"}
         onValueChange={(v) => setDraft({ ...draft, own: v === "own" })}>
@@ -349,5 +479,6 @@ function RunnerScheduleForm({ r }: { r: GHRunner }) {
       <ScheduleNotes />
       <FormFooter dirty={dirty} saving={save.isPending} label={t("ghRunners.scheduleSave")} />
     </form>
+    </SettingLine>
   );
 }

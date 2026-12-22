@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createI18n, type Locale } from "../../i18n";
+import { forgetDrafts } from "../request/forget";
 import { createSignedOut, preloadSignedOut, rememberSignedOut } from "./signedOutGate";
 
 type Screens = typeof import("./SignedOutScreens");
@@ -99,6 +100,13 @@ describe("signed-out screens (KIN-605)", () => {
     const load = vi.fn<() => Promise<Screens>>(() => Promise.resolve(screens));
     preloadSignedOut(true, load);
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not take the drafts' note of a sign-out for the session probe's answer", () => {
+    const load = vi.fn<() => Promise<Screens>>(() => Promise.resolve(screens));
+    forgetDrafts();
+    preloadSignedOut(false, load);
+    expect(load).not.toHaveBeenCalled();
   });
 
   it("asks for the chunk at start only where the last answer was signed out", () => {

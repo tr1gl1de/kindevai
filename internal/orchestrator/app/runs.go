@@ -515,8 +515,8 @@ func (r *Runs) tick(ctx context.Context, projectID string, st *projectState) err
 }
 
 // finish ends the run as failed, tells the chat and, within MaxAttempts, runs the unanswered messages again by itself:
-// the owner is never asked to send them twice. After the last try they step aside and what else waits is run. detail is the runner's own (untrusted) words, for FailAgent only. st as
-// in start.
+// the owner is never asked to send them twice. After the last try they step aside and what else waits is run. detail is the
+// runner's own (untrusted) words, for FailAgent only. st as in start.
 func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, why domain.RunFailure, detail string) {
 	run := st.run
 	run.State = domain.RunFailed

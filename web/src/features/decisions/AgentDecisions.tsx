@@ -65,7 +65,11 @@ export function useDecisionLines(d: TaskDetail, userId: string, openOnly = false
       body: <Decision taskId={d.task.id} d={x} step={x.stepKey === PLANNER_KEY ? t("decisions.stepPlanner") : steps.get(x.stepId)} canAnswer={canAnswer} userId={userId} onClosed={() => void q.refetch()} />,
     } satisfies ChatMessage,
   }));
-  const failed = q.isError && !q.data && !decisionsOff(q.error);
+  // A read after a failed one starts with no error again: what was said stays until a read succeeds (KIN-569), so the
+  // page does not jump every few seconds while the server cannot answer.
+  const [broken, setBroken] = useState(false);
+  const failed = !q.data && !decisionsOff(q.error) && (q.isError || broken);
+  if (broken !== failed) setBroken(failed);
   return {
     lines,
     around: (

@@ -338,6 +338,23 @@ describe("open decisions on the task page (KIN-569)", () => {
     expect(within(c).queryByRole("button")).toBeNull();
   });
 
+  it("a failed load stays on the screen while it is read again, so the page does not jump", async () => {
+    restore = stubViewport(1440);
+    serve(task("VERIFYING"));
+    let reads = 0;
+    server.use(http.get("/api/tasks/t1/decisions", async () => {
+      // The first read and its retry fail; the next poll is still on its way when the screen is looked at.
+      if (++reads > 2) await new Promise(() => {});
+      return apiError(500, "internal");
+    }));
+    await renderApp("/tasks/t1");
+    const main = await opened();
+    await within(main).findByText("Could not load the agent’s questions.", undefined, { timeout: 15_000 });
+    await waitFor(() => expect(reads).toBe(3), { timeout: DECISIONS_POLL_MS * 5 });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(within(main).getByText("Could not load the agent’s questions.")).toBeInTheDocument();
+  }, 60_000);
+
   it("a failed load of the decisions says so and leaves the rest of the page", async () => {
     restore = stubViewport(1440);
     serve(task("VERIFYING"));

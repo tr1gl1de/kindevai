@@ -343,12 +343,9 @@ describe("agent decision requests in the right panel (KIN-481)", () => {
     server.use(http.get("/api/tasks/t1/decisions", () => (reads++, json({ error: "decisions_unavailable", message: "off" }, 503))));
     await renderApp("/tasks/t1");
     const talk = await panel();
-    await waitFor(() => expect(reads).toBeGreaterThan(0));
-    await new Promise((r) => setTimeout(r, 1000)); // KIN-569: the page's own place may ask once more as it mounts
-    const asked = reads;
-    expect(asked).toBeLessThanOrEqual(2);
+    await waitFor(() => expect(reads).toBe(1));
     await new Promise((r) => setTimeout(r, DECISIONS_POLL_MS + 500)); // one poll interval: nothing more may be asked
-    expect(reads).toBe(asked);
+    expect(reads).toBe(1);
     expect(within(talk).queryByText("Could not load the agent’s questions.")).toBeNull();
   }, 20_000);
 

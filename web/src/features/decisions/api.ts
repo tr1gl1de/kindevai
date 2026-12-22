@@ -36,6 +36,8 @@ export function useTaskDecisions(taskId: string, live: boolean) {
       failures: q.state.fetchFailureCount }),
     refetchIntervalInBackground: false,
     retry: (n, e) => !decisionsOff(e) && n < 1,
+    // KIN-569: the cards stand in two places; the second one to mount shows the failure the first one met.
+    retryOnMount: false,
   });
 }
 

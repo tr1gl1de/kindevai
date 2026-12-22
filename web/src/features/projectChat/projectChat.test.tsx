@@ -137,6 +137,26 @@ describe("project chat (KIN-542)", () => {
     expect(oldestFirst([page([msg("b", 2, "user", "b")]), page([msg("a", 1, "user", "a")])]).map((m) => m.id)).toEqual(["a", "b"]);
   });
 
+  it("says nothing about the limit until the text comes close to it, then in words how much is left (KIN-577)", async () => {
+    server.use(http.get(base, () => json(page([]))));
+    await show();
+    const user = userEvent.setup();
+    const box = await screen.findByRole("textbox", { name: "Message to the orchestrator" });
+    expect(box).not.toHaveAccessibleDescription(/byte|left|8000/);
+    await fill(user, box, "a".repeat(7000));
+    expect(screen.queryByText(/left|too long/i)).toBeNull();
+    await user.clear(box);
+    await fill(user, box, "a".repeat(7900));
+    expect(screen.getByText("About 100 characters left")).toBeInTheDocument();
+    // Two bytes a letter: half as many of them fit.
+    await user.clear(box);
+    await fill(user, box, "ж".repeat(3900));
+    expect(screen.getByText("About 100 characters left")).toBeInTheDocument();
+    await user.clear(box);
+    await fill(user, box, "ж".repeat(4050));
+    expect(screen.getByText(/^Too long by about 50 characters/)).toBeInTheDocument();
+  });
+
   it("counts the limit in UTF-8 bytes, as the server does", async () => {
     let posts = 0;
     server.use(http.get(base, () => json(page([]))), http.post(base, () => { posts++; return HttpResponse.json({}, { status: 201 }); }));

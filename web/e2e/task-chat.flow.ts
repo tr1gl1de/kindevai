@@ -77,3 +77,91 @@ test("ask the agent on the classic task page on a phone", async ({ page }) => {
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390); // no horizontal scroll at phone width
 });
+
+// KIN-577: a finger types. Enter is a new line, and while the field has the focus nothing is left between the composer
+// and the bottom edge: the tab bar is hidden and its room goes with it. The keyboard itself no desktop browser shows.
+test("on a phone Enter starts a line, and the focused composer comes down to the bottom edge", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "en-US" });
+  const page = await context.newPage();
+  await signIn(page);
+  await openTask(page, "classic");
+  const chat = page.getByRole("region", { name: "Chat with the agent" });
+  const composer = chat.locator("form.composer");
+  const box = chat.getByRole("textbox", { name: "Your question to the agent" });
+  const tabs = page.locator(".tab-bar");
+  // The room the tab bar takes from the page.
+  const bar = () => page.locator(".shell").evaluate((el) => getComputedStyle(el).paddingBottom);
+  const below = async () => {
+    const r = (await composer.boundingBox())!;
+    return Math.round(page.viewportSize()!.height - r.y - r.height);
+  };
+  await expect(box).toHaveAttribute("enterkeyhint", "enter");
+  await chat.evaluate((el) => el.scrollIntoView({ block: "end" }));
+  const before = await below();
+  expect(await bar()).toBe("60px");
+
+  await box.tap();
+  await expect(tabs).toBeHidden();
+  expect(await bar()).toBe("0px");
+  // Down to the edge: what is left is the gap of the focus ring, not the bar's 60 px.
+  await expect.poll(below).toBeLessThanOrEqual(24);
+  expect(before).toBeGreaterThanOrEqual(60);
+  // Brought to the edge, as a browser scrolls to the field: a gap stays, the focus ring is whole.
+  await composer.evaluate((el) => el.scrollIntoView({ block: "end" }));
+  expect(await below()).toBeGreaterThanOrEqual(8);
+  await chat.evaluate((el) => el.scrollIntoView({ block: "end" }));
+
+  await box.pressSequentially("Two");
+  await box.press("Enter");
+  await box.pressSequentially("lines");
+  await expect(box).toHaveValue("Two\nlines");
+  await chat.getByRole("button", { name: "Send", exact: true }).tap();
+  await expect(box).toHaveValue("");
+  await expect(box).toBeFocused(); // the tap on Send left the keyboard up
+
+  await box.blur();
+  await expect(tabs).toBeVisible();
+  await expect.poll(bar).toBe("60px");
+  await chat.evaluate((el) => el.scrollIntoView({ block: "end" }));
+  await expect.poll(below).toBe(before);
+  await context.close();
+});
+
+// KIN-577: a tap on a control outside the composer takes the field's focus at its mousedown. The tab bar and its room
+// come back only after the click is delivered, so the control is still under the finger. The waiting merge is stubbed.
+for (const motion of ["no-preference", "reduce"] as const) {
+  test(`with the field focused, one tap on the review card above it acts (reduced motion: ${motion})`, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "en-US", reducedMotion: motion });
+    const page = await context.newPage();
+    const review = {
+      approvalId: "ap1", fingerprint: "fp", planRevision: 1, planHash: "h".repeat(64), risk: "L2", canDecide: true, ci: "passed",
+      pulls: [], reviewer: { verdict: "approve", summary: "ok", findings: 0 }, reworkRound: 0, reworkLimit: 3,
+    };
+    const messages = Array.from({ length: 6 }, (_, i) => ({ id: `m${i}`, role: i % 2 ? "assistant" : "user", text: `Line ${i}`, author: "x", createdAt: "2026-12-01T08:00:00Z" }));
+    await page.route(/\/api\/tasks\/[^/]+\/chat$/, (route) => route.fulfill({ json: { review, messages, active: null, wait: null, canAsk: true, maxMessageChars: 4000 } }));
+    let merges = 0;
+    await page.route(/\/api\/approvals\/ap1\/approve$/, (route) => {
+      merges++;
+      return route.fulfill({ json: {} });
+    });
+    await signIn(page);
+    await openTask(page, "classic");
+    const chat = page.getByRole("region", { name: "Chat with the agent" });
+    const box = chat.getByRole("textbox", { name: "Your question to the agent" });
+    for (const [name, acted] of [
+      ["Rework", () => expect(chat.getByRole("textbox", { name: "What should change?" })).toBeVisible()],
+      ["Merge into dev", () => expect.poll(() => merges).toBe(1)],
+    ] as const) {
+      await box.tap();
+      await expect(page.locator(".tab-bar")).toBeHidden();
+      const button = chat.getByRole("button", { name });
+      await button.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await button.tap();
+      await acted();
+    }
+    // Rework gave the focus to its own field; without a field the bar is back.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await expect(page.locator(".tab-bar")).toBeVisible();
+    await context.close();
+  });
+}

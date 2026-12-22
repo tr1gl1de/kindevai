@@ -44,7 +44,7 @@ export function findIds(data: { projects: unknown; tasks: unknown; runners: unkn
     project: pick(projects, "project Acme Payments", (p) => p.name === "Acme Payments"),
     chatTask: pick(tasks, "task with a plan discussion", (t) => t.title === "Encrypt card fingerprints at rest"),
     blockedTask: pick(tasks, "task stopped on CI", (t) => t.title === "Settle payouts in the merchant's currency"),
-    runningTask: pick(tasks, "task with a working agent", (t) => t.title === "Add 3-D Secure 2 challenge flow"),
+    runningTask: pick(tasks, "task with a working agent", (t) => t.title === "Add Apple Pay to checkout"),
     doneTask: pick(tasks, "finished task", (t) => t.title === "Save cards for returning customers"),
     approval: pick(approvals, "plan waiting for approval", (a) => a.taskTitle === "Encrypt card fingerprints at rest" && a.scope === "execute"),
     mergeApproval: pick(approvals, "merge waiting for approval", (a) => a.taskTitle === "Biometric sign-in on Android" && a.scope === "integrate_dev"),

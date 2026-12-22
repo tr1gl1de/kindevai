@@ -23,11 +23,11 @@ const review = {
   pulls: [{ repository: "acme/api", branch: "feature/x", base: "dev", number: 7, url: "https://github.com/acme/api/pull/7", files: ["a.go"], filesTotal: 1, ci: "passed", merged: false }],
   reviewer: { verdict: "approve", summary: "Fine.", findings: 0 }, reworkRound: 0, reworkLimit: 3,
 };
-const action = { id: "a1", messageId: "m1", type: "merge", status: "pending_confirmation", params: {}, createdAt: at };
+const action = { id: "a1", messageId: "m1", type: "create_task", status: "pending_confirmation", payload: "{}", payloadHash: "h", tasks: [], proposal: { title: "Fix login" }, createdAt: at };
 
 const decisions: { name: string; ui: () => ReactElement; press: (user: ReturnType<typeof userEvent.setup>) => Promise<void> }[] = [
   { name: "Merge", ui: () => <TaskChat taskId="t1" canManage />, press: async (u) => u.click(await screen.findByRole("button", { name: "Merge into dev" })) },
-  { name: "Confirm of an orchestrator's action", ui: () => <ProjectChat projectId="p1" userId="u1" />, press: async (u) => u.click(await screen.findByRole("button", { name: "Confirm" })) },
+  { name: "Confirm of an orchestrator's action", ui: () => <ProjectChat projectId="p1" userId="u1" />, press: async (u) => u.click(await screen.findByRole("button", { name: "Create the task" })) },
   { name: "Stop of an answer", ui: () => <TaskChat taskId="t2" canManage />, press: async (u) => u.click(await screen.findByRole("button", { name: "Stop" })) },
   { name: "Interrupt", ui: () => <InterruptDialog taskId="t1" onClose={() => {}} />, press: async (u) => {
     await fill(u, await screen.findByRole("textbox"), "stop here");
@@ -68,7 +68,7 @@ describe.each(decisions)("$name without a network", ({ ui, press }) => {
     const user = userEvent.setup();
     await screen.findAllByRole("button");
     if (ui().type === TaskChat) await screen.findByRole("button", { name: /Merge into dev|Stop/ });
-    if (ui().type === ProjectChat) await screen.findByRole("button", { name: "Confirm" });
+    if (ui().type === ProjectChat) await screen.findByRole("button", { name: "Create the task" });
     up = false;
     await act(async () => void (await checkConnection()));
     await press(user);

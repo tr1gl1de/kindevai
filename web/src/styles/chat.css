@@ -18,8 +18,6 @@
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
-  /* The room the floating "Jump to latest" button takes at the bottom edge: its offset, its height and a gap (KIN-501). */
-  --jump-clear: calc(var(--control-h) + var(--space-16) + var(--space-8));
 }
 .message-list {
   /* The names for a screen reader are positioned: they scroll with the list and add nothing to the page's height. */
@@ -31,7 +29,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   /* A focused row never rests under the jump button (WCAG 2.4.11): the list scrolls it clear of it. */
-  scroll-padding-bottom: var(--jump-clear);
   border-radius: var(--radius-sm); /* only the focus ring shows it */
 }
 /* A message that is scrolled under the top edge fades into it instead of being cut through (KIN-492); only while there
@@ -104,14 +101,19 @@
 .message-error {
   color: var(--danger);
 }
+/* "Jump to latest" has a row of its own under the list while the reader is away from the end: it never lies over a
+   message or a control of one (WCAG 2.4.11, KIN-582). */
+.message-list-frame[data-away] {
+  padding-block-end: calc(var(--control-h) + var(--space-8));
+}
 .message-list-jump {
   position: absolute;
-  bottom: var(--space-16);
+  bottom: var(--space-4);
   left: 50%;
   translate: -50% 0;
   z-index: var(--z-raised);
 }
-/* It floats over the messages: an opaque ground, the frame and the shadow of what floats. */
+/* A round key of what floats: an opaque ground, the frame and the shadow. */
 .message-list-jump .icon-button {
   background: var(--surface);
   border-color: var(--float-edge);

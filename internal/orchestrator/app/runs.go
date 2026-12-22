@@ -947,8 +947,8 @@ func bodyFence(owner string) string {
 // ownBody reports whether a create's body is empty or exactly the owner's message (plain or fenced): the model's own body
 // text never rides along with an unconfirmed create (KIN-556).
 func ownBody(body, owner string) bool {
-	b := strings.TrimSpace(body)
-	return b == "" || b == strings.TrimSpace(owner) || b == bodyFence(owner)
+	b := domain.Clean(body) // as ParseAction left it
+	return b == "" || b == domain.Clean(owner) || b == domain.Clean(bodyFence(owner))
 }
 
 // named reports whether the owner's text names the task by its id or any key the UI shows for it.

@@ -9,7 +9,7 @@ export function ProjectChatPage({ me, project: p }: { me: Me; project: Project }
   return (
     <>
       <PageHeader back={{ to: `/projects/${encodeURIComponent(p.id)}`, label: p.name, className: "tap-link object-name" }} title={t("projectChat.title")} />
-      <ProjectChat projectId={p.id} userId={me.id} />
+      <ProjectChat projectId={p.id} userId={me.id} screen />
     </>
   );
 }

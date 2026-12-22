@@ -145,7 +145,7 @@ function History({ d, userId, shownBefore }: { d: TaskDetail; userId: string; sh
         author: x.who === "agent" ? "agent" : "user",
         authorName: name,
         text: x.text,
-        meta: <>{x.label ?? name} · <RelativeTime iso={x.at} /></>,
+        meta: <span>{x.label ?? name} · <RelativeTime iso={x.at} /></span>,
         // Words without code are text, never Markdown.
         body: x.who === "agent" ? <p className="wb-note-text">{x.text}</p> : undefined,
         activity: x.tools && <ToolCallList tools={x.tools} />,

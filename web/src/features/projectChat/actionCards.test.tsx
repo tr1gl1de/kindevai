@@ -12,13 +12,12 @@ import { createI18n, loadFullCatalogue, type Locale } from "../../i18n";
 import { json, server } from "../../test/msw";
 import { expectAccessible } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
-import { actionFields } from "./ActionCards";
 import { ProjectChat } from "./ProjectChat";
 import { ProjectStream, safeHttps } from "./ProjectStream";
 
 const old = "2026-12-16T10:00:00Z";
 const act = (id: string, cursor: number, over: Partial<OrchestratorAction>): OrchestratorAction =>
-  ({ id, cursor, type: "cancel_task", status: "applied", payloadHash: "h", payload: "{}", messageId: "m2", createdAt: old, ...over });
+  ({ id, cursor, type: "cancel_task", status: "applied", payloadHash: "h", payload: "{}", tasks: [], messageId: "m2", createdAt: old, ...over });
 
 async function show(actions: OrchestratorAction[], locale: Locale = "en") {
   server.use(
@@ -40,15 +39,15 @@ describe("held actions (KIN-539)", () => {
   it("shows Confirm and Dismiss for a held action and sends the tap", async () => {
     const taps: string[] = [];
     server.use(
-      http.post("/api/projects/p1/orchestrator/actions/a1/confirm", () => { taps.push("confirm"); return json(act("a1", 1, { status: "applied" })); }),
+      http.post("/api/projects/p1/orchestrator/actions/a1/confirm", () => { taps.push("confirm"); return json(act("a1", 1, { status: "pending_confirmation", tasks: [{ id: "t7", title: "Old export", state: "RUNNING" }] })); }),
       http.post("/api/projects/p1/orchestrator/actions/a1/dismiss", () => { taps.push("dismiss"); return json(act("a1", 1, { status: "dismissed" })); }),
     );
-    const { container } = await show([act("a1", 1, { status: "pending_confirmation", reason: "needs_confirmation", payload: JSON.stringify({ taskId: "KIN-7" }) })]);
+    const { container } = await show([act("a1", 1, { status: "pending_confirmation", reason: "needs_confirmation", proposal: {}, tasks: [{ id: "t7", title: "Old export", state: "RUNNING" }], payload: JSON.stringify({ taskId: "t7" }) })]);
     expect(await screen.findByText("Waiting for you")).toBeInTheDocument();
     await expectAccessible(container);
-    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes, cancel the task" }));
     await waitFor(() => expect(taps).toEqual(["confirm"]));
-    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await userEvent.click(screen.getByRole("button", { name: "Leave it as it is" }));
     await waitFor(() => expect(taps).toEqual(["confirm", "dismiss"]));
   });
 
@@ -65,21 +64,21 @@ describe("action cards (KIN-543)", () => {
 
   it("shows type, target task and status; a refusal says why; accessible on a phone", async () => {
     restore = stubViewport(375);
+    const tasks = (id: string, title: string) => [{ id, title, state: "RUNNING" as const }];
     const { container } = await show([
-      act("a1", 1, { type: "create_task", payload: JSON.stringify({ type: "create_task", title: "Fix login", text: "<b>bold</b> body" }) }),
-      act("a2", 2, { type: "cancel_task", status: "rejected", reason: "forbidden", payload: JSON.stringify({ taskId: "KIN-7" }) }),
-      act("a3", 3, { type: "pause_task", status: "failed", reason: "execute_failed", payload: JSON.stringify({ taskId: "KIN-8" }) }),
+      act("a1", 1, { type: "create_task", status: "pending_confirmation", proposal: { title: "Fix login", text: "<b>bold</b> body" } }),
+      act("a2", 2, { type: "cancel_task", status: "rejected", reason: "forbidden", tasks: tasks("t7", "Old export") }),
+      act("a3", 3, { type: "pause_task", status: "failed", reason: "execute_failed", tasks: tasks("t8", "Sync") }),
     ]);
     const list = await screen.findByRole("list", { name: "Actions of the orchestrator" });
-    const cards = within(list).getAllByRole("listitem");
+    const cards = list.querySelectorAll<HTMLElement>(":scope > li");
     expect(cards).toHaveLength(3);
-    expect(within(cards[0]!).getByText("Create a task")).toBeInTheDocument();
+    expect(within(cards[0]!).getByText("The orchestrator proposes: create a task")).toBeInTheDocument();
     expect(within(cards[0]!).getByText("Fix login")).toBeInTheDocument();
     expect(within(cards[0]!).getByText("<b>bold</b> body")).toBeInTheDocument(); // text, never markup
-    expect(within(cards[0]!).getByText("Done")).toBeInTheDocument();
     expect(within(cards[1]!).getByText("Refused")).toBeInTheDocument();
     expect(within(cards[1]!).getByText(/your role does not allow this/)).toBeInTheDocument();
-    expect(within(cards[1]!).getByRole("link", { name: "Open task KIN-7" })).toHaveAttribute("href", "/tasks/KIN-7");
+    expect(within(cards[1]!).getByRole("link", { name: "Old export" })).toHaveAttribute("href", "/tasks/t7");
     expect(within(cards[2]!).getByText("Failed")).toBeInTheDocument();
     await expectAccessible(container);
   });
@@ -89,25 +88,10 @@ describe("action cards (KIN-543)", () => {
     expect(await screen.findByText(/may or may not have taken effect/)).toBeInTheDocument();
   });
 
-  it("puts no card under a line without actions and ignores a payload that is not an object", async () => {
+  it("puts no card under a line without actions", async () => {
     await show([act("a1", 1, { messageId: "other", payload: "not json" })]);
     await screen.findByText("I did it.");
     expect(screen.queryByRole("list", { name: "Actions of the orchestrator" })).toBeNull();
-    expect(actionFields("[1]")).toEqual({});
-    expect(actionFields('{"taskId": 5}').taskId).toBeUndefined();
-  });
-
-  it("links only task-id-shaped targets, and none for a task of another project", async () => {
-    await show([
-      act("a1", 1, { payload: '{"taskId":"../admin"}' }),
-      act("a2", 2, { status: "rejected", reason: "task_not_in_project", payload: '{"taskId":"KIN-9"}' }),
-      act("a3", 3, { payload: '{"taskId":"KIN-3"}' }),
-    ]);
-    await screen.findByText("I did it.");
-    await screen.findByRole("link", { name: "Open task KIN-3" });
-    expect(screen.getAllByRole("link")).toHaveLength(1);
-    expect(screen.getByText("../admin")).toBeInTheDocument();
-    expect(screen.getByText("KIN-9")).toBeInTheDocument();
   });
 
   it("reads older actions while the oldest card is newer than the oldest line", async () => {
@@ -117,14 +101,14 @@ describe("action cards (KIN-543)", () => {
       http.get("/api/projects/p1/orchestrator/actions", ({ request }) => {
         const before = new URL(request.url).searchParams.get("before");
         asked.push(before);
-        return json(before ? { actions: [act("a0", 1, { messageId: "m2", payload: '{"taskId":"KIN-1"}' })], nextBefore: 0 } : { actions: [act("a1", 5, { messageId: "zz" })], nextBefore: 5 });
+        return json(before ? { actions: [act("a0", 1, { messageId: "m2", tasks: [{ id: "t1", title: "Older one", state: "COMPLETED" }] })], nextBefore: 0 } : { actions: [act("a1", 5, { messageId: "zz" })], nextBefore: 5 });
       }),
     );
     const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
     const i18n = await createI18n({ lng: "en" });
     await loadFullCatalogue(i18n);
     render(<QueryClientProvider client={client}><I18nextProvider i18n={i18n}><MemoryRouter><ProjectChat projectId="p1" userId="u1" /></MemoryRouter></I18nextProvider></QueryClientProvider>);
-    await screen.findByRole("link", { name: "Open task KIN-1" });
+    await screen.findByRole("link", { name: "Older one" });
     expect(asked).toContain("5");
   });
 

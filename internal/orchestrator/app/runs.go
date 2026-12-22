@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/redact"
@@ -53,7 +54,7 @@ type ActorResolver interface {
 
 // Placer sends a run to a runner of the project. The adapter runs it read-only (the chat role) whatever the prompt says.
 type Placer interface {
-	// Place returns ok false (nothing sent) when no runner can take the run now.
+	// Place returns ok false (nothing sent) when no runner can take the run now; the placement then has only Wait.
 	Place(ctx context.Context, r PlaceRequest) (Placement, bool, error)
 	Cancel(ctx context.Context, runnerID, stepID string, fence int64, reason string) error
 }
@@ -76,6 +77,8 @@ type Placement struct {
 	RunnerID string
 	Agent    string
 	Timeout  time.Duration
+	// Wait is why no runner could take the run.
+	Wait domain.WaitReason
 }
 
 // Briefer lists the project's tasks the model may name (untrusted titles; the caller bounds them).
@@ -105,6 +108,8 @@ type Runs struct {
 	Logger   *slog.Logger
 	NewFence func() int64
 
+	// mu guards the maps and every projectState. Whoever needs the database under it takes the transaction first (locked):
+	// the runner channel reports from inside its own one, which holds the only connection.
 	mu       sync.Mutex
 	projects map[string]*projectState
 	actors   map[string]auth.Principal // authors seen in a request since the start
@@ -129,6 +134,26 @@ type projectState struct {
 	deadline  time.Time
 	// last is the run shown by the live view after it ended.
 	last *domain.Run
+}
+
+// locked runs fn in a transaction and under r.mu, always in this order (KIN-576): waiting for the connection with r.mu
+// held would deadlock with a runner's report. fn's error rolls the transaction back.
+func (r *Runs) locked(ctx context.Context, fn func(ctx context.Context) error) error {
+	return r.Svc.Tx.InTx(ctx, func(ctx context.Context) error {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return fn(ctx)
+	})
+}
+
+// next starts the run of the project's unanswered messages when none is active.
+func (r *Runs) next(ctx context.Context, projectID string) error {
+	return r.locked(ctx, func(ctx context.Context) error {
+		if st := r.state(projectID); st.run == nil {
+			return r.start(ctx, projectID, st)
+		}
+		return nil
+	})
 }
 
 func (r *Runs) state(projectID string) *projectState {
@@ -157,19 +182,22 @@ func (r *Runs) Kick(ctx context.Context, p auth.Principal, projectID string) err
 	if err := r.Svc.authorize(ctx, p, projectID); err != nil {
 		return err
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.actors == nil {
-		r.actors = map[string]auth.Principal{}
-	}
-	r.actors[p.UserID] = p
-	st := r.state(projectID)
-	if st.run != nil {
-		st.again = true
-		return nil
-	}
-	st.failures = 0
-	return r.start(ctx, projectID, st)
+	// The message is stored: its run starts even if the client is gone (a cancelled request would roll the assignment back).
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
+	defer cancel()
+	return r.locked(ctx, func(ctx context.Context) error {
+		if r.actors == nil {
+			r.actors = map[string]auth.Principal{}
+		}
+		r.actors[p.UserID] = p
+		st := r.state(projectID)
+		if st.run != nil {
+			st.again = true
+			return nil
+		}
+		st.failures = 0
+		return r.start(ctx, projectID, st)
+	})
 }
 
 // Recover starts the runs of the projects whose chat holds messages no reply answered (after a restart or a crash).
@@ -178,14 +206,10 @@ func (r *Runs) Recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	var errs []error
 	for _, pid := range ids {
-		if st := r.state(pid); st.run == nil {
-			if err := r.start(ctx, pid, st); err != nil {
-				errs = append(errs, fmt.Errorf("project %s: %w", pid, err))
-			}
+		if err := r.next(ctx, pid); err != nil {
+			errs = append(errs, fmt.Errorf("project %s: %w", pid, err))
 		}
 	}
 	return errors.Join(errs...)
@@ -288,7 +312,9 @@ func (r *Runs) place(ctx context.Context, st *projectState) error {
 	run := st.run
 	pl, ok, err := r.Placer.Place(ctx, PlaceRequest{ProjectID: run.ProjectID, StepID: run.StepID(), Fence: run.Fence,
 		Prompt: st.prompt, Session: st.session})
+	run.Wait = pl.Wait
 	if err != nil {
+		run.Wait = "" // not known
 		return fmt.Errorf("placing the orchestrator run: %w", err)
 	}
 	if !ok {
@@ -302,25 +328,34 @@ func (r *Runs) place(ctx context.Context, st *projectState) error {
 // Tick places waiting runs, ends the ones past their time and is called every few seconds.
 func (r *Runs) Tick(ctx context.Context) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	now := r.Svc.Now()
+	var due []string // the database is asked only for these
 	for pid, st := range r.projects {
-		run := st.run
-		if run == nil {
-			continue
-		}
-		switch {
-		case run.State == domain.RunWaiting && now.Sub(st.since) > WaitLimit:
-			r.finish(ctx, pid, st, domain.FailNoRunner, "")
-		case run.State == domain.RunWaiting:
-			if err := r.place(ctx, st); err != nil {
-				r.log().Warn("orchestrator run not placed", "project", pid, "err", err)
-			}
-		case run.State == domain.RunRunning && now.After(st.deadline):
-			_ = r.Placer.Cancel(ctx, run.RunnerID, run.StepID(), run.Fence, "timeout")
-			r.finish(ctx, pid, st, domain.FailTimeout, "")
+		if run := st.run; run != nil && (run.State == domain.RunWaiting || r.Svc.Now().After(st.deadline)) {
+			due = append(due, pid)
 		}
 	}
+	r.mu.Unlock()
+	for _, pid := range due {
+		if err := r.locked(ctx, func(ctx context.Context) error { return r.tick(ctx, pid, r.state(pid)) }); err != nil {
+			r.log().Warn("orchestrator run not placed", "project", pid, "err", err)
+		}
+	}
+}
+
+// tick is Tick for one project. The caller holds r.mu.
+func (r *Runs) tick(ctx context.Context, projectID string, st *projectState) error {
+	run, now := st.run, r.Svc.Now()
+	switch {
+	case run == nil: // answered or stopped meanwhile
+	case run.State == domain.RunWaiting && now.Sub(st.since) > WaitLimit:
+		r.finish(ctx, projectID, st, domain.FailNoRunner, "")
+	case run.State == domain.RunWaiting:
+		return r.place(ctx, st)
+	case run.State == domain.RunRunning && now.After(st.deadline):
+		_ = r.Placer.Cancel(ctx, run.RunnerID, run.StepID(), run.Fence, "timeout")
+		r.finish(ctx, projectID, st, domain.FailTimeout, "")
+	}
+	return nil
 }
 
 // finish ends the run as failed, tells the chat and, within MaxAttempts, runs the unanswered messages again by itself:
@@ -345,6 +380,72 @@ func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, w
 			r.log().Warn("orchestrator run not restarted", "project", projectID, "err", err)
 		}
 	}
+}
+
+// Stop ends the project's current run at a person's request (KIN-576) and returns the chat's message about it. p needs the
+// right to write to the chat (domain.ErrNotFound without it); runID must name the waiting or running run
+// (domain.ErrRunOver otherwise: a slow tap never ends another run). The message marks what the run answers as answered, so
+// neither a retry nor a restart runs it again; messages written after the run started are answered by the next one. An
+// answer the runner already gave wins: its actions finish. Tasks are never touched.
+func (r *Runs) Stop(ctx context.Context, p auth.Principal, projectID, runID string) (domain.Message, error) {
+	if err := r.Svc.authorize(ctx, p, projectID); err != nil {
+		return domain.Message{}, err
+	}
+	// From here on the stop is carried through even if the client is gone.
+	ctx = context.WithoutCancel(ctx)
+	m, err := r.stop(ctx, p, projectID, runID)
+	if err != nil {
+		return domain.Message{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
+	defer cancel()
+	if err := r.next(ctx, projectID); err != nil {
+		r.log().Warn("orchestrator next run not started", "project", projectID, "err", err)
+	}
+	return m, nil
+}
+
+// stop stores the message, the audit entry and the runner's cancel in one transaction and ends the run only once that is
+// committed: r.mu is held until then, so nobody sees a run that is over in memory and not in the chat, or the reverse.
+func (r *Runs) stop(ctx context.Context, p auth.Principal, projectID, runID string) (m domain.Message, err error) {
+	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
+	defer cancel()
+	var st *projectState
+	locked := false
+	defer func() {
+		if locked {
+			r.mu.Unlock()
+		}
+	}()
+	if err = r.Svc.Tx.InTx(ctx, func(ctx context.Context) error {
+		r.mu.Lock() // after the transaction began, see locked
+		locked = true
+		st = r.projects[projectID]
+		if st == nil || st.run == nil || st.run.ID != runID {
+			return domain.ErrRunOver
+		}
+		run := st.run
+		var err error
+		if m, err = r.Svc.addAssistant(ctx, projectID, "Stopped.", run.Covers, domain.Notice{Code: domain.NoticeStopped}); err != nil {
+			return err
+		}
+		if err := r.Svc.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindRunStopped, ProjectID: projectID,
+			Subject: "orchestrator_run:" + run.ID, Details: map[string]string{"state": string(run.State)}}); err != nil {
+			return err
+		}
+		if run.State == domain.RunRunning {
+			// Not fatal: the run is over here, so the runner's next report of it is stale and stops it there.
+			if err := r.Placer.Cancel(ctx, run.RunnerID, run.StepID(), run.Fence, "stopped"); err != nil {
+				r.log().Warn("stopped orchestrator run not cancelled on its runner", "project", projectID, "err", err)
+			}
+		}
+		return nil
+	}); err != nil {
+		return domain.Message{}, fmt.Errorf("stopping the orchestrator run: %w", err)
+	}
+	st.run.State = domain.RunStopped
+	st.run, st.last, st.again, st.failures = nil, st.run, false, 0
+	return m, nil
 }
 
 // failureText is the English sentence for clients that do not know the reason codes.
@@ -395,27 +496,27 @@ func (r *Runs) Check(step, runnerID string, fence int64) error {
 
 // Fail ends the run the runner could not answer.
 func (r *Runs) Fail(ctx context.Context, step, runnerID string, fence int64, reason string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	pid, st, err := r.current(step, runnerID, fence)
-	if err != nil {
-		return err
-	}
-	r.finish(ctx, pid, st, domain.FailAgent, reason)
-	return nil
+	return r.locked(ctx, func(ctx context.Context) error {
+		pid, st, err := r.current(step, runnerID, fence)
+		if err != nil {
+			return err
+		}
+		r.finish(ctx, pid, st, domain.FailAgent, reason)
+		return nil
+	})
 }
 
 // ChangedFiles stops a run whose CLI changed files: it must only read.
 func (r *Runs) ChangedFiles(ctx context.Context, step, runnerID string, fence int64) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	pid, st, err := r.current(step, runnerID, fence)
-	if err != nil {
-		return err
-	}
-	_ = r.Placer.Cancel(ctx, runnerID, step, fence, "read-only")
-	r.finish(ctx, pid, st, domain.FailChangedFiles, "")
-	return nil
+	return r.locked(ctx, func(ctx context.Context) error {
+		pid, st, err := r.current(step, runnerID, fence)
+		if err != nil {
+			return err
+		}
+		_ = r.Placer.Cancel(ctx, runnerID, step, fence, "read-only")
+		r.finish(ctx, pid, st, domain.FailChangedFiles, "")
+		return nil
+	})
 }
 
 // Complete applies the run's answer, only while the run is RUNNING under this runner and fence. The output and the
@@ -460,12 +561,8 @@ func (r *Runs) Complete(ctx context.Context, step, runnerID string, fence int64,
 			r.log().Warn("orchestrator action not decided", "project", pid, "type", rec.Type, "err", err)
 		}
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if st.run == nil { // a message may have started the next run meanwhile
-		if err := r.start(ctx, pid, st); err != nil {
-			r.log().Warn("orchestrator next run not started", "project", pid, "err", err)
-		}
+	if err := r.next(ctx, pid); err != nil { // a message may have started it meanwhile
+		r.log().Warn("orchestrator next run not started", "project", pid, "err", err)
 	}
 	return nil
 }
@@ -710,6 +807,7 @@ type Live struct {
 	RunID   string
 	State   domain.RunState // "" when the project has no run in memory
 	Running bool
+	Wait    domain.WaitReason // while waiting: why, "" when not known
 	Tools   ToolsPage
 }
 
@@ -733,6 +831,9 @@ func (r *Runs) Live(ctx context.Context, p auth.Principal, projectID string, cur
 		return Live{}, nil
 	}
 	out := Live{RunID: run.ID, State: run.State, Running: run.State == domain.RunRunning}
+	if run.State == domain.RunWaiting {
+		out.Wait = run.Wait
+	}
 	out.Tools.Next = cursor
 	if r.Tools != nil && run.State != domain.RunWaiting {
 		page, err := r.Tools.Tools(ctx, run.StepID(), run.Fence, cursor, out.Running)

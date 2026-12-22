@@ -24,6 +24,17 @@ const (
 	RunRunning  RunState = "running"  // assigned; the answer is accepted only now, under the run's fence
 	RunAnswered RunState = "answered" // the answer was applied
 	RunFailed   RunState = "failed"
+	RunStopped  RunState = "stopped" // a person stopped it (KIN-576): its messages count as answered
+)
+
+// WaitReason is why a waiting run has no runner yet (KIN-576): a closed set for clients to word; "" when not known.
+type WaitReason string
+
+// Reasons of a waiting run.
+const (
+	WaitNoRunner    WaitReason = "no_runner"    // no online runner of the project can answer the chat
+	WaitRunnersBusy WaitReason = "runners_busy" // every runner that could is at its parallel limit
+	WaitNoAgent     WaitReason = "no_agent"     // no AI CLI can answer now: none is enabled, or all are at a limit or logged out
 )
 
 // Limits of a run's output and prompt.
@@ -46,6 +57,8 @@ type Run struct {
 	State     RunState
 	RunnerID  string
 	Agent     string
+	// Wait is why the last try to place the run found no runner; it means something only while the run is waiting.
+	Wait WaitReason
 	// Covers is the highest chat message Seq the run's prompt carries: the messages up to it are answered by it.
 	Covers int64
 }

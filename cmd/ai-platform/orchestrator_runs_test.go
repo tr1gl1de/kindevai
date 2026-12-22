@@ -191,6 +191,19 @@ func (f reconcilerFunc) Reconciled(_ context.Context, _ string, r protocol.Recon
 	return nil
 }
 
+// KIN-576: the workflow's wait codes become the chat's closed set; a CLI at its limit or logged out cannot answer: no_agent.
+func TestOrchestratorWaitCodes(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[workflowdomain.ChatWait]orchdomain.WaitReason{
+		workflowdomain.ChatWaitNone: "", workflowdomain.ChatWaitNoRunner: orchdomain.WaitNoRunner, workflowdomain.ChatWaitBusy: orchdomain.WaitRunnersBusy,
+		workflowdomain.ChatWaitNoAgent: orchdomain.WaitNoAgent, workflowdomain.ChatWaitCLILimit: orchdomain.WaitNoAgent, "new": "",
+	} {
+		if got := orchestratorWait(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
 var errForbidden = errors.New("forbidden")
 
 // KIN-539: a reorder moves what it can and lists the tasks it skipped; interrupting a paused or finished task fails with

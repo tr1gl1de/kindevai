@@ -192,6 +192,7 @@ var unguardedRoutes = map[string]string{
 	"POST /api/tasks/{id}/mock-run":                                 "routine",
 	"POST /api/tasks/{id}/notes":                                    "routine",
 	"POST /api/projects/{id}/orchestrator/messages":                 "routine: a chat message; actions are decided by the allowlist and the caller's rights, never typed here (KIN-531)",
+	"POST /api/projects/{id}/orchestrator/stop":                     "routine: ends the chat's own answer; tasks and their runs are not touched (KIN-576)",
 	"POST /api/projects/{id}/orchestrator/actions/{action}/confirm": "routine: one tap on a held card runs it under the tapping manager's own rights, as the chat would have run it (KIN-539)",
 	"POST /api/projects/{id}/orchestrator/actions/{action}/dismiss": "routine: drops a held card, nothing runs (KIN-539)",
 	"POST /api/tasks/{id}/plan":                                     "routine",

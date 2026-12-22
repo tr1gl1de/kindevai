@@ -15,8 +15,8 @@ func TestPlaceOneOffIsAReadOnlyChatAssignment(t *testing.T) {
 	t.Parallel()
 	e := newChatEnv()
 	run := OneOffRun{ProjectID: "p1", StepID: "orch-1", Fence: 7, Prompt: "hello"}
-	if _, ok, err := e.svc.PlaceOneOff(t.Context(), run); err != nil || ok {
-		t.Fatalf("placed without a runner: %v %v", ok, err)
+	if pl, ok, err := e.svc.PlaceOneOff(t.Context(), run); err != nil || ok || pl.Waiting != domain.ChatWaitNoRunner {
+		t.Fatalf("placed without a runner: %+v %v %v", pl, ok, err)
 	}
 	e.pool.set("p1", oldRunner("old"))
 	if _, ok, _ := e.svc.PlaceOneOff(t.Context(), run); ok {
@@ -48,6 +48,30 @@ func TestPlaceOneOffIsAReadOnlyChatAssignment(t *testing.T) {
 	if as := e.chatAssigned(); len(as) != 1 || as[0].Resume != "" {
 		t.Fatalf("session continued on another runner: %+v", as)
 	}
+}
+
+// KIN-576: a run that nothing could take says why: every runner at its limit, its CLI held, or no CLI for the chat.
+func TestPlaceOneOffSaysWhyItWaits(t *testing.T) {
+	t.Parallel()
+	e := newChatEnv()
+	run := OneOffRun{ProjectID: "p1", StepID: "orch-1", Fence: 7, Prompt: "hello"}
+	want := func(w domain.ChatWait) {
+		t.Helper()
+		if pl, ok, err := e.svc.PlaceOneOff(t.Context(), run); err != nil || ok || pl.Waiting != w {
+			t.Fatalf("%+v %v %v, want %q", pl, ok, err, w)
+		}
+	}
+	busy := chatRunner("r1")
+	busy.MaxParallel = 1
+	e.pool.set("p1", busy)
+	e.task(t, onlyStepAt("src"))
+	e.schedule(t) // the task's step takes the only slot
+	want(domain.ChatWaitBusy)
+	e.pool.set("p1", chatRunner("r2"))
+	e.router.set(func(r *fakeRouter) { r.cooling = map[string]time.Time{"r2/claude": t0.Add(time.Hour)} })
+	want(domain.ChatWaitCLILimit)
+	e.svc.Agents = nil
+	want(domain.ChatWaitNoAgent)
 }
 
 // KIN-539: the orchestrator's revise_plan goes through ReviseRunningPlan with all of its checks, under the actor's rights.

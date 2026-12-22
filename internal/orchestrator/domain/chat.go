@@ -161,6 +161,9 @@ type ExecError struct {
 func (e *ExecError) Error() string { return e.Reason + ": " + e.Err.Error() }
 func (e *ExecError) Unwrap() error { return e.Err }
 
+// ErrRunOver: the run to stop is not the project's current one (answered, failed or stopped already, or never its).
+var ErrRunOver = errors.New("the orchestrator run is not active")
+
 // ErrStaleRun: the runner's report is not about the project's current run (another fence, runner or state); the
 // runner is told to stop it.
 var ErrStaleRun = errors.New("stale orchestrator run")

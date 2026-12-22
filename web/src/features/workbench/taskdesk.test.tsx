@@ -3,7 +3,9 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Approval, ApprovalDetail, PlanRevision, Step, TaskDetail } from "../../api/types";
+import type { AgentDecision, AgentDecisions, Approval, ApprovalDetail, PlanRevision, Step, TaskDetail } from "../../api/types";
+import { DECISIONS_POLL_MS } from "../decisions/api";
+import { FIRST_READ_WAIT_MS } from "../decisions/AgentDecisions";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
@@ -229,5 +231,308 @@ describe("task desk (KIN-393)", () => {
       unmount();
       restore();
     }
+  });
+});
+
+// KIN-569: what the planner or the agent asks stands on the task's page, above its tabs.
+const asked = (over: Partial<AgentDecision> = {}): AgentDecision => ({
+  id: "d1", stepId: "planner_run1", stepKey: "planner", fence: 1, kind: "choice", question: "Which store?",
+  options: [{ id: "sqlite", label: "SQLite" }, { id: "files", label: "Files" }], recommended: "sqlite", state: "open",
+  createdAt: "2026-12-15T10:05:00Z", expiresAt: "2026-12-18T10:05:00Z", ...over,
+});
+
+/** What screen readers were told by the requests' status lines, one entry per line that spoke. */
+const told = () => [...document.querySelectorAll("output.visually-hidden")].map((o) => o.textContent ?? "").filter((x) => x.includes("Answered"));
+
+describe("open decisions on the task page (KIN-569)", () => {
+  let restore = () => {};
+  afterEach(() => {
+    restore();
+    localStorage.clear();
+  });
+
+  const questions = (list: AgentDecisions) => {
+    const answers: unknown[] = [];
+    server.use(
+      http.get("/api/tasks/t1/decisions", () => json(list)),
+      http.post("/api/tasks/t1/decisions/d1/answer", async ({ request }) => {
+        answers.push(await request.json());
+        list.decisions = [asked({ state: "answered", answer: "files", answeredBy: owner.id, closedAt: "2026-12-15T10:06:00Z" })];
+        list.canAnswer = false;
+        return json(list.decisions[0]);
+      }),
+    );
+    return answers;
+  };
+  const opened = async () => {
+    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
+    return screen.getByRole("main");
+  };
+  const card = { name: "The agent asks you to choose" };
+
+  it.each(["READY", "AWAITING_APPROVAL", "RUNNING", "BLOCKED"] as const)("%s: the open decision stands above the tabs, with its options", async (state) => {
+    restore = stubViewport(1440);
+    serve(task(state), state === "AWAITING_APPROVAL" ? [approval] : []);
+    questions({ canAnswer: true, decisions: [asked()] });
+    await renderApp("/tasks/t1");
+    const main = await opened();
+    const c = await within(main).findByRole("region", card);
+    expect(within(c).getByText("Which store?")).toBeInTheDocument();
+    expect(within(c).getByRole("button", { name: "Files" })).toBeInTheDocument();
+    const tabs = within(main).getByRole("tablist");
+    expect(c.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const done = within(main).queryAllByRole("region", { name: "What was done" });
+    expect(done.every((x) => (c.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)).toBe(true);
+  });
+
+  it("an answer closes the card on the page and in the talk without a reload, and is announced once", async () => {
+    restore = stubViewport(1440);
+    serve(task("RUNNING"));
+    const answers = questions({ canAnswer: true, decisions: [asked({ stepId: "s1", stepKey: "api" })] });
+    server.use(http.get("/api/tasks/t1/notes", () => json({ notes: [], canWrite: false, maxMessageChars: 1000 })));
+    await renderApp("/tasks/t1");
+    const main = await opened();
+    const talk = await screen.findByRole("region", { name: "Talk with the agent" });
+    await within(talk).findByRole("button", { name: "Files" });
+    const c = await within(main).findByRole("region", card);
+    await expectAccessible(document.body);
+    const user = userEvent.setup();
+    await user.click(within(c).getByRole("button", { name: "Files" }));
+    await waitFor(() => expect(answers).toEqual([{ option: "files" }]));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Files" })).toBeNull());
+    expect(within(main).queryByRole("region", card)).toBeNull();
+    // The focus stays where the card was, not on the page's body (WCAG 2.4.3).
+    expect(main).toContainElement(document.activeElement as HTMLElement);
+    await waitFor(() => expect(told()).toHaveLength(1), { timeout: DECISIONS_POLL_MS });
+    await new Promise((r) => setTimeout(r, 400));
+    expect(told()).toHaveLength(1);
+  });
+
+  it("without a right panel the page itself announces the answer", async () => {
+    restore = stubViewport(390);
+    serve(task("RUNNING"));
+    questions({ canAnswer: true, decisions: [asked()] });
+    await renderApp("/tasks/t1");
+    const main = await opened();
+    await userEvent.click(await within(main).findByRole("button", { name: "Files" }));
+    await waitFor(() => expect(told()).toHaveLength(1), { timeout: DECISIONS_POLL_MS });
+  });
+
+  it("says no step fails without an answer to the planner: the plan discussion goes on", async () => {
+    restore = stubViewport(1440);
+    serve(task("READY"));
+    questions({ canAnswer: true, decisions: [asked()] });
+    await renderApp("/tasks/t1");
+    const c = await within(await opened()).findByRole("region", card);
+    expect(within(c).getByText(/Waits for your answer until .*\. Without one the plan stays as it is\./)).toBeInTheDocument();
+    expect(c).not.toHaveTextContent("step fails");
+  });
+
+  it("someone who may not answer reads the question and who decides, without buttons", async () => {
+    restore = stubViewport(1440);
+    serve(task("BLOCKED"));
+    questions({ canAnswer: false, decisions: [asked()] });
+    await renderApp("/tasks/t1");
+    const c = await within(await opened()).findByRole("region", card);
+    expect(within(c).getByText("Which store?")).toBeInTheDocument();
+    expect(within(c).getByText(/an answer from someone who may work on this task/)).toBeInTheDocument();
+    expect(within(c).queryByRole("button")).toBeNull();
+  });
+
+  it("a failed load stays on the screen while it is read again, so the page does not jump", async () => {
+    restore = stubViewport(1440);
+    serve(task("VERIFYING"));
+    let reads = 0;
+    server.use(http.get("/api/tasks/t1/decisions", async () => {
+      // The first read and its retry fail; the next poll is still on its way when the screen is looked at.
+      if (++reads > 2) await new Promise(() => {});
+      return apiError(500, "internal");
+    }));
+    await renderApp("/tasks/t1");
+    await opened();
+    await screen.findByText("Could not load the agent’s questions.", undefined, { timeout: 15_000 });
+    await waitFor(() => expect(reads).toBe(3), { timeout: DECISIONS_POLL_MS * 5 });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(screen.getByText("Could not load the agent’s questions.")).toBeInTheDocument();
+  }, 60_000);
+
+  it("a failed load is one alert with one Retry while the panel is open, and leaves the rest of the page", async () => {
+    restore = stubViewport(1440);
+    serve(task("VERIFYING"));
+    server.use(
+      http.get("/api/tasks/t1/decisions", () => apiError(500, "internal")),
+      // The page's other parts answer: the only Retry on the screen is the decisions'.
+      http.get("/api/tasks/t1/tracker-actions", () => json({ actions: [] })),
+      http.get("/api/tasks/t1/notes", () => json({ notes: [], canWrite: false, maxMessageChars: 1000 })),
+    );
+    await renderApp("/tasks/t1");
+    const main = await opened();
+    await screen.findByText("Could not load the agent’s questions.", undefined, { timeout: 15_000 });
+    expect(await within(main).findByRole("region", { name: "What was done" })).toBeInTheDocument();
+    expect(screen.getAllByText("Could not load the agent’s questions.")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+    expect(within(main).getByRole("tablist")).toBeInTheDocument();
+    // With the panel closed the page says it itself.
+    await userEvent.click(screen.getByRole("button", { name: /Right panel/ }));
+    expect(await within(main).findByText("Could not load the agent’s questions.")).toBeInTheDocument();
+  }, 40_000);
+
+  it("without a right panel a failed load is on the page", async () => {
+    restore = stubViewport(390);
+    serve(task("VERIFYING"));
+    server.use(http.get("/api/tasks/t1/decisions", () => apiError(500, "internal")));
+    await renderApp("/tasks/t1");
+    expect(await within(await opened()).findByText("Could not load the agent’s questions.", undefined, { timeout: 15_000 })).toBeInTheDocument();
+  }, 40_000);
+});
+
+// KIN-569 review: what a card keeps when the request closes under the reader, and what the two places share.
+describe("decision cards kept and shared (KIN-569)", () => {
+  let restore = () => {};
+  afterEach(() => {
+    restore();
+    localStorage.clear();
+  });
+  const card = { name: /The agent asks you to choose|The agent asked you to choose/ };
+  const main = async () => {
+    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
+    return screen.getByRole("main");
+  };
+  const words = (c: HTMLElement) => within(c).getByRole("textbox", { name: "Or answer in your own words" });
+  const list = (over: Partial<AgentDecision> = {}): AgentDecisions => ({ canAnswer: true, decisions: [asked(over)] });
+
+  it("a card that expires while it is on the screen stays, with the text typed in it", async () => {
+    restore = stubViewport(390);
+    serve(task("READY"));
+    const now = list();
+    server.use(http.get("/api/tasks/t1/decisions", () => json(now)));
+    await renderApp("/tasks/t1");
+    const c = await within(await main()).findByRole("region", card);
+    await userEvent.type(words(c), "Keep both");
+    now.decisions = [asked({ state: "expired", closedAt: "2026-12-18T10:05:00Z" })];
+    await waitFor(() => expect(within(c).getByText("Expired")).toBeInTheDocument(), { timeout: DECISIONS_POLL_MS * 3 });
+    expect(c).toBeInTheDocument();
+    expect(within(c).getByText("Your text, not sent")).toBeInTheDocument();
+    expect(within(c).getByText("Keep both")).toBeInTheDocument();
+  }, 40_000);
+
+  it("a cancelled question of the planner says the plan discussion moved on, not that a step waited", async () => {
+    restore = stubViewport(390);
+    serve(task("READY"));
+    const now = list();
+    server.use(http.get("/api/tasks/t1/decisions", () => json(now)));
+    await renderApp("/tasks/t1");
+    const c = await within(await main()).findByRole("region", card);
+    now.decisions = [asked({ state: "cancelled", reason: "replaced", closedAt: "2026-12-15T10:06:00Z" })];
+    await waitFor(() => expect(within(c).getByText(/Cancelled: the plan discussion no longer waits for this answer\./)).toBeInTheDocument(),
+      { timeout: DECISIONS_POLL_MS * 3 });
+    expect(c).not.toHaveTextContent("step no longer waits");
+  }, 40_000);
+
+  it("closed elsewhere while answering: the card stays and says why", async () => {
+    restore = stubViewport(390);
+    serve(task("READY"));
+    const now = list();
+    server.use(
+      http.get("/api/tasks/t1/decisions", () => json(now)),
+      http.post("/api/tasks/t1/decisions/d1/answer", () => {
+        now.decisions = [asked({ state: "answered", answer: "files", answeredBy: "u9", closedAt: "2026-12-15T10:06:00Z" })];
+        return json({ error: "decision_closed", message: "closed" }, 409);
+      }),
+    );
+    await renderApp("/tasks/t1");
+    const c = await within(await main()).findByRole("region", card);
+    await userEvent.type(words(c), "Neither");
+    await userEvent.click(within(c).getByRole("button", { name: "Files" }));
+    // The answer is followed by reads of the list, the task and the discussion: more than a second on a loaded machine.
+    expect(await within(c).findByRole("alert", undefined, { timeout: 15_000 })).toHaveTextContent(/already closed/);
+    await waitFor(() => expect(within(c).getByText(/A colleague answered/)).toBeInTheDocument());
+    expect(c).toBeInTheDocument(); // the same card all along: it never left while the answer was on its way
+    expect(within(c).getByText("Neither")).toBeInTheDocument();
+  });
+
+  it("the page and the panel share the draft, the answer on its way and its error", async () => {
+    restore = stubViewport(1440);
+    serve(task("RUNNING"));
+    server.use(
+      http.get("/api/tasks/t1/notes", () => json({ notes: [], canWrite: false, maxMessageChars: 1000 })),
+      http.get("/api/tasks/t1/decisions", () => json(list())),
+    );
+    let posts = 0;
+    let fail = () => {};
+    const held = new Promise<void>((r) => (fail = r));
+    server.use(http.post("/api/tasks/t1/decisions/d1/answer", async () => {
+      posts++;
+      await held;
+      return apiError(500, "internal");
+    }));
+    await renderApp("/tasks/t1");
+    const page = await within(await main()).findByRole("region", card);
+    const panel = await within(await screen.findByRole("region", { name: "Talk with the agent" })).findByRole("region", card);
+    await userEvent.type(words(page), "Both");
+    expect(words(panel)).toHaveValue("Both");
+    const user = userEvent.setup();
+    await user.click(within(page).getByRole("button", { name: "Files" }));
+    const other = within(panel).getByRole("button", { name: "Files" });
+    await waitFor(() => expect(other).toHaveAttribute("aria-disabled", "true"));
+    await user.click(other);
+    expect(posts).toBe(1);
+    fail();
+    await waitFor(() => expect(other).not.toHaveAttribute("aria-disabled"));
+    expect(page.querySelector(".form-alert")?.textContent).toBe(panel.querySelector(".form-alert")?.textContent);
+    expect(page.querySelector(".form-alert")).not.toBeNull();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(words(page)).toHaveValue("Both");
+  });
+
+  it("a task that does not work does not wait for the decisions", async () => {
+    restore = stubViewport(390);
+    serve(task("COMPLETED"));
+    server.use(http.get("/api/tasks/t1/decisions", () => new Promise<never>(() => {})));
+    await renderApp("/tasks/t1");
+    expect(await within(await main()).findByRole("region", { name: "What was done" }, { timeout: 1000 })).toBeInTheDocument();
+  });
+
+  it("a slow read holds a working task's page only shortly, and late cards do not move what is in use", async () => {
+    restore = stubViewport(390);
+    serve(task("RUNNING"));
+    let arrive = () => {};
+    const slow = new Promise<void>((r) => (arrive = r));
+    server.use(http.get("/api/tasks/t1/decisions", async () => {
+      await slow;
+      return json(list());
+    }));
+    await renderApp("/tasks/t1");
+    const m = await main();
+    await within(m).findByRole("region", { name: "What was done" }, { timeout: FIRST_READ_WAIT_MS * 3 });
+    expect(within(m).queryByRole("region", card)).toBeNull();
+    const used = within(m).getByRole("link", { name: /acme\/api #7/ });
+    used.focus();
+    // jsdom has no layout: the link stands 300 px lower once a card is above it.
+    used.getBoundingClientRect = () => ({ top: m.querySelector(".decision-card") ? 400 : 100 }) as DOMRect;
+    let scrolled = 0;
+    Object.defineProperty(document.documentElement, "scrollTop", { configurable: true, get: () => scrolled, set: (v: number) => { scrolled = v; } });
+    arrive();
+    await within(m).findByRole("region", card);
+    expect(scrolled).toBe(300);
+    Reflect.deleteProperty(document.documentElement, "scrollTop");
+  }, 30_000);
+
+  it.each(["desk", "classic"])("with the decision blocker the question stands once on the %s page, its options first", async (shell) => {
+    restore = stubViewport(390);
+    serve(task("BLOCKED"));
+    sessionStorage.setItem("kindevai.shell", shell === "desk" ? "ide" : "classic");
+    server.use(
+      http.get("/api/tasks/t1/decisions", () => json(list())),
+      http.get("/api/blockers", () => json({ blockers: [{ id: "decision/t1", kind: "decision", projectId: "p1", projectName: "Alpha",
+        title: "Add billing", taskId: "t1", taskState: "BLOCKED", who: { kind: "owner" }, action: "answer_decision",
+        where: { href: "/tasks/t1" }, since: "2026-12-15T10:05:00Z", actionable: true, mine: true, detail: "Which store?" }] })),
+    );
+    await renderApp("/tasks/t1");
+    const m = await main();
+    const c = await within(m).findByRole("region", card);
+    const status = await within(m).findByText("The agent asked a question");
+    expect(within(m).getAllByText("Which store?")).toHaveLength(1);
+    expect(Boolean(c.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(shell === "desk");
   });
 });

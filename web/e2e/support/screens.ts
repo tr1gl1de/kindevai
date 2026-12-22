@@ -519,6 +519,30 @@ export const screens: Screen[] = [
       await page.getByRole("dialog").getByRole("group").first().evaluate((e) => e.scrollIntoView());
     },
   },
+  // KIN-597: what a return to the default rules changes, asked before it happens.
+  {
+    name: "project-risk-policy-reset",
+    path: (ids) => `/projects/${ids.project}/risk-policy`,
+    answer: {
+      path: /^\/api\/projects\/[^/]+\/risk-policy$/,
+      json: async () => ({ custom: true, rules: [
+        { category: "paths", risk: "L2", patterns: ["billing/**", "deploy/**"] },
+        { category: "migrations", risk: "L0", patterns: ["**/migrations/**"] },
+        { category: "security", risk: "L2", patterns: ["**/auth/**", "internal/crypto"] },
+        { category: "db_schema", risk: "L2", patterns: ["**/schema.*"] },
+      ], defaults: [
+        { category: "paths", risk: "L2", patterns: [".github/workflows/**", "**/Dockerfile", "deploy/**", "**/*.tf"] },
+        { category: "migrations", risk: "L2", patterns: ["**/migrations/**", "**/*.sql"] },
+        { category: "security", risk: "L3", patterns: ["**/auth/**", "**/crypto/**", "**/secrets/**"] },
+        { category: "db_schema", risk: "L2", patterns: ["**/schema.*"] },
+      ], version: "v1", maxPatterns: 32 }),
+    },
+    open: async (page) => {
+      await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
+      await page.getByRole("dialog").locator(".dialog-actions button").first().click();
+      await page.getByRole("alertdialog").waitFor();
+    },
+  },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
   // KIN-284: lists with buttons in their rows.
   { name: "project-members", path: (ids) => `/projects/${ids.project}/members` },

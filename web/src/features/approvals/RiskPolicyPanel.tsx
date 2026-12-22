@@ -14,7 +14,8 @@ import { ErrorState, Loading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
-import { useRiskPolicy, useSaveRiskPolicy } from "./api";
+import { useResetRiskPolicy, useRiskPolicy, useSaveRiskPolicy } from "./policyApi";
+import { ResetRulesDialog } from "./ResetRulesDialog";
 import { matches, mayNotWait, missingPaths, nextRisk, pathLines, suspects, waits, wrongPath } from "./risk";
 import "./approvals.css";
 import { Intro } from "../../ui/Intro";
@@ -117,12 +118,15 @@ function PolicyForm({ projectId, policy, reload, onDone }: {
   const { t } = useTranslation();
   const notify = useNotify();
   const save = useSaveRiskPolicy(projectId);
+  const reset = useResetRiskPolicy(projectId);
   // The policy as the dialog opened: a switch put back returns its level, and the save names the version it is based on,
   // whatever a refetch brings meanwhile.
   const [base, setBase] = useState(policy);
   const [drafts, setDrafts] = useState(() => draftsOf(policy));
   const [error, setError] = useState<string>();
-  const [changed, setChanged] = useState(false);
+  // What was refused because the rules had been changed elsewhere.
+  const [changed, setChanged] = useState<"save" | "reset">();
+  const [resetting, setResetting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [opened, setOpened] = useState<Partial<Record<RiskRule["category"], boolean>>>({});
   const [order] = useState(() => policy.rules.map((r) => r.category));
@@ -153,15 +157,32 @@ function PolicyForm({ projectId, policy, reload, onDone }: {
       notify(t("riskPolicy.saved"));
       onDone();
     } catch (err) {
-      if (isApiError(err, "policy_changed")) {
-        flushSync(() => setChanged(true));
-        notice.current?.focus();
-        return;
-      }
+      if (isApiError(err, "policy_changed")) return refuseStale("save");
       const place = isApiError(err, "validation") ? wrongPath(err.field, rules) : undefined;
       const reason = isApiError(err) ? validationMessage(t, err.detail) : undefined;
       if (place && reason) refuse(place.category, place.path === undefined ? reason : t("riskPolicy.wrongPath", { path: place.path, reason }));
       else setError(errorMessage(t, err));
+    }
+  }
+
+  function refuseStale(what: "save" | "reset") {
+    flushSync(() => {
+      setResetting(false);
+      setChanged(what);
+    });
+    notice.current?.focus();
+  }
+
+  async function backToDefaults() {
+    setError(undefined);
+    try {
+      await reset.mutateAsync({ version: base.version });
+      notify(t("riskPolicy.resetDone"));
+      onDone();
+    } catch (err) {
+      if (isApiError(err, "policy_changed")) return refuseStale("reset");
+      setResetting(false);
+      setError(errorMessage(t, err));
     }
   }
 
@@ -177,55 +198,74 @@ function PolicyForm({ projectId, policy, reload, onDone }: {
       setBase(current);
       setDrafts(draftsOf(current));
       wrong.show({});
-      setChanged(false);
+      setChanged(undefined);
     });
     list.current?.focus();
   }
 
   return (
-    <FormDialog
-      title={t("riskPolicy.title")}
-      saveLabel={t("riskPolicy.save")}
-      size="lg"
-      dirty={dirty}
-      saving={save.isPending}
-      error={error}
-      onSubmit={() => void submit()}
-      onClose={onDone}
-    >
-      {changed && (
-        <div ref={notice} tabIndex={-1} role="alert" className="warning">
-          <p>{t("riskPolicy.changedMeanwhile")}</p>
-          <Button size="sm" loading={loading} loadingText={t("app.loading")} onClick={() => void loadCurrent()}>
-            {t("riskPolicy.loadCurrent")}
-          </Button>
-        </div>
+    <>
+      <FormDialog
+        title={t("riskPolicy.title")}
+        saveLabel={t("riskPolicy.save")}
+        size="lg"
+        dirty={dirty}
+        saving={save.isPending}
+        error={error}
+        onSubmit={() => void submit()}
+        onClose={onDone}
+        actions={
+          base.custom && !changed && (
+            <Button variant="ghost" onClick={() => setResetting(true)}>
+              {t("riskPolicy.reset")}
+            </Button>
+          )
+        }
+      >
+        {changed && (
+          <div ref={notice} tabIndex={-1} role="alert" className="warning">
+            <p>{t(changed === "save" ? "riskPolicy.changedMeanwhile" : "riskPolicy.resetChangedMeanwhile")}</p>
+            <Button size="sm" loading={loading} loadingText={t("app.loading")} onClick={() => void loadCurrent()}>
+              {t("riskPolicy.loadCurrent")}
+            </Button>
+          </div>
+        )}
+        {!base.custom && !changed && <p>{t("riskPolicy.leavesDefaults")}</p>}
+        <p className="muted">{t("riskPolicy.withReview")}</p>
+        <FieldGroup ref={list} legend={t("riskPolicy.listTitle")}>
+          <div className="stack">
+            {drafts.map((d, i) => (
+              <CategoryFields
+                key={d.category}
+                draft={d}
+                stored={base.rules[i]!}
+                recommended={base.defaults.find((r) => r.category === d.category)?.patterns ?? []}
+                error={wrong.errors[d.category]}
+                open={opened[d.category] ?? false}
+                onOpen={(open) => setOpened((o) => ({ ...o, [d.category]: open }))}
+                max={base.maxPatterns}
+                onTooMany={(text) => refuse(d.category, text)}
+                pathsRef={wrong.register(d.category)}
+                onChange={(next) => {
+                  if (next.text !== undefined) wrong.clear(d.category);
+                  change(i, next);
+                }}
+              />
+            ))}
+          </div>
+        </FieldGroup>
+      </FormDialog>
+      {resetting && (
+        <ResetRulesDialog
+          rules={base.rules}
+          defaults={base.defaults}
+          unsaved={dirty}
+          busy={reset.isPending}
+          onConfirm={() => void backToDefaults()}
+          onCancel={() => setResetting(false)}
+        />
       )}
-      {!base.custom && !changed && <p>{t("riskPolicy.leavesDefaults")}</p>}
-      <p className="muted">{t("riskPolicy.withReview")}</p>
-      <FieldGroup ref={list} legend={t("riskPolicy.listTitle")}>
-        <div className="stack">
-          {drafts.map((d, i) => (
-            <CategoryFields
-              key={d.category}
-              draft={d}
-              stored={base.rules[i]!}
-              recommended={base.defaults.find((r) => r.category === d.category)?.patterns ?? []}
-              error={wrong.errors[d.category]}
-              open={opened[d.category] ?? false}
-              onOpen={(open) => setOpened((o) => ({ ...o, [d.category]: open }))}
-              max={base.maxPatterns}
-              onTooMany={(text) => refuse(d.category, text)}
-              pathsRef={wrong.register(d.category)}
-              onChange={(next) => {
-                if (next.text !== undefined) wrong.clear(d.category);
-                change(i, next);
-              }}
-            />
-          ))}
-        </div>
-      </FieldGroup>
-    </FormDialog>
+    </>
   );
 }
 

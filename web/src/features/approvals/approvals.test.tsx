@@ -734,6 +734,163 @@ describe("project risk policy", () => {
     ]);
   });
 
+  describe("return to the default rules (KIN-597)", () => {
+    const own: RiskPolicy = {
+      custom: true,
+      ...served,
+      rules: [
+        { category: "paths", risk: "L2", patterns: ["billing/**", "infra/**"] },
+        { category: "migrations", risk: "L0", patterns: ["**/migrations/**"] },
+        { category: "security", risk: "L2", patterns: ["**/auth/**", "**/vault/**"] },
+        { category: "db_schema", risk: "L2", patterns: ["**/schema.*"] },
+      ],
+    };
+    const back: RiskPolicy = { custom: false, ...served, rules: defaults, version: "v0" };
+
+    async function openReset(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+      await user.click(within(dialog).getByRole("button", { name: "Return to the default rules" }));
+      return screen.getByRole("alertdialog", { name: "Return to the default rules?" });
+    }
+    const changesOf = (ask: HTMLElement) =>
+      within(within(ask).getByRole("list", { name: "What changes" })).getAllByRole("listitem")
+        .filter((x) => x.parentElement?.getAttribute("aria-labelledby")).map((x) => x.textContent);
+
+    /** Collects the versions reset. */
+    function resets() {
+      const sent: unknown[] = [];
+      server.use(
+        http.post("/api/projects/p1/risk-policy/reset", async ({ request }) => {
+          sent.push(await request.json());
+          return json(back);
+        }),
+      );
+      return sent;
+    }
+
+    it("shows what changes, and what stops waiting, before anything is sent", async () => {
+      stored(own);
+      const sent = resets();
+      const user = userEvent.setup();
+      const dialog = await openForm(user);
+      const ask = await openReset(user, dialog);
+      expect(changesOf(ask)).toEqual([
+        "PathsNo longer watched:billing/**Added:ops/*.yml",
+        "MigrationsDoes not wait → Waits for you",
+        "Sign-in and securityApproving a change here will need its own identity confirmation every time.",
+      ]);
+      expect(ask).toHaveTextContent("Some of what waits for you now may stop waiting.");
+      expect(ask).toHaveTextContent("Requests that already wait for you stay: you still decide them.");
+      expect(ask).toHaveTextContent("A plan already made keeps the risk it was rated at.");
+      expect(ask).not.toHaveTextContent("not saved");
+      await expectAccessible(ask);
+      await user.click(within(ask).getByRole("button", { name: "Cancel" }));
+      expect(dialog).toBeInTheDocument();
+      expect(sent).toEqual([]);
+    });
+
+    it("sends the version the dialog opened on and leaves the project on the defaults", async () => {
+      stored(own);
+      const sent = resets();
+      const user = userEvent.setup();
+      const dialog = await openForm(user);
+      const ask = await openReset(user, dialog);
+      await user.click(within(ask).getByRole("button", { name: "Return to the default rules" }));
+      await expectStatus("The project follows the default rules again.");
+      expect(sent).toEqual([{ version: "v1" }]);
+      expect(dialog).not.toBeInTheDocument();
+      expect(screen.getByText("The default rules apply to this project.")).toBeInTheDocument();
+    });
+
+    it("says that nothing stops waiting when the defaults only add", async () => {
+      stored({ ...own, rules: defaults.map((r, i) => (i === 0 ? { ...r, patterns: ["infra/**"] } : r)) });
+      const user = userEvent.setup();
+      const ask = await openReset(user, await openForm(user));
+      expect(ask).toHaveTextContent("Nothing that waits for you by these rules stops waiting.");
+      expect(ask).not.toHaveTextContent("may stop waiting");
+    });
+
+    it("says so when the own rules equal the defaults", async () => {
+      stored({ ...own, rules: defaults });
+      const user = userEvent.setup();
+      const ask = await openReset(user, await openForm(user));
+      expect(ask).toHaveTextContent("Your rules match the default ones today.");
+      expect(within(ask).queryByRole("list")).not.toBeInTheDocument();
+    });
+
+    it("asks before an unsaved draft is lost, and keeps it on Cancel", async () => {
+      stored(own);
+      const sent = resets();
+      const user = userEvent.setup();
+      const dialog = await openForm(user);
+      const field = await paths(user, dialog, "Paths");
+      await user.type(field, "{Enter}mine/**");
+      const ask = await openReset(user, dialog);
+      expect(ask).toHaveTextContent("What you typed in this window is not saved and will be lost.");
+      await user.click(within(ask).getByRole("button", { name: "Cancel" }));
+      expect(field).toHaveDisplayValue(/mine/);
+      expect(sent).toEqual([]);
+    });
+
+    it("is not offered to a project that follows the defaults", async () => {
+      stored(policy);
+      const user = userEvent.setup();
+      const dialog = await openForm(user);
+      expect(within(dialog).queryByRole("button", { name: "Return to the default rules" })).not.toBeInTheDocument();
+    });
+
+    it("does not overwrite a change made on another device, and shows the rules as they are now", async () => {
+      stored(own);
+      const theirs: RiskPolicy = { ...own, version: "v2", rules: own.rules.map((r, i) => (i === 0 ? { ...r, patterns: ["web/**"] } : r)) };
+      const sent: unknown[] = [];
+      server.use(
+        http.post("/api/projects/p1/risk-policy/reset", async ({ request }) => {
+          const body = (await request.json()) as { version: string };
+          sent.push(body);
+          return body.version === "v2" ? json(back) : apiError(409, "policy_changed");
+        }),
+      );
+      const user = userEvent.setup();
+      const dialog = await openForm(user);
+      let ask = await openReset(user, dialog);
+      server.use(http.get("/api/projects/p1/risk-policy", () => json(theirs)));
+      await user.click(within(ask).getByRole("button", { name: "Return to the default rules" }));
+      const notice = await within(dialog).findByRole("alert");
+      expect(notice).toHaveTextContent(/^Nothing was reset: the rules were changed meanwhile\./);
+      await waitFor(() => expect(notice).toHaveFocus());
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      // Not before the current rules are read.
+      expect(within(dialog).queryByRole("button", { name: "Return to the default rules" })).not.toBeInTheDocument();
+      await user.click(within(notice).getByRole("button", { name: "Load the current rules" }));
+      ask = await openReset(user, dialog);
+      expect(changesOf(ask)[0]).toBe("PathsNo longer watched:web/**Added:infra/**ops/*.yml");
+      await user.click(within(ask).getByRole("button", { name: "Return to the default rules" }));
+      await expectStatus("The project follows the default rules again.");
+      expect(sent).toEqual([{ version: "v1" }, { version: "v2" }]);
+    });
+
+    it("says in the dialog why a reset failed", async () => {
+      stored(own);
+      server.use(http.post("/api/projects/p1/risk-policy/reset", () => apiError(500, "internal")));
+      const user = userEvent.setup();
+      const dialog = await openForm(user);
+      const ask = await openReset(user, dialog);
+      await user.click(within(ask).getByRole("button", { name: "Return to the default rules" }));
+      expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+
+    it("reads in Russian", async () => {
+      stored(own);
+      const user = userEvent.setup();
+      await renderApp("/projects/p1/risk-policy", "ru");
+      await user.click(await screen.findByRole("button", { name: "Изменить правила" }));
+      await user.click(screen.getByRole("button", { name: "Вернуть правила по умолчанию" }));
+      const ask = screen.getByRole("alertdialog", { name: "Вернуть правила по умолчанию?" });
+      expect(ask).toHaveTextContent("Часть того, что сейчас вас ждёт, может перестать ждать.");
+      expect(ask).toHaveTextContent("Больше не отслеживаются");
+    });
+  });
+
   it.each([
     ["security", "L3"],
     ["paths", "L2"],

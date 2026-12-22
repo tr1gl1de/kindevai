@@ -605,3 +605,72 @@ func TestSensitivePathsDoNotStopTheStep(t *testing.T) {
 		}
 	}
 }
+
+// KIN-597: a reset drops the project's own rules instead of storing a copy of the defaults, so later changes of
+// DefaultPolicy reach the project; the audit names what went and came.
+func TestResetPolicyReturnsTheProjectToTheDefaults(t *testing.T) {
+	t.Parallel()
+	e := newEnv()
+	ctx := t.Context()
+	own := []domain.Rule{{Category: domain.CategoryPaths, Risk: domain.RiskL3, Patterns: []string{"billing/**"}}}
+	saved, err := e.svc.SetPolicy(ctx, owner, "p1", defaultVersion, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	v, err := e.svc.ResetPolicy(ctx, owner, "p1", saved.Version)
+	if err != nil || v.Custom || v.Version != defaultVersion {
+		t.Fatalf("reset = %+v, %v", v, err)
+	}
+	if _, custom, err := e.svc.Repo.Policy(ctx, "p1"); custom || err != nil {
+		t.Fatalf("stored rules remain: %v %v", custom, err)
+	}
+	if r, _ := e.svc.EffectiveRisk(ctx, "p1", snapshot(domain.RiskL0, "db/migrations")); r != domain.RiskL2 {
+		t.Fatalf("default migrations = %s, want L2", r)
+	}
+	last := e.audit.entries[len(e.audit.entries)-1]
+	d := redact.Fields(last.Details)
+	if last.Kind != KindPolicyReset || last.Actor.ID != owner.UserID || d["paths_paths_dropped"] != "billing/**" ||
+		d["paths"] != "L2:4" || !strings.Contains(d["security_paths_new"], "**/auth/**") {
+		t.Fatalf("audit = %s %v", last.Kind, d)
+	}
+
+	// Following the defaults already: nothing to drop, nothing to record.
+	n := len(e.audit.entries)
+	if v, err = e.svc.ResetPolicy(ctx, owner, "p1", defaultVersion); err != nil || v.Custom || len(e.audit.entries) != n {
+		t.Fatalf("second reset = %+v, %v, %d entries", v, err, len(e.audit.entries))
+	}
+}
+
+// KIN-597: the reset needs the same right and the same version as saving.
+func TestResetPolicyRefusesWhatSavingRefuses(t *testing.T) {
+	t.Parallel()
+	e := newEnv()
+	ctx := t.Context()
+	saved, err := e.svc.SetPolicy(ctx, owner, "p1", defaultVersion,
+		[]domain.Rule{{Category: domain.CategoryPaths, Risk: domain.RiskL3, Patterns: []string{"billing/**"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []auth.Principal{admin, member} {
+		if _, err := e.svc.ResetPolicy(ctx, p, "p1", saved.Version); !errors.Is(err, domain.ErrForbidden) {
+			t.Fatalf("%s reset = %v", p.Login, err)
+		}
+	}
+	var ve *domain.ValidationError
+	if err := e.svc.CheckResetPolicy(ctx, owner, "p1", ""); !errors.As(err, &ve) || ve.Field != "version" {
+		t.Fatalf("no version = %v", err)
+	}
+	if err := e.svc.CheckResetPolicy(ctx, owner, "p1", defaultVersion); !errors.Is(err, domain.ErrPolicyChanged) {
+		t.Fatalf("stale check = %v", err)
+	}
+	if _, err := e.svc.ResetPolicy(ctx, owner, "p1", defaultVersion); !errors.Is(err, domain.ErrPolicyChanged) {
+		t.Fatalf("stale reset = %v", err)
+	}
+	if _, err := e.svc.ResetPolicy(ctx, owner, "p9", saved.Version); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown project = %v", err)
+	}
+	if v, err := e.svc.Policy(ctx, owner, "p1"); err != nil || !v.Custom {
+		t.Fatalf("rules lost = %+v, %v", v, err)
+	}
+}

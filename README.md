@@ -113,7 +113,7 @@ run again, including after a restart.
 
 Right after the Owner is created, the **setup guide** (`/setup`, Owner only) leads to the first finished task in six
 steps: the Owner, the GitHub App (one click, or by hand), a repository from the App's list with a project named after it,
-a machine (the `install.sh runner` command, approval, its public IPv4), the sign-in of Claude Code or Codex there, and a
+a machine (the `install.sh runner` command and approval), the sign-in of Claude Code or Codex there, and a
 sample task. Each step is done when the real state says so, and "Not working?" lists the usual causes. The guide checks
 that the integration branch exists on GitHub. If it does not, the Owner creates it with one button
 (`POST /api/projects/{id}/repositories/{repo}/branch`, KIN-308) or by hand: the platform makes it through the outbox from
@@ -1100,7 +1100,7 @@ machine itself: `ai-runner test-network` (it also says whether strict egress is 
 **Public IPv4 for AI** (KIN-289). For now you set up the VPN or proxy on the machine yourself, and Kindevai makes sure
 that AI CLIs leave from the right address. This works in every profile mode, not only `strict`.
 
-- **A choice per runner** (the machine's page or the "Add machine" dialog): confirm the current IPv4, or tick "Skip the IPv4 check on this machine". A new runner gets no AI steps until you choose. Only the Owner can set or clear the skip,
+- **Optional, per runner**: off by default, so a new runner gets AI steps without it. On the machine's page the Owner turns it on by confirming the current IPv4 (or typing addresses), or ticks "Skip the IPv4 check on this machine". Only the Owner can set or clear the skip,
   after confirming their identity, and the change is audited.
 - **Where the address lives.** The confirmed address is the `expected IPv4` of the runner's network profile. It takes up
   to 8 addresses or ranges up to `/24` (IPv6: `/48`), for example for a dynamic address. The runner's profile replaces
@@ -1566,8 +1566,7 @@ sudo sysctl --system
    `deploy/runner/kindevai-runner.service` (systemd, its own user), `kindevai-runner-user.service` (WSL2 or your own
    user) or `io.kindevai.runner.plist` (macOS). The token is read from a hidden prompt or a 0600 file, never from
    the command line.
-3. Compare `ai-runner fingerprint` with the runner's card, then approve it for its projects. Once it is online, confirm its
-   public IPv4 there or skip the check: until then it gets no AI steps.
+3. Compare `ai-runner fingerprint` with the runner's card, then approve it for its projects. To let it start AI CLIs only from a confirmed public IPv4, turn that check on there (optional).
 4. Log the CLIs in where the runner runs, as the runner's user. The credentials stay on that host:
    ```bash
    claude setup-token                               # on any machine with a browser

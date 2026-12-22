@@ -102,7 +102,7 @@ export function MachineStep({ machine, projectId, done, enrollment }: {
     case "ipv4":
       return (
         <>
-          <p>{t("setupGuide.ipv4Why")}</p>
+          {check && <p>{t("setupGuide.ipv4Why")}</p>}
           <EgressCheckSection runner={runner} headingLevel={3} />
           <Trouble docs="network/#ipv4" causes={[t("setupGuide.cause_ipv4Unknown"), t("setupGuide.cause_ipv4Changes")]} />
         </>

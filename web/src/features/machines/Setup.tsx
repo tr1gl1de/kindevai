@@ -85,8 +85,8 @@ function Todo({ step: { step }, runner: r, check, onOpen }: {
 function text(step: Step, r: Runner, check: RunnerCheck | undefined) {
   if (step === "online" && r.status === "disabled") return "machines.text_online_disabled" as const;
   if (step === "online" && r.availability === "unreachable") return "machines.text_online_lost" as const;
-  if (step === "ipv4" && check?.mode === "check" && !check.supported) return "machines.text_ipv4_outdated" as const;
-  if (step === "ipv4" && check?.mode === "check") return "machines.text_ipv4_failed" as const;
+  // Only a check that is on can be left to do.
+  if (step === "ipv4") return check?.mode === "check" && !check.supported ? "machines.text_ipv4_outdated" as const : "machines.text_ipv4_failed" as const;
   return `machines.text_${step}` as const;
 }
 

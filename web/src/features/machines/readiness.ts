@@ -12,13 +12,15 @@ export interface StepState {
 export const needsCli = (r: Runner) =>
   !!r.clis?.length && r.clis.every((c) => c.installed === false || (c.installed && c.login === "signed_out"));
 
+/** The egress check is optional (KIN-513): until the Owner turns it on, it is no part of what a machine needs. */
+const checkOff = (c: RunnerCheck | undefined) => c?.mode === "undecided" || c?.mode === "skip";
+
 /**
- * The server's rule for AI work (KIN-289, AIGates): nothing without a choice, nor when the agent is too old for the check
- * that was chosen. With a wrong address the machine itself starts no CLI. Until it has reported, nobody can tell.
+ * The server's rule for AI work once the check is on (KIN-289, AIGates): nothing when the agent is too old for it, and with
+ * a wrong address the machine itself starts no CLI. Until it has reported, nobody can tell.
  */
 function ipv4State(c: RunnerCheck | undefined): StepState["state"] {
   if (!c) return "unknown";
-  if (c.mode === "undecided") return "todo";
   if (c.mode !== "check" || (c.supported && c.state === "passed")) return "done";
   return !c.supported || c.state === "failed" ? "todo" : "unknown";
 }
@@ -31,7 +33,7 @@ export function stepsOf(r: Runner, check: RunnerCheck | undefined): StepState[] 
     { step: "online", state: is(r.availability === "online") },
     // Chosen with the approval; a step of its own only when none is left.
     ...(r.status !== "pending" && r.projects.length === 0 ? [{ step: "projects", state: "todo" } as const] : []),
-    { step: "ipv4", state: ipv4State(check) },
+    ...(checkOff(check) ? [] : [{ step: "ipv4", state: ipv4State(check) } as const]),
     { step: "cli", state: needsCli(r) ? "todo" : r.clis?.some((c) => c.installed) ? "done" : "unknown" },
   ];
 }

@@ -101,7 +101,7 @@ there? Then check from top to bottom:
 
 1. Is it **Online**?
 2. Is your project ticked on the tab **Access and details**, under **Projects this machine may work on**?
-3. Does the card **Public IPv4 for AI** say **Confirmed** or **Check skipped**? "AI is paused" means that the VPN or proxy is
+3. Does the card **Public IPv4 for AI** say **Off**, **Confirmed** or **Check skipped**? "AI is paused" means that the VPN or proxy is
    off or the address has changed: turn it on, or [confirm the new address](network.md#ipv4).
 4. Does **Capabilities** on the same tab show a version next to `claude` or `codex`? If not: [The program is not found](#cli-missing).
 5. Is a limit used up on the tab **Limits and policy**, under **CLI limits**? The work starts again after the reset.

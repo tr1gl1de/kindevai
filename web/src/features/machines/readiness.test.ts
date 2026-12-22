@@ -9,18 +9,24 @@ const check = (x: Partial<RunnerCheck> = {}) => ({ runnerId: "r1", mode: "check"
 const states = (r: Runner, c?: RunnerCheck) => Object.fromEntries(stepsOf(r, c).map((s) => [s.step, s.state]));
 
 describe("what a machine still needs before it gets work", () => {
-  it("is nothing when it is approved, online, has an IPv4 decision and one CLI that is signed in", () => {
+  it("is nothing when it is approved, online and has one CLI that is signed in", () => {
     expect(missing(machine(), check())).toEqual([]);
     expect(missing(machine({ clis: [cli("claude", { installed: false }), cli("codex", {})] }), check({ mode: "skip" }))).toEqual([]);
   });
 
   it("is everything for a machine that just enrolled, the approval first", () => {
     const r = machine({ status: "pending", availability: "never_connected", projects: [], clis: [cli("claude", { installed: null, login: "unknown" })] });
-    expect(states(r, check({ mode: "undecided" }))).toEqual({ approve: "todo", online: "todo", ipv4: "todo", cli: "unknown" });
+    expect(states(r, check({ mode: "undecided" }))).toEqual({ approve: "todo", online: "todo", cli: "unknown" });
   });
 
-  it("is the IPv4 until it is confirmed or skipped, and again while the address does not match", () => {
-    expect(missing(machine(), check({ mode: "undecided", state: "unknown" }))).toEqual(["ipv4"]);
+  // The check is optional (KIN-513, KIN-571): the server sends the runner "skip" while the Owner has not turned it on.
+  it.each(["undecided", "skip"] as const)("has no IPv4 step while the check is %s", (mode) => {
+    const c = check({ mode, state: "unknown" });
+    expect(missing(machine(), c)).toEqual([]);
+    expect(Object.keys(states(machine(), c))).toEqual(["approve", "online", "cli"]);
+  });
+
+  it("is the IPv4 while the check that is on does not pass", () => {
     expect(missing(machine(), check({ state: "failed" }))).toEqual(["ipv4"]);
     expect(states(machine(), check({ state: "unknown" })).ipv4).toBe("unknown"); // not reported yet: neither ready nor missing
     expect(missing(machine(), check({ mode: "legacy", state: "failed" }))).toEqual([]); // works without the check

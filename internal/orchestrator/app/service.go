@@ -74,9 +74,12 @@ type AuditLog interface {
 	Record(ctx context.Context, e auditapp.Entry) error
 }
 
-// TxRunner runs fn in one transaction.
+// TxRunner runs fn in one transaction; a nested call joins the outer one.
 type TxRunner interface {
 	InTx(ctx context.Context, fn func(ctx context.Context) error) error
+	// AtCommit runs apply under mu once the outermost transaction of ctx has committed, never otherwise; mu is held from
+	// right before the commit.
+	AtCommit(ctx context.Context, mu sync.Locker, apply func())
 }
 
 // Access answers whether a user may use the project's orchestrator: the Owner and the project's admin (the

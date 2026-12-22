@@ -103,6 +103,12 @@ export interface PolicyChange {
 
 export const pauses = (p: ResourcePolicy) => p.enabled && p.autoSuspend;
 
+/** Whether any threshold can suspend a runner at all (governor/domain check: a 0 leaves its rule out). */
+export function triggers({ suspend: s, critical: c, disk }: ResourcePolicy) {
+  return [s.cpuAbovePercent, s.memoryAvailableBelowPercent, s.minAvailableMemoryBytes, s.psiMemorySomeAvg60, s.psiIoFullAvg60,
+    c.memoryAvailableBelowPercent, c.minAvailableMemoryBytes, disk.minFreeBytes].some((v) => v > 0);
+}
+
 /** The stored policy with the person's changes on it; a value nobody changed is the stored one. */
 export function changedPolicy(stored: ResourcePolicy, change: PolicyChange): ResourcePolicy {
   let p = stored;
@@ -115,6 +121,8 @@ export function changedPolicy(stored: ResourcePolicy, change: PolicyChange): Res
   }
   // On: all that suspending needs. Off: only the automatic suspension; the rest keeps protecting as set.
   if (change.pause !== undefined) p = change.pause ? { ...p, enabled: true, autoSuspend: true, autoResume: true } : { ...p, autoSuspend: false };
+  // A policy that was off may have no check interval, which the server refuses once it is on.
+  if (change.pause && p.checkIntervalSec < 1) p = { ...p, checkIntervalSec: defaultPolicy().checkIntervalSec };
   if (change.forceStopOff) p = { ...p, critical: { ...p.critical, forceStop: false } };
   return p;
 }

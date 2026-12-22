@@ -39,6 +39,7 @@ import { numberFormat } from "../../ui/intl";
 import { StepPanel, Steps } from "../../ui/Wizard";
 import { Disclosure } from "../../ui/Disclosure";
 import { NotApplied } from "../../ui/NotApplied";
+import { pauses, triggers } from "./policy";
 import "./ghRunners.css";
 
 // KIN-220 (KIN-A-30 §14.4): the deploy wizard. The spec's eleven steps are grouped into five screens: 1 server (pick
@@ -464,7 +465,7 @@ function RunnersStep({
       <div className="gh-auto">
         <h3>{t("ghDeploy.autoTitle")}</h3>
         <p className="muted">
-          {!p ? t("ghDeploy.autoUnknown") : p.enabled ? t(p.autoResume ? "ghDeploy.autoOn" : "ghDeploy.autoOnManualResume") : t("ghDeploy.autoOff")}{" "}
+          {t(!p ? "ghDeploy.autoUnknown" : !pauses(p) ? "ghDeploy.autoOff" : !triggers(p) ? "ghDeploy.autoNoTrigger" : p.autoResume ? "ghDeploy.autoOn" : "ghDeploy.autoOnManualResume")}{" "}
           <Link to={`/machines/${encodeURIComponent(form.nodeId)}/policy`}>{t("ghDeploy.autoEdit")}</Link>
         </p>
       </div>

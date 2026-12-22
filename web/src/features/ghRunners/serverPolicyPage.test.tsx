@@ -409,4 +409,110 @@ describe("server resource policy (KIN-587)", () => {
     expect(memory).toHaveValue(10);
     expect(within(form).getByText("Unsaved changes")).toBeInTheDocument();
   });
+
+  it("says what a zero means for each value, never \"above Off\" (KIN-587 review)", async () => {
+    serve(undefined, ownThresholds((p) => {
+      p.suspend.cpuAbovePercent = 0;
+      p.suspend.sustainedSec = 0;
+      p.recovery.cpuBelowPercent = 0;
+      p.recovery.memoryAvailableAbovePercent = 0;
+      p.cooldownSec = 0;
+    }));
+    const user = userEvent.setup();
+    await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    expect(within(advanced(form)).getByText(/^Own thresholds saved: CPU not checked, pause at once, and \d+ more$/)).toBeInTheDocument();
+    await open(user, form);
+    const lines = within(advanced(form)).getAllByRole("listitem").map((x) => x.textContent.replaceAll("\u00a0", " "));
+    expect(lines).toContain("Pause when CPU use is above: not checked (standard: 85 %)");
+    expect(lines).toContain("Pause after the load holds for: at once (standard: 120 s)");
+    // Neither threshold of the CPU is set, so there is no CPU to wait for.
+    expect(lines).toContain("Return when CPU use is below: not checked (standard: 50 %)");
+    expect(lines).toContain("Return when available memory is above: just above the pause threshold (standard: 30 %)");
+    expect(lines).toContain("Time between actions: no wait (standard: 60 s)");
+    expect(lines.join()).not.toMatch(/Off|: 0/);
+    await user.click(within(form).getByRole("button", { name: "Restore standard values" }));
+    expect(within(screen.getByRole("alertdialog")).getByText(/CPU use is above: not checked → 85 %/)).toBeInTheDocument();
+  });
+
+  it("says that a return threshold of zero follows the pause threshold (KIN-587 review)", async () => {
+    serve(undefined, ownThresholds((p) => (p.recovery.cpuBelowPercent = 0)));
+    await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    expect(within(advanced(form)).getByText(/return on CPU at the pause threshold/)).toBeInTheDocument();
+  });
+
+  it("sets the standard check interval when the pause is turned on over a policy without one (KIN-587 review)", async () => {
+    const { puts } = serve(undefined, ownThresholds((p) => Object.assign(p, { enabled: false, checkIntervalSec: 0 })));
+    const user = userEvent.setup();
+    await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    await user.click(pauseBox(form));
+    await save(user, form);
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.policy.checkIntervalSec).toBe(15);
+  });
+
+  it("says that nothing can trigger the pause when no threshold is set (KIN-587 review)", async () => {
+    serve(undefined, ownThresholds((p) => {
+      Object.assign(p.suspend, { cpuAbovePercent: 0, memoryAvailableBelowPercent: 0, minAvailableMemoryBytes: 0, psiMemorySomeAvg60: 0, psiIoFullAvg60: 0 });
+      Object.assign(p.critical, { memoryAvailableBelowPercent: 0, minAvailableMemoryBytes: 0 });
+      p.disk.minFreeBytes = 0;
+    }));
+    await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    expect(pauseBox(form)).toHaveAccessibleDescription(/No threshold is set, so nothing can trigger the pause/);
+  });
+
+  it("says that the force stop has no effect while the pause is off (KIN-587 review)", async () => {
+    serve(undefined, ownThresholds((p) => (p.critical.forceStop = true)));
+    const user = userEvent.setup();
+    await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    const force = within(form).getByRole("checkbox", { name: /Force-stop busy runners/ });
+    expect(force).not.toHaveAccessibleDescription(/no effect/);
+    await user.click(pauseBox(form));
+    expect(force).toHaveAccessibleDescription(/Has no effect while the pause under load is off/);
+  });
+
+  it("asks again when the thresholds changed on the machine after the restore was confirmed (KIN-587 review)", async () => {
+    const { current, puts } = serve(undefined, ownThresholds());
+    const user = userEvent.setup();
+    await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    await open(user, form);
+    await user.click(within(form).getByRole("button", { name: "Restore standard values" }));
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Restore" }));
+    current.policy = ownThresholds((p) => (p.suspend.cpuAbovePercent = 60));
+    await save(user, form);
+    const dialog = await screen.findByRole("alertdialog", { name: "Restore the standard values?" });
+    expect(within(dialog).getByText(/CPU use is above: 60 % → 85 %/)).toBeInTheDocument();
+    expect(puts).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Restore" }));
+    await save(user, form);
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.policy).toEqual(defaultPolicy());
+  });
+
+  it("shows no limit as an empty field that says so; zero and clearing mean the same (KIN-587 review)", async () => {
+    const { puts } = serve();
+    const user = userEvent.setup();
+    await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    const cpu = exact(form, "CPU");
+    const slider = cpu.closest<HTMLElement>(".slider")!;
+    for (const way of ["clear", "0"]) {
+      await set(user, cpu, "6");
+      await user.clear(cpu);
+      if (way === "0") await fill(user, cpu, "0");
+      await user.tab();
+      expect(cpu).toHaveValue(null);
+      expect(cpu).toHaveAttribute("placeholder", "No limit");
+      expect(within(form).getByRole("slider", { name: "CPU" })).toHaveAttribute("aria-valuetext", "No limit");
+      expect(await within(slider).findByText("CPU: No limit")).toBeInTheDocument();
+      expect(within(slider).queryByText("No limit")).not.toBeInTheDocument();
+    }
+    await save(user, form);
+    await waitFor(() => expect(puts.map((p) => p.budget.cpuMillis)).toEqual([0]));
+  });
 });

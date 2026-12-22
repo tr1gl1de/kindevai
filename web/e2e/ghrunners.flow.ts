@@ -241,6 +241,16 @@ test("the policy page keeps own thresholds, returns the standard ones on request
   await confirmStepUp(page); // KIN-452: suspending later (70 % → 85 %) weakens the machine's protection
   await expect.poll(async () => (await read()).policy.suspend.cpuAbovePercent).toBe(85);
 
+  // The pause under load off (later protection, so a step-up may be asked again) and on again.
+  const pause = form.getByRole("checkbox", { name: /^Pause under load/ });
+  await expect(form.getByRole("button", { name: "Save changes" })).toBeEnabled();
+  await pause.uncheck();
+  await form.getByRole("button", { name: "Save changes" }).click();
+  await expect.poll(async () => (await read()).policy.autoSuspend).toBe(false);
+  await pause.check();
+  await form.getByRole("button", { name: "Save changes" }).click();
+  await expect.poll(async () => (await read()).policy.autoSuspend).toBe(true);
+
   // The schedule: a bad time zone and an empty schedule are refused; a valid window saves.
   const schedule = form.getByRole("region", { name: "Schedule" });
   await schedule.getByRole("radio", { name: "Only on a schedule" }).check();

@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type FormEvent, type ReactNode } from "react
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
 import { isApiError } from "../../api/client";
-import type { NodeBudget, NodePolicy, NodeSchedule, OnBoot, Runner, Schedule } from "../../api/types";
+import type { NodeBudget, NodePolicy, NodeSchedule, OnBoot, ResourcePolicy, Runner, Schedule } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
@@ -23,7 +23,7 @@ import { UnsavedChangesGuard } from "../../ui/unsaved";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useNodeSchedule, useSetNodeSchedule, useSetResourcePolicy } from "./api";
 import { budgetMemoryStop, CORE_STEP, FALLBACK, firstPositive, GIB, GIB_STEP, LIMITS, scaleEnd } from "./limits";
-import { blocking, changedPolicy, defaultPolicy, ownSettings, pauses, policyIssues, type OwnSetting, type PolicyChange, type PolicyIssue } from "./policy";
+import { blocking, changedPolicy, defaultPolicy, ownSettings, pauses, policyIssues, triggers, type OwnSetting, type PolicyChange, type PolicyIssue } from "./policy";
 import { browserTimezone, newWindow, scheduleIssues } from "./schedule";
 import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
 import { numberFormat } from "../../ui/intl";
@@ -75,7 +75,11 @@ export function ServerPolicyPage() {
 type BudgetField = "budgetCpu" | "budgetMemory";
 const BUDGET: BudgetField[] = ["budgetCpu", "budgetMemory"];
 /** Only what the Owner changed: the rest follows the server, so saving never puts old values back over new ones. */
-type Edit = PolicyChange & Partial<Record<BudgetField, number>>;
+type Edit = PolicyChange & Partial<Record<BudgetField, number>> & {
+  /** The stored thresholds the Owner saw when confirming the restore: others since then are asked about again. */
+  confirmed?: string;
+};
+const thresholdsOf = (p: ResourcePolicy) => JSON.stringify(ownSettings(p));
 
 /** The stored policy and budget with the Owner's changes on them. */
 function merged(current: NodePolicy, edit: Edit) {
@@ -105,16 +109,36 @@ function useGib() {
   return (bytes: number) => `${numberFormat(i18n.language, { maximumFractionDigits: 2 }).format(bytes / GIB)} ${t("ghPolicy.unitShort_gib")}`;
 }
 
-/** A stored or standard value of a setting without a field, in words. */
+/** Which words a 0 takes: governor/domain reads a missing return threshold as the pause threshold, where there is one. */
+function zeroKey(key: OwnSetting["key"], { suspend: s }: ResourcePolicy) {
+  if (key === "recoveryCpu" && s.cpuAbovePercent > 0) return "recoveryCpuAtPause" as const;
+  if (key === "recoveryMemory" && (s.memoryAvailableBelowPercent > 0 || s.minAvailableMemoryBytes > 0)) return "recoveryMemoryAtPause" as const;
+  return key === "autoResume" ? null : key;
+}
+
+/** A value of a setting without a field, in words (`value`) and as a part of the closed summary (`short`). */
 function useSettingText() {
   const { t, i18n } = useTranslation();
   const gib = useGib();
-  return ({ unit }: OwnSetting, v: number) => {
+  const number = (v: number) => numberFormat(i18n.language, { maximumFractionDigits: 2 }).format(v);
+  // A value and its unit never part at the end of a line.
+  const tied = (words: string) => words.replaceAll(" ", "\u00a0");
+  const words = (unit: OwnSetting["unit"], v: number) => {
     if (unit === "yesNo") return t(v ? "ghPolicy.yes" : "ghPolicy.no");
-    if (v === 0) return t("ghPolicy.off");
-    // A value and its unit never part at the end of a line.
-    const words = unit === "bytes" ? gib(v) : `${numberFormat(i18n.language, { maximumFractionDigits: 2 }).format(v)} ${t(`ui.units.${unit}`)}`;
-    return words.replaceAll(" ", "\u00a0");
+    return tied(unit === "bytes" ? gib(v) : `${number(v)} ${t(`ui.units.${unit}`)}`);
+  };
+  /** What a 0 names besides: the pause threshold it falls back to, or the interval the governor takes instead. */
+  const at = (key: OwnSetting["key"], p: ResourcePolicy) =>
+    key === "recoveryCpu" ? words("percent", p.suspend.cpuAbovePercent) : words("seconds", defaultPolicy().checkIntervalSec);
+  return {
+    value: ({ key, unit }: OwnSetting, v: number, p: ResourcePolicy) => {
+      const zero = v === 0 ? zeroKey(key, p) : null;
+      return zero ? t(`ghPolicy.zero_${zero}`, { at: at(key, p) }) : words(unit, v);
+    },
+    short: ({ key, unit, value }: OwnSetting, p: ResourcePolicy) => {
+      const zero = value === 0 ? zeroKey(key, p) : null;
+      return zero ? t(`ghPolicy.shortZero_${zero}`, { at: at(key, p) }) : t(`ghPolicy.short_${key}`, { value: words(unit, value) });
+    },
   };
 }
 
@@ -162,6 +186,8 @@ function PolicyForm({ runner, current, reload, schedule }: FormProps) {
   const planErrors = planDirty && planned?.on ? scheduleIssues(planned.schedule).filter((i) => i.level === "error") : [];
   const dirty = policyDirty || planDirty;
   const own = ownSettings(draft.policy);
+  // What a restore replaces: the values the machine holds now.
+  const replaced = ownSettings(current.policy);
   const restored = !!edit.standard && policyDirty;
   const totalMemory = firstPositive(metrics.data?.hardware?.memoryBytes, metrics.data?.metrics?.memory?.totalBytes);
   const threads = firstPositive(metrics.data?.hardware?.threads, metrics.data?.metrics?.cpu?.cores);
@@ -194,6 +220,14 @@ function PolicyForm({ runner, current, reload, schedule }: FormProps) {
         // Both writes replace everything: the changes go on what the server holds now, not on what was read earlier.
         const fresh = await reload();
         if (fresh.isError || !fresh.data) throw fresh.error;
+        const held = fresh.data.policy;
+        if (edit.standard && ownSettings(held).length && thresholdsOf(held) !== edit.confirmed) {
+          setEdit((was) => ({ ...was, standard: undefined, confirmed: undefined }));
+          setFailed([t("ghPolicy.policyNotSaved", { reason: t("ghPolicy.changedSince") })]);
+          setConfirming(true);
+          setSaving(false);
+          return;
+        }
         await save.mutateAsync(merged(fresh.data, edit));
         setEdit((now) => unsent(now, edit));
       } catch (err) {
@@ -235,7 +269,7 @@ function PolicyForm({ runner, current, reload, schedule }: FormProps) {
     if (problem) return t("ghPolicy.advancedProblem");
     if (restored) return t("ghPolicy.standardPending");
     if (!own.length) return t("ghPolicy.standard");
-    const named = own.slice(0, 2).map((s) => t(`ghPolicy.short_${s.key}`, { value: settingText(s, s.value) })).join(", ");
+    const named = own.slice(0, 2).map((s) => settingText.short(s, draft.policy)).join(", ");
     return t(own.length > 2 ? "ghPolicy.ownMore" : "ghPolicy.own", { values: named, count: own.length - 2 });
   }
 
@@ -259,7 +293,8 @@ function PolicyForm({ runner, current, reload, schedule }: FormProps) {
           step={step}
           value={value}
           defaultValue={0}
-          valueText={(v) => (v === 0 ? t("ghPolicy.noLimit") : `${n.format(v)} ${unit}`)}
+          valueText={(v) => `${n.format(v)} ${unit}`}
+          zero={t("ghPolicy.noLimit")}
           onChange={(v) => setEdit((e) => ({ ...e, [f]: Math.round((cpu ? v : budgetMemoryStop(v, value)) * scale) }))}
           marker={budget.data && { value: (cpu ? budget.data.allocated.cpuMillis : budget.data.allocated.memoryBytes) / scale, label: t("ghPolicy.allocated") }}
           error={tried || policyDirty ? errors[f] : undefined}
@@ -269,6 +304,10 @@ function PolicyForm({ runner, current, reload, schedule }: FormProps) {
   };
 
   const pause = pauses(draft.policy);
+  // The governor kills a job only while it may suspend, and only below the critical level.
+  const { critical } = draft.policy;
+  const forceNote = !pause ? "ghPolicy.forceStopInactive"
+    : critical.memoryAvailableBelowPercent > 0 || critical.minAvailableMemoryBytes > 0 ? "ghPolicy.forceStopNote" : "ghPolicy.forceStopNoCritical";
   const errorCount = (policyDirty ? Object.keys(errors).length : 0) + planErrors.length;
   const thresholdWarnings = issues.filter((i) => i.level === "warning");
   const d = defaultPolicy();
@@ -287,13 +326,13 @@ function PolicyForm({ runner, current, reload, schedule }: FormProps) {
         <Checkbox
           checked={pause}
           onCheckedChange={(on) => setEdit((e) => ({ ...e, pause: on === pauses(current.policy) ? undefined : on }))}
-          note={t(!pause ? "ghPolicy.pauseOff" : draft.policy.autoResume ? "ghPolicy.pauseOn" : "ghPolicy.pauseStays")}
+          note={t(!pause ? "ghPolicy.pauseOff" : !triggers(draft.policy) ? "ghPolicy.pauseNoTrigger" : draft.policy.autoResume ? "ghPolicy.pauseOn" : "ghPolicy.pauseStays")}
         >
           <strong>{t("ghPolicy.pause")}</strong>
         </Checkbox>
         {/* Killing running jobs is never offered; one switched on before stays in view until it is off. */}
         {current.policy.critical.forceStop && (
-          <Checkbox checked={draft.policy.critical.forceStop} onCheckedChange={(on) => setEdit((e) => ({ ...e, forceStopOff: !on }))} note={t("ghPolicy.forceStopNote")}>
+          <Checkbox checked={draft.policy.critical.forceStop} onCheckedChange={(on) => setEdit((e) => ({ ...e, forceStopOff: !on }))} note={t(forceNote)}>
             <strong>{t("ghPolicy.forceStop")}</strong>
           </Checkbox>
         )}
@@ -313,7 +352,7 @@ function PolicyForm({ runner, current, reload, schedule }: FormProps) {
         {own.length ? (
           <ul>
             {own.map((s) => (
-              <li key={s.key}>{t("ghPolicy.ownLine", { name: t(`ghPolicy.own_${s.key}`), value: settingText(s, s.value), standard: settingText(s, s.standard) })}</li>
+              <li key={s.key}>{t("ghPolicy.ownLine", { name: t(`ghPolicy.own_${s.key}`), value: settingText.value(s, s.value, draft.policy), standard: settingText.value(s, s.standard, defaultPolicy()) })}</li>
             ))}
           </ul>
         ) : (
@@ -342,15 +381,15 @@ function PolicyForm({ runner, current, reload, schedule }: FormProps) {
           onCancel={() => setConfirming(false)}
           onConfirm={() => {
             setConfirming(false);
-            setEdit((e) => ({ ...e, standard: true }));
+            setEdit((e) => ({ ...e, standard: true, confirmed: thresholdsOf(current.policy) }));
             setRefusedValue(undefined);
             setFailed([]);
           }}
         >
-          {own.length > 0 && (
+          {replaced.length > 0 && (
             <ul className="gh-confirm-list">
-              {own.map((s) => (
-                <li key={s.key}>{`${t(`ghPolicy.own_${s.key}`)}: ${settingText(s, s.value)} → ${settingText(s, s.standard)}`}</li>
+              {replaced.map((s) => (
+                <li key={s.key}>{`${t(`ghPolicy.own_${s.key}`)}: ${settingText.value(s, s.value, current.policy)} → ${settingText.value(s, s.standard, defaultPolicy())}`}</li>
               ))}
             </ul>
           )}

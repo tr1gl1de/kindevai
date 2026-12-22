@@ -4,7 +4,7 @@ import { Link, useLocation } from "react-router";
 import { buttonClass } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { ErrorState, Loading, PageHeading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useProjects } from "../projects/api";
 import { useSetupGuide } from "../setup/guide";
@@ -28,6 +28,8 @@ export function IntegrationsPage() {
 function Settings() {
   const { t } = useTranslation();
   const integrations = useIntegrations();
+  const read = useShownData(integrations);
+  const failed = integrations.isError && !read;
   const { hash } = useLocation();
   const loading = useFirstLoad(
     integrations,
@@ -51,12 +53,12 @@ function Settings() {
       ) : (
         <>
           <div className="systems">
-            {integrations.isError ? (
+            {failed || !read ? (
               <ErrorState message={errorMessage(t, integrations.error)} onRetry={() => void integrations.refetch()} />
             ) : (
               <>
-                <GitHubCard app={integrations.data.github ?? null} />
-                <YouTrackCard connection={integrations.data.youtrack} />
+                <GitHubCard app={read.github ?? null} />
+                <YouTrackCard connection={read.youtrack} />
               </>
             )}
             <TelegramCard />
@@ -72,19 +74,20 @@ function Settings() {
 function TelegramCard() {
   const { t } = useTranslation();
   const bot = useTelegramSettings();
+  const state = useShownData(bot);
   return (
     <SystemCard
       title="Telegram"
       about={t("integrations.telegramAbout")}
-      status={bot.data ? (bot.data.configured ? "configured" : "missing") : "unknown"}
+      status={state ? (state.configured ? "configured" : "missing") : "unknown"}
       actions={
         <Link className={buttonClass("secondary", "sm")} to="/settings/telegram" aria-label={t("integrations.setUpNamed", { name: "Telegram" })}>
           {t("integrations.setUp")}
         </Link>
       }
     >
-      {bot.data?.configured && bot.data.botUsername && <p className="system-address">@{bot.data.botUsername}</p>}
-      {bot.isError && <ErrorState message={errorMessage(t, bot.error)} onRetry={() => void bot.refetch()} />}
+      {state?.configured && state.botUsername && <p className="system-address">@{state.botUsername}</p>}
+      {bot.isError && !state && <ErrorState message={errorMessage(t, bot.error)} onRetry={() => void bot.refetch()} />}
     </SystemCard>
   );
 }
@@ -93,18 +96,19 @@ function TelegramCard() {
 function ProjectLinks() {
   const { t } = useTranslation();
   const projects = useProjects();
+  const list = useShownData(projects);
   return (
     <Section title={t("integrations.projectsTitle")} description={t("integrations.projectsHint")}>
       {projects.isPending && <Loading />}
-      {projects.isError && <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />}
-      {projects.data?.length === 0 && (
+      {projects.isError && !list && <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />}
+      {list?.length === 0 && (
         <p>
           <Link to="/projects">{t("integrations.noProjects")}</Link>
         </p>
       )}
-      {projects.data && projects.data.length > 0 && (
+      {list && list.length > 0 && (
         <ul className="link-list project-links">
-          {projects.data.map((p) => (
+          {list.map((p) => (
             <li key={p.id}>
               <Link className="tap-link" to={`/projects/${encodeURIComponent(p.id)}/repositories`}>
                 {p.name}

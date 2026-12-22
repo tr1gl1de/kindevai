@@ -5,7 +5,7 @@ import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { SelectField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { useAnalysisPreview, useSuggestAnalysis } from "./api";
 
@@ -35,12 +35,13 @@ export function AnalysisDialog({ alert, onClose }: { alert: Alert; onClose: () =
   const notify = useNotify();
   const [picked, setTarget] = useState<string>();
   const [error, setError] = useState<string>();
-  const targets = preview.data?.targets ?? [];
+  const draft = useShownData(preview);
+  const targets = draft?.targets ?? [];
 
   // The first target is preselected until the user picks one.
   const target = targets.some((x) => x.projectId === picked) ? picked : targets[0]?.projectId;
 
-  const ready = preview.isSuccess && preview.data.configured && targets.length > 0 && target !== undefined;
+  const ready = draft !== undefined && draft.configured && targets.length > 0 && target !== undefined;
 
   async function confirm() {
     setError(undefined);
@@ -60,10 +61,10 @@ export function AnalysisDialog({ alert, onClose }: { alert: Alert; onClose: () =
   let body;
   if (preview.isPending) {
     body = <p className="muted">{t("alerts.analysisLoading")}</p>;
-  } else if (preview.isError) {
+  } else if (!draft) {
     body = <FormAlert message={errorMessage(t, preview.error)} />;
   } else {
-    const d = preview.data;
+    const d = draft;
     body = (
       <>
         {!d.configured ? (

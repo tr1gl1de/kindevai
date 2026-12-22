@@ -140,3 +140,6 @@ export function validationMessage(t: TFunction, code: string | undefined): strin
   if (!code || !validationKeys.has(code)) return undefined;
   return t(`validation.${code}` as "validation.login_format");
 }
+
+// KIN-574: what a screen may show of a read that failed.
+export { useLoadFailed, useShownData } from "./stale";

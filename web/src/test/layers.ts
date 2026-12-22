@@ -85,6 +85,8 @@ export const LAYERS = {
 export const HELPERS = [
   "coreErrors",
   "errors",
+  "stale",
+  "lastShown",
   "form",
   "format",
   "loadWithReload",

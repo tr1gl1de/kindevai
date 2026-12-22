@@ -11,7 +11,7 @@ import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState, FormAlert, PageError, PageSkeleton } from "../../ui/feedback";
 import { PageHeader } from "../../ui/PageHeader";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { formatDateTime, formatDuration } from "../../ui/format";
 import { formatGib } from "./limits";
 import { Meter, meterTone } from "../../ui/Meter";
@@ -47,6 +47,7 @@ export function GHRunnerPage() {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const runner = useGHRunner(id);
+  const failed = useLoadFailed(runner);
   const back = { to: "/github-runners", label: t("ghRunners.back") };
   // The reason's text quotes the server's policy: the page waits for it, so the text does not push the rest (KIN-271).
   const loading = useFirstLoad(runner, useResourcePolicy(runner.data?.nodeId ?? "", !!runner.data?.reason));
@@ -54,7 +55,7 @@ export function GHRunnerPage() {
   if (isApiError(runner.error, "not_found")) {
     return <PageError title={t("ghRunners.title")} back={back} message={t("ghRunners.notFound")} />;
   }
-  if (runner.isError) {
+  if (failed || !runner.data) {
     return <PageError title={t("ghRunners.title")} back={back} message={errorMessage(t, runner.error)} onRetry={() => void runner.refetch()} />;
   }
   return <RunnerView r={runner.data} />;

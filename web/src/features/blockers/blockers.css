@@ -3,7 +3,7 @@
   margin-top: calc(var(--space-16) * 1.5);
 }
 .blocker-group-count {
-  font-weight: 400;
+  font-weight: var(--weight-text);
 }
 .blocker article {
   gap: var(--space-8);

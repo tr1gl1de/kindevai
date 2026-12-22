@@ -158,6 +158,12 @@ describe("GitHub runner deploy wizard (KIN-220)", () => {
     expect(await screen.findByText(/0 of 2 runners ready/)).toBeInTheDocument();
     listed = created.map((r) => ({ ...r, actual: "idle" as const, registration: "registered" as const }));
     expect(await screen.findByText("All 2 runners are online and registered on GitHub.", {}, { timeout: 8000 })).toBeInTheDocument();
+    // KIN-573: each step's state is an icon with its words beside it, not a typed symbol.
+    for (const step of screen.getAllByText("Ready for jobs")) {
+      const item = step.closest("li")!;
+      expect(item.querySelector(".gh-check-icon svg")).toHaveAttribute("aria-hidden", "true");
+      expect(item.textContent).toBe("Ready for jobsdone");
+    }
     await expectAccessible(container);
   });
 

@@ -13,6 +13,7 @@ import { RuleFiles } from "./RuleFiles";
 import { AgentTimeValue, AttemptStateBadge } from "./badges";
 import { VerdictBadge } from "./workBadges";
 import { numberFormat } from "../../ui/intl";
+import { FieldError } from "../../ui/FieldError";
 
 /** Where an attempt's log and workspace are read from. */
 export interface AttemptRef {
@@ -119,7 +120,7 @@ export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog }:
       />
       {a.interruptPending && <output className="muted attempt-note">{t("tasks.attemptInterruptPending")}</output>}
       {a.interrupted && <p className="muted attempt-note">{t("tasks.attemptInterrupted")}</p>}
-      {a.error && <p className="field-error attempt-error">{a.error}</p>}
+      {a.error && <FieldError className="attempt-error">{a.error}</FieldError>}
     </>
   );
 }

@@ -126,14 +126,12 @@ describe("agents page (Owner)", () => {
     );
     const { container } = await renderApp("/agents");
     await screen.findAllByRole("progressbar", { name: "Time left" });
-    const [gauge, old] = screen.getAllByRole("progressbar", { name: "Time left" });
+    const gauge = screen.getByRole("progressbar", { name: "Time left" });
     expect(gauge).toHaveAttribute("aria-valuetext", "1 hr 30 min of 2 hr");
     expect(Number(gauge!.getAttribute("value"))).toBeCloseTo(75, 0);
     expect(screen.getByText("Waiting for you (4 holds in a row)")).toBeInTheDocument(); // parked: words only
-    // A hold stored before its start was kept: the time left, no share.
-    expect(old).toHaveAttribute("aria-valuetext", "1 hr 30 min left");
-    expect(old!.closest(".meter")).toHaveClass("meter-muted");
-    expect(screen.getAllByRole("progressbar", { name: "Time left" })).toHaveLength(2);
+    // A hold stored before its start was kept: the time left in words, no share and so no gauge (KIN-573).
+    expect(screen.getByText("1 hr 30 min left").closest(".meter")).toHaveClass("meter-muted");
     await expectAccessible(container);
 
     await renderApp("/agents", "ru");

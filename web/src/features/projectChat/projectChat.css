@@ -35,7 +35,7 @@
   gap: var(--space-4) var(--space-8);
 }
 .action-card-type {
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .action-card-task {
   display: inline-flex;

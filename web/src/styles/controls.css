@@ -212,7 +212,7 @@ input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-v
   color: var(--text);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
-  font-weight: 800;
+  font-weight: var(--weight-heading);
   letter-spacing: 0.02em;
 }
 .avatar-sm {

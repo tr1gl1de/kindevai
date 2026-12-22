@@ -35,7 +35,7 @@
 }
 .settings-list a {
   color: var(--text);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   text-decoration: none;
 }
 .settings-list a::after {
@@ -79,10 +79,10 @@
   }
   .settings-nav .settings-home {
     color: var(--muted);
-    font-weight: 700;
+    font-weight: var(--weight-strong);
   }
   .settings-nav a[aria-current="page"] {
-    font-weight: 700;
+    font-weight: var(--weight-strong);
   }
 }
 /* With the context panel open next to it the page needs the column. */

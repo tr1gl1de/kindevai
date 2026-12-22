@@ -39,7 +39,7 @@
 }
 .passkey-name,
 .session-name {
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
 }
 .passkey-meta,

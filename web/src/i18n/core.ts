@@ -11,6 +11,7 @@ export const CORE_KEYS = [
   "ui.notices", // KIN-447: the label of the notices (ui/notify.tsx), mounted with the shell
   "ui.showPassword", // KIN-357: the sign-in form's toggle
   "ui.hidePassword",
+  "ui.delta", // KIN-573: which way a figure of the Overview moved (ui/StatTile)
   "userMenu.",
   "language.",
   "login.",

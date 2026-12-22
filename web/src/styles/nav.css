@@ -8,7 +8,7 @@
   color: var(--muted);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }

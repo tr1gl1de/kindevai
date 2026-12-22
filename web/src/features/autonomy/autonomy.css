@@ -75,7 +75,7 @@
 }
 .autonomy-question > legend {
   padding-right: var(--space-8);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 .autonomy-bypass-means {
   margin: var(--space-12) 0 0 var(--space-12);

@@ -38,6 +38,13 @@ export { default as accessIcon } from "lucide/dist/esm/icons/key-round.mjs";
 export { default as planIcon } from "lucide/dist/esm/icons/map.mjs";
 export { default as stepsIcon } from "lucide/dist/esm/icons/list-tree.mjs";
 
+// Sorting of a column, and which way a figure moved since the period it is compared with
+export { default as sortNoneIcon } from "lucide/dist/esm/icons/chevrons-up-down.mjs";
+export { default as sortAscendingIcon } from "lucide/dist/esm/icons/arrow-up-narrow-wide.mjs";
+export { default as sortDescendingIcon } from "lucide/dist/esm/icons/arrow-down-wide-narrow.mjs";
+export { default as trendUpIcon } from "lucide/dist/esm/icons/trending-up.mjs";
+export { default as trendFlatIcon } from "lucide/dist/esm/icons/minus.mjs";
+
 // Actions
 export { default as searchIcon } from "lucide/dist/esm/icons/search.mjs";
 export { default as filterIcon } from "lucide/dist/esm/icons/list-filter.mjs";

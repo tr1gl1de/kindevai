@@ -8,6 +8,7 @@ import { numberFormat } from "./intl";
 import { Segmented } from "./Segmented";
 import { Spinner } from "./Spinner";
 import { unitText, type Unit } from "./unit";
+import { FieldError } from "./FieldError";
 
 /** The nearest value from min to max that lies on a step counted from min. */
 export function snap(n: number, min: number, max: number, step: number): number {
@@ -233,9 +234,9 @@ export function Slider({ label, unit, min: rawMin, max: rawMax, step: rawStep = 
         </span>
       </div>
       {error && (
-        <p id={`${id}-error`} className="field-error">
+        <FieldError id={`${id}-error`}>
           {error}
-        </p>
+        </FieldError>
       )}
       {marker && Number.isFinite(marker.value) && (
         <p id={`${id}-marker`} className="field-hint">

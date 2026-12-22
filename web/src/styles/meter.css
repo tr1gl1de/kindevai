@@ -26,7 +26,7 @@
 }
 .meter-label,
 .slider-label {
-  font-weight: 600;
+  font-weight: var(--weight-label);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -37,6 +37,9 @@
 .meter-track {
   --fill: var(--meter-fill, var(--chart)); /* a bar outside a Meter (an upload) is as calm */
   --meter-track: color-mix(in srgb, var(--fill) 8%, var(--surface)); /* light enough for 3:1 under its own fill */
+  /* KIN-573: the pale track is lost on the page's and a dialog's cream, so a hairline says where it ends. */
+  --meter-edge: color-mix(in srgb, var(--fill) 45%, var(--surface));
+  box-shadow: inset 0 0 0 1px var(--meter-edge);
   appearance: none;
   display: block;
   width: 100%;
@@ -49,6 +52,8 @@
 }
 .meter-track::-webkit-progress-bar {
   background: var(--meter-track);
+  border-radius: var(--radius-full);
+  box-shadow: inset 0 0 0 1px var(--meter-edge);
 }
 .meter-track::-webkit-progress-value {
   border-radius: var(--radius-full);
@@ -77,6 +82,30 @@
 .meter-muted .meter-track::-moz-progress-bar {
   border: 1px solid var(--meter-fill);
   background: var(--surface);
+}
+/* KIN-573: 0 % is an empty track: no fill, so no border of a hollow or hatched one is left as a sliver that reads as 1 %. */
+.meter-track[value="0"]::-webkit-progress-value {
+  visibility: hidden;
+}
+.meter-track[value="0"]::-moz-progress-bar {
+  visibility: hidden;
+}
+/* Forced colours drop the shadow that draws the track's end: an outline takes its place. */
+@media (forced-colors: active) {
+  .meter-track {
+    outline: 1px solid CanvasText;
+  }
+  .meter-track::-webkit-progress-bar {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  /* The fill is a background too: without a system colour it is painted out. */
+  .meter-track::-webkit-progress-value {
+    background: CanvasText;
+  }
+  .meter-track::-moz-progress-bar {
+    background: CanvasText;
+  }
 }
 /* Unknown value: the empty track only, no indeterminate animation. */
 .meter-track:indeterminate::-moz-progress-bar {

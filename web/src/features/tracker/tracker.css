@@ -80,7 +80,7 @@
   margin: 0;
   font-size: var(--size-body);
   line-height: var(--leading-body);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 .board-column-count {
   min-width: 28px;
@@ -89,7 +89,7 @@
   border: 1px solid var(--border-strong);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   font-variant-numeric: tabular-nums;
   text-align: center;
   color: var(--text);
@@ -199,7 +199,7 @@
   gap: var(--hairline);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 .board-priority[data-priority="critical"] {
   color: var(--danger);
@@ -237,7 +237,7 @@
   margin: 0;
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
 }
 /* The title is the card's link: a 44 px tall hit area around one line of text, without the space. */
@@ -283,7 +283,7 @@
   color: var(--danger);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
 }
 .board-card-blocks {
@@ -368,7 +368,7 @@
   font-family: var(--font-mono);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
-  font-weight: 400;
+  font-weight: var(--weight-text);
   color: var(--muted);
 }
 .issue-layout {
@@ -447,7 +447,7 @@
   margin: 0;
 }
 .issue-conflict .issue-conflict-label {
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .issue-theirs {
   overflow-wrap: anywhere;
@@ -506,7 +506,7 @@
 }
 .issue-field-label {
   margin: 0 0 var(--space-4);
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .issue-column {
   display: flex;

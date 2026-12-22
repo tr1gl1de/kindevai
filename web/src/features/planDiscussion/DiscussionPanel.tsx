@@ -28,6 +28,7 @@ import { plainText } from "./plainText";
 import { Markdown } from "../../ui/Markdown";
 import "./planDiscussion.css";
 import { agentLabel } from "../../ui/labels";
+import { FieldError } from "../../ui/FieldError";
 
 export interface DiscussionPanelProps {
   taskId: string;
@@ -240,7 +241,7 @@ function chatMessage(t: TFunction, m: DiscussionMessage, o: {
     under: files,
     error: m.status === "CANCELLED" ? <p className="muted small">{t("planDiscussion.cancelled")}</p> : m.status === "FAILED" && (m.reason || o.retryable) ? (
       <>
-        {m.reason && <p className="field-error">{m.reason}</p>}
+        {m.reason && <FieldError>{m.reason}</FieldError>}
         {o.retryable && <RetryButton taskId={o.taskId} id={m.id} />}
       </>
     ) : undefined,
@@ -375,7 +376,7 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
       )}
       {m.attachments && m.attachments.length > 0 && <MessageAttachments taskId={taskId} files={m.attachments} canDelete={canDeleteFiles} />}
       {m.artifacts && m.artifacts.length > 0 && <MessageArtifacts taskId={taskId} files={m.artifacts} />}
-      {m.status === "FAILED" && m.reason && <p className="field-error">{m.reason}</p>}
+      {m.status === "FAILED" && m.reason && <FieldError>{m.reason}</FieldError>}
       {retryable && <RetryButton taskId={taskId} id={m.id} />}
     </li>
   );

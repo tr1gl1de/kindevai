@@ -4,6 +4,8 @@ export const ru: Messages = {
   ui: {
     notices: "Уведомления",
     sortable: "сортируется",
+    deltaUp: "Рост:",
+    deltaDown: "Снижение:",
     sortBy: "Сортировка",
     sortDefault: "По умолчанию",
     sortAscending: "{{column}}, по возрастанию",

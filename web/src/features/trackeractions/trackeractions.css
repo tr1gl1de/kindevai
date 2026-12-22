@@ -25,7 +25,7 @@
   gap: var(--space-8);
 }
 .tracker-what {
-  font-weight: 600;
+  font-weight: var(--weight-label);
   overflow-wrap: anywhere;
 }
 .tracker-issue {

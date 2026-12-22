@@ -197,6 +197,19 @@ func TestReadRepository(t *testing.T) {
 	}
 }
 
+// KIN-613: which installation of an App under test reaches a repository.
+func TestRepositoryInstallation(t *testing.T) {
+	t.Parallel()
+	c, _ := newClient(t, &fakeGitHub{installed: true})
+	if id, err := c.RepositoryInstallation(t.Context(), creds(t), "acme", "api"); err != nil || id != 77 {
+		t.Fatalf("installed: %d %v", id, err)
+	}
+	none, _ := newClient(t, &fakeGitHub{})
+	if id, err := none.RepositoryInstallation(t.Context(), creds(t), "acme", "api"); id != 0 || !errors.Is(err, domain.ErrNotInstalled) {
+		t.Fatalf("not installed: %d %v", id, err)
+	}
+}
+
 // planLimit is GitHub's answer to reading the branch rules of a private repository on a Free plan (KIN-319), word for word.
 const planLimit = `{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature.",` +
 	`"documentation_url":"https://docs.github.com/rest/repos/rules#get-rules-for-a-branch","status":"403"}`

@@ -42,8 +42,13 @@ Sans, the shell skeleton, WCAG 2.2 AA, 44 px on touch, Telegram's colours in the
 | Focus | The 3 px ring, following the element's own corner. | `--focus` |
 | Density | Compact where there is a mouse and a keyboard, comfortable elsewhere ([density.md](density.md)). A component reads the tokens and never asks which one it is in. | `--control-h` |
 
-**A coloured bar at the leading edge means "selected".** New components do not use it for a status or for decoration; the
-places that still do are moved by the screen tasks of KIN-566.
+**A coloured bar at the leading edge means "selected"** and nothing else (`leadingBar.test.ts`). A status is its tint,
+icon and words; a quote or a group is indented by a neutral hairline of 2 px at most.
+
+**The blocks of a page are sections** (KIN-486): a heading over its own hairline, `--gap-section` between them, no box.
+One main thing per page comes first; what is read only now and then is folded (`ui/Disclosure`). An empty list inside a
+section is `EmptyState` with `mood="none"`: no frame, one line, one next step. A decision (a question, a plan, a merge)
+wears `DecisionShell`; the pull request card of the chat still has its own shell.
 
 **A card or a section with a line?** One rule: a card is a thing that could be moved, opened or removed as a whole (a
 task, a machine, a decision). Parts of one thing are sections: a heading and a hairline between them. So a card never

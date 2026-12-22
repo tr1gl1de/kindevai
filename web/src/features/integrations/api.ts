@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { api } from "../../api/client";
 import { CHECK_POLL_MS, integrationsKey, repositoryChoicesKey } from "./queries";
 import { trackerSettingsKey } from "../tracker/settings/api";
@@ -6,6 +7,7 @@ import type {
   BoardAccess,
   GHRepository,
   GitHubApp,
+  GitHubCandidate,
   GitHubManifest,
   GitHubManifestRequest,
   GitHubRequest,
@@ -61,12 +63,13 @@ export function useDisconnectYouTrack() {
 
 export const projectPath = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
 
-function useGitHubMutation<V>(fn: (v: V) => Promise<GitHubApp>) {
+function useGitHubMutation<V>(fn: (v: V) => Promise<GitHubApp>, onError?: () => void) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
     // The request may carry the private key: do not keep variables around in the mutation cache.
     gcTime: 0,
+    onError,
     onSuccess: (gh) => {
       qc.setQueryData<Integrations>(keys.all, (old) => ({ youtrack: null, ...old, github: gh }));
       // A new key re-reads every repository from GitHub.
@@ -81,6 +84,31 @@ export function useSaveGitHub() {
 
 export function useCheckGitHub() {
   return useGitHubMutation(() => api<GitHubApp>("POST", "/api/integrations/github/check"));
+}
+
+/** KIN-613: what becomes of the App that waits: test it again, use it with the losses shown, or give it up. */
+export function useGitHubCandidate(action: "check" | "use" | "discard") {
+  const qc = useQueryClient();
+  return useGitHubMutation(
+    (c: GitHubCandidate) =>
+      api<GitHubApp>("POST", `/api/integrations/github/candidate/${action}`, { appId: c.appId, ...(action === "use" ? { losing: c.losing } : {}) }),
+    // It changed meanwhile: show what is there now.
+    () => void qc.invalidateQueries({ queryKey: keys.all }),
+  );
+}
+
+/** Runs `then` when the App under test took over; what was read with the old one is read again. */
+export function useGitHubTakeover(app: GitHubApp | null, then: () => void) {
+  const qc = useQueryClient();
+  const before = useRef(app);
+  useEffect(() => {
+    const old = before.current;
+    before.current = app;
+    if (old?.candidate?.state !== "testing" || !app || app.candidate || old.updatedAt === app.updatedAt) return;
+    void qc.invalidateQueries({ queryKey: ["integrations", "project"] });
+    void qc.invalidateQueries({ queryKey: ["github", "repositories"] });
+    then();
+  });
 }
 
 export function useDisconnectGitHub() {

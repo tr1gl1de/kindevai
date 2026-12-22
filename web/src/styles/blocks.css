@@ -63,8 +63,13 @@
 }
 .warning {
   padding: var(--space-8) var(--space-12);
-  border-left: 4px solid var(--accent);
-  background: var(--bg);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  --text: var(--warn-text);
+  --muted: var(--warn-muted);
+  --link: var(--warn-link);
 }
 .details {
   display: grid;

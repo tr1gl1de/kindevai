@@ -436,3 +436,46 @@ describe("an installation without projects", () => {
     expect(await region("Waiting for you · 1")).toBeVisible();
   });
 });
+
+// KIN-486: on a phone the problems are named outside the fold, the most urgent first; the fold keeps the details.
+describe("capacity on a phone", () => {
+  const restoring = async (run: () => Promise<void>) => {
+    const restore = stubViewport(390);
+    try {
+      await run();
+    } finally {
+      restore();
+    }
+  };
+  const short = async () => {
+    const card = await region("Capacity");
+    const list = await within(card).findByRole("list", { name: "Needs attention" });
+    expect(list.closest("details")).toBeNull();
+    return { card, texts: () => within(list).getAllByRole("listitem").map((li) => li.textContent) };
+  };
+
+  it("names all GitHub runners being down when the machines are healthy", () =>
+    restoring(async () => {
+      signedIn();
+      infrastructure([runner("build-01")], storage(), [{ actual: "offline", reason: "connectivity" }, { actual: "failed" }]);
+      await renderApp("/");
+      const { card, texts } = await short();
+      expect(texts()).toEqual(["GitHub runners: all unavailable"]);
+      const summary = within(card).getByText("Details");
+      expect(summary.closest("details")).not.toHaveAttribute("open");
+    }));
+
+  it("puts the most urgent first, caps the list and says how many more", () =>
+    restoring(async () => {
+      signedIn();
+      const high = { windows: [{ kind: "weekly", usedPercent: 96, resetsAt: null, windowMinutes: 10080, state: "high" as const }] };
+      infrastructure(
+        [runner("mac-mini", { availability: "unreachable" }), runner("build-01", { usage: [snapshot("claude", 96, high)] }), runner("quiet"), runner("wsl-box")],
+        storage({ machines: [...storage().machines, machine("wsl-box", [vol({ usedPercent: 96, level: "critical" })]), machine("quiet", [vol({ stale: true })])] }),
+        [{ actual: "idle" }, { actual: "failed" }],
+      );
+      await renderApp("/");
+      const { texts } = await short();
+      expect(texts()).toEqual(["wsl-box: disk 96% full", "mac-mini: unreachable", "Claude Code: near the limit", "and 2 more"]);
+    }));
+});

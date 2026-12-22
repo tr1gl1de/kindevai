@@ -50,7 +50,7 @@ function Discussion({ d, thread }: { d: ApprovalDetail; thread: DiscussionThread
   const panel = <DiscussionPanel taskId={d.task.id} currentRevision={d.task.planRevision} approvals={d.related} level={2} />;
   if (!folded) return panel;
   return (
-    <Disclosure variant="section" className="card approval-talk" title={t("approvals.talk")} headingLevel={2} reveal={thread.messages.length > 0}>
+    <Disclosure variant="section" className="approval-talk" title={t("approvals.talk")} headingLevel={2} reveal={thread.messages.length > 0}>
       {panel}
     </Disclosure>
   );

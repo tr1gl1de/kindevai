@@ -142,6 +142,13 @@ func (s *Service) ownRegistration(ctx context.Context, r domain.Runner) error {
 // registered runner against its repository's runners on GitHub (one missing → registration_lost: the next apply
 // asks the agent to register it again). A rate limit or outage fails the delivery: the outbox retries it later.
 func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
+	appID, err := s.GitHub.App(ctx)
+	if errors.Is(err, ErrGitHubNotSetUp) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
 	repos, err := s.GitHub.Repositories(ctx)
 	if errors.Is(err, ErrGitHubNotSetUp) {
 		return nil
@@ -152,7 +159,7 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 	if err != nil {
 		return err
 	}
-	if err := s.syncRepositories(ctx, repos); err != nil {
+	if stale, err := s.syncRepositories(ctx, appID, repos); err != nil || stale {
 		return err
 	}
 	rs, err := s.Repo.Runners(ctx, "")
@@ -198,8 +205,17 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 	return retry
 }
 
-func (s *Service) syncRepositories(ctx context.Context, listed []domain.Repository) error {
-	return s.Tx.InTx(ctx, func(ctx context.Context) error {
+// syncRepositories stores what the App appID listed. stale: another App took over meanwhile (KIN-613), so the listing says
+// nothing about the repositories any more; the switch queues a sync of its own.
+func (s *Service) syncRepositories(ctx context.Context, appID int64, listed []domain.Repository) (stale bool, err error) {
+	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
+		current, err := s.GitHub.App(ctx)
+		if err != nil && !errors.Is(err, ErrGitHubNotSetUp) {
+			return err
+		}
+		if stale = err != nil || current != appID; stale {
+			return nil
+		}
 		now := s.Now()
 		// The privacy before this listing: a runner's repository privacy is read from the stored listing, which is
 		// about to change, and a change is what the runners react to (KIN-217 host-socket, KIN-223 dind).
@@ -294,6 +310,7 @@ func (s *Service) syncRepositories(ctx context.Context, listed []domain.Reposito
 		}
 		return s.applyAll(ctx, nodes)
 	})
+	return stale, err
 }
 
 // publicDindChanged warns the Owner that a dind runner's repository turned public (its privileged sidecar is

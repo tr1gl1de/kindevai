@@ -32,7 +32,7 @@ export function ApprovalPage() {
   const a = review.d.approval;
   return (
     <>
-      <PageHeader back={back} title={a.taskTitle} status={<StateBadge state={a.state} />} />
+      <PageHeader back={back} title={a.taskTitle} status={a.state === "pending" && <StateBadge state={a.state} />} />
       {/* A new request starts afresh: no comment, error or half-made decision of the last one (KIN-277). */}
       <ApprovalReview key={a.id} review={review} />
     </>

@@ -62,7 +62,7 @@ function refusal(t: TFunction, e: unknown) {
   return errorMessage(t, e);
 }
 
-export function CliSetupCard({ runner: r, headingLevel = 2 }: { runner: Runner; headingLevel?: 2 | 3 }) {
+export function CliSetupCard({ runner: r, headingLevel = 2, flat }: { runner: Runner; headingLevel?: 2 | 3; flat?: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const clis = r.clis ?? [];
@@ -98,7 +98,7 @@ export function CliSetupCard({ runner: r, headingLevel = 2 }: { runner: Runner; 
 
   const name = (cli: string) => NAMES[cli] ?? cli;
   return (
-    <Card title={t("cliSetup.title")} headingLevel={headingLevel} id="machine-clis" className="page-section cli-setup">
+    <Card title={t("cliSetup.title")} headingLevel={headingLevel} flat={flat} id="machine-clis" className="page-section cli-setup">
       <p className="muted">{t("cliSetup.intro")}</p>
       <FormAlert message={error} />
       {/* One region for the whole card: the steps of an install are announced, its percentage is not. */}

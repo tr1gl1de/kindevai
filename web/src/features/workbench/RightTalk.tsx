@@ -16,8 +16,8 @@ import { useKept } from "./useKept";
 export type TalkSide = "project" | "task";
 const isSide = (v: unknown): v is TalkSide => v === "project" || v === "task";
 
-/** Closer to the end than this, a list is at its end and follows what is added (as ui/MessageList). */
-const NEAR_PX = 48;
+/** Sizes are rounded: a list this close to its end is there. A reader any higher keeps their place (as ui/MessageList). */
+const END_PX = 1;
 
 /**
  * KIN-579: what the right panel talks about. On a project's pages it is the project's chat, for those who manage it. On a
@@ -145,6 +145,6 @@ export function useKeptPlaces(side: TalkSide, about: string | null, project: Ref
   return (e: UIEvent) => {
     const el = e.target as Element;
     const kept = places.current.get(key) ?? places.current.set(key, new Map()).get(key)!;
-    kept.set(el, { top: el.scrollTop, end: el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_PX });
+    kept.set(el, { top: el.scrollTop, end: el.scrollHeight - el.scrollTop - el.clientHeight <= END_PX });
   };
 }

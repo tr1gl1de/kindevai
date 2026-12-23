@@ -121,6 +121,25 @@ describe("project chat beside a task (KIN-579)", () => {
     expect(within(await panel()).getByRole("log", { name: "Messages of the project chat" })).toBe(log);
   });
 
+  it.each([[20, 680], [0, 900]])("a reader %i px from the end finds the list at %i after switching away and back (KIN-633)", async (px, at) => {
+    serve();
+    const user = userEvent.setup();
+    await renderApp("/tasks/t1");
+    await user.click(await side("Project"));
+    await projectField();
+    const place = (await within(await panel()).findByRole("log", { name: "Messages of the project chat" })).parentElement!.closest(".wb-side")!;
+    let content = 1000;
+    Object.defineProperty(place, "scrollHeight", { get: () => content, configurable: true });
+    Object.defineProperty(place, "clientHeight", { value: 300, configurable: true });
+    place.scrollTop = 700 - px;
+    fireEvent.scroll(place);
+    await user.click(await side("This task"));
+    place.scrollTop = 0;
+    content = 900; // jsdom cuts nothing: the end is the whole height
+    await user.click(await side("Project"));
+    expect(place.scrollTop).toBe(at);
+  });
+
   it("is not there for others, and the project's chat is not asked for", async () => {
     const reads = serve("member");
     await renderApp("/tasks/t1");

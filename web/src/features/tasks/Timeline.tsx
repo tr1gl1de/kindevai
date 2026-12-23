@@ -1,7 +1,7 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useRef, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation } from "react-router";
+import { Link } from "react-router";
 import type { Approval, DiscussionThread, TaskDetail } from "../../api/types";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { ErrorState } from "../../ui/feedback";
@@ -14,7 +14,6 @@ import { useDiscussion } from "../planDiscussion/api";
 import { MessageList } from "../../ui/MessageList";
 import { MessageItem, retryableId, ThreadFooter, usePlanDraft, usePlanUnsent, useRefreshOnNews } from "../planDiscussion/DiscussionPanel";
 import { useMe } from "../identity/api";
-import { taskChatHash } from "../telegram/webapp";
 import { revisionPath } from "./api";
 import { AttemptRow } from "./AttemptRow";
 import { TaskStateBadge } from "./badges";
@@ -56,7 +55,6 @@ function TimelineView({ d, approvals, isOwner, th, stale, chatState }: {
   const events = buildTimeline(d, approvals, th?.messages ?? []);
   const retryable = th ? retryableId(th) : undefined;
   const list = useRef<HTMLOListElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
   const rows: ({ day: string; at: string } | TimelineEvent)[] = [];
   let last = "";
   for (const ev of events) {
@@ -66,12 +64,11 @@ function TimelineView({ d, approvals, isOwner, th, stale, chatState }: {
     rows.push(ev);
   }
   useHighlightNew(list, rows.map((r) => ("day" in r ? `day-${r.day}` : r.id)));
-  useFocusChat(list, heading, th !== undefined || !d.revision);
 
   return (
     <section aria-labelledby="task-activity" className="section task-activity">
       {/* KIN-186: the "Activity" tab already names it on screen; the heading stays for the outline and focus moves. */}
-      <h2 id="task-activity" ref={heading} tabIndex={-1} className="visually-hidden">
+      <h2 id="task-activity" className="visually-hidden">
         {t("taskPage.activity")}
       </h2>
       {stale && <p className="card warn">{t("planDiscussion.refreshFailed")}</p>}
@@ -111,26 +108,6 @@ function dayLabel(iso: string, lng: string, today: string, yesterday: string): s
   if (key === dayKey(now.toISOString())) return today;
   if (key === dayKey(new Date(now.getTime() - 86_400_000).toISOString())) return yesterday;
   return dateFormat(lng, { dateStyle: "long" }).format(new Date(iso));
-}
-
-/**
- * A notification link (/tasks/<id>#chat, KIN-145): once the timeline is ready, scroll to the latest chat message and
- * focus it (the activity heading when there is none yet). Only once; later polls never move focus.
- */
-function useFocusChat(list: RefObject<HTMLOListElement | null>, heading: RefObject<HTMLHeadingElement | null>, ready: boolean) {
-  const toChat = useLocation().hash === taskChatHash;
-  const done = useRef(false);
-  useEffect(() => {
-    if (!toChat || !ready || done.current) return;
-    done.current = true;
-    if (document.activeElement?.matches("input, textarea, select, [contenteditable='true']")) return;
-    const msgs = list.current?.querySelectorAll<HTMLElement>(":scope > li.discussion-msg");
-    const target = msgs?.[msgs.length - 1] ?? heading.current;
-    if (!target) return;
-    if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
-    target.scrollIntoView?.({ block: "center" });
-    target.focus({ preventScroll: true });
-  }, [toChat, ready, list, heading]);
 }
 
 function EventItem({ d, ev, isOwner }: { d: TaskDetail; ev: Exclude<TimelineEvent, { kind: "message" }>; isOwner: boolean }) {

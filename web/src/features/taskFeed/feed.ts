@@ -1,10 +1,9 @@
 // KIN-435: everything said and done about a task, in one time order. Pure: what the sources hold goes in, the lines come
 // out; how a line looks is lines.tsx. The histories stay where they are on the server; here they are only read together.
 import type { AgentDecision, Approval, DiscussionMessage, PullRequest, Step, TaskChatMessage, TaskDetail } from "../../api/types";
+import type { EarlierSource } from "./earlier";
 import type { AgentNote } from "./notesApi";
 
-/** The most messages of one history the server gives (app.MaxTalkEarlier). */
-export const MAX_HISTORY = 1000;
 /** The step key of a question asked in the plan discussion (not a step of the execution). */
 export const PLANNER_KEY = "planner";
 /** How the server words the message that carries an answer to the planner (planningAnswerText). */
@@ -38,9 +37,12 @@ export interface FeedSources {
 }
 
 export interface Feed {
+  /** What was said and done, in time order. */
   lines: FeedLine[];
-  /** Older messages exist: "more" can be read, "gone" is more than the server gives. */
-  earlier?: "more" | "gone";
+  /** What waits for a person now: under all that happened, however old it is. */
+  waiting: FeedLine[];
+  /** Older messages exist: the histories to read further back, whose beginning is where the feed starts now. */
+  earlier: EarlierSource[];
 }
 
 const at = (iso: string | null | undefined) => (iso && Date.parse(iso)) || 0;
@@ -90,22 +92,22 @@ export function mergeFeed({ detail, chat, plan, notes, decisions, approvals }: F
   if (waitsPlan && detail.task.state === "AWAITING_APPROVAL") {
     add(`waits-${waitsPlan.id}`, at(waitsPlan.requestedAt), { kind: "waits", what: "plan", revision: waitsPlan.planRevision });
   }
-  if (chat?.review) {
+  if (chat?.review && detail.task.state === "VERIFYING") { // a merge decided elsewhere no longer waits
     const a = pending.find((x) => x.scope === "integrate_dev");
     add("waits-merge", at(a?.requestedAt ?? detail.task.updatedAt), { kind: "waits", what: "merge", revision: detail.task.planRevision });
   }
 
   // Array.prototype.sort is stable: one moment keeps the order above.
-  const lines = all.sort((a, b) => a.ms - b.ms);
-  const cut = [chat, plan].flatMap((s) => (s?.earlier && s.messages[0] ? [{ from: at(s.messages[0].createdAt), full: s.messages.length >= MAX_HISTORY }] : []));
-  if (cut.length === 0) return { lines };
-  const more = cut.filter((c) => !c.full);
-  if (more.length === 0) return { lines, earlier: "gone" };
-  const from = Math.max(...more.map((c) => c.from));
-  return { lines: lines.filter((l) => l.ms >= from || isOpen(l)), earlier: "more" };
+  all.sort((a, b) => a.ms - b.ms);
+  const waiting = all.filter(isOpen);
+  const lines = all.filter((l) => !isOpen(l));
+  const starts = [["chat", chat] as const, ["plan", plan] as const]
+    .flatMap(([source, s]) => (s?.earlier && s.messages[0] ? [{ source, from: Math.min(...s.messages.map((m) => at(m.createdAt))) }] : []));
+  if (starts.length === 0) return { lines, waiting, earlier: [] };
+  const from = Math.max(...starts.map((s) => s.from));
+  return { lines: lines.filter((l) => l.ms >= from), waiting, earlier: starts.filter((s) => s.from === from).map((s) => s.source) };
 }
 
-/** What waits for a person is in sight however old it is. */
 const isOpen = (l: FeedLine) => l.kind === "waits" || (l.kind === "decision" && l.d.state === "open");
 
 /**

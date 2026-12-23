@@ -62,7 +62,7 @@ describe("project chat beside a task (KIN-579)", () => {
     expect(await side("This task")).toBeChecked();
     const right = await panel();
     const group = within(right).getByRole("group", { name: "Who you are talking with" });
-    expect(group).toHaveAccessibleDescription("Talking with the agent of this task");
+    expect(group).not.toHaveAccessibleDescription(); // "This task" says it
     expect(await taskField()).toBeVisible();
     expect(reads).toEqual([]); // the project's chat is not read before it is asked for
     await user.click(await side("Project"));
@@ -175,6 +175,7 @@ describe("project chat beside a task (KIN-579)", () => {
     serve();
     const user = userEvent.setup();
     await renderApp(path);
+    await screen.findByRole("heading", { level: 1, name: "Add login" }, { timeout: 15_000 }); // the page has settled
     expect(await side("This task")).toBeChecked();
     expect(await taskField()).toBeVisible();
     expect(localStorage.getItem(`kindevai.workbench.rightTalk.${owner.id}`)).toBe('"project"');

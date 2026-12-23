@@ -1,4 +1,4 @@
-import { Fragment, createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, createContext, memo, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { Link, useInRouterContext } from "react-router";
@@ -167,8 +167,9 @@ export const escapeListStart = (text: string) =>
  * given label (the plan's JSON in a chat answer: no raw JSON in the owner's view). `breaks`: a single newline is a line
  * break (cards, comments, requests: texts people type), as the retired parser did. `streaming`: the text is still
  * arriving (a chat answer): a table whose head has not finished is held back until it can be drawn as a table (KIN-483).
+ * Drawn again only when the text changes: a long chat renders with every message that comes (KIN-435).
  */
-export function Markdown({ text, inline, fold, breaks, streaming }: {
+export const Markdown = memo(function Markdown({ text, inline, fold, breaks, streaming }: {
   text: string;
   inline?: boolean;
   fold?: Record<string, string>;
@@ -192,4 +193,4 @@ export function Markdown({ text, inline, fold, breaks, streaming }: {
       <FoldLabels.Provider value={fold}>{body}</FoldLabels.Provider>
     </div>
   );
-}
+});

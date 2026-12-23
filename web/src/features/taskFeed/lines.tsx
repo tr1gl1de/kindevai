@@ -2,28 +2,32 @@ import type { ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { AgentDecision, DiscussionMessage, TaskChatMessage, TaskChatTurn } from "../../api/types";
+import type { AgentDecision, Blocker, DiscussionMessage, TaskChatMessage, TaskChatTurn, TaskDetail } from "../../api/types";
 import { ActivityFold } from "../../ui/ActivityFold";
 import { Button } from "../../ui/Button";
 import { Disclosure } from "../../ui/Disclosure";
 import { FieldError } from "../../ui/FieldError";
 import { formatDuration } from "../../ui/format";
 import { Icon, type IconNode } from "../../ui/Icon";
-import { decisionsIcon, errorIcon, infoIcon, mergedIcon, planIcon, pullRequestIcon, successIcon } from "../../ui/icons";
+import { decisionsIcon, errorIcon, infoIcon, mergedIcon, planIcon, pullRequestIcon, successIcon, warningIcon } from "../../ui/icons";
 import { numberFormat } from "../../ui/intl";
 import { MessageActions } from "../../ui/MessageActions";
 import type { ChatMessage } from "../../ui/MessageList";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { ToolCallList } from "../../ui/ToolCalls";
 import { MessageArtifacts } from "../artifacts/ArtifactsPanel";
+import { blockerAction } from "../blockers/BlockerItem";
+import { whoIs } from "../blockers/who";
 import { optionLabel } from "../decisions/AgentDecisions";
 import { MessageAttachments } from "../planDiscussion/Attachments";
 import { ConflictNotice, noticeText, RetryButton } from "../planDiscussion/DiscussionPanel";
 import { plainText } from "../planDiscussion/plainText";
 import type { LiveAnswer } from "../taskChat/api";
 import { revisionPath } from "../tasks/api";
+import { failureOf } from "../tasks/failure";
+import { failureTodo, failureWords } from "../tasks/FailureBlock";
 import { PLANNER_KEY, type FeedLine } from "./feed";
-import { askHash, decideHash, stepHash } from "./places";
+import { askHash, decideHash, holdHash, stepHash } from "./places";
 
 export interface LineContext {
   t: TFunction;
@@ -40,6 +44,8 @@ export interface LineContext {
   /** "Send again" for a question whose answer did not come; "Ask again" under an answer. */
   onRetry: (key: string) => (() => void) | undefined;
   retrying: boolean;
+  /** The task stands still or waits for its checks: whether another attempt comes is not known. */
+  held: boolean;
   /** The plan message that may be sent again. */
   retryable?: string;
 }
@@ -84,7 +90,7 @@ export function lineMessage(l: FeedLine, c: LineContext): ChatMessage | undefine
       const { n } = l;
       return {
         ...person(n.author, n.createdAt, t("taskFeed.as_note"), n.text), id: l.key, text: plainText(n.text, code),
-        under: <p className="small muted">{!n.read ? t("workbench.noteNext") : n.read.attempt === 0 ? t("workbench.noteReading", { step: n.read.stepTitle })
+        under: <p className="small muted">{!n.read ? t(c.held ? "taskFeed.noteHeld" : "workbench.noteNext") : n.read.attempt === 0 ? t("workbench.noteReading", { step: n.read.stepTitle })
           : t("workbench.noteRead", { step: n.read.stepTitle, n: n.read.attempt })}</p>,
       };
     }
@@ -119,6 +125,25 @@ export function lineMessage(l: FeedLine, c: LineContext): ChatMessage | undefine
         l.what === "merge" ? t("taskFeed.mergeWaits") : t("taskFeed.planWaits", { n: l.revision }), undefined,
         <Link className="tap-link" to={`/tasks/${encodeURIComponent(c.taskId)}${decideHash}`}>{t("taskFeed.toDecision")}</Link>, "warning");
   }
+}
+
+/**
+ * Why the task stands still (KIN-583, KIN-528), under everything else: what happened, what to do or who does it, and the way
+ * to where that is done. The button itself stays on the page. Words only from the server's codes: no text of a CLI or of GitHub.
+ */
+export function holdMessage(t: TFunction, d: TaskDetail, blockers: Blocker[] | undefined): ChatMessage | undefined {
+  const failure = failureOf(d, blockers ?? []);
+  if (!failure || failure.cause?.kind === "decision") return undefined; // the question has a line of its own
+  const { cause } = failure;
+  const { happened, words } = failureWords(t, d, failure, !!blockers);
+  const todo = cause && !cause.actionable && cause.who.kind !== "system" ? `${t("blockers.who")}: ${whoIs(t, cause.who)}`
+    : words ? words.todo : cause ? failureTodo(t, cause)
+    : t(d.task.state === "FAILED" ? "failure.advise_failed" : "failure.advise_blocked");
+  const page = `/tasks/${encodeURIComponent(d.task.id)}`;
+  // What is settled on the task's page is settled at its reason: that is where the button stands.
+  const elsewhere = cause && !/^\/tasks\//.test(cause.where.href) ? cause : undefined;
+  return event(`hold-${d.task.state}-${cause?.id ?? d.task.blockReason ?? ""}`, cause?.since ?? d.task.updatedAt, warningIcon, happened, todo,
+    <Link className="tap-link" to={elsewhere ? elsewhere.where.href : page + holdHash}>{elsewhere ? blockerAction(t, elsewhere) : t("taskFeed.toHold")}</Link>, "warning");
 }
 
 function Meta({ name, iso, about }: { name: string; iso: string; about?: string }) {

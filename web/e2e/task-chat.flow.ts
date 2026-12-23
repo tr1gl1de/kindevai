@@ -160,6 +160,12 @@ for (const motion of ["no-preference", "reduce"] as const) {
     };
     const messages = Array.from({ length: 6 }, (_, i) => ({ id: `m${i}`, role: i % 2 ? "assistant" : "user", text: `Line ${i}`, author: "x", createdAt: "2026-12-01T08:00:00Z" }));
     await page.route(/\/api\/tasks\/[^/]+\/chat(\?.*)?$/, (route) => route.fulfill({ json: { review, messages, active: null, wait: null, canAsk: true, maxMessageChars: 4000 } }));
+    // A merge waits only for a task that is being verified; the demo's task is finished.
+    await page.route(/\/api\/tasks\/[^/?]+$/, async (route) => {
+      const response = await route.fetch();
+      const d = (await response.json()) as { task: object };
+      await route.fulfill({ response, json: { ...d, task: { ...d.task, state: "VERIFYING" } } });
+    });
     let merges = 0;
     await page.route(/\/api\/approvals\/ap1\/approve$/, (route) => {
       merges++;

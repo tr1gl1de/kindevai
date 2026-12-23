@@ -18,6 +18,7 @@ import { blockerAction, blockerTodo } from "../blockers/BlockerItem";
 import { blockerDetail, destination, detailIsAnswer, detailLabel, detailLang } from "../blockers/model";
 import { whoIs } from "../blockers/who";
 import { useMockControls } from "../demo/api";
+import { decideHash, holdHash, placeId } from "../taskFeed/places";
 import {
   tasksPath, useCancelTask, useMergeWithoutCI, usePauseTask, useResumeTask, useMockRun, usePlanTask, useResumeCI, useRetryMerge, useRetryTask,
 } from "./api";
@@ -41,7 +42,7 @@ import "./tasks.css"; // KIN-393: it stands outside the task page too (the workb
  * `plain` is the workbench's desk (KIN-563): title, then the facts with the state among them, then what waits and what
  * happens; one primary button beside the reason, every other action in the "…" menu.
  */
-export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain = false, first, decision, summary }: {
+export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain = false, first, decision, summary, decides = false }: {
   d: TaskDetail;
   projectName: string;
   approvals?: Approval[];
@@ -58,6 +59,8 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
   decision?: ReactNode;
   /** KIN-399, the desk: what belongs right after the status: the pull requests, the ways to the chat. */
   summary?: ReactNode;
+  /** KIN-435: "Approve" is where a plan is decided: the links of the task's chat lead to it. */
+  decides?: boolean;
 }) {
   const { t } = useTranslation();
   const task = d.task;
@@ -76,7 +79,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
   const button = !plain || (!decision && (!!actions.primary || taskControls(d).resume));
   // One owner for the whole life of the header: what was typed, asked or refused stays when the button and the menu
   // change place (KIN-563).
-  const own = useTaskActions({ d, primary: actions.primary, more: actions.more, approval: decidable(d, approvals), isOwner,
+  const own = useTaskActions({ d, primary: actions.primary, more: actions.more, approval: decidable(d, approvals), decides, isOwner,
     variant: !plain ? "classic" : button ? "desk" : "menu" });
   const offered = (canWork(d) || canStop(d)) && own.controls;
   const bar = offered && (
@@ -144,7 +147,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
       {decision ? (
         decision
       ) : (
-      <div className={loud}>
+      <div className={loud} id={failure && placeId(holdHash)} tabIndex={failure && -1}>
         <div className="task-now-text">
           {/* KIN-164: one polite status region (<output>, implicit role="status") that stays in place, so a state change
               is announced (a region inserted together with its text is not). */}
@@ -280,7 +283,7 @@ function useKeptFocus() {
 }
 
 /** The task's actions: the mutations, what is being confirmed or typed and what was refused; the parts to place. */
-function useTaskActions({ d, primary, more, approval, isOwner, variant }: {
+function useTaskActions({ d, primary, more, approval, decides, isOwner, variant }: {
   /**
    * `classic`: the buttons in a row, the rest in the menu. `desk`: the one main button, the rest in the menu.
    * `menu`: the menu alone, the main action first in it (a decision beside it has the page's button).
@@ -290,6 +293,7 @@ function useTaskActions({ d, primary, more, approval, isOwner, variant }: {
   primary?: TaskActionId;
   more: TaskActionId[];
   approval?: Approval;
+  decides: boolean;
   isOwner: boolean;
 }) {
   const { t } = useTranslation();
@@ -389,7 +393,7 @@ function useTaskActions({ d, primary, more, approval, isOwner, variant }: {
     <>
       <div className="row task-actions-row">
         {variant === "menu" ? null : primary === "approve" && approval ? (
-          <Link to={`/approvals/${encodeURIComponent(approval.id)}`} className={buttonClass("primary")}>
+          <Link id={decides ? placeId(decideHash) : undefined} to={`/approvals/${encodeURIComponent(approval.id)}`} className={buttonClass("primary")}>
             {label("approve")}
           </Link>
         ) : noRepository ? (

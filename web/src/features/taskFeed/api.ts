@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../../api/client";
 import type { DiscussionMessage, DiscussionThread, TaskChat, TaskChatPosted, TaskDetail } from "../../api/types";
 import { threadKey } from "../planDiscussion/api";
@@ -91,13 +91,18 @@ function place(qc: QueryClient, taskId: string, r: Said) {
 }
 const withNew = <T extends { id: string }>(list: T[], x: T) => (list.some((y) => y.id === x.id) ? list : [...list, x]);
 
+const sayKey = (chat: string) => ["say", chat] as const;
+/** A message to this task is on its way, from whichever part of its chat. */
+export const useSaying = (taskId: string) => useIsMutating({ mutationKey: sayKey(taskId) }) > 0;
+
 /**
  * Sends a message as the kind the person was shown. The task is part of it: one that waited goes where it was written,
- * whatever is on screen by then (KIN-581).
+ * whatever is on screen by then (KIN-581). `chat`: the task whose chat sends it.
  */
-export function useSay() {
+export function useSay(chat: string) {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: sayKey(chat),
     mutationFn: ({ taskId, signal, attachments, ...m }: Saying) =>
       api<Said>("POST", `${path(taskId)}/messages`, attachments?.length ? { ...m, attachments } : m, signal),
     onSuccess: async (r, { taskId }) => {

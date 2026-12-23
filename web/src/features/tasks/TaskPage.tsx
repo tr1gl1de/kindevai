@@ -97,8 +97,8 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
   const asked = params.get("tab");
-  // A chat link (#chat, KIN-145) always lands on the activity, where the chat is; a CI blocker's (#ci) on the steps.
-  const tab: TabId = location.hash === taskChatHash ? "activity" : location.hash === taskCIHash ? "steps" : TABS.includes(asked as TabId) ? (asked as TabId) : "activity";
+  // A chat link (#chat, KIN-145) always lands on the task's chat; a CI blocker's (#ci) on the steps.
+  const tab: TabId = location.hash === taskChatHash ? "chat" : location.hash === taskCIHash ? "steps" : TABS.includes(asked as TabId) ? (asked as TabId) : "activity";
   const select = (id: string) => {
     const next = new URLSearchParams(params);
     if (id === "activity") next.delete("tab");
@@ -118,7 +118,9 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   const requests = useShownData(approvals);
   const holds = useShownData(blockers)?.blockers;
   const userId = useMe(true).data?.id ?? "";
-  const review = useShownData(useTaskChat(task.id, task.state === "VERIFYING"))?.review;
+  // The read may be older than the task: a merge decided elsewhere no longer waits.
+  const talk = useShownData(useTaskChat(task.id, task.state === "VERIFYING"));
+  const review = task.state === "VERIFYING" ? talk?.review : undefined;
   useFeedPlace(!headLoading && !projects.isPending && !(d.canManage && approvals.isPending));
   if ((d.canManage && approvals.isPending) || projects.isPending || headLoading) {
     return <PageSkeleton back={{ to: tasksPath(task), label: t("tasks.back") }} title={t("tasks.detailTitle")} />;
@@ -131,7 +133,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
       <p className="breadcrumbs">
         <Link to={tasksPath(task)}>{t("tasks.back")}</Link>
       </p>
-      <TaskHeader d={d} projectName={projectName} approvals={requests} blockers={holds} isOwner={isOwner} />
+      <TaskHeader d={d} projectName={projectName} approvals={requests} blockers={holds} isOwner={isOwner} decides={!review} />
       {unknown.length > 0 && (
         <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, unknown[0]!.error)} onRetry={() => unknown.forEach((q) => void q.refetch())} />
       )}
@@ -156,7 +158,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
             content: (
               <ChunkErrorBoundary>
                 <Suspense fallback={<Skeleton variant="card" />}>
-                  <TaskFeed taskId={task.id} userId={userId} as="tab" />
+                  <TaskFeed key={task.id} taskId={task.id} userId={userId} as="tab" />
                 </Suspense>
               </ChunkErrorBoundary>
             ),

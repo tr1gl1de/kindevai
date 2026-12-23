@@ -878,6 +878,7 @@ export const screens: Screen[] = [
   { name: "talk-question", path: (ids) => `/tasks/${ids.chatTask}/talk`, tabBar: true, answer: plannerAsks },
   { name: "talk-running", path: (ids) => `/tasks/${ids.runningTask}/talk`, tabBar: true, busy: ".message" },
   { name: "talk-merge", path: (ids) => `/tasks/${ids.mergeTask}/talk`, tabBar: true },
+  { name: "talk-merge-refused", path: (ids) => `/tasks/${ids.blockedTask}/talk`, tabBar: true, answer: refusedMerge },
   // KIN-581: no network: the notice, a message that waits in the chat, and one that did not go by itself because the chat
   // went on meanwhile.
   { name: "talk-offline", path: (ids) => `/tasks/${ids.chatTask}/talk`, open: sendOffline },

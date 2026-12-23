@@ -50,7 +50,8 @@ export interface ComposerAttachments {
  * height the stylesheet allows, then scrolls. With a mouse Enter sends and Shift+Enter starts a new line; where a finger
  * types (KIN-577: a coarse pointer, the Mini App) there is no Shift, so Enter starts a line and the button sends.
  * Ctrl/Cmd+Enter sends everywhere (a hardware keyboard on a tablet), and a word still being composed by an input method is
- * never sent. The line under the text says which of the two it is, so no screen says it itself. While the answer streams, Stop takes Send's place and the draft is kept.
+ * never sent. The line under the text says which of the two it is, so no screen says it itself: read with the field, and in
+ * sight in a wide composer while the field has the focus or is empty (KIN-435). While the answer streams, Stop takes Send's place and the draft is kept.
  * `attachments` (off unless given): files by paste, by drop, or by the button that does the same (WCAG 2.5.7).
  * On a phone it stays above the on-screen keyboard: the visual viewport's lower edge is kept in `--keyboard-inset`, a
  * bottom margin, so the screen's chat column (the list above it scrolls) gives up that room. The screen gives the column
@@ -58,7 +59,7 @@ export interface ComposerAttachments {
  * The label is read by a screen reader only: the composer stands alone under the conversation it continues, as in every
  * chat; so every composer gives a `placeholder` that says what to write (KIN-463: a visible cue that the label alone,
  * hidden, does not give). The `counter` is a separate element from the `hint`, with a gap, in tabular figures.
- * The look (owner, 18.12.2026): one rounded card — the text on top, a row of pill actions under it (Attach, then the
+ * The look (owner, 18.12.2026): one rounded card — the text on top, a row of actions under it (Attach, an icon with a name, then the
  * screen's own `actions`, a named group), and Send, a square key with the composer's concentric corner, at the row's end. Send and Stop are icon buttons named by
  * their words (the accessible name and a pointer user's tooltip), as in every chat.
  */
@@ -238,9 +239,9 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
                     e.target.value = ""; // the same file can be chosen again
                     if (files.length) attachments.onFiles(files);
                   }} />
-                <label htmlFor={`${id}-files`} className={buttonClass("secondary", "sm", "composer-pill composer-attach")}>
+                <label htmlFor={`${id}-files`} title={t("chat.attach")} className={buttonClass("ghost", "md", "icon-button composer-attach")}>
                   <span className="button-icon" aria-hidden="true"><Icon of={attachmentIcon} /></span>
-                  {t("chat.attach")}
+                  <span className="visually-hidden">{t("chat.attach")}</span>
                 </label>
                 {attachments.hint && <span id={`${id}-files-hint`} className="visually-hidden">{attachments.hint}</span>}
               </>
@@ -248,7 +249,7 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
             {actions}
           </div>
         )}
-        <span id={`${id}-hint`} className="composer-hint muted">{t(keys)}{hint && <> {hint}</>}</span>
+        <span id={`${id}-hint`} className={hint ? "composer-hint muted" : "composer-hint composer-keys muted"}><span className="composer-keys">{t(keys)}</span>{hint && <> {hint}</>}</span>
         {counter && (
           <span id={`${id}-counter`} className={overLimit ? "composer-counter over" : "composer-counter"}>
             {counter}

@@ -94,7 +94,7 @@ export function useRightTalk({ userId, taskId, task, taskPending, projectId, sho
 }
 
 /**
- * The head of the panel beside a task: the choice, and under it whom the words go to. The task's open decisions are
+ * The head of the panel beside a task: the choice, and for the project under it which one (the task is the page beside). The task's open decisions are
  * counted on its segment while the project is shown; the page's own cards say them aloud.
  */
 export function TalkSwitch({ side, onPick, projectName, task }: {
@@ -104,14 +104,12 @@ export function TalkSwitch({ side, onPick, projectName, task }: {
   const who = useId();
   return (
     <div className="wb-talk-head">
-      <Segmented hideLegend label={t("workbench.talkWith")} describedBy={who} value={side} onChange={onPick}
+      <Segmented hideLegend label={t("workbench.talkWith")} describedBy={side === "project" ? who : undefined} value={side} onChange={onPick}
         options={[
           { value: "project", label: t("workbench.talkSideProject") },
           { value: "task", label: <>{t("workbench.talkSideTask")}{side === "project" && task && <Waiting d={task} />}</> },
         ]} />
-      <h2 id={who} className="wb-talk-who">
-        {side === "project" ? t("workbench.talkToProject", { name: projectName }) : t("workbench.talkToTask")}
-      </h2>
+      {side === "project" && <h2 id={who} className="wb-talk-who">{t("workbench.talkToProject", { name: projectName })}</h2>}
     </div>
   );
 }

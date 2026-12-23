@@ -109,9 +109,17 @@ export function useDraft(place: string) {
     /** Longer than a draft may be: kept while the page is open only. */
     tooLong: shown.text.length > MAX_CHARS,
     discard: () => setText(""),
+    /** The person changed what makes it this message beside its words (its files): it is another one, with a key of its own. */
+    renew: () => {
+      used.current = undefined;
+      if (!place || !live(since)) return;
+      const own = readOwn(place);
+      if (own?.requestKey) writeText(place, { text: own.text }, self.current);
+    },
     /**
      * One request key for these words (KIN-397), kept with the draft: sending them again, after a lost answer or a reload,
-     * gives the first one back instead of a second.
+     * gives the first one back instead of a second. Of the words, not of what they are sent as: a message that arrived as a
+     * plan message is not stored again as an instruction (KIN-435).
      */
     requestKey: (sending: string): string => {
       if (used.current?.sent === sending) return used.current.requestKey;

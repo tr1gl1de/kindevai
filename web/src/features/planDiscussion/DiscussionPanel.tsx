@@ -46,8 +46,6 @@ export interface DiscussionPanelProps {
   level?: 2 | 3;
   /** KIN-399, the hybrid shell: words only, every piece of code left out (plainText). */
   plain?: boolean;
-  /** Opened from a notification (KIN-145): once the thread loads, scroll to the latest message and focus it. */
-  focusLatest?: boolean;
 }
 
 /**
@@ -57,17 +55,15 @@ export interface DiscussionPanelProps {
  * the AI's thinking folded over the answer being written, Copy on every message and Edit on the last question.
  * Message texts are untrusted: the person's are text, the AI's Markdown through ui/Markdown.
  */
-export function DiscussionPanel({ taskId, currentRevision, canManage, approvals, level = 3, focusLatest, plain }: DiscussionPanelProps) {
+export function DiscussionPanel({ taskId, currentRevision, canManage, approvals, level = 3, plain }: DiscussionPanelProps) {
   const { t } = useTranslation();
   const q = useDiscussion(taskId);
   const titleId = useId();
   const H = level === 2 ? "h2" : "h3";
-  const root = useRef<HTMLElement>(null);
   useRefreshOnNews(taskId, q.data);
-  useFocusLatest(root, focusLatest === true && q.data !== undefined);
 
   return (
-    <section ref={root} aria-labelledby={titleId} className={`discussion ${level === 2 ? "page-section" : "card"}`}>
+    <section aria-labelledby={titleId} className={`discussion ${level === 2 ? "page-section" : "card"}`}>
       <H id={titleId} tabIndex={-1}>
         {t("planDiscussion.title")}
       </H>
@@ -85,27 +81,6 @@ export function DiscussionPanel({ taskId, currentRevision, canManage, approvals,
       )}
     </section>
   );
-}
-
-/**
- * Once, when the thread is first shown: scroll its latest message into view and move focus to it (the heading when
- * the thread is empty), so a notification lands on the conversation. Later polls never move focus.
- */
-function useFocusLatest(root: RefObject<HTMLElement | null>, ready: boolean) {
-  const done = useRef(false);
-  useEffect(() => {
-    if (!ready || done.current || !root.current) return;
-    done.current = true;
-    // The user is already typing or choosing something (the thread loaded late): leave their focus alone.
-    if (document.activeElement?.matches("input, textarea, select, [contenteditable='true']")) return;
-    const target =
-      root.current.querySelector<HTMLElement>(".message-list-content > .message:last-child") ??
-      root.current.querySelector<HTMLElement>("h2, h3");
-    if (!target) return;
-    if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1"); // focusable by script only
-    target.scrollIntoView?.({ block: "center" });
-    target.focus({ preventScroll: true });
-  }, [ready, root]);
 }
 
 /** A new answer or notice may have changed the plan: refresh the task and its approvals. */
@@ -553,10 +528,8 @@ export function usePlanUnsent(taskId: string, draft: ChatDraft, box: RefObject<H
   const me = useMe(true).data?.id;
   const [returned, setReturned] = useState<{ files: DiscussionAttachment[] }>();
   const unsent = useUnsent(taskPlace(me, taskId), draft, box, useLimitWords(), (m) => m.files && setReturned({ files: m.files }));
-  const names = (unsent.waiting?.files ?? []).map((f) => f.name).join(", ");
-  const line = unsent.line && names ? { ...unsent.line, under: <><p className="small muted">{names}</p>{unsent.line.under}</> } : unsent.line;
   /** `returned`: the files of a message that was taken back. */
-  return { ...unsent, line, returned };
+  return { ...unsent, returned };
 }
 
 /** A refusal in one sentence: the limit it hit, else the error. */
@@ -624,7 +597,7 @@ function PlanComposer({ taskId, th, draft, unsent, box, canManage }: { taskId: s
         const seen = new Set((qc.getQueryData<DiscussionThread>(threadKey(taskId)) ?? th).messages.map((m) => m.id));
         return async (tried, requestKey) => noNews(seen, (await readThread(taskId)).messages, requestKey, tried);
       },
-    }, { sent: ids.length ? `${ids.join()}\n${value}` : value, files, as: "plan" }).then(
+    }, { files, as: "plan" }).then(
       (done) => {
         if (done === undefined) return;
         att.sent(ids); // gone, or waiting with their message
@@ -658,9 +631,15 @@ function PlanComposer({ taskId, th, draft, unsent, box, canManage }: { taskId: s
         over={count > max}
         hint={t("planDiscussion.composerHint")}
         attachments={th.attachmentLimits ? {
-          onFiles: att.add,
+          onFiles: (picked) => {
+            draft.renew();
+            att.add(picked);
+          },
           hint: filesHint(t, th.attachmentLimits, i18n.language),
-          children: <DraftFiles items={att.items} onRemove={att.remove} disabled={unsent.sending} />,
+          children: <DraftFiles items={att.items} onRemove={(key) => {
+            draft.renew();
+            att.remove(key);
+          }} disabled={unsent.sending} />,
         } : undefined}
       />
     </div>

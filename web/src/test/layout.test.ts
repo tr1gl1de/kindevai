@@ -155,9 +155,10 @@ describe("phones and the Telegram Mini App", () => {
     expect(decl("li > a", "display", TOUCH)).toBeUndefined();
   });
 
+  // KIN-435: a message's icons may wait for the pointer where there is one, if the keyboard's focus shows them too.
   it("has no hover-only affordances: nothing is shown only on hover", () => {
     const hoverOnly = all.filter(
-      (r) => /:hover/.test(r.selector) && /^(display|visibility|opacity)$/.test(Object.keys(r.decls).join("|")),
+      (r) => /:hover/.test(r.selector) && !(r.media === "@media (hover: hover) and (pointer: fine)" && r.selector.includes(":focus-within")) && /^(display|visibility|opacity)$/.test(Object.keys(r.decls).join("|")),
     );
     expect(hoverOnly.map((r) => `${r.file}: ${r.selector}`)).toEqual([]);
   });

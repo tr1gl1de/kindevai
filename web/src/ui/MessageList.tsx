@@ -25,7 +25,9 @@ export interface ChatMessage {
   other?: boolean;
   /** For a line nobody asked for (a notice, a colleague's message): the words that tell of it when it comes. */
   say?: string;
-  /** It stays at the end whatever comes (a part that could not be read). */
+  /** Said before this list was opened, though it came into it later (a history that was read late): not news. */
+  old?: boolean;
+  /** It stays at the end whatever comes (a part that could not be read, what waits for the person). */
   tail?: boolean;
   /** The person's message that has not gone yet. */
   pending?: boolean;
@@ -61,15 +63,14 @@ function plain(text: string): string {
   return words.length > READ_CHARS ? `${words.slice(0, READ_CHARS).trimEnd()}…` : words;
 }
 
-/** The lines that came after the last one known before; what was put above it is history, not news. */
+/**
+ * The lines that are new: not known, and not above everything known (older ones that were loaded). One that comes in
+ * between, before what still runs or waits at the end, is news like one at the end; `old` ones are history wherever they stand.
+ */
 function newLines(messages: ChatMessage[], known: ReadonlySet<string>): ChatMessage[] {
   // What stays at the end (an answer being written, a message that waits) says nothing of what came above it.
-  let last = messages.length - 1;
-  for (; last >= 0; last--) {
-    const m = messages[last]!;
-    if (known.has(m.id) && !m.streaming && !m.pending && !m.tail) break;
-  }
-  return messages.slice(last + 1).filter((m) => !known.has(m.id));
+  const first = messages.findIndex((m) => known.has(m.id) && !m.streaming && !m.pending && !m.tail);
+  return messages.slice(first + 1).filter((m) => !known.has(m.id) && !m.old);
 }
 
 /**

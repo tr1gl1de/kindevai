@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../../api/client";
-import { reachOf } from "../taskFeed/earlier";
+import { keepEarlier } from "../taskFeed/earlier";
 import { usePaused, useReadOnResume } from "../thinking/paused";
 import type { TaskChat, TaskChatLive, TaskChatPosted, TaskChatTurn, ToolCalls } from "../../api/types";
 
@@ -53,7 +53,7 @@ export function useTaskChat(taskId: string, enabled = true) {
   const chat = useQuery({
     queryKey: keys.chat(taskId),
     enabled,
-    queryFn: ({ signal }) => api<TaskChat>("GET", path(taskId) + reachOf(qc, taskId), undefined, signal),
+    queryFn: async ({ signal }) => keepEarlier(qc, "chat", taskId, await api<TaskChat>("GET", path(taskId), undefined, signal)),
     refetchInterval: (q) => (paused ? false : q.state.data?.active ? ACTIVE_POLL_MS : IDLE_POLL_MS),
     refetchIntervalInBackground: false,
   });

@@ -20,6 +20,7 @@ import { useTelegramMainButton } from "../telegram/buttons";
 import { RiskBadge } from "./badges";
 import { Markdown } from "../../ui/Markdown";
 import { Paths } from "./Paths";
+import { SETTLE_MS } from "./settle";
 import { Resolution } from "./Resolution";
 import type { Review } from "./useApprovalReview";
 import { Disclosure } from "../../ui/Disclosure";
@@ -269,12 +270,6 @@ function Decision({ review }: { review: Review }) {
   if (d.revision.hash !== a.planHash || d.revision.number !== a.planRevision) return <StaleRevision d={d} />;
   return <DecisionForm review={review} stale={stale} onStale={setStale} />;
 }
-
-/**
- * A tap that arrives this soon after the buttons appeared was not meant for them: it is the second tap of a double tap
- * on the link that led here, or one aimed at what stood in this place before.
- */
-const SETTLE_MS = 600;
 
 type Answer = "approve" | "ask" | "reject";
 

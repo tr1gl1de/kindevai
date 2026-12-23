@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createI18n } from "../i18n";
 import { expectAccessible, renderWithI18n } from "../test/render";
 import { ActivityFold } from "./ActivityFold";
 import { Composer } from "./Composer";
@@ -456,6 +457,28 @@ describe("a feed of several voices (KIN-435)", () => {
     expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
   });
 
+  it("a line that comes in above one that still stands at the end is news: it is said, and the person's own takes the list down", async () => {
+    const step: ChatMessage = { id: "s", author: "notice", text: "Steps of the last run" };
+    const waits: ChatMessage = { id: "w", author: "notice", text: "Waits", say: "The merge waits", tail: true };
+    const a: ChatMessage = { id: "a", author: "agent", text: "Hello." };
+    const { rerender } = await renderWithI18n(<MessageList label="Chat" messages={[a, step, waits]} />);
+    const i18n = await createI18n({ lng: "en" });
+    const show = (messages: ChatMessage[]) => rerender(<I18nextProvider i18n={i18n}><MessageList label="Chat" messages={messages} /></I18nextProvider>);
+    const log = screen.getByRole("log", { name: "Chat" });
+    Object.defineProperties(log, { scrollHeight: { value: 1000, configurable: true }, clientHeight: { value: 200, configurable: true } });
+    log.scrollTop = 100;
+    fireEvent.scroll(log);
+    expect(await screen.findByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
+    const theirs: ChatMessage = { id: "c", author: "user", other: true, authorName: "A colleague", text: "Look", say: "A colleague: Look" };
+    const late: ChatMessage = { ...theirs, id: "l", text: "Long ago", say: "A colleague: Long ago", old: true };
+    show([a, late, theirs, step, waits]);
+    expect(await screen.findByText("A colleague: Look")).toBeInTheDocument();
+    expect(log.scrollTop).toBe(100);
+    show([a, late, theirs, { id: "m", author: "user", text: "Mine" }, step, waits]);
+    expect(log.scrollTop).toBe(1000);
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+  });
+
   it("keeps the line being read where it is when older ones are loaded above it", async () => {
     const { again } = await list(talk);
     const log = screen.getByRole("log", { name: "Chat" });
@@ -615,7 +638,7 @@ describe("the shared chat in the plan discussion and the talk (KIN-430)", () => 
     const { container } = await renderWithI18n(<Box onSend={onSend} attachments={{ onFiles: () => {} }}
       actions={<button type="button" className="button button-sm composer-pill" onClick={pill}>Options</button>} />);
     const group = screen.getByRole("group", { name: "Message options" });
-    expect(within(group).getByText("Attach files")).toHaveClass("composer-pill");
+    expect(within(group).getByText("Attach files").closest("label")).toHaveClass("composer-attach", "icon-button");
     await user.click(within(group).getByRole("button", { name: "Options" }));
     expect(pill).toHaveBeenCalledOnce();
     const send = screen.getByRole("button", { name: "Send" });

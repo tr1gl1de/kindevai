@@ -1,32 +1,30 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { useMatch } from "react-router";
-import type { DiscussionAttachment, TaskDetail } from "../../api/types";
+import { useLocation, useMatch } from "react-router";
+import type { TaskDetail } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { errorMessage, useLoadFailed, useShownData } from "../../ui/errors";
 import { ErrorState } from "../../ui/feedback";
-import { codeFileIcon, helpIcon, stopIcon, tasksIcon } from "../../ui/icons";
+import { stopIcon } from "../../ui/icons";
 import { Icon } from "../../ui/Icon";
-import { ChatWelcome, MessageList, type ChatMessage } from "../../ui/MessageList";
+import { MessageList, type ChatMessage } from "../../ui/MessageList";
 import { Skeleton } from "../../ui/Skeleton";
 import { useCappedWait } from "../../ui/useCappedWait";
+import { useTaskBlockers } from "../blockers/api";
 import { useTaskDecisions, decisionsOff } from "../decisions/api";
 import { isOpen, limitHit, useCancelMessage, useDiscussion } from "../planDiscussion/api";
 import { retryableId, taskPlace, useRefreshOnNews } from "../planDiscussion/DiscussionPanel";
-import { takeLeft } from "../request/textDrafts";
-import { leftAt } from "../request/unsent";
-import { useDraft, type ChatDraft } from "../request/useDraft";
-import { useUnsent } from "../request/useUnsent";
+import { useUnsentLine } from "../request/useUnsent";
 import { useCancelTaskChat, useLiveAnswer, useRetryTaskChat, useTaskChat } from "../taskChat/api";
 import { useTask, useTaskApprovals } from "../tasks/api";
+import { taskChatHash } from "../telegram/webapp";
 import { AttemptToolCalls } from "../thinking/AttemptTools";
 import { AttemptThinking } from "../thinking/ThinkingBlock";
-import { movedTo, useTalk, type TalkKind } from "./api";
-import { reachFurther } from "./earlier";
-import { mergeFeed } from "./feed";
-import { FeedComposer } from "./FeedComposer";
-import { lineMessage, liveMessage } from "./lines";
+import { movedTo, useSaying, useTalk, type TalkKind } from "./api";
+import { useReadEarlier, useWholeChat, useWholePlan } from "./earlier";
+import { mergeFeed, type FeedLine } from "./feed";
+import { FeedField, type FeedFieldHandle } from "./FeedField";
+import { holdMessage, lineMessage, liveMessage } from "./lines";
 import { useAgentNotes } from "./notesApi";
 import { useFillView } from "./useFillView";
 import "./taskFeed.css";
@@ -48,41 +46,32 @@ export function TaskFeed({ taskId, userId, as, heading = false }: { taskId: stri
   const failed = useLoadFailed(q);
   const titleId = useId();
   const root = useFillView<HTMLElement>(as === "screen");
+  // A chat link to the classic page (#chat, KIN-145): the tab stands under the header, so it is brought into view.
+  const { hash, key } = useLocation();
+  const linked = as === "tab" && hash === taskChatHash && !!q.data;
+  useEffect(() => {
+    if (!linked) return;
+    root.current?.scrollIntoView?.({ block: "start" });
+    root.current?.focus({ preventScroll: true });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `key` is the trigger: the same link pressed again
+  }, [linked, key, root]);
   return (
-    <section ref={root} className={`chat-column task-feed task-feed-${as}`} {...(heading ? { "aria-labelledby": titleId } : { "aria-label": t("taskFeed.title") })}>
+    <section ref={root} tabIndex={as === "tab" ? -1 : undefined} className={`chat-column task-feed task-feed-${as}`} {...(heading ? { "aria-labelledby": titleId } : { "aria-label": t("taskFeed.title") })}>
       {heading && <h2 id={titleId}>{t("taskFeed.title")}</h2>}
       {q.isPending ? (
         <Skeleton variant="card" />
       ) : failed || !q.data ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : (
-        <Feed key={userId} d={q.data} userId={userId} />
+        <Feed key={`${userId}/${taskId}`} d={q.data} userId={userId} />
       )}
     </section>
   );
 }
 
-/** Words begun in the fields that stood here before (KIN-580 keeps them a day), taken once into the one field. */
-function useOldDrafts(userId: string, taskId: string, draft: ChatDraft) {
-  const now = useRef(draft);
-  useEffect(() => {
-    now.current = draft;
-  });
-  useEffect(() => {
-    if (!userId) return;
-    for (const old of [`${userId}/chat/note/${taskId}`, `${userId}/chat/plan/${taskId}`]) {
-      for (const place of [old, leftAt(old)]) {
-        const m = takeLeft(place, true);
-        if (m?.text) now.current.putBack({ ...m, sent: m.sent?.replace(/^\n/, "") }, true);
-      }
-    }
-  }, [userId, taskId]);
-}
-
 function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
   const onPage = useMatch("/tasks/:id") !== null; // the page has the forms of the agent's questions, and tells of them
   const { t } = useTranslation();
-  const qc = useQueryClient();
   const taskId = d.task.id;
   const manages = !!d.canManage;
   const chatQ = useTaskChat(taskId);
@@ -99,19 +88,26 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
   const talk = useShownData(talkQ);
   useRefreshOnNews(taskId, plan);
 
+  const chatAll = useWholeChat(taskId, chat);
+  const planAll = useWholePlan(taskId, plan);
+  const readEarlier = useReadEarlier(taskId);
+  const stopped = d.task.state === "BLOCKED" || d.task.state === "FAILED";
+  const blockersQ = useTaskBlockers(taskId, stopped);
+  const blockers = useShownData(blockersQ)?.blockers;
+
+  // The field keeps its words to itself: a key pressed in it does not draw the history again.
   const box = useRef<HTMLTextAreaElement>(null);
-  const place = taskPlace(userId || undefined, taskId);
-  const draft = useDraft(place);
-  useOldDrafts(userId, taskId, draft);
+  const field = useRef<FeedFieldHandle>(null);
   const [failure, setFailure] = useState<string>();
-  const [returned, setReturned] = useState<{ files: DiscussionAttachment[] }>();
   const words = (e: unknown): string => {
     const moved = movedTo(e);
     if (moved) return moved.now ? t("taskFeed.moved", { now: t(`taskFeed.becomes_${moved.now}`) }) : t("taskFeed.movedNone");
     const hit = limitHit(e);
     return hit ? t(`taskFeed.limits.${hit.code}`, { limit: hit.limit, minutes: Math.max(1, Math.ceil(hit.retryAfterSec / 60)) }) : errorMessage(t, e);
   };
-  const unsent = useUnsent(place, draft, box, words, (m) => m.files?.length && setReturned({ files: m.files }));
+  const place = taskPlace(userId || undefined, taskId);
+  const unsentLine = useUnsentLine(place, words, () => field.current?.back(), box, talk?.kind);
+  const sending = useSaying(taskId);
 
   const active = chat?.active ?? undefined;
   const live = useLiveAnswer(taskId, active?.state === "RUNNING" ? active.id : undefined);
@@ -130,34 +126,45 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
     <Button size="sm" variant="ghost" icon={<Icon of={stopIcon} size={16} />} onClick={stop}>{t("chat.stop")}</Button>
   ) : undefined);
 
-  const { lines, earlier } = mergeFeed({ detail: d, chat, plan, notes: notes?.notes, decisions: decisions?.decisions, approvals });
+  const { lines, waiting, earlier } = mergeFeed({ detail: d, chat: chatAll, plan: planAll, notes: notes?.notes, decisions: decisions?.decisions, approvals });
+  // What a history held when it was first read, and its older pages, are not news: a late one comes in among known lines.
+  const [first, setFirst] = useState<Partial<Record<"chat" | "plan" | "notes" | "decisions", ReadonlySet<string>>>>({});
+  const born = {
+    chat: chat?.messages.map((m) => `chat-${m.id}`), plan: plan?.messages.map((m) => `plan-${m.id}`),
+    notes: notes?.notes.map((n) => `note-${n.id}`), decisions: decisions?.decisions.map((x) => `decision-${x.id}`),
+  };
+  const parts = Object.keys(born) as (keyof typeof born)[];
+  if (parts.some((k) => born[k] && !first[k])) setFirst(Object.fromEntries(parts.map((k) => [k, first[k] ?? (born[k] && new Set(born[k]))])));
+  const read = new Set([...(born.chat ?? []), ...(born.plan ?? [])]);
+  const isOld = (l: FeedLine) => parts.some((k) => first[k]?.has(l.key)) || (/^(chat|plan)-/.test(l.key) && !read.has(l.key));
+
   const newest = [...lines].reverse();
   const lastQuestion = newest.find((l) => l.kind === "question");
   const lastAnswer = newest.find((l) => l.kind === "answer");
   const lastPlan = newest.find((l) => l.kind === "plan" && l.m.role === "user");
-  const idle = !active && !retry.isPending && !unsent.sending;
-  const [asked, setAsked] = useState<{ text: string; n: number }>();
-  const edit = (text: string) => {
-    draft.putBack({ text });
-    box.current?.focus();
-  };
+  const idle = !active && !retry.isPending && !sending;
+  const edit = (text: string) => field.current?.edit(text);
   const sendAgain = (id: string) => {
     if (retry.isPending) return;
     setFailure(undefined);
     retry.mutate(id, { onError: (e) => setFailure(words(e)) });
   };
-  const shown: ChatMessage[] = lines.flatMap((l) => lineMessage(l, {
+  const drawn = (l: FeedLine) => lineMessage(l, {
     t, taskId, userId, revision: d.task.planRevision, canAnswer: !!decisions?.canAnswer, canDeleteFiles: plan?.canDeleteAttachments,
-    tellsDecisions: !onPage, retrying: retry.isPending, retryable: plan && retryableId(plan),
+    tellsDecisions: !onPage, retrying: retry.isPending, held: d.task.state === "BLOCKED" || d.task.state === "VERIFYING", retryable: plan && retryableId(plan),
     // An edited message is a new one of the kind the field sends now: offered only where that is the same.
     onEdit: (key) => ((kind === "question" && idle && key === lastQuestion?.key) || (kind === "plan" && !plan?.inFlight && key === lastPlan?.key) ? edit : undefined),
     onRetry: (key) => {
       if (!idle || !chat?.canAsk) return undefined;
       if (l.kind === "question") return () => sendAgain(l.m.id);
       const again = l.kind === "answer" && key === lastAnswer?.key && kind === "question" ? l.to?.text : undefined;
-      return again ? () => setAsked((x) => ({ text: again, n: (x?.n ?? 0) + 1 })) : undefined;
+      return again ? () => field.current?.ask(again) : undefined;
     },
-  }) ?? []);
+  });
+  const shown: ChatMessage[] = lines.flatMap((l) => {
+    const m = drawn(l);
+    return m ? { ...m, old: isOld(l) } : [];
+  });
   const said = shown.length;
 
   if (planning) {
@@ -210,60 +217,42 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
       body: <p className="row muted">{s.failed} <Button size="sm" variant="secondary" onClick={() => void s.q.refetch()}>{t("app.retry")}</Button></p>,
     });
   }
-  if (unsent.line) {
-    const files = (unsent.waiting?.files ?? []).map((f) => f.name).join(", ");
-    shown.push({
-      ...unsent.line,
-      under: files ? <><p className="small muted">{files}</p>{unsent.line.under}</> : unsent.line.under,
-    });
-  }
+  if (unsentLine) shown.push(unsentLine);
+  // Last of all, what waits for the person: a decision, or a task that stands still.
+  const hold = stopped && !blockersQ.isPending ? holdMessage(t, d, blockers) : undefined;
+  for (const m of [...waiting.map(drawn), hold]) if (m) shown.push({ ...m, tail: true });
 
   // One placeholder for the first reads, so that nothing is put above what is already on screen; not for long, and once.
-  const reading = [chatQ, notesQ, talkQ, ...(d.revision ? [planQ] : []), ...(LIVE.includes(d.task.state) ? [decisionsQ] : [])]
+  const reading = [chatQ, notesQ, talkQ, ...(d.revision ? [planQ] : []), ...(LIVE.includes(d.task.state) ? [decisionsQ] : []), ...(stopped ? [blockersQ] : [])]
     .some((q) => q.isPending && q.errorUpdateCount === 0);
   const holding = useCappedWait(reading);
-  const [drawn, setDrawn] = useState(false);
-  if (!holding && !drawn) setDrawn(true);
-  if (!drawn) return <Skeleton variant="card" />;
+  const [open, setOpen] = useState(false);
+  if (!holding && !open) setOpen(true);
+  if (!open) return <Skeleton variant="card" />;
 
-  const suggest = kind === "question" && !draft.text.trim();
   return (
     <>
-      {shown.length === 0 && !reading && (
-        <ChatWelcome title={kind && t(`taskFeed.welcome_${kind}`)} text={t(kind ? `taskFeed.empty_${kind}` : "taskFeed.empty")}
-          suggestionsLabel={t("taskChat.suggestions")}
-          suggestions={kind === "question" ? [
-            { id: "why", icon: helpIcon, title: t("taskChat.suggest.why.title"), text: t("taskChat.suggest.why.text") },
-            { id: "how", icon: codeFileIcon, title: t("taskChat.suggest.how.title"), text: t("taskChat.suggest.how.text") },
-            { id: "left", icon: tasksIcon, title: t("taskChat.suggest.left.title"), text: t("taskChat.suggest.left.text") },
-          ] : undefined}
-          onPick={suggest ? (text) => {
-            draft.setText(text);
-            box.current?.focus();
-          } : undefined} />
-      )}
       {shown.length > 0 && (
         <MessageList label={t("taskFeed.history")} messages={shown}
-          before={said > 0 && earlier === "more" ? (
-            <Button className="task-feed-earlier" size="sm" variant="secondary" loading={chatQ.isFetching && chat?.earlier}
+          before={said > 0 && earlier.length > 0 ? (
+            <Button className="task-feed-earlier" size="sm" variant="secondary" loading={readEarlier.isPending}
               onClick={() => {
-                reachFurther(qc, taskId);
-                void chatQ.refetch();
-                void planQ.refetch();
+                setFailure(undefined);
+                readEarlier.mutate(earlier, { onError: (e) => setFailure(words(e)) });
               }}>{t("taskFeed.earlier")}</Button>
-          ) : said > 0 && earlier === "gone" ? <p className="muted small">{t("taskFeed.gone")}</p> : undefined} />
+          ) : undefined} />
       )}
       {shown.length === 0 && reading && <Skeleton />}
-      {talk ? (
-        <FeedComposer d={d} talk={talk} plan={plan} draft={draft} unsent={unsent} box={box} words={words}
-          failure={failure} onFailure={setFailure} returned={returned} again={asked}
-          busy={kind === "question" ? !!active : kind === "plan" && !!plan?.inFlight}
-          onStop={kind === "question" ? stopChat : kind === "plan" ? stopPlan : undefined} />
-      ) : talkQ.isError ? (
-        <ErrorState message={t("taskFeed.failed_talk")} onRetry={() => void talkQ.refetch()} />
-      ) : (
-        <Skeleton />
-      )}
+      <FeedField ref={field} box={box} place={place} d={d} userId={userId} talk={talk} plan={plan} words={words}
+        failure={failure} onFailure={setFailure} empty={shown.length === 0 && !reading}
+        busy={kind === "question" ? !!active : kind === "plan" && !!plan?.inFlight}
+        onStop={kind === "question" ? stopChat : kind === "plan" ? stopPlan : undefined}>
+        {talk ? undefined : talkQ.isError ? (
+          <ErrorState message={t("taskFeed.failed_talk")} onRetry={() => void talkQ.refetch()} />
+        ) : (
+          <Skeleton />
+        )}
+      </FeedField>
     </>
   );
 }

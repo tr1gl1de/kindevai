@@ -23,7 +23,7 @@ test("on a phone the repository to start in is as wide as the card's other full-
   await expect(details.getByLabel("Start in repository")).toBeVisible();
   expect(await width("Start in repository")).toBe(await width("Estimate"));
   expect(await width("Priority")).toBeLessThan(await width("Estimate"));
-  expect(await details.getByText("The agent reads this repository when it plans.").evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThan(await width("Priority"));
+  expect(await details.getByText("The agent reads acme-payments/payments-api when it plans. The plan may still change the others.").evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThan(await width("Priority"));
 });
 
 test("a card is opened from the board, edited, discussed, linked and given a file", async ({ page }) => {

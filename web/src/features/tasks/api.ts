@@ -1,10 +1,22 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { Approval, MockScenario, RevisionDiff, TaskDetail, TaskState } from "../../api/types";
+import type { Approval, MockScenario, RevisionDiff, TaskDetail, TaskList, TaskState } from "../../api/types";
 
-import { keys, live, LIVE_REFRESH_MS, path } from "./queries";
+import { keys, listPath, live, LIVE_REFRESH_MS, moves, path, type TaskFilter } from "./queries";
 
 export { isTerminal, LIVE_REFRESH_MS, path, useTask, useTasks, type TaskFilter } from "./queries";
+
+/** The task list page by page (KIN-627): the tasks read so far; the time is the whole filter's, as last read. */
+export function useTaskPages(f: TaskFilter) {
+  return useInfiniteQuery({
+    queryKey: [...keys.all, "pages", f.projectId, f.state, f.group ?? ""] as const,
+    initialPageParam: "",
+    queryFn: ({ pageParam, signal }) => api<TaskList>("GET", listPath(f, pageParam), undefined, signal),
+    getNextPageParam: (last) => last.next || undefined,
+    select: (d): TaskList => ({ total: d.pages[0]!.total, truncated: d.pages.at(-1)!.truncated, tasks: d.pages.flatMap((p) => p.tasks) }),
+    refetchInterval: (q) => (q.state.data?.pages.some(moves) ? LIVE_REFRESH_MS : false),
+  });
+}
 
 /** The list of the task's project, with the task in it: the list leaves out what is over unless asked (KIN-277). */
 export const tasksPath = (t: { projectId: string; state: TaskState }) =>

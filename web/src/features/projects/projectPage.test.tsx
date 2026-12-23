@@ -29,6 +29,8 @@ const tasks: TaskList = {
     task("t4", "Flaky test", "FAILED", "2026-12-02T10:00:00Z"),
   ],
   total: { ms: 5_400_000, status: "complete" },
+  // The server's: over every task of the project, more than the ones listed (KIN-627).
+  counts: { waiting: 1, working: 1, failed: 1, done: 240 },
 };
 const policy: RiskPolicy = {
   custom: false,
@@ -97,7 +99,9 @@ describe("project page (KIN-160)", () => {
     await waitFor(() => expect(stat("In progress")).toBe("1"));
     expect(stat("Waiting for you")).toBe("1");
     expect(stat("Failed")).toBe("1");
-    expect(stat("Done")).toBe("1");
+    expect(stat("Done")).toBe("240");
+    expect(stat("Preparing")).toBe("0");
+    expect(api.queried()).toContain("counts=1");
     expect(container.querySelectorAll(".project-kpis, .project-stats")).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: "Overview" })).not.toBeInTheDocument();
     expect(api.queried()).toContain("projectId=p1");

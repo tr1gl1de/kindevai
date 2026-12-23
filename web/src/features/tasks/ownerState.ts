@@ -4,6 +4,8 @@ import { waitsFor } from "../blockers/who";
 
 // KIN-590: the one table from the server's states to the words a person reads. The API, the database and the audit keep
 // the ten states; every badge, filter and counter goes through here, so they agree. Part of the first visit: no React.
+// The server picks and counts the task list's groups by the same rule (KIN-627, internal/workflow/domain/ownerstate.go);
+// its testdata/owner_states.json is read by both tests.
 
 export const OWNER_STATES = ["preparing", "waiting", "working", "done", "failed", "closed"] as const;
 export type OwnerState = (typeof OWNER_STATES)[number];
@@ -90,16 +92,6 @@ export function stateLine(t: TFunction, state: TaskState, held: Held, owner: boo
   const word = stateWord(t, x, owner);
   return state === "BLOCKED" && x.state === "working" && held.reason ? `${word} · ${t(`tasks.block_${held.reason}`)}` : word;
 }
-
-/** The server's states a group may hold: what to ask the API for before the tasks are looked at one by one. */
-export const SERVER_STATES: Record<OwnerState, readonly TaskState[]> = {
-  preparing: ["CREATED", "ANALYZING", "READY"],
-  waiting: ["AWAITING_APPROVAL", "BLOCKED", "CREATED", "ANALYZING", "READY", "RUNNING", "VERIFYING"], // a person may hold any of them
-  working: ["RUNNING", "VERIFYING", "BLOCKED"],
-  done: ["COMPLETED"],
-  failed: ["FAILED"],
-  closed: ["CANCELLED"],
-};
 
 /** A group from the address: its own name, or a server state of an address saved before KIN-590; "" for anything else. */
 export function groupFromAddress(raw: string): OwnerState | "" {

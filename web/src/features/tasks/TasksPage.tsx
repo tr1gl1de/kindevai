@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { AgentTime, Blocker, TaskList, TaskListItem, WaitReason } from "../../api/types";
+import type { Blocker, TaskList, TaskListItem, WaitReason } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
 import { SelectField } from "../../ui/Field";
@@ -19,27 +19,18 @@ import { useMe } from "../identity/api";
 import { useProjects } from "../projects/api";
 import { useRequestLimits } from "../request/api";
 import { RequestDialog } from "../request/RequestDialog";
-import { useTasks } from "./api";
+import { useTaskPages, useTasks } from "./api";
 import { AgentTimeValue, CalendarValue, TaskStateBadge } from "./badges";
-import { groupFromAddress, groupWord, OWNER_STATES, ownerState, SERVER_STATES } from "./ownerState";
+import { groupFromAddress, groupWord, OWNER_STATES, ownerState } from "./ownerState";
 import { useHolds } from "./useHolds";
 import "./tasks.css";
 import { RelativeTime } from "../../ui/RelativeTime";
 
 /** KIN-277: what is not over — a failed task waits for someone to retry or cancel it, so it stays in view. */
-const ACTIVE = [...new Set(OWNER_STATES.filter((s) => s !== "done" && s !== "closed").flatMap((s) => SERVER_STATES[s]))].join(",");
+const ACTIVE = "CREATED,ANALYZING,READY,AWAITING_APPROVAL,BLOCKED,RUNNING,VERIFYING,FAILED";
 const ALL = "all";
-/** The groups whose tasks the server's state alone does not tell: what holds a task decides (KIN-590). */
+/** The groups what holds a task decides (KIN-590): their badges wait for the blockers, so that they do not jump. */
 const BY_HOLD: readonly string[] = ["preparing", "waiting", "working"];
-
-/** The agent time of the tasks shown, for a filter the server cannot add up. */
-function totalOf(tasks: TaskListItem[]): AgentTime {
-  const has = (s: AgentTime["status"]) => tasks.some((x) => x.time.agentStatus === s);
-  return {
-    ms: tasks.reduce((sum, x) => sum + x.time.agentMs, 0),
-    status: has("incomplete") ? "incomplete" : has("running") ? "running" : has("complete") ? "complete" : "none",
-  };
-}
 
 /**
  * Tasks & Executions: the visible projects' tasks, filtered by project and state (kept in the URL). Without a state in
@@ -52,10 +43,11 @@ export function TasksPage() {
   const rawState = params.get("state") ?? "";
   const state = rawState === ALL ? ALL : groupFromAddress(rawState);
   const projects = useProjects();
-  const list = useTasks({ projectId, state: state === ALL ? "" : state ? SERVER_STATES[state].join(",") : ACTIVE });
+  // KIN-627: a group is picked by the server from every task, with what holds it.
+  const list = useTaskPages(state && state !== ALL ? { projectId, state: "", group: state } : { projectId, state: state === ALL ? "" : ACTIVE });
   const { byTask: holds, loading: holdsLoading, known } = useHolds();
   const byHold = BY_HOLD.includes(state);
-  const shown = (list.data?.tasks ?? []).filter((x) => !byHold || ownerState(x.state, { reason: x.blockReason, holds: holds.get(x.id) }).state === state);
+  const shown = list.data?.tasks ?? [];
   const listFailed = useLoadFailed(list);
   // No active task: is this the very first one, or are the others finished?
   const noActive = state === "" && list.data?.tasks.length === 0;
@@ -137,14 +129,7 @@ export function TasksPage() {
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
       ) : (
         <>
-          {!empty && <AgentTimeSummary total={byHold ? totalOf(shown) : list.data.total} partial={byHold && (list.data.truncated || !known)} />}
-          {/* The group is picked from what the server listed: what that leaves out is said, never silently missing. */}
-          {list.data.truncated && (
-            <p className="muted">
-              {t(byHold ? "tasks.truncatedGroup" : "tasks.truncated", { count: list.data.tasks.length })}{" "}
-              {state === "waiting" && <Link to="/inbox" className="tap-link">{t("nav.inbox")}</Link>}
-            </p>
-          )}
+          {!empty && <AgentTimeSummary total={list.data.total} />}
           {byHold && !known && <p className="muted">{t("tasks.holdsUnknown")}</p>}
           {shown.length === 0 ? (
             finished ? (
@@ -166,22 +151,32 @@ export function TasksPage() {
           ) : (
             <TaskTable items={shown} names={names} holds={holds} />
           )}
+          {list.hasNextPage && (
+            <div className="stack">
+              <p className="muted">{t("tasks.truncated", { count: shown.length })}</p>
+              {list.isFetchNextPageError && <ErrorState message={errorMessage(t, list.error)} />}
+              <div>
+                <Button loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+                  {t("tasks.showMore")}
+                </Button>
+              </div>
+            </div>
+          )}
         </>
       )}
     </>
   );
 }
 
-/** `partial`: the list may miss tasks of the filter, so the time is of those shown only. */
 /** KIN-182: the filter's agent time as a compact summary line above the list (it was a card that pushed the list down). */
-function AgentTimeSummary({ total, partial }: { total: TaskList["total"]; partial?: boolean }) {
+function AgentTimeSummary({ total }: { total: TaskList["total"] }) {
   const { t } = useTranslation();
   const id = useId();
   return (
     <section className="task-total" aria-labelledby={id}>
       <p className="task-total-line">
         <span id={id} className="task-total-label">
-          {t(partial ? "tasks.totalShown" : "tasks.totalTitle")}
+          {t("tasks.totalTitle")}
         </span>{" "}
         <span className="task-total-value">
           <AgentTimeValue ms={total.ms} status={total.status} />

@@ -81,7 +81,7 @@ describe("task list", () => {
       http.get("/api/tasks", ({ request }) => {
         const q = new URL(request.url).searchParams;
         asked.push(q.toString());
-        const body: TaskList = q.get("state") === "FAILED"
+        const body: TaskList = q.get("group") === "failed"
           ? { tasks: [], total: { ms: 0, status: "none" } }
           : { tasks: [listItem({}), listItem({ id: "t2", projectId: "p2", title: "Fix CI", state: "BLOCKED", blockReason: "runner",
               time: { agentMs: 0, agentStatus: "none", calendarMs: 0, running: false, started: false } })],
@@ -108,32 +108,48 @@ describe("task list", () => {
 
     await user.selectOptions(screen.getByLabelText("State"), "Failed");
     expect(await screen.findByRole("heading", { name: "No tasks match this filter" })).toBeInTheDocument();
-    expect(asked.at(-1)).toBe("projectId=p1&state=FAILED");
+    expect(asked.at(-1)).toBe("projectId=p1&group=failed");
     await user.selectOptions(screen.getByLabelText("State"), "All states");
     await screen.findByRole("link", { name: "Add login" });
     expect(asked).toContain("projectId=p1");
   });
 
-  // KIN-590: the server lists the newest 200, and what waits for a person is picked from those.
-  it("says that older tasks are missing when the list was cut, and does not call its time the filter's", async () => {
-    let truncated = true;
+  // KIN-627: the server picks the group from every task and pages it.
+  it("asks the server for a group, keeps old addresses, and shows older pages with the time of the whole filter", async () => {
+    const asked: string[] = [];
+    let failing = true;
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/projects", () => json([alpha])),
       http.get("/api/blockers", () => json({ generatedAt: "2026-12-15T10:00:00Z", blockers: [], truncated: false, summary: { total: 0, mine: 0, byKind: {}, byWho: {} } })),
-      http.get("/api/tasks", () => json<TaskList>({ tasks: [listItem({ state: "AWAITING_APPROVAL" }), listItem({ id: "t2", title: "Runs", state: "RUNNING" })], total: { ms: 9_000_000, status: "none" }, truncated })),
+      http.get("/api/tasks", ({ request }) => {
+        const q = new URL(request.url).searchParams;
+        asked.push(q.toString());
+        const total = { ms: 9_000_000, status: "complete" } as const;
+        if (!q.get("cursor")) return json<TaskList>({ tasks: [listItem({ state: "AWAITING_APPROVAL" })], total, truncated: true, next: "2026-12-01T10:00:00Z_t1" });
+        if (failing) return apiError(500, "internal");
+        // Held by something only the server has read: it is shown, whatever its state says here.
+        return json<TaskList>({ tasks: [listItem({ id: "t2", title: "Old one", state: "RUNNING" })], total });
+      }),
     );
-    const { unmount } = await renderApp("/tasks?state=waiting");
-    expect(await screen.findByText(/Only the newest tasks were checked: 2\. Older ones may match too/)).toBeInTheDocument();
-    const main = within(screen.getByRole("main"));
-    expect(main.getByRole("link", { name: "Waiting for you" })).toHaveAttribute("href", "/inbox");
-    expect(main.queryByRole("link", { name: "Runs" })).toBeNull();
-    expect(screen.getByRole("region", { name: "Agent time of the tasks shown" })).toBeInTheDocument();
-    unmount();
+    const { container } = await renderApp("/tasks?state=AWAITING_APPROVAL");
+    const user = userEvent.setup();
+    expect(await screen.findByRole("link", { name: "Add login" })).toBeInTheDocument();
+    expect(screen.getByLabelText("State")).toHaveDisplayValue("Waiting for you");
+    expect(asked).toEqual(["group=waiting"]);
+    expect(within(screen.getByRole("region", { name: "Agent time for this filter" })).getByText("2 hr 30 min")).toBeInTheDocument();
+    expect(screen.getByText("Only the newest tasks are shown: 1.")).toBeInTheDocument();
+    await expectAccessible(container);
 
-    truncated = false;
-    await renderApp("/tasks?state=waiting");
-    expect(await screen.findByRole("region", { name: "Agent time for this filter" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show older tasks" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add login" })).toBeInTheDocument();
+    failing = false;
+    await user.click(screen.getByRole("button", { name: "Show older tasks" }));
+    expect(await screen.findByRole("link", { name: "Old one" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add login" })).toBeInTheDocument();
+    expect(asked.at(-1)).toBe(`group=waiting&cursor=${encodeURIComponent("2026-12-01T10:00:00Z_t1")}`);
+    expect(screen.queryByRole("button", { name: "Show older tasks" })).toBeNull();
     expect(screen.queryByText(/Only the newest tasks/)).toBeNull();
   });
 

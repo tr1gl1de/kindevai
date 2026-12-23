@@ -589,12 +589,15 @@ type ListItemView struct {
 	Time TimeView `json:"time"`
 }
 
-// ListView is GET /api/tasks: at most app.MaxTaskList tasks, newest first, and the agent time of every task the
-// filter selects. Truncated: the filter selects more tasks than are listed.
+// ListView is GET /api/tasks: a page of at most app.MaxTaskList tasks, newest first, and the agent time of every task
+// the filter selects. Truncated: more tasks follow, the next page is asked with cursor=next. Counts (counts=1) are the
+// owner's groups' sizes over every task of the projects in scope (KIN-627).
 type ListView struct {
 	Tasks     []ListItemView `json:"tasks"`
 	Total     AgentTimeView  `json:"total"`
 	Truncated bool           `json:"truncated"`
+	Next      string         `json:"next,omitempty"`
+	Counts    map[string]int `json:"counts,omitzero"`
 }
 
 // EventView is one recorded runner event of an attempt. Data is the process's output as text, never markup.
@@ -836,7 +839,9 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	q := app.TaskQuery{ProjectID: r.URL.Query().Get("projectId")}
+	v := r.URL.Query()
+	q := app.TaskQuery{ProjectID: v.Get("projectId"), Group: domain.OwnerState(v.Get("group")), Cursor: v.Get("cursor"),
+		Counts: v.Get("counts") == "1" || v.Get("counts") == "true"}
 	for _, v := range r.URL.Query()["state"] {
 		for st := range strings.SplitSeq(v, ",") {
 			if st != "" {
@@ -849,7 +854,13 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	out := ListView{Tasks: make([]ListItemView, 0, len(l.Tasks)), Total: agentTimeView(l.Total), Truncated: l.Truncated}
+	out := ListView{Tasks: make([]ListItemView, 0, len(l.Tasks)), Total: agentTimeView(l.Total), Truncated: l.Truncated, Next: l.Next}
+	if l.Counts != nil {
+		out.Counts = map[string]int{}
+		for g, n := range l.Counts {
+			out.Counts[string(g)] = n
+		}
+	}
 	for _, it := range l.Tasks {
 		out.Tasks = append(out.Tasks, ListItemView{TaskView: taskView(it.Task), Time: timeView(it.Time)})
 	}

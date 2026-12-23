@@ -19,7 +19,7 @@ import { useProjectIntegrations } from "../integrations/api";
 import { useRunners } from "../runners/queries";
 import { useTasks } from "../tasks/api";
 import { AgentTimeValue, TaskStateBadge } from "../tasks/badges";
-import { groupWord, ownerState, type OwnerState } from "../tasks/ownerState";
+import { groupWord, type OwnerState } from "../tasks/ownerState";
 import { useHolds } from "../tasks/useHolds";
 import { useMembers } from "./api";
 
@@ -36,13 +36,13 @@ const COUNTED = ["waiting", "working", "preparing", "failed", "done"] as const;
 /** The project in one look (KIN-315): its tasks in numbers, what is set up with the way to change it, the latest tasks. */
 export function Overview({ project, owner, manages }: { project: Project; owner: boolean; manages: boolean }) {
   const { t } = useTranslation();
-  const tasks = useTasks({ projectId: project.id, state: "" });
+  const tasks = useTasks({ projectId: project.id, state: "", counts: true });
   const read = useShownData(tasks);
   const list = read?.tasks;
   const holds = useHolds();
+  // KIN-627: the server counts every task of the project, with what holds it.
   const n = (state: OwnerState) => {
-    // Counted only once it is known what holds the tasks: a figure must not jump from one tile to another.
-    const amount = holds.loading ? undefined : list?.filter((x) => ownerState(x.state, { reason: x.blockReason, holds: holds.byTask.get(x.id) }).state === state).length;
+    const amount = read && (read.counts?.[state] ?? 0);
     return { amount, value: amount ?? "—" };
   };
   return (
@@ -55,8 +55,6 @@ export function Overview({ project, owner, manages }: { project: Project; owner:
           {COUNTED.map((state) => <StatTile key={state} label={groupWord(t, state, owner)} {...n(state)} />)}
           <StatTile label={t("tasks.agentTime")} value={read ? <AgentTimeValue ms={read.total.ms} status={read.total.status} /> : "—"} />
         </StatTiles>
-        {!holds.loading && !holds.known && <p className="muted small">{t("tasks.holdsUnknown")}</p>}
-        {read?.truncated && <p className="muted small">{t("tasks.truncatedGroup", { count: read.tasks.length })}</p>}
       </section>
       <SetUp project={project} owner={owner} manages={manages} />
       <RecentTasks project={project} tasks={tasks} list={list} holds={holds.byTask} manages={manages} />

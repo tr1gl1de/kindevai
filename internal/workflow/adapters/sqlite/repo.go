@@ -704,7 +704,11 @@ func taskWhere(f app.TaskFilter) (string, []any, bool) {
 		}
 	}
 	in("t.project_id", f.ProjectIDs)
-	in("t.id", f.TaskIDs)
+	if len(f.TaskIDs) > 0 { // one parameter whatever their number: a group of the list names thousands (KIN-627)
+		ids, _ := json.Marshal(f.TaskIDs) // a slice of strings always encodes
+		conds = append(conds, "t.id IN (SELECT value FROM json_each(?))")
+		args = append(args, string(ids))
+	}
 	in("t.local_issue_id", f.LocalIssueIDs)
 	states := make([]string, 0, len(f.States))
 	for _, st := range f.States {
@@ -722,6 +726,10 @@ func (r *Repository) ListTasks(ctx context.Context, f app.TaskFilter, limit int)
 	where, args, ok := taskWhere(f)
 	if !ok {
 		return nil, nil
+	}
+	if c := f.Before; c != nil {
+		where += " AND (t.created_at, t.id) < (?, ?)"
+		args = append(args, ts(c.CreatedAt), c.ID)
 	}
 	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, "SELECT "+taskSelect+" FROM tasks t WHERE "+where+
 		" ORDER BY created_at DESC, id DESC LIMIT ?", append(args, limit)...)

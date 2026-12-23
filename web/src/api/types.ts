@@ -1380,8 +1380,11 @@ export interface TaskListItem extends Task {
 export interface TaskList {
   tasks: TaskListItem[];
   total: AgentTime;
-  /** The filter selects more tasks than are listed (the newest 200). */
+  /** More tasks follow this page of at most 200, from `next`. The total is of the whole filter. */
   truncated?: boolean;
+  next?: string;
+  /** The sizes of the owner's groups over every task of the scope, when asked for (KIN-627). */
+  counts?: Record<string, number>;
 }
 
 export interface Attempt {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
@@ -52,70 +51,6 @@ func (s *Service) mayManage(ctx context.Context, p auth.Principal, projectID str
 		return nil
 	}
 	return ErrForbidden
-}
-
-// TaskQuery filters the task list: one project (empty: every visible one) and states (empty: all).
-type TaskQuery struct {
-	ProjectID string
-	States    []domain.TaskState
-}
-
-// TaskListItem is a task in the list with its time.
-type TaskListItem struct {
-	Task domain.Task
-	Time TaskTime
-}
-
-// TaskList is the task list: at most MaxTaskList tasks, newest first, and the agent time of every task the query
-// selects (also beyond the limit). Truncated: the query selects more tasks than are listed.
-type TaskList struct {
-	Tasks     []TaskListItem
-	Total     domain.AgentTime
-	Truncated bool
-}
-
-// ListTasks returns the tasks p may see, newest first, with their agent time and the total for the query.
-func (s *Service) ListTasks(ctx context.Context, p auth.Principal, q TaskQuery) (TaskList, error) {
-	for _, st := range q.States {
-		if !st.Valid() {
-			return TaskList{}, &domain.ValidationError{Field: "state", Code: "state_unknown"}
-		}
-	}
-	v, err := s.visible(ctx, p)
-	if err != nil {
-		return TaskList{}, err
-	}
-	f := TaskFilter{States: q.States}
-	for id := range v {
-		if q.ProjectID == "" || id == q.ProjectID {
-			f.ProjectIDs = append(f.ProjectIDs, id)
-		}
-	}
-	out := TaskList{Tasks: []TaskListItem{}, Total: domain.AgentTime{Status: domain.WorkNone}}
-	if len(f.ProjectIDs) == 0 {
-		return out, nil
-	}
-	slices.Sort(f.ProjectIDs)
-	ts, err := s.Repo.ListTasks(ctx, f, MaxTaskList+1)
-	if err != nil {
-		return TaskList{}, err
-	}
-	if len(ts) > MaxTaskList {
-		ts, out.Truncated = ts[:MaxTaskList], true
-	}
-	ids := make([]string, 0, len(ts))
-	for _, t := range ts {
-		ids = append(ids, t.ID)
-	}
-	times, total, err := s.taskTimes(ctx, f, ids)
-	if err != nil {
-		return TaskList{}, err
-	}
-	for _, t := range ts {
-		out.Tasks = append(out.Tasks, TaskListItem{Task: t, Time: times[t.ID]})
-	}
-	out.Total = total
-	return out, nil
 }
 
 // TaskDetail is a task with its current plan revision and latest execution (nil when there is none).

@@ -7,11 +7,17 @@ import { Input, TextArea } from "./Input";
 import { SETTLE_MS } from "./settle";
 import { useMediaQuery } from "./useMediaQuery";
 
-/** Sets a text field's height to its text's, borders included (the box is border-box, forms.css). */
+/**
+ * Sets a text field's height to its text's, borders included (the box is border-box, forms.css). What holds
+ * the field keeps its height meanwhile: a list above would grow for a moment, and the browser would move it off its end.
+ */
 function fit(el: HTMLTextAreaElement | null) {
   if (!el) return;
+  const holder = el.parentElement;
+  if (holder) holder.style.minHeight = `${holder.offsetHeight}px`;
   el.style.height = "auto";
   el.style.height = `${el.scrollHeight + Math.max(0, el.offsetHeight - el.clientHeight)}px`;
+  if (holder) holder.style.minHeight = "";
 }
 
 /** The share of the screen the composer may rise by: a keyboard never takes more. */

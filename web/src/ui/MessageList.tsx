@@ -50,11 +50,6 @@ const READ_CHARS = 100;
 /** The status is emptied this long before it speaks, so the same words are read again (a retried answer). */
 const SAY_MS = 100;
 
-/** Scrolls a list to its newest message. */
-function end(el: HTMLElement | null) {
-  if (el) el.scrollTop = el.scrollHeight;
-}
-
 /** The words of an answer without Markdown's marks, for the screen reader's announcement. */
 function plain(text: string): string {
   const words = text.replace(/```[^\n]*\n?/g, " ").replace(/[*_`~#>|]/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
@@ -100,7 +95,14 @@ export function MessageList({ label, messages, before: above }: { label: string;
   useEffect(() => () => window.clearTimeout(sayLater.current), []);
   const known = useRef<{ ids: Set<string>; pending: boolean } | null>(null);
 
-  const toEnd = () => end(log.current);
+  const put = useRef<number>(undefined); // where the list has just put itself: the browser tells of that scroll later
+  const toEnd = useCallback(() => {
+    const el = log.current;
+    if (!el) return;
+    const was = el.scrollTop;
+    el.scrollTop = el.scrollHeight;
+    if (el.scrollTop !== was) put.current = el.scrollTop;
+  }, []);
 
   // The first message in view and how far down the content it stands: whatever grows above it, the reader's line does not
   // move. Not measured from the box: a scroll the browser has not told of yet (Home, a wheel) would be taken back. The
@@ -124,14 +126,14 @@ export function MessageList({ label, messages, before: above }: { label: string;
   const place = useCallback(() => {
     const el = log.current;
     if (!el) return;
-    if (following.current) return end(el);
+    if (following.current) return toEnd();
     const a = anchor.current;
     if (!a?.el.isConnected || !content.current) return;
     const moved = a.el.getBoundingClientRect().top - content.current.getBoundingClientRect().top - a.top;
     if (Math.abs(moved) < 1) return;
     a.top += moved; // counted once, though the browser tells of this scroll later
     el.scrollTop += moved;
-  }, []);
+  }, [toEnd]);
 
   // After each change and before it is painted: the person's own new message takes the list to the end; otherwise the
   // list follows only a reader who is there.
@@ -196,13 +198,16 @@ export function MessageList({ label, messages, before: above }: { label: string;
         className="message-list"
         data-scrolled={scrolled || undefined}
         onScroll={({ currentTarget: el }) => {
+          setScrolled(el.scrollTop > 0);
           // A box that changed its height was not scrolled by the reader: the observer places the list again.
           const resized = height.current !== null && height.current !== el.clientHeight;
           height.current = el.clientHeight;
-          if (resized && following.current) return;
+          // Nor was the list's own: by the time the browser tells of it the content may have grown.
+          const own = el.scrollTop === put.current;
+          put.current = undefined;
+          if ((resized || own) && following.current) return;
           following.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_PX;
           setAway(!following.current);
-          setScrolled(el.scrollTop > 0);
           holdPlace();
         }}
       >

@@ -194,6 +194,24 @@ describe("Composer", () => {
     }
   });
 
+  it("keeps the room of the field while it is measured, so that a list above does not lose its place", async () => {
+    const held: string[] = [];
+    const tall = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(72);
+    const inner = vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) {
+      if (this instanceof HTMLTextAreaElement && this.style.height === "auto") held.push(this.parentElement!.style.minHeight);
+      return 48;
+    });
+    try {
+      await renderWithI18n(<Box onSend={() => {}} initial="text" />);
+      expect(held.length).toBeGreaterThan(0);
+      expect(new Set(held)).toEqual(new Set(["72px"]));
+      expect(screen.getByRole("textbox", { name: "Message" }).parentElement!.style.minHeight).toBe("");
+    } finally {
+      tall.mockRestore();
+      inner.mockRestore();
+    }
+  });
+
   it("a press meant for Send does not stop the answer: Stop that has just taken its place waits a moment", async () => {
     const onStop = vi.fn<() => void>();
     const { rerender, i18n } = await renderWithI18n(<Composer label="Message" value="x" onChange={() => {}} onSend={() => {}} onStop={onStop} />);
@@ -397,6 +415,19 @@ describe("MessageList", () => {
     fireEvent.scroll(log);
     again([...talk, { id: "3", author: "user", text: "Mine" }, { id: "4", author: "agent", text: "", streaming: true }]);
     expect(log.scrollTop).toBe(900);
+  });
+
+  it("stays at its end when the content grows before the browser tells of the list's own scroll there", async () => {
+    const { again } = await list(talk);
+    const log = screen.getByRole("log", { name: "Chat" });
+    layout(log, { scrollHeight: 900, clientHeight: 300 });
+    again([...talk]); // the list goes to its end: 900
+    layout(log, { scrollHeight: 1500, clientHeight: 300 });
+    fireEvent.scroll(log);
+    expect(log).toHaveAttribute("data-scrolled");
+    again([...talk]);
+    expect(log.scrollTop).toBe(1500);
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
   });
 
   it("a message that waited and has now gone does not pull a reader back from above", async () => {

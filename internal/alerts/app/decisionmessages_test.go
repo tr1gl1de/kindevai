@@ -148,7 +148,7 @@ func TestADecisionForTheAppOffersOnlyTheTask(t *testing.T) {
 	f, msgs := decisionFixture(t, false)
 	f.flushAfterWindow(t)
 	for _, p := range f.out.sent(t) {
-		if len(p.Actions) != 0 || p.StartParam != "work_T1" || !strings.Contains(p.Text, "open the task to answer") {
+		if len(p.Actions) != 0 || p.StartParam != "work_T1" || !strings.Contains(p.Text, "waits for your answer: open the task.") {
 			t.Fatalf("message %+v", p)
 		}
 	}

@@ -101,15 +101,16 @@ func TestRenderTaskEventLines(t *testing.T) {
 		en, ru string
 	}{
 		{domain.TaskEvent{Kind: domain.TaskEventCompleted}, "Task completed", "Задача выполнена"},
-		{domain.TaskEvent{Kind: domain.TaskEventFailed}, "Task failed", "ошибкой"},
-		{domain.TaskEvent{Kind: domain.TaskEventPROpened, PullRequest: 7}, "Pull request #7 opened", "pull request #7"},
-		{domain.TaskEvent{Kind: domain.TaskEventMerged}, "Merged into dev", "Смержено в dev"},
-		{domain.TaskEvent{Kind: domain.TaskEventMerged, PullRequest: 12}, "pull request #12", "pull request #12"}, // KIN-541
-		{domain.TaskEvent{Kind: domain.TaskEventAwaitingApproval, Revision: 3}, "revision 3", "Ревизия плана 3"},
-		{domain.TaskEvent{Kind: domain.TaskEventPlanAnswer}, "plan chat", "чате плана"},
-		{domain.TaskEvent{Kind: domain.TaskEventBlocked, Reason: "cli_limit"}, "usage limit", "лимит"},
-		{domain.TaskEvent{Kind: domain.TaskEventBlocked, Reason: "ci"}, "CI", "CI"},
-		{domain.TaskEvent{Kind: domain.TaskEventBlocked, Reason: "free text from the CLI: token=abc"}, "Blocked", "заблокирована"},
+		{domain.TaskEvent{Kind: domain.TaskEventFailed}, "Task failed", "Не получилось"},
+		{domain.TaskEvent{Kind: domain.TaskEventPROpened, PullRequest: 7}, "Pull request #7 opened", "пул-реквест #7"},
+		{domain.TaskEvent{Kind: domain.TaskEventMerged}, "Merged into dev", "Слито в dev"},
+		{domain.TaskEvent{Kind: domain.TaskEventMerged, PullRequest: 12}, "pull request #12", "пул-реквест #12"}, // KIN-541
+		{domain.TaskEvent{Kind: domain.TaskEventAwaitingApproval, Revision: 3}, "Plan version 3", "Версия плана 3"},
+		{domain.TaskEvent{Kind: domain.TaskEventPlanAnswer}, "plan discussion", "обсуждении плана"},
+		{domain.TaskEvent{Kind: domain.TaskEventBlocked, Reason: "cli_limit"}, "The task waits: the AI program hit its usage limit", "Задача ждёт: программа ИИ исчерпала лимит"},
+		{domain.TaskEvent{Kind: domain.TaskEventBlocked, Reason: "ci"}, "The task waits for a person: CI", "Задача ждёт человека: не прошёл CI"}, // KIN-590: it does not end by itself
+		{domain.TaskEvent{Kind: domain.TaskEventBlocked, Reason: "decision"}, "for a person: the agent asked a question", "ждёт человека: агент задал вопрос"},
+		{domain.TaskEvent{Kind: domain.TaskEventBlocked, Reason: "free text from the CLI: token=abc"}, "has stopped and waits", "остановилась и ждёт"},
 		{domain.TaskEvent{Kind: domain.TaskEventArtifacts, Count: 2, Names: []string{"report.md", "data.zip"}},
 			"2 files: report.md, data.zip", "2: report.md, data.zip"},
 		{domain.TaskEvent{Kind: domain.TaskEventConflictResolved, PullRequest: 9, Count: 1, Names: []string{"src/a.go"}},
@@ -213,7 +214,7 @@ func TestMergedNamesWhatNobodyApproved(t *testing.T) {
 	if !strings.Contains(en, "Without your approval: the plan started, the merge into dev.") || strings.Contains(en, "evil") {
 		t.Error(en)
 	}
-	if ru := domain.RenderTaskEvents(domain.LangRU, "Login", "Web", ev); !strings.Contains(ru, "Без вашего одобрения: запуск плана, мерж в dev.") {
+	if ru := domain.RenderTaskEvents(domain.LangRU, "Login", "Web", ev); !strings.Contains(ru, "Без вашего одобрения: запуск плана, слияние в dev.") {
 		t.Error(ru)
 	}
 	if s := domain.RenderTaskEvents(domain.LangEN, "Login", "Web", []domain.TaskEvent{{Kind: domain.TaskEventMerged}}); strings.Contains(s, "Without") {
@@ -261,11 +262,11 @@ func TestADecisionMessageShowsTheQuestionAsBoundedPlainText(t *testing.T) {
 	}
 	ev := domain.TaskEvent{Kind: domain.TaskEventDecision, Question: "Which store?\x00\u202e See evil.example/x or @someone_bot.\nSQLite or files?"}
 	en := domain.RenderTaskEvents(domain.LangEN, "Fix", "Shop", []domain.TaskEvent{ev})
-	if !strings.Contains(en, "The agent asks for your decision: open the task to answer.\nQuestion:\nWhich store? See […] or […].\nSQLite or files?") {
+	if !strings.Contains(en, "The agent waits for your answer: open the task.\nQuestion:\nWhich store? See […] or […].\nSQLite or files?") {
 		t.Fatalf("en = %q", en)
 	}
 	ru := domain.RenderTaskEvents(domain.LangRU, "Fix", "Shop", []domain.TaskEvent{ev})
-	if !strings.Contains(ru, "Агент просит вашего решения: откройте задачу, чтобы ответить.\nВопрос:\nWhich store?") {
+	if !strings.Contains(ru, "Агент ждёт вашего ответа: откройте задачу.\nВопрос:\nWhich store?") {
 		t.Fatalf("ru = %q", ru)
 	}
 	long := domain.RenderTaskEvents(domain.LangEN, "Fix", "Shop", []domain.TaskEvent{{Kind: domain.TaskEventDecision,
@@ -300,7 +301,7 @@ func TestAMergeOfUncheckedCommitsIsToldInTheMessage(t *testing.T) {
 		{PullRequest: 13, Checked: strings.Repeat("a", 40), Merged: "https://evil.example"}}}
 	for l, want := range map[domain.Language]string{
 		domain.LangEN: "merged on GitHub at commit bbbbbbb. Kindevai checked aaaaaaa, not the commits after it.",
-		domain.LangRU: "смержен на GitHub на коммите bbbbbbb. Kindevai проверил aaaaaaa, коммиты после него не проверял.",
+		domain.LangRU: "слит на GitHub на коммите bbbbbbb. Kindevai проверил aaaaaaa, коммиты после него не проверял.",
 	} {
 		got := domain.RenderTaskEvents(l, "Fix", "Shop", []domain.TaskEvent{ev})
 		if !strings.Contains(got, want) || !strings.Contains(got, "#13") || strings.Contains(got, "evil") {

@@ -175,7 +175,7 @@ Once the Control Plane is upgraded, **Machines** marks every runner whose agent 
 Control Plane with **The Kindevai program needs an update**. In v0.2 that list is **Infrastructure → Servers**. Runners with v0.1.0 cannot be
 updated from the panel yet: run the `install.sh` command on their machine once.
 
-- **Update the program** on a server's page updates that runner; **Update outdated runners (n)** on the list updates all
+- **Update the program** on a server's page updates that runner; **Update the Kindevai program on N machines** on the list updates all
   outdated ones. Owner only, after a confirmation and a step-up; `runners.agent_update_requested` and
   `runners.agent_update_result` are audited.
 - The Control Plane sends only its own release version — never a URL or a checksum. The runner's

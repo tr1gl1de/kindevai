@@ -96,7 +96,7 @@ Each user picks the types in **User menu → Notifications** and can mute single
 | A pull request was opened | |
 | Work was merged into dev | |
 | A task needs your input | |
-| A task or card is blocked | An AI task stopped (runner, network, CLI limit, CI, approval or agent), or a card of the [built-in board](#tracker-mini-app) waits for you. |
+| A task or card is blocked | An AI task stopped (machine, network, AI program limit, CI, approval or agent), or a card of the [built-in board](#tracker-mini-app) waits for you. |
 | The agent returned files | The bot also sends the files: one as a document, several as an album; over 50 MiB as a "Download in the app" button (never a public link). |
 
 !!! note

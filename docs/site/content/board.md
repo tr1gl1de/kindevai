@@ -31,7 +31,7 @@ only warns: you can still move cards in. Columns and limits are set in [Task tra
 | Blocked strip | What holds the card, and who can help when a person has to act |
 | Labels, estimate | As set on the card |
 | Blocks `PAY-4` | The unfinished cards that wait for this one |
-| Agent task | The state of the agent's task, when the card has one, with the AI CLI and what it does now, or the card's place in the [agent queue](blockers.md) |
+| Agent task | The state of the agent's task, when the card has one, with the AI program and what it does now, or the card's place in the [agent queue](blockers.md) |
 | Circle | The person's initials, or a spark for the agent |
 
 Select a card's title to open [its page](card.md): description, comments, links, files and the agent.

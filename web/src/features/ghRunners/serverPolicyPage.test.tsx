@@ -76,7 +76,7 @@ describe("server resource policy (KIN-587)", () => {
     expect(within(form).getAllByRole("slider").map((s) => s.getAttribute("aria-valuetext"))).toEqual(["8 CPU", "12 GiB"]);
     expect(within(form).getAllByRole("checkbox")).toHaveLength(1);
     expect(pauseBox(form)).toBeChecked();
-    expect(pauseBox(form)).toHaveAccessibleDescription(/a running job finishes first/);
+    expect(pauseBox(form)).toHaveAccessibleDescription(/A running job gets the runner’s “Wait on stop” to finish/);
     expect(advanced(form)).not.toHaveAttribute("open");
     expect(within(advanced(form)).getByText("Standard thresholds")).toBeInTheDocument();
     expect(within(form).getByText("8 CPU · 4 GiB")).toBeInTheDocument();

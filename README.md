@@ -15,7 +15,7 @@
 > runners, how it works, security model, configuration reference, upgrades and troubleshooting (EN/RU). Sources in
 > [`docs/site/`](docs/site/); this README keeps the full reference.
 
-Kindevai is a self-hosted platform that turns tasks from its own board or YouTrack into code changes executed by AI CLIs (Codex, Claude
+Kindevai is a self-hosted platform that turns tasks from its own board or YouTrack into code changes executed by AI programs (Codex, Claude
 Code, ZCode) on external runners, under the owner's approval rules. The project is under active development; the
 specification lives in the YouTrack Knowledge Base (project `KIN`, root article `KIN-A-1`).
 
@@ -31,11 +31,15 @@ Russian, a recording of the core flow (task → plan → approval → merged pul
 feature highlights and a demo-day checklist. `make demo` serves the same fake dataset to click through;
 `make demo-capture` regenerates the kit (on GitHub: Actions → Demo capture).
 
+Words: the screens call a computer with the agents a **machine**, `ai-runner` on it the **Kindevai program**, and Claude
+Code or Codex an **AI program**. In commands and in the technical notes below, "runner" means that machine or program;
+"GitHub runner" is a GitHub Actions runner.
+
 ## Architecture at a glance
 
 - **Control Plane** — one Go process (modular monolith), SQLite in WAL mode, React Dashboard embedded with `go:embed`.
   Targets a 1 vCPU / 1 GB RAM VPS. No PostgreSQL, Redis, Temporal or RabbitMQ.
-- **Runner** — Go daemon on Linux/WSL2/macOS; connects to the Control Plane over outbound WSS and runs AI CLIs
+- **Runner** — Go daemon on Linux/WSL2/macOS; connects to the Control Plane over outbound WSS and runs AI programs
   in isolated git worktrees.
 - **Web UI** — React + TypeScript, also served as a Telegram Mini App.
 
@@ -111,17 +115,17 @@ then enter it in the Dashboard wizard together with the Owner login, password (1
 The token expires after an hour and is renewed automatically; after setup it is deleted and setup can never be
 run again, including after a restart.
 
-Right after the Owner is created, the **setup guide** (`/setup`, Owner only) leads to the first finished task in six
+Right after the Owner is created, the **step-by-step setup** (`/setup`, Owner only) leads to the first finished task in six
 steps: the Owner, the GitHub App (one click, or by hand), a repository from the App's list with a project named after it,
 a machine (the `install.sh runner` command and approval), the sign-in of Claude Code or Codex there, and a
-sample task. Each step is done when the real state says so, and "Not working?" lists the usual causes. The guide checks
+sample task. Each step is done when the real state says so, and "Not working?" lists the usual causes. The setup checks
 that the integration branch exists on GitHub. If it does not, the Owner creates it with one button
 (`POST /api/projects/{id}/repositories/{repo}/branch`, KIN-308) or by hand: the platform makes it through the outbox from
 the head of the default branch, only once per press and only if it is not there (an existing branch is never moved,
 `main`/`master` are refused), and audits the request and its outcome. The sample task adds a short overview to the
 README; `POST /api/setup/sample-task` creates it with "Ask me about this task" on, so it neither starts nor merges without
-the Owner, whatever the risk level or the project's autonomy. The guide is finished once any task has a pull request.
-Until then the menu shows "Setup: N of 6" and the Overview a checklist; "Hide setup guide" removes both, and the guide
+the Owner, whatever the risk level or the project's autonomy. The setup is finished once any task has a pull request.
+Until then the menu shows "Setup: N of 6" and the Overview a checklist; "Hide the step-by-step setup" removes both, and the setup
 stays in Settings. Telegram, YouTrack and invitations are optional and linked from there.
 
 ### Signing in
@@ -198,9 +202,9 @@ KIN-452 adds the remaining security settings, asking only when a change loosens 
 - *Dangerous:* creating, changing or deleting a network profile and changing which profile applies; creating and
   revoking an invitation; linking a project to a YouTrack project, linking or unlinking a YouTrack login, showing a
   YouTrack board to all project members; clearing a machine's "critical applications" mark; switching maintenance
-  mode off; unlinking Telegram from your account; turning an AI CLI on again for all projects (this is how an
+  mode off; unlinking Telegram from your account; turning an AI program on again for all projects (this is how an
   emergency stop is lifted).
-- *Sensitive* (the autonomy family, so one confirmation also covers the risk policy and autonomy): turning an AI CLI
+- *Sensitive* (the autonomy family, so one confirmation also covers the risk policy and autonomy): turning an AI program
   on in a project, changing or resetting a role's CLI binding, a machine's resource policy that weakens its
   protection (a suspend or critical threshold raised or turned off), and a project's YouTrack trigger tag, automatic
   planning (when turned on) and state map.
@@ -286,7 +290,7 @@ approvals, CI and merges, runners, CLI limits, the network, review findings, fai
 chain up to the root blocker) and cards put into a blocked column. Each one says who must act, what to do, since
 when, where, and how many tasks it holds up. Filters: `projectId`, `issue`, `taskId`, `mine=1`, `kind`, `who`;
 `sort=age|impact`. Members see their projects only. Board cards carry the same blockers. In the Dashboard: **Waiting for you → Blockers** (`/blockers`;
-the **Agent queue** button there, `/queues`, shows what runs now and what starts next per runner and AI CLI). A card's new blocker (a
+the **Agent queue** button there, `/queues`, shows what runs now and what starts next per runner and AI program). A card's new blocker (a
 `blocks` link to an open card, or a move into a blocked column) is one Telegram message to the people it waits for,
 under the "task or card is blocked" setting; `startapp=issue_<KEY-n>`, `board_<project>` and `blockers_all` open the
 Mini App there (KIN-249).
@@ -331,7 +335,7 @@ agent did not advertise (an older agent would silently ignore it): the action fa
 instead. Runners from before this release implement the commands that existed then.
 
 **Update the program** (KIN-232). On **Machines**, an outdated agent that can update itself gets an **Update the program** action on
-its page, and the list offers **Update outdated runners (n)**. Owner only, after a confirmation and a step-up;
+its page, and the list offers **Update the Kindevai program on N machines**. Owner only, after a confirmation and a step-up;
 `runners.agent_update_requested` and `runners.agent_update_result` are audited. The Control Plane sends only its own
 release version (`agent.update`), never a URL or a checksum. The runner opts in with `ai-runner run --self-update=system`
 (or `user`; `install.sh` sets it, Linux with systemd only; `--self-update=` turns it off) and then may only start `kindevai-runner-update.service`
@@ -505,9 +509,9 @@ metadata: read}` and to one repository, only for registration and remove tokens,
 registration; AI agents never get it. On the server, a CI-enabled runner service is in the `docker` group, which is
 root-equivalent there.
 
-**Manual control.** GitHub runners → a runner: **Start**, **Stop** (lets the current job finish, then stops; the runner
-stays registered and stays stopped across reboots until started by hand), **Drain** (takes no new jobs, keeps running
-until Start or Stop; the drain timeout still applies to the current job), **Restart**, **Update image**, **Re-register**, **Force stop** (kills a running job) and
+**Manual control.** GitHub runners → a runner: **Start**, **Stop** (gives the running job up to the wait on stop to finish, then ends it and stops; the runner
+stays registered and stays stopped across reboots until started by hand), **Drain** (takes no new jobs; the current one gets
+the wait on stop, then is ended; the runner stays on and takes nothing, and **Restart** puts it back to work), **Restart**, **Update image**, **Re-register**, **Force stop** (kills a running job) and
 **Remove**. One operation runs per runner at a time (`409 operation_in_progress` otherwise; the lock is released by
 the agent's answer or after 15 minutes). The list has bulk Start/Stop and, with a step-up, bulk Force stop/Remove.
 **Fetch latest log** asks the server for the last 500 lines of the runner's log (the server must be online). A
@@ -599,7 +603,7 @@ ai-runner fingerprint                                    # compare with the runn
   `~/.local/share/kindevai-runner`. It holds `config.json` (server, runner id, fingerprint; 0600), `keys/` and
   `repos/ workspaces/ sessions/ events/ proxy/`, all mode 0700; one process at a time (lock file).
 - Services: `deploy/runner/kindevai-runner.service` (systemd system service with its own user),
-  `kindevai-runner-user.service` (systemd user service, e.g. WSL2, so AI CLIs use your logins) and
+  `kindevai-runner-user.service` (systemd user service, e.g. WSL2, so AI programs use your logins) and
   `io.kindevai.runner.plist` (macOS launchd agent); install steps are in each file. Stopping or restarting the
   service stops only the daemon (`KillMode=process`, launchd `AbandonProcessGroup`): running attempts keep going and
   the next start adopts them, recognising each process by its pid and start time so a reused pid is never taken for
@@ -692,7 +696,7 @@ ai-runner fingerprint                                    # compare with the runn
   In the panel (KIN-481, KIN-435) a request that waits is a card at the top of the task's page: the question as plain
   text, the options as buttons with the recommended one marked and none chosen in advance. The task's chat has a line that
   leads to it, and later says what was answered, or why the request expired or was cancelled. An answer given elsewhere
-  shows within seconds, and the left list shows such a task under "Needs you" as "Waits for your decision".
+  shows within seconds, and the left list shows such a task under "Waiting for you" as "Waiting for your answer".
   Upload tokens are signed with a key kept in the database sealed with the master key, so they survive a Control
   Plane restart; each stored file sends the "artifact returned" Telegram notice.
   Right after that grouped notice the bot also sends the files themselves (KIN-134) to each linked recipient who is
@@ -730,27 +734,28 @@ ai-runner fingerprint                                    # compare with the runn
   nothing is started again until the runner reconciles: a live process continues (a restarted runner adopts it from
   its journal under `attempts/`), a gone one fails and is retried once.
 - Tasks & Executions (`/tasks`, KIN-25): the task list filtered by project and state (the active
-  tasks unless asked otherwise), and a task page with the plan
-  revision, steps by stage, attempts (runner, CLI) and each attempt's output and events, read by polling in bounded
-  pages. The Owner and project admins create tasks, plan them with the mock planner, cancel them and retry a failed
-  one (`POST /api/tasks/{id}/retry`: the current plan becomes a new revision, checked by the risk policy again).
+  tasks unless asked otherwise). The list and the badges show five states in plain words (Preparing, Waiting for you,
+  In progress, Done, Failed; a cancelled task is Closed). A task page has what is needed from you, the pull requests,
+  the **Steps** (what the agent reported, tests, the second agent's review; attempts and output folded) and **About the
+  task**, with the **Task chat** beside it (Ask, Discuss the plan, Instruct, Interrupt). The Owner and project admins create tasks, plan them with the mock planner, cancel them and retry a failed
+  one (`POST /api/tasks/{id}/retry`: the current plan becomes a new version, checked by the risk policy again).
   **Agent time** is the time the agents' CLI processes ran (from the runner's `execution.started` to its
   completed/failed event, on the runner's clock, recorded once per attempt); it is shown per attempt, step, task and
   for the list's filter, apart from the task's calendar duration. A period without an end (a lost process) or a usable
   time is shown as "accounting incomplete", never as a complete record.
 - Agents (`/agents` for the Owner, the "AI agents" panel of a project for the Owner and its admins, KIN-33): enable or
-  disable each AI CLI (Claude Code, Codex) globally and per project — a project cannot enable a CLI the Owner disabled —
+  disable each AI program (Claude Code, Codex) globally and per project — a project cannot enable a CLI the Owner disabled —
   and bind the planner, implementer and reviewer roles to a CLI and model with an ordered fallback (the reviewer
   prefers a CLI other than the author's). The scheduler runs a step on the first permitted CLI that an eligible runner
   has installed and is not cooling down on after a usage limit; otherwise the task is `BLOCKED` with the reason
   (`agent`, `cli_limit` or `runner`). Disabling lets running sessions finish; **Emergency stop** cancels them too.
-- AI planner (KIN-34): "Plan with AI" on the task page (`POST /api/tasks/{id}/plan`, Owner, project admin or the member who created the task) runs
+- AI planner (KIN-34): "Make a plan" on the task page (`POST /api/tasks/{id}/plan`, Owner, project admin or the member who created the task) runs
   the CLI bound to the planner role on a runner, read-only in a worktree of the project's first repository (no scope,
   never the permission bypass). Its context package holds the task, the YouTrack issue text and up to 3 linked
   Knowledge Base articles (read through the outbox, bounded, fenced as untrusted text that cannot change the rules,
   scope or permissions) and the plan JSON Schema (`internal/workflow/domain/plan.schema.json`, v1: steps DAG, repos,
   scope, risk, contracts, migrations, tests, docs). The answer is parsed strictly; a valid plan becomes the next plan
-  revision through the risk policy (READY; the plan waits only for "Ask me" or a member's task), an invalid one gets one repeat told why, then the
+  version through the risk policy (READY; the plan waits only for "Ask me" or a member's task), an invalid one gets one repeat told why, then the
   task FAILS with the reason. The planner's native session is kept: a repeat or replan on the same runner and the plan
   chat continue it. `KINDEV_REAL_CLI_SMOKE=1 go test -run TestRealCLIPlannerSmoke ./cmd/ai-platform/` asks the
   installed Claude CLI for a real plan.
@@ -762,7 +767,7 @@ ai-runner fingerprint                                    # compare with the runn
   text, links are http(s)/mailto only and open without opener or referrer, images are never fetched.
   Once the task runs, each step shows its state (waiting with the reason, running, done, failed); a step waiting for a
   machine names the tools no machine of the project has (KIN-405), and those tool chips are marked with an icon and words.
-- Implementation and independent review (KIN-35): a plan step routed to an AI CLI runs a loop on its work branch
+- Implementation and independent review (KIN-35): a plan step routed to an AI program runs a loop on its work branch
   `feature/<task>--<step>`. The implementer gets the approved step (task title and plan text fenced as untrusted, the
   scope, the plan's tests, the repository's test command) and ends with a handoff (summary, documentation impact, open
   questions). After its CLI, `agent-exec` runs the repository's **test command** (Project → Repositories, e.g.
@@ -803,7 +808,7 @@ ai-runner fingerprint                                    # compare with the runn
   (off by default; settings saved before without "merge without CI" were migrated to it) never merges such a repository. **Pause now** stops automatic starts and merges at once, "Ask me about this task" does it for one
   task. The task page and the Telegram message list what ran without approval. API:
   `GET|PUT /api/projects/{id}/autonomy`, `PUT …/autonomy/pause`, `GET|PUT /api/tasks/{id}/autonomy`.
-- No permission prompts for the AI CLI (KIN-479): the **Autonomy** dialog has a separate box under **Additional**, "No
+- No permission prompts for the AI program (KIN-479): the **Autonomy** dialog has a separate box under **Additional**, "No
   permission prompts" (`bypassPermissions`, off by default, project or repository, the strictest decides). On, an
   implementer's CLI runs with `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` — with or without
   the strict network sandbox (KIN-513: the sandbox is an optional extra; without one the CLI has the runner user's
@@ -842,7 +847,7 @@ ai-runner fingerprint                                    # compare with the runn
   off works at once). Planner and chat attempts then get read-only copies of the project's other repositories (up to 20), a
   step those its plan names in `reads` or changes elsewhere, so the agent and the AI provider see their code. The server checks
   switch and registry whenever it issues a key (`contents: read`, one repository). The copies hold plain files only: no `.git`,
-  links, submodules, executable bits or files that instruct AI CLIs. The strict sandbox mounts them read-only and noexec;
+  links, submodules, executable bits or files that instruct AI programs. The strict sandbox mounts them read-only and noexec;
   without it they are only write-protected. The runner keeps the downloaded packs per project (KIN-345, `workspaces/.reads-cache`,
   up to 2 GB, 14 days unused) and fetches only what changed: GitHub names the tip for the attempt's own key each time, and the
   objects are verified against it. `reads.forget` deletes them when the switch goes off or a repository leaves. Runners that predate it work as before. API: `GET|PUT /api/projects/{id}/read-access`.
@@ -893,7 +898,7 @@ ai-runner fingerprint                                    # compare with the runn
   interrupt does not wait in the queue: the text stays in the field. A question never continues a CLI session the work is in, and waits while every
   machine is busy. No message approves, merges or starts anything. The histories stay where they were; `?before=<message id>` reads the page before.
 - Plan discussion API (KIN-43; the chat UI is KIN-44): the Owner, project admins and the member who created the task write about the current plan
-  revision of a task awaiting approval or ready (`POST /api/tasks/{id}/discussion/messages`, 202; members and viewers
+  version of a task awaiting approval or ready (`POST /api/tasks/{id}/discussion/messages`, 202; members and viewers
   read `GET /api/tasks/{id}/discussion`). Each message is one turn run by the planner role's CLI like a planner
   attempt (durable runner command log, read-only, no scope), resuming the planner's native session on its runner or
   starting a fresh one with the plan, the context package and the last 20 messages, all fenced as untrusted text. The
@@ -1843,7 +1848,7 @@ make test             # Go tests (-race -shuffle=on) + web unit tests + hook/scr
 make test-visual      # screenshots of key screens (themes, widths, EN/RU, Mini App) + axe; same container as CI, needs Docker
 make test-visual-quick SCREENS="overview board"   # only these screens
 make test-visual-pull # copy the screenshot baselines the last Visual run on dev re-recorded (.claude/rules/testing.md)
-make test-demo-flow   # Playwright: the investor demo path (sign in → create task → Plan with AI → merged → approve)
+make test-demo-flow   # Playwright: the investor demo path (sign in → create task → Make a plan → merged → approve)
 make demo-capture     # presentation kit: framed screenshots + core-flow recording into docs/demo/
 make lint             # go vet + TypeScript typecheck
 make clean            # remove build and test leftovers
@@ -1876,7 +1881,7 @@ worktree's port), where passkeys work (WebAuthn refuses an IP address) — and t
 - The dataset covers the 30 days before the moment `make demo` starts, so it always reads as recent; IDs are fixed.
   `make demo DEMO_NOW=2026-12-01T09:00:00Z` pins the clock instead (the visual suite does, so its screenshots are
   stable).
-- It looks set up: the setup guide is done, the Overview lists the integrations as **Demo** (the demo answers for
+- It looks set up: the step-by-step setup is done, the Overview lists the integrations as **Demo** (the demo answers for
   them itself), recent completed tasks carry sample files, the online runners report their repository mirrors, and
   `build-01` offers the runner terminal — a simulated shell inside the Control Plane that starts no process and reads
   no file (the Owner's step-up still applies).

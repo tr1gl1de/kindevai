@@ -78,14 +78,14 @@ In v0.2 this list is called **Servers**: in the menu, under **Infrastructure**.
 
 In the menu open **Machines** and click the machine.
 
-![The Runner card: 1 the Update runner button](shot:server-update)
+![The Kindevai program card: 1 the Update the program button](shot:server-update)
 
 1. Click **Update the program** and confirm.
 
 **You should see** the new version after a minute or two. If the new program does not connect within 2 minutes, the old one
 comes back by itself.
 
-Several machines? The button **Update outdated runners** in the list updates all of them.
+Several machines? The button **Update the Kindevai program on N machines** in the list updates all of them.
 
 **There is no button?** Machines with v0.1.0 do not have it yet. Run this on the machine itself:
 

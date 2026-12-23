@@ -32,7 +32,7 @@ flowchart LR
 
 | Layer | What it does |
 |---|---|
-| **Approvals and risk policy** | A deterministic evaluator applies the project's rules (paths, migrations, auth/security, schema); it can only raise the AI's proposed risk. Work starts without asking; a merge into `dev` waits for the Owner with review, and at L2/L3 also with **Full** [agent autonomy](autonomy.md) (changing it needs a step-up, is audited, and is read again at every merge; nothing in a task or repository can change it). Approvals are bound to a plan revision and its hash. |
+| **Approvals and risk policy** | A deterministic evaluator applies the project's rules (paths, migrations, auth/security, schema); it can only raise the AI's proposed risk. Work starts without asking; a merge into `dev` waits for the Owner with review, and at L2/L3 also with **Full** [agent autonomy](autonomy.md) (changing it needs a step-up, is audited, and is read again at every merge; nothing in a task or repository can change it). Approvals are bound to a plan version and its hash. |
 | **Scope check** | Files changed outside the plan's list are shown to you when a merge waits for your review, but do not stop the step; the merge gate rates every changed file against the risk policy. Only an attempt that ends without a changes report is stopped. |
 | **Independent review and real tests** | The runner runs the repository's test command itself; a separate reviewer (another CLI when possible, read-only) must approve. |
 | **CI and merge gate** | Failing or running CI is never merged; a merge is a merge commit pinned to the expected head SHA. A repository without any CI is merged after a wait, unless **Require CI** is on. |

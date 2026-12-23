@@ -46,7 +46,7 @@ itself when the address is back, at the latest half an hour later.
     **Strict egress** below rules that out. GitHub Actions runners and programs you start yourself are not checked.
 
 ??? info "Proxy on the machine, IPv6"
-    - Set the proxy for the agents with `HTTPS_PROXY` in the environment of the runner's service (`http://` or `https://`).
+    - Set the proxy for the agents with `HTTPS_PROXY` in the environment of the Kindevai program's service (`http://` or `https://`).
       A password in it is visible to the agents.
     - If the machine also uses IPv6, **Confirm** allows its IPv6 network too. You can turn IPv6 off instead.
 

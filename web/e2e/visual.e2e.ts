@@ -4,7 +4,7 @@ import type { Variant } from "./support/matrix";
 import { ids, miniAppFragment, prepare, settle, test } from "./support/page";
 import { screens, type Screen } from "./support/screens";
 import { layoutShift, recordLayoutShift } from "./support/layoutShift";
-import { blankTail, centreStretch, frameGap, inPageFrame, measureOverview, pageTopInDocument } from "./support/overviewLayout";
+import { blankTail, centreStretch, flattenFrame, frameGap, holdableMedia, inPageFrame, measureOverview, pageTopInDocument } from "./support/overviewLayout";
 import { smallTouchTargets } from "./support/touch";
 import { layOutName } from "./support/names";
 import { cutTexts } from "./support/cutTexts";
@@ -152,25 +152,16 @@ for (const s of screens) {
       // KIN-549: the hybrid shell's rail and side panels scroll inside themselves on screen; in the picture they must not
       // set its height, so they are sized by the row (contain: size) and the page alone decides how tall it is.
       // KIN-567: never shorter than on screen, or a short page is drawn with an empty strip that no person sees.
-      // (Inline styles through the CSSOM: the server's CSP refuses a <style> tag.)
-      const cropped = await page.evaluate(() => {
-        const main = document.getElementById("main");
-        for (const frame of document.querySelectorAll<HTMLElement>(".shell, .workbench")) {
-          if (frame.matches(".workbench")) frame.style.setProperty("min-height", `${frame.getBoundingClientRect().height}px`, "important");
-          frame.style.setProperty("height", "auto", "important");
-          frame.style.setProperty("overflow", "visible", "important");
-        }
-        for (const pane of document.querySelectorAll<HTMLElement>(".wb-rail, .wb-left, .wb-right")) pane.style.setProperty("contain", "size", "important");
-        main?.style.setProperty("overflow-y", "visible", "important");
-        return main ? main.scrollHeight - main.clientHeight : 0;
-      });
+      const cropped = await page.evaluate(flattenFrame);
       // What is left of the picture's height beyond the page itself (the open tasks bar aside) is a pane stretching the row.
       const stretch = await page.evaluate(centreStretch);
       expect.soft(stretch, "centre taller than its page (px)").toBeLessThanOrEqual(1);
       expect.soft(stretch, "centre shorter than its page and its bars (px)").toBeGreaterThanOrEqual(-1);
       if (gap) expect.soft((await page.evaluate(frameGap))!.under, "strip under the frame in the picture (px)").toBeLessThanOrEqual(0);
       expect.soft(cropped, "page cut by its pane in the full-page picture (px)").toBeLessThanOrEqual(1);
-      await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: true });
+      // A menu closes when the window resizes, as a capture of a long page does: its picture is the window only.
+      await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: !s.menu });
+      if (s.menu) await expect.soft(page.getByRole("menu"), "the menu after the picture").toBeVisible({ timeout: 1000 });
       // The failures the screen asks for are expected; anything else is a bug.
       const expected = (e: string) => !!s.fail && /^HTTP 500 /.test(e) && s.fail.test(e.slice("HTTP 500 ".length));
       expect.soft(errors.filter((e) => !expected(e)), "console errors").toEqual([]);
@@ -249,6 +240,36 @@ test.describe("page check fixtures", () => {
     expect(await page.evaluate(blankTail), "an empty dvh-sized box under the content (KIN-505)").toBeGreaterThan(300);
     await page.setContent(pane('<p style="margin:0;height:600px">long page</p>'));
     expect(await page.evaluate(blankTail), "a long page ending at its content").toBeLessThanOrEqual(1);
+  });
+  test("a flattened frame stays flat when a pane is mounted again", async ({ page }) => {
+    // A full-page capture passes through a 1×1 window: the shell drops its side panels and mounts new ones (KIN-561).
+    const pane = '<aside class="wb-left"><div style="height:900px">list</div></aside>';
+    await page.setContent(`<div class="workbench" style="display:grid;grid-template-columns:200px 1fr;height:300px">${pane}<main id="main" style="overflow-y:auto">page</main></div>`);
+    await page.evaluate(flattenFrame);
+    const height = () => page.locator(".workbench").evaluate((e) => e.getBoundingClientRect().height);
+    expect(await height(), "flat, as tall as the screen's frame").toBe(300);
+    await page.locator(".wb-left").evaluate((e, html) => { e.outerHTML = html; }, pane);
+    expect(await height(), "after the panel was mounted again").toBe(300);
+  });
+  test("a flattened frame keeps what the app knows of the window", async ({ page }) => {
+    await page.setContent("<p>page</p>");
+    await page.evaluate(holdableMedia);
+    const wide = () => page.evaluate(() => window.matchMedia("(min-width: 300px)").matches);
+    expect(await wide()).toBe(true);
+    await page.evaluate(flattenFrame);
+    await page.setViewportSize({ width: 200, height: 200 });
+    expect(await wide(), "asked in the capture's small window").toBe(true);
+  });
+  test("a flattened frame keeps what a box was scrolled to", async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.setContent('<div id="log" style="height:50vh;overflow-y:auto"><div style="height:1000px">log</div></div>');
+    const top = () => page.locator("#log").evaluate((e) => e.scrollTop);
+    await page.locator("#log").evaluate((e) => (e.scrollTop = 400));
+    await page.evaluate(flattenFrame);
+    await page.setViewportSize({ width: 800, height: 2400 }); // the box holds everything: nothing is scrolled
+    await expect.poll(top).toBe(0);
+    await page.setViewportSize({ width: 800, height: 600 });
+    await expect.poll(top, { timeout: 2000 }).toBe(400);
   });
   test("the page's top skips the shell's chrome", async ({ page }) => {
     await page.setContent('<style>body{margin:0}</style><div style="height:90px">chrome</div><main id="main" style="padding:20px">page</main>');

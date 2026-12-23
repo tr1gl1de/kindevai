@@ -31,6 +31,8 @@ export interface Screen {
   busy?: string;
   /** What to do after the page settled, e.g. open a dialog. */
   open?: (page: Page) => Promise<void>;
+  /** `open` leaves a menu open: the picture is of the window, and the menu must survive it. */
+  menu?: boolean;
   /** KIN-252: an API path (pathname, matched in full) the suite answers itself, for a state the demo does not have. */
   answer?: { path: RegExp; json: (get: (path: string) => Promise<unknown>, path: string) => Promise<unknown> };
 }
@@ -95,6 +97,11 @@ async function sendOffline(page: Page) {
   await composer.locator(".composer-send").click();
   await page.locator(".unsent").waitFor();
   await composer.locator("textarea").blur(); // while it has the focus a phone's tab bar is away
+  // The bar comes back and shortens the chat; whether the chat has followed its end by the picture is a race (KIN-561).
+  await page.getByRole("log").filter({ visible: true }).first().evaluate(async (log) => {
+    await new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next)));
+    log.scrollTop = log.scrollHeight;
+  });
 }
 
 /** KIN-587: a resource policy with own thresholds and the force stop on. `recovery` makes it one the server refuses. */
@@ -588,7 +595,15 @@ export const screens: Screen[] = [
   // KIN-584: the person was last here a month before the demo's "now".
   { name: "overview-since", path: () => "/", open: lastVisit },
   // KIN-575: who manages several projects picks the chat from a menu; with one project the heading links to it.
-  { name: "overview-chat-menu", path: () => "/", open: async (page) => page.locator(".page-head .menu-wrap button").click() },
+  {
+    name: "overview-chat-menu",
+    path: () => "/",
+    menu: true,
+    open: async (page) => {
+      await page.locator(".page-head .menu-wrap button").click();
+      await page.getByRole("menu").waitFor();
+    },
+  },
   { name: "overview-chat-one", path: () => "/", answers: { "/api/projects": [{ id: "shop", name: "Online shop", slug: "online-shop", myRole: "owner", createdAt: "2026-12-01T08:30:00Z" }] } },
   // KIN-271: "More" in the tab bar, and the settings hub
   {
@@ -692,6 +707,7 @@ export const screens: Screen[] = [
   {
     name: "board-menu",
     path: (ids) => `/projects/${ids.project}/board`,
+    menu: true,
     open: async (page) => {
       await page.locator(".board-card .menu-wrap button").filter({ visible: true }).first().click();
       await page.getByRole("menu").waitFor();

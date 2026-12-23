@@ -57,8 +57,8 @@ func RenderAlert(l Language, a Alert) string {
 	switch a.Kind {
 	case KindRunnerUnreachable:
 		body = map[Language]string{
-			LangEN: fmt.Sprintf("Machine %s is unreachable (no heartbeats).", subject),
-			LangRU: fmt.Sprintf("Машина %s недоступна (нет heartbeat).", subject),
+			LangEN: fmt.Sprintf("Machine %s is unreachable (no signs of life).", subject),
+			LangRU: fmt.Sprintf("Машина %s недоступна (нет сигналов связи).", subject),
 		}[l]
 	case KindStorageLevel:
 		pct := clip(a.Details["usedPercent"])
@@ -69,26 +69,26 @@ func RenderAlert(l Language, a Alert) string {
 	case KindEgressCheckFailed:
 		code := clip(a.Details["code"])
 		body = map[Language]string{
-			LangEN: fmt.Sprintf("Machine %s: egress check failed (%s).", subject, code),
-			LangRU: fmt.Sprintf("Машина %s: проверка egress не прошла (%s).", subject, code),
+			LangEN: fmt.Sprintf("Machine %s: public address check failed (%s).", subject, code),
+			LangRU: fmt.Sprintf("Машина %s: проверка исходящего трафика не прошла (%s).", subject, code),
 		}[l]
 	case KindCIFailed:
 		c := clip(a.Details["conclusion"])
 		body = map[Language]string{
 			LangEN: fmt.Sprintf("CI failed on %s (%s).", subject, c),
-			LangRU: fmt.Sprintf("CI упал на %s (%s).", subject, c),
+			LangRU: fmt.Sprintf("CI не прошёл на %s (%s).", subject, c),
 		}[l]
 	case KindIntegrationCircuitOpen:
 		body = map[Language]string{
-			LangEN: fmt.Sprintf("Integration %s is failing: calls suspended (circuit open).", subject),
-			LangRU: fmt.Sprintf("Интеграция %s не отвечает: вызовы приостановлены (circuit open).", subject),
+			LangEN: fmt.Sprintf("Integration %s is failing: calls suspended.", subject),
+			LangRU: fmt.Sprintf("Интеграция %s не отвечает: вызовы приостановлены.", subject),
 		}[l]
 	case KindTaskBlocked:
-		r := clip(a.Details["reason"])
-		body = map[Language]string{
-			LangEN: fmt.Sprintf("Task %s is blocked (%s).", subject, r),
-			LangRU: fmt.Sprintf("Задача %s заблокирована (%s).", subject, r),
-		}[l]
+		line, ok := waitLine(l, a.Details["reason"])
+		if !ok { // a category this version does not know
+			line = map[Language]string{LangEN: "has stopped and waits (", LangRU: "остановилась и ждёт ("}[l] + clip(a.Details["reason"]) + ")"
+		}
+		body = map[Language]string{LangEN: "Task ", LangRU: "Задача "}[l] + subject + " " + line + "."
 	case KindRunnerOutputFull:
 		mib := clip(a.Details["limitMiB"])
 		body = map[Language]string{
@@ -108,7 +108,7 @@ func RenderAlert(l Language, a Alert) string {
 	case KindOwnerRecovered:
 		body = map[Language]string{
 			LangEN: fmt.Sprintf("Owner account %s was recovered from the host shell: a new password was set and every session was ended. If this was not you, the host is compromised.", subject),
-			LangRU: fmt.Sprintf("Учётная запись Owner %s восстановлена из консоли хоста: задан новый пароль, все сессии завершены. Если это были не вы, хост скомпрометирован.", subject),
+			LangRU: fmt.Sprintf("Учётная запись владельца %s восстановлена из консоли хоста: задан новый пароль, все сессии завершены. Если это были не вы, хост скомпрометирован.", subject),
 		}[l]
 	case KindGHRunnerSuspended:
 		reason := clip(a.Details["reason"])
@@ -132,7 +132,7 @@ func RenderAlert(l Language, a Alert) string {
 		name := clip(a.Details["name"])
 		body = map[Language]string{
 			LangEN: fmt.Sprintf("Passkey \"%s\" of %s may be cloned: its signature counter went backwards at sign-in. It was blocked; the user should revoke it and register a new one.", name, subject),
-			LangRU: fmt.Sprintf("Ключ доступа (passkey) «%s» пользователя %s, возможно, скопирован: при входе его счётчик подписей не вырос. Ключ заблокирован; пользователю нужно удалить его и добавить новый.", name, subject),
+			LangRU: fmt.Sprintf("Ключ доступа «%s» пользователя %s, возможно, скопирован: при входе его счётчик подписей не вырос. Ключ заблокирован; пользователю нужно удалить его и добавить новый.", name, subject),
 		}[l]
 	case KindArtifactTelegramFailed:
 		files := clip(a.Details["files"])
@@ -172,22 +172,22 @@ func cliHeld(l Language, a Alert) string {
 		}
 	default:
 		what = fmt.Sprintf("%s on machine %s keeps hitting its usage limit", agent, runner)
-		do = "Check the plan's limits or bind another CLI to the role on the Agents page."
+		do = "Check the plan's limits or choose another AI program for the role on the Agents page."
 		if ru {
 			what = fmt.Sprintf("%s на машине %s раз за разом упирается в лимит", agent, runner)
-			do = "Проверьте лимиты тарифа или назначьте роли другой CLI на странице «Агенты»."
+			do = "Проверьте лимиты тарифа или выберите для роли другую программу ИИ на странице «Агенты»."
 		}
 	}
 	times := fmt.Sprintf(" (%s times in a row)", strikes)
-	stop := " Steps go to other machines or CLIs meanwhile."
+	stop := " Steps go to other machines or AI programs meanwhile."
 	if parked {
-		stop = " Automatic retries have stopped; steps go only to other machines or CLIs."
+		stop = " Automatic retries have stopped; steps go only to other machines or AI programs."
 	}
 	if ru {
 		times = fmt.Sprintf(" (%s раз подряд)", strikes)
-		stop = " Пока шаги идут на другие машины или CLI."
+		stop = " Пока шаги идут на другие машины или программы ИИ."
 		if parked {
-			stop = " Автоматические повторы остановлены; шаги идут только на другие машины или CLI."
+			stop = " Автоматические повторы остановлены; шаги идут только на другие машины или программы ИИ."
 		}
 	}
 	return what + times + "." + stop + " " + do
@@ -200,17 +200,17 @@ func cliUsage(l Language, a Alert) string {
 	pct, resets := clip(a.Details["usedPercent"]), clip(a.Details["resetsAt"])
 	if a.Kind == KindCLIUsageHigh {
 		if l == LangRU {
-			return fmt.Sprintf("%s на машине %s израсходовал %s%% окна лимита %s (сброс %s). Дальше шаги с этим CLI пойдут сначала на другие машины.",
+			return fmt.Sprintf("%s на машине %s израсходовал %s%% окна лимита %s (сброс %s). Дальше шаги с этой программой пойдут сначала на другие машины.",
 				cli, runner, pct, window, resets)
 		}
-		return fmt.Sprintf("%s on machine %s has used %s%% of its %s limit window (resets %s). Steps with this CLI now prefer other machines.",
+		return fmt.Sprintf("%s on machine %s has used %s%% of its %s limit window (resets %s). Steps with this program now prefer other machines.",
 			cli, runner, pct, window, resets)
 	}
 	if l == LangRU {
-		return fmt.Sprintf("%s на машине %s исчерпал окно лимита %s до %s. До сброса шаги с этим CLI идут на другие машины или CLI.",
+		return fmt.Sprintf("%s на машине %s исчерпал окно лимита %s до %s. До сброса шаги с этой программой идут на другие машины или программы ИИ.",
 			cli, runner, window, resets)
 	}
-	return fmt.Sprintf("%s on machine %s has used up its %s limit window until %s. Steps with this CLI go to other machines or CLIs until it resets.",
+	return fmt.Sprintf("%s on machine %s has used up its %s limit window until %s. Steps with this program go to other machines or AI programs until it resets.",
 		cli, runner, window, resets)
 }
 
@@ -224,7 +224,7 @@ func RenderApproval(l Language, n ApprovalNotice) string {
 	n.TaskID, n.Risk, n.Reason = clip(n.TaskID), clip(n.Risk), clip(n.Reason)
 	if n.Reason == "conflict_resolved" { // KIN-389: the agent resolved a merge conflict; its resolution is new code
 		if lang(l) == LangRU {
-			return fmt.Sprintf("Агент сам разрешил конфликт слияния с dev. Разрешение — новый код: перед мержем в dev его одобряете вы.\nПроект: %s\nЗадача: %s\nОткройте одобрение: там коротко, что конфликтовало и как агент это решил.",
+			return fmt.Sprintf("Агент сам разрешил конфликт слияния с dev. Разрешение — новый код: перед слиянием в dev его одобряете вы.\nПроект: %s\nЗадача: %s\nОткройте одобрение: там коротко, что конфликтовало и как агент это решил.",
 				project, n.TaskID)
 		}
 		return fmt.Sprintf("The agent resolved a merge conflict with dev itself. The resolution is new code, so it waits for your approval before the merge into dev.\nProject: %s\nTask: %s\nOpen the approval: it says in short what conflicted and how the agent resolved it.",
@@ -232,7 +232,7 @@ func RenderApproval(l Language, n ApprovalNotice) string {
 	}
 	if n.Scope == ScopeIntegrateDev {
 		if lang(l) == LangRU {
-			return fmt.Sprintf("Проверенная работа ждёт одобрения на мерж в dev.\nПроект: %s\nЗадача: %s\nРиск: %s\nОткройте его в приложении, чтобы проверить и решить.",
+			return fmt.Sprintf("Проверенная работа ждёт одобрения на слияние в dev.\nПроект: %s\nЗадача: %s\nРиск: %s\nОткройте его в приложении, чтобы проверить и решить.",
 				project, n.TaskID, n.Risk)
 		}
 		return fmt.Sprintf("Verified work waits for your approval to merge into dev.\nProject: %s\nTask: %s\nRisk: %s\nOpen it in the app to review and decide.",

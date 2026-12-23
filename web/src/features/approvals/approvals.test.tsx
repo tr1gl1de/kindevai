@@ -87,7 +87,7 @@ describe("approval center (owner)", () => {
     expect(reasons).toHaveTextContent("acme/apiStores the invoices");
     expect(reasons).toHaveTextContent("acme/webBilling page"); // no reason given: its steps
     expect(screen.getByText(/Reads: acme\/lib/)).toBeInTheDocument(); // KIN-329
-    const decide = screen.getByRole("button", { name: "Approve revision 2" });
+    const decide = screen.getByRole("button", { name: "Approve version 2" });
     expect(reasons.compareDocumentPosition(decide) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -95,7 +95,7 @@ describe("approval center (owner)", () => {
   it.each([["a plan", exec], ["a merge", { ...integ, id: "a2" }]] as const)("shows %s that waits in the decision shell", async (_, a) => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(detail({ ...a, id: "a2" }, true, "VERIFYING"))));
     await renderApp("/approvals/a2");
-    await screen.findByRole("button", { name: "Approve revision 2" });
+    await screen.findByRole("button", { name: "Approve version 2" });
     const shell = document.querySelector("section.approval-decision")!;
     expect(shell.querySelector(".decision-card-head h2")).not.toBeNull();
     expect(shell).toHaveClass("decision-card");
@@ -108,7 +108,7 @@ describe("approval center (owner)", () => {
     d.revision.plan.repositories = [{ repository: "acme/api" }];
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(d)));
     await renderApp("/approvals/a2");
-    expect(await screen.findByRole("button", { name: "Approve revision 2" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Approve version 2" })).toBeInTheDocument();
     expect(screen.queryByText(/Repositories it changes/)).not.toBeInTheDocument();
   });
 
@@ -146,22 +146,22 @@ describe("approval center (owner)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Add billing tables" })).toBeInTheDocument();
     expect(screen.getByText(/raised from L1 to L2/i)).toBeInTheDocument();
     expect(screen.getByText("**/migrations/**")).toBeInTheDocument();
-    const diff = screen.getByRole("region", { name: "Changes since revision 1" });
+    const diff = screen.getByRole("region", { name: "Changes since version 1" });
     expect(within(diff).getByText("Billing tables and API")).toBeInTheDocument();
     // A list says what came and what went, not the whole of it twice.
     expect(within(diff).getByText("internal/billing").tagName).toBe("INS");
     expect(within(diff).queryByText(/db\/migrations/)).not.toBeInTheDocument();
     const others = screen.getByRole("region", { name: "Other requests for this task" });
-    expect(within(others).getByText("Merge into dev, revision 2")).toBeInTheDocument();
+    expect(within(others).getByText("Merge into dev, version 2")).toBeInTheDocument();
     await expectAccessible(container);
 
     lookAtThePage();
     await fill(user, screen.getByLabelText("Comment"), "migration reviewed");
-    await user.click(screen.getByRole("button", { name: "Approve revision 2" }));
+    await user.click(screen.getByRole("button", { name: "Approve version 2" }));
     await expectStatus("Approved.");
     expect(body).toEqual({ planRevision: 2, planHash: H2, comment: "migration reviewed" });
     expect(await screen.findByText(/approved by owner/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Approve revision 2" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve version 2" })).not.toBeInTheDocument();
   });
 
   // KIN-163: in the Telegram Mini App approving is also Telegram's Main button.
@@ -188,7 +188,7 @@ describe("approval center (owner)", () => {
       await screen.findByRole("heading", { level: 3, name: "Your decision" });
       const main = () =>
         postEvent.mock.calls.filter(([t]) => t === "web_app_setup_main_button").map(([, d]) => JSON.parse(d) as unknown);
-      await waitFor(() => expect(main().at(-1)).toMatchObject({ is_visible: true, text: "Approve revision 2" }));
+      await waitFor(() => expect(main().at(-1)).toMatchObject({ is_visible: true, text: "Approve version 2" }));
       expect(postEvent.mock.calls.filter(([t]) => t === "web_app_setup_back_button").at(-1)?.[1]).toBe('{"is_visible":true}');
       const press = () => act(() => host.Telegram?.WebView?.receiveEvent?.("main_button_pressed", {}));
       press(); // KIN-277: meant for what the Main button did before this page
@@ -222,7 +222,7 @@ describe("approval center (owner)", () => {
     const user = userEvent.setup();
     await screen.findByRole("heading", { level: 1, name: "Add billing tables" });
     lookAtThePage();
-    await user.click(screen.getByRole("button", { name: "Reject revision 2" }));
+    await user.click(screen.getByRole("button", { name: "Reject version 2" }));
     const comment = screen.getByLabelText("Comment");
     expect(comment).toHaveAttribute("aria-invalid", "true");
     expect(comment).toHaveAccessibleDescription(/explain why/i);
@@ -230,8 +230,8 @@ describe("approval center (owner)", () => {
     expect(calls).toBe(0);
 
     await fill(user, comment, "split the migration");
-    await user.click(screen.getByRole("button", { name: "Reject revision 2" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Revision 2 is no longer current/i);
+    await user.click(screen.getByRole("button", { name: "Reject version 2" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Version 2 is no longer current/i);
     expect(calls).toBe(1);
     expect(comment).toHaveValue("split the migration");
   });
@@ -240,16 +240,16 @@ describe("approval center (owner)", () => {
   it("keeps Approve and Reject on a pending plan request (ask me, member-started or older)", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(detail(exec, true))));
     await renderApp("/approvals/a2");
-    expect(await screen.findByRole("button", { name: "Approve revision 2" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Reject revision 2" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Approve version 2" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Reject version 2" })).toBeEnabled();
   });
 
   it("keeps Approve and Reject on a held step (missing changes report)", async () => {
     const held: Approval = { ...exec, id: "a8", reason: "scope_exceeded", stepKey: "backend", paths: ["(no changes report)"], findings: [] };
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a8", () => json({ ...detail(held, true), previous: null, changes: [] })));
     await renderApp("/approvals/a8");
-    expect(await screen.findByRole("button", { name: "Approve revision 2" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Reject revision 2" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Approve version 2" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Reject version 2" })).toBeEnabled();
   });
 
   it("shows a decided plan request as a record without controls", async () => {
@@ -270,12 +270,12 @@ describe("approval center (owner)", () => {
     const first = await renderApp("/approvals/a3");
     await screen.findByRole("heading", { level: 1, name: "Add billing tables" });
     expect(screen.getByText(/after the task has passed verification/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Approve revision 2" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve version 2" })).not.toBeInTheDocument();
     first.unmount();
 
     state = "VERIFYING"; // the page still shows VERIFYING, but the task moved on meanwhile: the server refuses
     await renderApp("/approvals/a3");
-    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
+    const approve = await screen.findByRole("button", { name: "Approve version 2" });
     lookAtThePage();
     await userEvent.setup().click(approve);
     expect(await screen.findByRole("alert")).toHaveTextContent(/not ready/i);
@@ -292,7 +292,7 @@ describe("approval center (owner)", () => {
       }),
     );
     await renderApp("/approvals/a3");
-    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
+    const approve = await screen.findByRole("button", { name: "Approve version 2" });
     lookAtThePage();
     await userEvent.setup().click(approve);
     await waitFor(() => expect(body).toMatchObject({ planRevision: 2, reviewed: "fp-seen" }));
@@ -316,8 +316,8 @@ describe("approval center (owner)", () => {
   // KIN-277: what is approved stands before the button that approves it; hashes are in the details. The files are complete
   // but folded under their count, which also says how many are new (owner, 15.12.2026: no code, names folded with a count).
   it.each([
-    ["en", "Run plan revision 2", "Approve revision 2", "Files the plan may change in acme/api", /Raised from L1 to L2/, /set to "Ask me"/, "Details", "The changes touch 2 files and folders: show", "1 new"],
-    ["ru", "Выполнить план, ревизия 2", "Одобрить ревизию 2", "Что план может менять в acme/api", /Повышен с L1 до L2/, /«Спросить меня»/, "Подробности", "Изменения коснутся 2 файлов и папок: показать", "1 новый"],
+    ["en", "Run plan version 2", "Approve version 2", "Files the plan may change in acme/api", /Raised from L1 to L2/, /set to "Ask me"/, "Details", "The changes touch 2 files and folders: show", "1 new"],
+    ["ru", "Выполнить план, версия 2", "Одобрить версию 2", "Что план может менять в acme/api", /Повышен с L1 до L2/, /«Спрашивать меня об этой задаче»/, "Подробности", "Изменения коснутся 2 файлов и папок: показать", "1 новый"],
   ] as const)("shows the revision, the files, the risk and the reason before the decision (%s)", async (lng, title, button, files, risk, why, details, count, fresh) => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(detail(exec, true))));
     const { container } = await renderApp("/approvals/a2", lng);
@@ -365,7 +365,7 @@ describe("approval center (owner)", () => {
     d.revision.plan.steps[0]!.scope = ["."];
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(d)));
     await renderApp("/approvals/a2");
-    const request = await screen.findByRole("region", { name: "Run plan revision 2" });
+    const request = await screen.findByRole("region", { name: "Run plan version 2" });
     expect(within(request).getAllByText("The whole repository").length).toBeGreaterThan(0);
   });
 
@@ -384,9 +384,9 @@ describe("approval center (owner)", () => {
     );
     await renderApp("/approvals/a2");
     const user = userEvent.setup();
-    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
+    const approve = await screen.findByRole("button", { name: "Approve version 2" });
     await user.click(approve);
-    await user.click(screen.getByRole("button", { name: "Reject revision 2" }));
+    await user.click(screen.getByRole("button", { name: "Reject version 2" }));
     expect(writes).toEqual([]);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
@@ -423,10 +423,10 @@ describe("approval center (owner)", () => {
     await renderApp("/approvals/a2");
     const user = userEvent.setup();
     await fill(user, await screen.findByLabelText("Comment"), "only for the plan");
-    await user.click(screen.getByRole("link", { name: "Merge into dev, revision 2" }));
-    await screen.findByRole("region", { name: "Merge revision 2 into dev" });
+    await user.click(screen.getByRole("link", { name: "Merge into dev, version 2" }));
+    await screen.findByRole("region", { name: "Merge version 2 into dev" });
     expect(await screen.findByLabelText("Comment")).toHaveValue("");
-    await user.click(screen.getByRole("button", { name: "Approve revision 2" }));
+    await user.click(screen.getByRole("button", { name: "Approve version 2" }));
     expect(writes).toEqual([]);
   });
 
@@ -467,7 +467,7 @@ describe("the answers to a request", () => {
     const user = userEvent.setup();
     const ask = await screen.findByRole("button", { name: "Ask for changes" });
     expect(ask).toHaveAccessibleDescription(/comes back here for a new decision/);
-    expect(screen.getByRole("button", { name: "Reject revision 2" })).toHaveAccessibleDescription(/nothing runs/);
+    expect(screen.getByRole("button", { name: "Reject version 2" })).toHaveAccessibleDescription(/nothing runs/);
     const comment = screen.getByLabelText("Comment");
     await fill(user, comment, "split the migration");
     await user.click(ask); // as the buttons appear: not meant
@@ -478,7 +478,7 @@ describe("the answers to a request", () => {
     expect(writes).toEqual([{ at: "/api/tasks/t1/discussion/messages", body: { text: "split the migration" } }]);
     expect(comment).toHaveValue("");
     expect(document.activeElement).toHaveAttribute("aria-live", "polite"); // where "an answer is on its way" appears
-    expect(screen.getByRole("button", { name: "Approve revision 2" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Approve version 2" })).toBeEnabled();
     await expectAccessible(container);
   });
 
@@ -512,13 +512,13 @@ describe("the answers to a request", () => {
     await renderApp("/approvals/a2");
     expect(await screen.findByText(/planner is working on an answer/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Ask for changes" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Approve revision 2" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Approve version 2" })).toBeEnabled();
   });
 
   it("offers changes for a plan only: a merge and files beyond the plan are approved or rejected", async () => {
     open(detail(integ, true, "VERIFYING"));
     await renderApp("/approvals/a3");
-    const reject = await screen.findByRole("button", { name: "Reject revision 2" });
+    const reject = await screen.findByRole("button", { name: "Reject version 2" });
     expect(reject).toHaveAccessibleDescription(/nothing goes into dev/);
     expect(screen.queryByRole("button", { name: "Ask for changes" })).not.toBeInTheDocument();
   });
@@ -546,15 +546,15 @@ describe("the answers to a request", () => {
     const files = await screen.findByRole("list", { name: "Files the plan may change in acme/api" });
     expect(within(files).getAllByText("new")).toHaveLength(1);
     expect(within(files).getByText("internal/billing").closest("li")).toHaveTextContent("new");
-    await userEvent.setup().click(screen.getByRole("button", { name: "2 things changed since revision 1" }));
-    expect(screen.getByText("Changes since revision 1")).toHaveFocus();
+    await userEvent.setup().click(screen.getByRole("button", { name: "2 things changed since version 1" }));
+    expect(screen.getByText("Changes since version 1")).toHaveFocus();
   });
 
   it("leads from a replaced request to the current one", async () => {
     const d = detail(old, true);
     open({ ...d, related: [old, exec] });
     await renderApp("/approvals/a1");
-    expect(await screen.findByRole("link", { name: "Review revision 2" })).toHaveAttribute("href", "/approvals/a2");
+    expect(await screen.findByRole("link", { name: "Review version 2" })).toHaveAttribute("href", "/approvals/a2");
     expect(screen.queryByRole("button", { name: /(approve|reject) revision/i })).not.toBeInTheDocument();
   });
 
@@ -567,9 +567,9 @@ describe("the answers to a request", () => {
     }));
     await renderApp("/approvals/a3");
     await waitFor(() => expect(answer).toBeDefined());
-    expect(screen.queryByRole("button", { name: "Approve revision 2" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve version 2" })).not.toBeInTheDocument();
     answer!();
-    expect(await screen.findByRole("button", { name: "Approve revision 2" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Approve version 2" })).toBeInTheDocument();
   });
 
   it("shows what a merge takes, and says so when that cannot be read", async () => {
@@ -580,12 +580,12 @@ describe("the answers to a request", () => {
     server.use(http.get("/api/tasks/t1", () => (fails ? apiError(403, "forbidden") : json({ task: { id: "t1", state: "VERIFYING" }, pullRequests: [pull], execution: null }))));
     await renderApp("/approvals/a3");
     const again = await screen.findByRole("button", { name: "Load again" });
-    expect(screen.getByRole("button", { name: "Approve revision 2" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Approve version 2" })).toBeEnabled();
     fails = false;
     await userEvent.setup().click(again);
     const link = await screen.findByRole("link", { name: /acme\/api.*12/ });
     expect(link).toHaveAttribute("href", pull.url);
-    expect(link.compareDocumentPosition(screen.getByRole("button", { name: "Approve revision 2" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(link.compareDocumentPosition(screen.getByRole("button", { name: "Approve version 2" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
@@ -605,13 +605,13 @@ describe("approval center (project admin)", () => {
     const { unmount } = await renderApp("/approvals/a2");
     const details = await screen.findByRole("region", { name: "Details" });
     expect(details).toHaveClass("card");
-    expect(within(details).getByText("Ready")).toBeInTheDocument();
+    expect(within(details).getByText("The plan is ready and waits to start")).toBeInTheDocument();
     expect(within(details).queryByText("READY")).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: /^Plan, revision/ })).toHaveClass("card");
+    expect(screen.getByRole("region", { name: /^Plan, version/ })).toHaveClass("card");
     unmount();
     await renderApp("/approvals/a2", "ru");
     const ru = await screen.findByRole("region", { name: "Подробности" });
-    expect(within(ru).getByText("Готова")).toBeInTheDocument();
+    expect(within(ru).getByText("План готов, ждёт запуска")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/\bREADY\b/);
   });
 });
@@ -954,7 +954,7 @@ describe("project risk policy", () => {
       expect(item).toHaveTextContent("Does not wait");
       expect(item).toHaveTextContent("No paths, so no merge will ever wait for you because of this category.");
     }
-    expect(within(list).queryByText("Waits for you")).not.toBeInTheDocument();
+    expect(within(list).queryByText("Waiting for you")).not.toBeInTheDocument();
   });
 
   it("cannot switch on a category while it has no paths (KIN-570)", async () => {
@@ -1260,7 +1260,7 @@ describe("approval with step-up (KIN-442)", () => {
     );
     const { container } = await renderApp("/approvals/a2");
     const user = userEvent.setup();
-    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
+    const approve = await screen.findByRole("button", { name: "Approve version 2" });
     lookAtThePage();
     await user.click(approve);
     const stepUp = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
@@ -1282,14 +1282,14 @@ describe("approval with step-up (KIN-442)", () => {
     );
     await renderApp("/approvals/a2");
     const user = userEvent.setup();
-    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
+    const approve = await screen.findByRole("button", { name: "Approve version 2" });
     lookAtThePage();
     await user.click(approve);
     const stepUp = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
     await user.click(within(stepUp).getByRole("button", { name: "Cancel" }));
     await expectStatus("Not confirmed, so nothing was changed.");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Approve revision 2" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Approve version 2" })).toBeEnabled();
     expect(posts).toBe(1);
   });
 });

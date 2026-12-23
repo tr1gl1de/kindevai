@@ -87,14 +87,14 @@ func (s DecisionStatus) line(l Language) string {
 		return "Answered: «" + label + "» — " + who + ", " + where + ", " + at + "."
 	case "expired":
 		if ru {
-			return "Запрос решения истёк " + at + ": никто не ответил вовремя."
+			return "Срок вопроса истёк " + at + ": никто не ответил вовремя."
 		}
-		return "The decision request expired at " + at + ": nobody answered in time."
+		return "The question expired at " + at + ": nobody answered in time."
 	default:
 		if ru {
-			return "Запрос решения отменён " + at + ": шаг его больше не ждёт."
+			return "Вопрос отменён " + at + ": шаг его больше не ждёт."
 		}
-		return "The decision request was cancelled at " + at + ": the step no longer waits for it."
+		return "The question was cancelled at " + at + ": the step no longer waits for it."
 	}
 }
 

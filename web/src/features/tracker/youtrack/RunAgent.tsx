@@ -47,7 +47,7 @@ export function RunAgent({ projectId, issue }: { projectId: string; issue: YouTr
   return (
     <Card title={t("issue.agentPanel")} className="issue-agent">
       <output ref={state} tabIndex={-1} className="row issue-task">
-        {task && <TaskStateLine state={task.state} reason={task.blockReason} />}
+        {task && <TaskStateLine state={task.state} reason={task.blockReason} holds={held} />}
       </output>
       {task && (
         <p>

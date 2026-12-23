@@ -90,7 +90,7 @@ describe("agent queue page", () => {
     expect(c).toHaveTextContent("No machine can do this work");
     expect(c).toHaveTextContent("no runner has: gpu");
 
-    const onHold = await part(/^On hold/);
+    const onHold = await part(/^Waiting/);
     expect(titles(onHold)).toEqual(["Encrypt fingerprints"]);
     expect(onHold).toHaveTextContent("Waits for an approval");
     expect(onHold).not.toHaveTextContent("stimate");
@@ -108,7 +108,7 @@ describe("agent queue page", () => {
     expect(titles(build)).toEqual(["Add Apple Pay", "3-D Secure challenge", "Alert on lag"]);
     expect(await part(/^gpu-lab/)).toHaveTextContent("1 running, no limit");
     expect(titles(await part(/^No machine yet/))).toEqual(["GPU benchmark"]);
-    expect(titles(await part(/^On hold/))).toEqual(["Encrypt fingerprints"]);
+    expect(titles(await part(/^Waiting/))).toEqual(["Encrypt fingerprints"]);
     await expectAccessible(container);
   });
 
@@ -117,7 +117,7 @@ describe("agent queue page", () => {
     await renderApp("/queues?view=agents");
     expect(titles(await part(/^Claude Code/))).toEqual(["Add Apple Pay", "3-D Secure challenge", "Alert on lag"]);
     expect(await part(/^Codex/)).toHaveTextContent("Nothing is waiting for it.");
-    expect(titles(await part(/^No AI CLI/))).toEqual(["GPU benchmark"]);
+    expect(titles(await part(/^No program yet/))).toEqual(["GPU benchmark"]);
   });
 
   it("gives a member no host names", async () => {

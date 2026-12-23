@@ -158,12 +158,12 @@ func TestNewStepUpChallengeID(t *testing.T) {
 func TestNewStepUpPrompt(t *testing.T) {
 	t.Parallel()
 	en := domain.NewStepUpPrompt("en", "terminal:r1", "owner", "10.0.0.1")
-	if !strings.Contains(en.Text, "open a terminal on runner r1") || !strings.Contains(en.Text, "owner from 10.0.0.1") ||
+	if !strings.Contains(en.Text, "open a terminal on machine r1") || !strings.Contains(en.Text, "owner from 10.0.0.1") ||
 		en.ConfirmLabel != "Confirm" || en.DenyLabel != "Deny" {
 		t.Fatalf("en prompt = %+v", en)
 	}
 	ru := domain.NewStepUpPrompt("ru", "terminal:r1", "owner", "10.0.0.1")
-	if !strings.Contains(ru.Text, "открыть терминал на раннере r1") || ru.ConfirmLabel != "Подтвердить" {
+	if !strings.Contains(ru.Text, "открыть терминал на машине r1") || ru.ConfirmLabel != "Подтвердить" {
 		t.Fatalf("ru prompt = %+v", ru)
 	}
 	// KIN-168: pruning a runner's unused repository mirrors deletes data.
@@ -183,24 +183,24 @@ func TestNewStepUpPrompt(t *testing.T) {
 			}
 		}
 	}
-	if p := domain.NewStepUpPrompt("en", "mirrors_prune:r1", "owner", "x"); !strings.Contains(p.Text, "delete unused repository mirrors on runner r1") {
+	if p := domain.NewStepUpPrompt("en", "mirrors_prune:r1", "owner", "x"); !strings.Contains(p.Text, "delete unused repository mirrors on machine r1") {
 		t.Fatalf("mirrors_prune prompt = %q", p.Text)
 	}
-	if p := domain.NewStepUpPrompt("ru", "mirrors_prune:r1", "owner", "x"); !strings.Contains(p.Text, "удалить неиспользуемые зеркала репозиториев на раннере r1") {
+	if p := domain.NewStepUpPrompt("ru", "mirrors_prune:r1", "owner", "x"); !strings.Contains(p.Text, "удалить неиспользуемые зеркала репозиториев на машине r1") {
 		t.Fatalf("mirrors_prune prompt (ru) = %q", p.Text)
 	}
 	// KIN-289: skipping a runner's public IPv4 check.
-	if p := domain.NewStepUpPrompt("en", "egress_skip:r1", "owner", "x"); !strings.Contains(p.Text, "skip the public IPv4 check on runner r1") {
+	if p := domain.NewStepUpPrompt("en", "egress_skip:r1", "owner", "x"); !strings.Contains(p.Text, "skip the public IPv4 check on machine r1") {
 		t.Fatalf("egress_skip prompt = %q", p.Text)
 	}
-	if p := domain.NewStepUpPrompt("ru", "egress_unskip:r1", "owner", "x"); !strings.Contains(p.Text, "снова включить проверку внешнего IPv4 на раннере r1") {
+	if p := domain.NewStepUpPrompt("ru", "egress_unskip:r1", "owner", "x"); !strings.Contains(p.Text, "снова включить проверку внешнего IPv4 на машине r1") {
 		t.Fatalf("egress_unskip prompt (ru) = %q", p.Text)
 	}
 	// KIN-210: installing on a server over SSH.
-	if p := domain.NewStepUpPrompt("en", "provision:j1", "owner", "x"); !strings.Contains(p.Text, "install Docker and the Kindevai runner on a server over SSH (job j1)") {
+	if p := domain.NewStepUpPrompt("en", "provision:j1", "owner", "x"); !strings.Contains(p.Text, "install Docker and the Kindevai program on a server over SSH (job j1)") {
 		t.Fatalf("provision prompt = %q", p.Text)
 	}
-	if p := domain.NewStepUpPrompt("ru", "provision:j1", "owner", "x"); !strings.Contains(p.Text, "установить Docker и раннер Kindevai") {
+	if p := domain.NewStepUpPrompt("ru", "provision:j1", "owner", "x"); !strings.Contains(p.Text, "установить Docker и программу Kindevai") {
 		t.Fatalf("provision prompt (ru) = %q", p.Text)
 	}
 	if pw := domain.NewStepUpPrompt("en", "account:password", "owner", "x"); !strings.Contains(pw.Text, "set a password for account owner") {
@@ -212,7 +212,7 @@ func TestNewStepUpPrompt(t *testing.T) {
 	if pk := domain.NewStepUpPrompt("en", "passkey:register", "owner", "x"); !strings.Contains(pk.Text, "add a passkey to account owner") {
 		t.Fatalf("passkey:register prompt = %q", pk.Text)
 	}
-	if pk := domain.NewStepUpPrompt("ru", "passkey:register", "owner", "x"); !strings.Contains(pk.Text, "добавить passkey") {
+	if pk := domain.NewStepUpPrompt("ru", "passkey:register", "owner", "x"); !strings.Contains(pk.Text, "добавить ключ доступа") {
 		t.Fatalf("passkey:register prompt (ru) = %q", pk.Text)
 	}
 	// KIN-177: a Mini App passkey removal names the action in the Telegram confirmation.
@@ -225,7 +225,7 @@ func TestNewStepUpPrompt(t *testing.T) {
 	if pk := domain.NewStepUpPrompt("en", "passkey:revoke", "owner", "x"); !strings.Contains(pk.Text, "remove a passkey from account owner") {
 		t.Fatalf("passkey:revoke prompt = %q", pk.Text)
 	}
-	if pk := domain.NewStepUpPrompt("ru", "passkey:revoke", "owner", "x"); !strings.Contains(pk.Text, "удалить passkey") {
+	if pk := domain.NewStepUpPrompt("ru", "passkey:revoke", "owner", "x"); !strings.Contains(pk.Text, "удалить ключ доступа") {
 		t.Fatalf("passkey:revoke prompt (ru) = %q", pk.Text)
 	}
 	// KIN-176: ending other sessions from the Mini App names the action too.
@@ -245,9 +245,9 @@ func TestNewStepUpPromptGuardedEndpoints(t *testing.T) {
 	t.Parallel()
 	for scope, want := range map[domain.StepUpScope][2]string{
 		"approval:a1.0123abcd":                {"approve the L2 plan of approval a1", "одобрить план уровня L2 (одобрение a1)"},
-		"enrollment_token:create":             {"create a runner enrolment token", "создать токен подключения раннера"},
-		"enrollment_token_revoke:k1":          {"revoke runner enrolment token k1", "отозвать токен подключения раннера k1"},
-		"runner_revoke:r1":                    {"revoke runner r1", "отозвать раннер r1"},
+		"enrollment_token:create":             {"create a token that connects a machine", "создать токен подключения машины"},
+		"enrollment_token_revoke:k1":          {"revoke machine connection token k1", "отозвать токен подключения машины k1"},
+		"runner_revoke:r1":                    {"revoke machine r1", "отозвать машину r1"},
 		"repository_remove:p1.r1":             {"remove repository r1 from project p1", "удалить репозиторий r1 из проекта p1"},
 		"integration_remove:youtrack":         {"disconnect the YouTrack integration", "отключить интеграцию YouTrack"},
 		"integration_secret:github":           {"change the GitHub credentials", "изменить учётные данные GitHub"},
@@ -262,8 +262,8 @@ func TestNewStepUpPromptGuardedEndpoints(t *testing.T) {
 		"member_role:p1.bob.smith":                            {"change the role of bob.smith in project p1", "изменить роль bob.smith в проекте p1"},
 		"member_role:sha256-0123456789abcdef0123456789abcdef": {"change the role of … in project …", "изменить роль … в проекте …"},
 		"approval_critical:a1.0123abcd":                       {"approve the L3 plan of approval a1", "одобрить план уровня L3 (одобрение a1)"},
-		"runner_approve:r1":                                   {"approve runner r1 and let it work for the chosen projects", "одобрить раннер r1 для выбранных проектов"},
-		"runner_projects:r1":                                  {"change which projects runner r1 works for", "изменить проекты, для которых работает раннер r1"},
+		"runner_approve:r1":                                   {"approve machine r1 and let it work for the chosen projects", "одобрить машину r1 для выбранных проектов"},
+		"runner_projects:r1":                                  {"change which projects machine r1 works for", "изменить проекты, для которых работает машина r1"},
 		"repository_add:p1":                                   {"add repositories to project p1", "добавить репозитории в проект p1"},
 		"repository_update:p1.r1":                             {"change the settings of repository r1 in project p1", "изменить настройки репозитория r1 в проекте p1"},
 		"risk_policy:p1":                                      {"change the risk policy of project p1", "изменить политику рисков проекта p1"},
@@ -273,18 +273,18 @@ func TestNewStepUpPromptGuardedEndpoints(t *testing.T) {
 		"network_profile:np1":           {"change network profile np1", "изменить сетевой профиль np1"},
 		"network_profile_delete:np1":    {"delete network profile np1", "удалить сетевой профиль np1"},
 		"network_assignment:system":     {"change which network profile applies to everything", "изменить сетевой профиль для всей установки"},
-		"network_assignment:runner.r1":  {"change which network profile applies to runner r1", "изменить сетевой профиль для раннера r1"},
+		"network_assignment:runner.r1":  {"change which network profile applies to machine r1", "изменить сетевой профиль для машины r1"},
 		"network_assignment:project.p1": {"change which network profile applies to project p1", "изменить сетевой профиль для проекта p1"},
-		"network_assignment:role.codex": {"change which network profile applies to the codex CLI", "изменить сетевой профиль для CLI codex"},
-		"agent_resume:claude":           {"turn the claude CLI on again for all projects (this lifts an emergency stop)", "снова включить CLI claude для всех проектов (это снимает экстренную остановку)"},
+		"network_assignment:role.codex": {"change which network profile applies to the AI program codex", "изменить сетевой профиль для программы ИИ codex"},
+		"agent_resume:claude":           {"turn the AI program claude on again for all projects (this lifts an emergency stop)", "снова включить программу ИИ claude для всех проектов (это снимает аварийную остановку)"},
 		"ghrunners_policy:n1":           {"weaken the resource protection of machine n1", "ослабить защиту ресурсов машины n1"},
 		"telegram:link":                 {"link Telegram to account owner", "привязать Telegram к учётной записи owner"},
-		"agent_switch:p1.codex":         {"turn on the codex CLI in project p1", "включить CLI codex в проекте p1"},
-		"agent_binding:coder":           {"change which CLI and model the coder role uses in all projects", "изменить CLI и модель роли coder во всех проектах"},
-		"agent_binding:p1.reviewer":     {"change which CLI and model the reviewer role uses in project p1", "изменить CLI и модель роли reviewer в проекте p1"},
+		"agent_switch:p1.codex":         {"turn on the AI program codex in project p1", "включить программу ИИ codex в проекте p1"},
+		"agent_binding:coder":           {"change which AI program and model the coder role uses in all projects", "изменить программу ИИ и модель роли coder во всех проектах"},
+		"agent_binding:p1.reviewer":     {"change which AI program and model the reviewer role uses in project p1", "изменить программу ИИ и модель роли reviewer в проекте p1"},
 		"youtrack_bind:p1":              {"link project p1 to a YouTrack project", "связать проект p1 с проектом YouTrack"},
 		"youtrack_trigger:p1":           {"change the YouTrack tag that starts agents in project p1", "изменить тег YouTrack, который запускает агентов в проекте p1"},
-		"youtrack_autoplan:p1":          {"let YouTrack issues of project p1 go to the AI planner at once", "сразу отправлять задачи YouTrack проекта p1 ИИ-планировщику"},
+		"youtrack_autoplan:p1":          {"let YouTrack issues of project p1 go to the planner at once", "сразу отправлять задачи YouTrack проекта p1 планировщику"},
 		"youtrack_states:p1":            {"change which YouTrack states project p1 sets", "изменить, какие состояния YouTrack ставит проект p1"},
 		"youtrack_user_link:u1":         {"link a YouTrack login to account u1: its issues run with that account's permissions", "связать логин YouTrack с учётной записью u1: её задачи будут выполняться с правами этой записи"},
 		"youtrack_user_unlink:u1":       {"unlink the YouTrack login of account u1", "отвязать логин YouTrack от учётной записи u1"},

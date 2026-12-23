@@ -17,7 +17,7 @@ connection, [turn the address check on](#ipv4).
 Optional and off by default: agents work without it. When you turn it on, agents on the machine start only while it goes to
 the internet from an address you confirmed.
 
-**Where it is:** menu **Machines** → the machine's name → **Access and details** → the card **Public IPv4 for AI**. While the
+**Where it is:** menu **Machines** → the machine's name → **Access and details** → the card **Public IPv4 for AI programs**. While the
 check is on and does not pass, the card is also on the machine's first tab. Only the Owner sees and changes it.
 
 ![The card Public IPv4 for AI: 1 turn the check on for the current address, 2 enter addresses by hand](shot:runner-ipv4)
@@ -32,7 +32,7 @@ check is on and does not pass, the card is also on the machine's first tab. Only
 |---|---|
 | **Off** | The default. Agents start from any address |
 | **Confirmed** | Agents start |
-| **AI is paused** | The address is not the confirmed one or could not be measured. Turn the VPN or proxy on, or confirm the new address |
+| **Agents are paused** | The address is not the confirmed one or could not be measured. Turn the VPN or proxy on, or confirm the new address |
 | **Check skipped** | Agents start from any address |
 | **Not checked yet** | The machine was connected before this check existed and works without it. Please choose |
 | **No fresh data** | The machine has not reported its address for 15 minutes. It still checks before every start |

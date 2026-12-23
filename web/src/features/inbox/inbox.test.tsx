@@ -82,7 +82,7 @@ describe("Waiting for you", () => {
     // The blocker and the alert of one task are under it.
     const stuck = await entry("Settle payouts");
     expect(within(stuck).getByRole("link", { name: /^Open CI status/ })).toHaveAttribute("href", "/tasks/t5#ci");
-    expect(within(stuck).getByRole("button", { name: /^Acknowledge/ })).toBeInTheDocument();
+    expect(within(stuck).getByRole("button", { name: /^Got it/ })).toBeInTheDocument();
     expect(within(menu()).getByRole("link", { name: "Waiting 3 items" })).toHaveAttribute("href", "/inbox");
     const filters = screen.getByRole("navigation", { name: "Show what waits" });
     expect(within(filters).getAllByRole("link").map((a) => a.textContent)).toEqual([
@@ -109,7 +109,7 @@ describe("Waiting for you", () => {
     expect(within(task).getByRole("link", { name: "Review and decide (Run the plan: Add billing tables)" })).toHaveAttribute("href", "/approvals/a1");
     expect(within(task).getByRole("link", { name: "Open (Merge into dev: Add billing tables)" })).toHaveAttribute("href", "/approvals/a2");
     expect(within(task).getByText("You can decide after CI and the review have passed.")).toBeInTheDocument();
-    expect(within(task).getAllByText(/plan revision 2/)).toHaveLength(2);
+    expect(within(task).getAllByText(/plan version 2/)).toHaveLength(2);
     expect(within(task).getAllByText("L2")).toHaveLength(2);
   });
 
@@ -121,8 +121,8 @@ describe("Waiting for you", () => {
     await user.click(within(row).getByRole("button", { name: /^More actions/ }));
     expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Resolve", "Dismiss"]);
     await user.keyboard("{Escape}");
-    await user.click(within(row).getByRole("button", { name: /^Acknowledge/ }));
-    await expectStatus("Alert acknowledged.");
+    await user.click(within(row).getByRole("button", { name: /^Got it/ }));
+    await expectStatus("Alert marked as seen.");
     expect(writes).toEqual(["/api/alerts/A1/acknowledge"]);
     expect(screen.queryByRole("article", { name: /Machine r1/ })).not.toBeInTheDocument();
     await waitFor(() => expect((document.activeElement as HTMLElement).textContent).toMatch(/^Platform.*Machine r2/));
@@ -137,7 +137,7 @@ describe("Waiting for you", () => {
     serve({ approvals: [], holds: [], alerts: [offline] });
     server.use(http.post("/api/alerts/A1/acknowledge", () => apiError(403, "forbidden")));
     await renderApp("/inbox");
-    await userEvent.setup().click(await screen.findByRole("button", { name: /^Acknowledge/ }));
+    await userEvent.setup().click(await screen.findByRole("button", { name: /^Got it/ }));
     expect(within(await entry(/Machine r1/)).getByRole("alert")).toHaveTextContent(/permission/i);
     const row = await entry(/Machine r1/);
     expect(row.closest("li")).not.toHaveAttribute("data-fresh"); // it is back, not new (KIN-341)
@@ -226,8 +226,8 @@ describe("deciding stays on the request's page", () => {
     const user = userEvent.setup();
     await renderApp("/inbox");
     await user.dblClick(await screen.findByRole("link", { name: /^Review and decide \(Run the plan/ }));
-    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
-    const request = within(screen.getByRole("region", { name: "Run plan revision 2" }));
+    const approve = await screen.findByRole("button", { name: "Approve version 2" });
+    const request = within(screen.getByRole("region", { name: "Run plan version 2" }));
     expect(request.getByText("Files the plan may change")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Details" })).getByText(HASH)).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Add billing tables" })).toBeInTheDocument();
@@ -269,10 +269,10 @@ describe("deciding stays on the request's page", () => {
       }),
     );
     await renderApp("/approvals/a1");
-    await screen.findByRole("button", { name: "Approve revision 2" });
+    await screen.findByRole("button", { name: "Approve version 2" });
     expect(await within(menu()).findByRole("link", { name: "Waiting 1 item" })).toBeInTheDocument();
     lookAtThePage();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Approve revision 2" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Approve version 2" }));
     expect(await within(menu()).findByRole("link", { name: "Waiting" })).toBeInTheDocument();
   });
 });

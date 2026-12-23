@@ -67,15 +67,15 @@ function revisions() {
   return seen;
 }
 
-describe("plan revision page", () => {
+describe("plan version page", () => {
   it("shows what changed since the previous revision as a structured diff, for a project member", async () => {
     revisions();
     const { container } = await renderApp("/tasks/t1/plan/revisions/3");
-    expect(await screen.findByRole("heading", { level: 1, name: "Plan revision 3" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Plan version 3" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Add login" })).toHaveAttribute("href", "/tasks/t1");
-    expect(screen.getByText("Current revision")).toBeInTheDocument();
+    expect(screen.getByText("Current version")).toBeInTheDocument();
 
-    const changes = screen.getByRole("region", { name: "Changes since revision 2" });
+    const changes = screen.getByRole("region", { name: "Changes since version 2" });
     const plan = within(changes).getByRole("region", { name: "Plan" });
     expect(within(plan).getByText("Login with 2FA").tagName).toBe("INS");
     expect(within(plan).getByText("make lint").closest("ins")).not.toBeNull();
@@ -91,8 +91,8 @@ describe("plan revision page", () => {
     expect(within(api).getByText("Scope")).toBeInTheDocument();
     expect(within(api).getByText("internal/auth").closest("ins")).not.toBeNull();
 
-    const nav = screen.getByRole("navigation", { name: "Plan revisions" });
-    expect(within(nav).getByRole("link", { name: /Revision 2/ })).toHaveAttribute("href", "/tasks/t1/plan/revisions/2");
+    const nav = screen.getByRole("navigation", { name: "Plan versions" });
+    expect(within(nav).getByRole("link", { name: /Version 2/ })).toHaveAttribute("href", "/tasks/t1/plan/revisions/2");
     expect(within(nav).queryByRole("link", { name: /Revision 4/ })).not.toBeInTheDocument();
     await expectAccessible(container);
   });
@@ -104,17 +104,17 @@ describe("plan revision page", () => {
     const select = await screen.findByLabelText("Compare with");
     expect(select).toHaveValue("2");
     await user.selectOptions(select, "1");
-    expect(await screen.findByRole("region", { name: "Changes since revision 1" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Changes since version 1" })).toBeInTheDocument();
     expect(seen).toContain("3?base=1");
   });
 
   it("says the first revision has nothing to compare with and still shows its plan", async () => {
     revisions();
     await renderApp("/tasks/t1/plan/revisions/1");
-    expect(await screen.findByRole("heading", { level: 1, name: "Plan revision 1" })).toBeInTheDocument();
-    expect(screen.getByText("This is the first revision of the plan: there is nothing to compare it with.")).toBeInTheDocument();
-    expect(screen.getByText("Replaced by revision 3")).toBeInTheDocument();
-    const plan = screen.getByRole("region", { name: "Steps of revision 1" });
+    expect(await screen.findByRole("heading", { level: 1, name: "Plan version 1" })).toBeInTheDocument();
+    expect(screen.getByText("This is the first version of the plan: there is nothing to compare it with.")).toBeInTheDocument();
+    expect(screen.getByText("Replaced by version 3")).toBeInTheDocument();
+    const plan = screen.getByRole("region", { name: "Steps of version 1" });
     expect(within(plan).getByText("internal/api")).toBeInTheDocument();
   });
 
@@ -128,7 +128,7 @@ describe("plan revision page", () => {
       http.get("/api/tasks/t1/revisions/3", () => json<RevisionDiff>({ ...diff32, revision: plan, previous: null, changes: [] })),
     );
     const { container } = await renderApp("/tasks/t1/plan/revisions/3");
-    const region = await screen.findByRole("region", { name: "Steps of revision 3" });
+    const region = await screen.findByRole("region", { name: "Steps of version 3" });
     const list = within(region).getByRole("list", { name: "Steps in order" });
     const items = within(list).getAllByRole("listitem", { name: "" }).filter((li) => li.parentElement === list);
     expect(items[0]).toHaveTextContent("API");
@@ -149,14 +149,14 @@ describe("plan revision page", () => {
       http.get("/api/tasks/t1/revisions/3", () => json<RevisionDiff>({ ...diff32, revision: plan, previous: null, changes: [] })),
     );
     await renderApp("/tasks/t1/plan/revisions/3");
-    const region = await screen.findByRole("region", { name: "Steps of revision 3" });
+    const region = await screen.findByRole("region", { name: "Steps of version 3" });
     expect(region.querySelectorAll(".md br").length).toBe(1);
   });
 
   it("explains a missing revision and links back to the task", async () => {
     revisions();
     await renderApp("/tasks/t1/plan/revisions/9");
-    expect(await screen.findByRole("heading", { level: 1, name: "Revision not found" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Version not found" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to the task" })).toHaveAttribute("href", "/tasks/t1");
   });
 
@@ -169,8 +169,8 @@ describe("plan revision page", () => {
   it("is translated into Russian", async () => {
     revisions();
     const { container } = await renderApp("/tasks/t1/plan/revisions/3", "ru");
-    expect(await screen.findByRole("heading", { level: 1, name: "Ревизия плана 3" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Изменения с ревизии 2" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Версия плана 3" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Изменения с версии 2" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Добавленные шаги (1)" })).toBeInTheDocument();
     await expectAccessible(container);
   });

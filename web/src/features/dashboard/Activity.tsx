@@ -6,6 +6,10 @@ import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { ColumnChart } from "../../ui/chart/ColumnChart";
+import { Skeleton } from "../../ui/Skeleton";
+import { useMe } from "../identity/api";
+import { countGroups, groupWord } from "../tasks/ownerState";
+import { useHolds } from "../tasks/useHolds";
 import { formatHours } from "./format";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useMediaQuery } from "../../ui/useMediaQuery";
@@ -20,16 +24,21 @@ type Props = { o: Overview; quiet?: boolean };
  */
 export function TasksByState({ o, quiet }: Props) {
   const { t, i18n } = useTranslation();
-  const max = Math.max(1, ...o.tasksByState.map((s) => s.count));
+  const { blockers, loading, known } = useHolds();
+  const owner = useMe(false).data?.role === "owner";
+  const { groups, unknown } = countGroups(o.tasksByState, blockers, known);
+  const rows = groups.map((s) => ({ key: s.state as string, name: groupWord(t, s.state, owner), count: s.count }));
+  if (unknown > 0) rows.push({ key: "unknown", name: t("overview.stateUnknown"), count: unknown });
+  const max = Math.max(1, ...rows.map((s) => s.count));
   return (
     <Section title={t("overview.tasksByState")} actions={<Link to="/tasks?state=all">{t("overview.openTasks")}</Link>}>
-      {o.tasksByState.length === 0 ? (
+      {loading ? <Skeleton lines={4} /> : rows.length === 0 ? (
         !quiet && <p className="muted">{t("overview.noTasks")}</p>
       ) : (
         <ul className="plain-list state-bars" aria-label={t("overview.tasksByState")}>
-          {o.tasksByState.map((s) => (
-            <li key={s.state}>
-              <span className="state-name">{t(`tasks.state_${s.state}`)}</span>
+          {rows.map((s) => (
+            <li key={s.key}>
+              <span className="state-name">{s.name}</span>
               <span className="state-track" aria-hidden="true">
                 <span className="state-bar" style={{ width: `${(100 * s.count) / max}%` }} />
               </span>
@@ -38,6 +47,7 @@ export function TasksByState({ o, quiet }: Props) {
           ))}
         </ul>
       )}
+      {!loading && !known && rows.length > 0 && <p className="muted small">{t("tasks.holdsUnknown")}</p>}
     </Section>
   );
 }

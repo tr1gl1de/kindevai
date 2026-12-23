@@ -77,7 +77,7 @@ describe("agent autonomy of a project", () => {
     expect(steps("Without asking you the agent", form)[0]).toBe("starts work as soon as a plan is ready");
     // Full: the switched-on categories of the risk policy, and a plan the agent rated risky, still wait.
     expect(steps("It stops and asks you", form)).toEqual([expect.stringMatching(/category switched on in the risk policy, or a plan the agent itself rated as risky/)]);
-    expect(steps("Without asking you the agent", form).join(" ")).toMatch(/merges into dev once CI is green/);
+    expect(steps("Without asking you the agent", form).join(" ")).toMatch(/merges into dev once CI has passed/);
     expect(steps("It never", form)).toHaveLength(1);
     expect(steps("Without asking you the agent", form).at(-1)).toMatch(/opens a pull request from dev into main, which waits for you/);
     await user.click(within(form).getByRole("radio", { name: "With review" }));
@@ -94,7 +94,7 @@ describe("agent autonomy of a project", () => {
     await renderApp("/projects/p1/autonomy");
     const card = await screen.findByRole("region", { name: "Protect main and master on GitHub" });
     expect(card).toHaveClass("warn");
-    expect(card).toHaveTextContent(/runner's access token the whole repository.*could push there too.*ruleset/);
+    expect(card).toHaveTextContent(/machine's access token the whole repository.*could push there too.*ruleset/);
     expect(card).toHaveTextContent(state);
     expect(within(card).getByRole("link", { name: "How to add the rule" })).toHaveAttribute("href", expect.stringMatching(/installation\/#protect-main$/));
   });
@@ -236,7 +236,7 @@ describe("agent autonomy of a project", () => {
   it("is read-only for a project admin", async () => {
     setup({ ...base, project: dev, canEdit: false }, { id: "u2", login: "alice", role: "user", mustChangePassword: false });
     await renderApp("/projects/p1/autonomy");
-    expect(await screen.findByRole("region", { name: "Full (no release PR)" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Full (no release pull request)" })).toBeInTheDocument();
     // The state of each repository is the Owner's to read; the warning itself is for everyone here.
     expect(screen.getByRole("region", { name: "Protect main and master on GitHub" })).toBeInTheDocument();
     expect(screen.getByText("Only the Owner can change this.")).toBeInTheDocument();
@@ -328,9 +328,9 @@ describe("agent autonomy of a project", () => {
     const puts = setup({ ...base, project: dev, repositories: [repo("acme/web", null)] });
     const user = userEvent.setup();
     await renderApp("/projects/p1/autonomy");
-    expect(await screen.findByRole("region", { name: "Full (no release PR)" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Full (no release pull request)" })).toBeInTheDocument();
     const form = await change(user);
-    expect(within(form).getByRole("radio", { name: "Full (no release PR)" })).toBeChecked();
+    expect(within(form).getByRole("radio", { name: "Full (no release pull request)" })).toBeChecked();
     await user.click(within(form).getByRole("radio", { name: "Full" }));
     expect(within(form).getByRole("radio", { name: "Full" })).toBeChecked();
     await user.click(within(form).getByRole("button", { name: "Save autonomy" }));
@@ -346,9 +346,9 @@ describe("agent autonomy of a project", () => {
     await renderApp("/projects/p1/autonomy");
     const form = await change(user, "acme/web");
     await user.click(within(form).getByRole("radio", { name: "Full" }));
-    await user.click(within(form).getByRole("radio", { name: "Earlier combination" }));
+    await user.click(within(form).getByRole("radio", { name: "Custom" }));
     await user.click(within(form).getByRole("radio", { name: "Same as the project" }));
-    await user.click(within(form).getByRole("radio", { name: "Earlier combination" }));
+    await user.click(within(form).getByRole("radio", { name: "Custom" }));
     await user.click(within(form).getByRole("button", { name: "Save autonomy" }));
     await waitFor(() => expect(puts.length).toBeGreaterThan(0));
     expect(puts.at(-1)).toMatchObject({ repositories: { "acme/web": { start: false, merge: true, releasePr: false } } });

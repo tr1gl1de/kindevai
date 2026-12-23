@@ -70,7 +70,7 @@ describe("security review after recovery (KIN-199)", () => {
     expect(rows[1]).toHaveTextContent("Active");
     expect(rows[2]).toHaveTextContent("role member");
     expect(rows[2]).toHaveTextContent("Web");
-    expect(rows[3]).toHaveTextContent("Machine enrollment token");
+    expect(rows[3]).toHaveTextContent("Machine connection token");
     expect(rows[3]).toHaveTextContent("Revoked or no longer valid");
     expect(within(rows[3]!).queryByRole("button")).not.toBeInTheDocument();
     expect(screen.getByText("3 items still grant access.")).toBeInTheDocument();

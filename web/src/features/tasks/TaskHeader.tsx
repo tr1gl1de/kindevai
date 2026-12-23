@@ -23,6 +23,7 @@ import {
   tasksPath, useCancelTask, useMergeWithoutCI, usePauseTask, useResumeTask, useMockRun, usePlanTask, useResumeCI, useRetryMerge, useRetryTask,
 } from "./api";
 import { AgentTimeValue, TaskStateBadge } from "./badges";
+import { ownerState } from "./ownerState";
 import { FailureStatus } from "./FailureBlock";
 import { failureOf, refusalSaid } from "./failure";
 import { retryMergeWords } from "./mergeRefusal";
@@ -68,7 +69,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
   // A blocker read before the task's last change no longer holds: only one that knows the same state is shown.
   const held = (blockers ?? []).filter((b) => b.taskId === task.id && (!b.taskState || b.taskState === task.state))
     .sort((x, y) => Number(y.actionable) - Number(x.actionable));
-  const needsPerson = held.some((b) => b.who.kind !== "system") || !!task.blockReason;
+  const needsPerson = held.some((b) => b.who.kind !== "system") || ownerState(task.state, { reason: task.blockReason, holds: held }).state === "waiting";
   // KIN-583: a stopped task is explained in three parts instead of the note of what happens now.
   const failure = failureOf(d, blockers ?? []);
   // KIN-528: a refused merge links to its pull request on GitHub, so the header needs no second way to it.
@@ -95,7 +96,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
     <ul className="plain-list actions touch-links" aria-label={t("taskPage.facts")}>
       {plain && (
         <li className="task-chip">
-          <TaskStateBadge state={task.state} />
+          <TaskStateBadge state={task.state} reason={task.blockReason} holds={held} />
           {task.paused && <Badge tone="warning">{t("tasks.paused")}</Badge>}
         </li>
       )}
@@ -136,7 +137,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
     <header ref={header.ref} onFocus={header.onFocus} className={plain ? "task-header desk-head" : "task-header"}>
       <div className="row task-title-row">
         <PageHeading>{task.title}</PageHeading>
-        {!plain && <TaskStateBadge state={task.state} />}
+        {!plain && <TaskStateBadge state={task.state} reason={task.blockReason} holds={held} />}
         {!plain && task.paused && <Badge tone="warning">{t("tasks.paused")}</Badge>}
         {plain && !button && bar}
       </div>

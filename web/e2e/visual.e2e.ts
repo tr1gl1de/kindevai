@@ -206,7 +206,7 @@ test.describe("names wrap", () => {
     await settle(page);
 
     // No hyphen, no slash, longer than the line: wraps inside the box.
-    const long = await layOutName(page, "workstationseventyseveninthelondonofficebuilding", "Runner ", 160);
+    const long = await layOutName(page, "workstationseventyseveninthelondonofficebuilding", "Machine ", 160);
     expect(long.overflow, "overflow (px) of a long name without a break").toBeLessThanOrEqual(0);
     expect(long.lines).toBeGreaterThan(1);
     // Fits on a line of its own: moves to the next line whole, not broken at a hyphen.

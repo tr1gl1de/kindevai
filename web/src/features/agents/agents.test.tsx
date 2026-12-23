@@ -95,7 +95,7 @@ describe("agents page (Owner)", () => {
     const enable = await screen.findByRole("button", { name: "Enable Codex" });
     expect(within(enable.closest("tr")!).getByText("Disabled")).toBeInTheDocument();
     const roles = screen.getByRole("table", { name: "Who does what" });
-    const implementer = within(roles).getByText("Implementer").closest("tr")!;
+    const implementer = within(roles).getByText("Coder").closest("tr")!;
     expect(implementer).toHaveTextContent("Writes the code");
     expect(implementer).toHaveTextContent("Codex gpt-5");
     expect(implementer).toHaveTextContent("The Owner");
@@ -248,8 +248,8 @@ describe("agents page (Owner)", () => {
     );
     await renderApp("/agents");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Change who does it: Implementer" }));
-    const form = screen.getByRole("dialog", { name: "Implementer: who does it" });
+    await user.click(await screen.findByRole("button", { name: "Change who does it: Coder" }));
+    const form = screen.getByRole("dialog", { name: "Coder: who does it" });
     await user.click(within(form).getByRole("button", { name: "Add a spare" }));
     const fb = within(form).getByRole("group", { name: "Spare 1" });
     await user.selectOptions(
@@ -266,7 +266,7 @@ describe("agents page (Owner)", () => {
     await user.click(
       within(form).getByRole("button", { name: "Save" }),
     );
-    await expectStatus("Implementer: saved.");
+    await expectStatus("Coder: saved.");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(body).toEqual({
       primary: { agent: "codex", model: "gpt-5" },
@@ -372,7 +372,7 @@ describe("project agents panel (Project Admin)", () => {
     );
     await waitFor(() => expect(calls).toBe(1));
     await expectAccessible(container);
-    await user.click(screen.getByRole("button", { name: "Change who does it: Implementer" }));
+    await user.click(screen.getByRole("button", { name: "Change who does it: Coder" }));
     expect(
       within(screen.getByRole("dialog")).getByRole("button", { name: "Use the common choice" }),
     ).toBeInTheDocument();

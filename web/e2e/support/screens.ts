@@ -1035,7 +1035,7 @@ export const screens: Screen[] = [
   { name: "inbox", path: () => "/inbox" },
   // KIN-247: who and where blocks which task; the agents' queue in start order and per runner.
   { name: "blockers", path: () => "/blockers" },
-  // KIN-568: an agent's question among what waits: the page, the Owner's inbox and the panel's "Needs you".
+  // KIN-568: an agent's question among what waits: the page, the Owner's inbox and the panel's "Waiting for you".
   { name: "blockers-decision", path: () => "/blockers", answer: asks },
   { name: "inbox-decision", path: () => "/inbox", answer: asks },
   { name: "overview-decision", path: () => "/", answer: asks },

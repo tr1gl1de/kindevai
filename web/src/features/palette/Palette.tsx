@@ -14,6 +14,8 @@ import { useProjects } from "../projects/api";
 import { useRunners } from "../runners/queries";
 import { sections } from "../settings/sections";
 import { useTasks } from "../tasks/api";
+import { stateLine } from "../tasks/ownerState";
+import { useHolds } from "../tasks/useHolds";
 import { find, type Entry, type Group } from "./search";
 import "./palette.css";
 
@@ -63,6 +65,7 @@ function PaletteDialog({ owner, onClose, isPaletteKey, machines = none }: Palett
   const [chosen, setChosen] = useState("");
   const projects = useProjects();
   const tasks = useTasks({ projectId: "", state: "" }, false);
+  const { byTask: holds } = useHolds();
   const loading = useFirstLoad(projects, tasks, machines);
   const held = loading && !query.trim(); // typing searches what is there already
 
@@ -99,7 +102,7 @@ function PaletteDialog({ owner, onClose, isPaletteKey, machines = none }: Palett
           label: key ? `${key} · ${task.title}` : task.title,
           hint: projectName.get(task.projectId),
           icon: <NavIcon page="tasks" />,
-          status: t(`tasks.state_${task.state}`),
+          status: stateLine(t, task.state, { reason: task.blockReason, holds: holds.get(task.id) }, owner),
         };
       }),
     },

@@ -590,10 +590,11 @@ type ListItemView struct {
 }
 
 // ListView is GET /api/tasks: at most app.MaxTaskList tasks, newest first, and the agent time of every task the
-// filter selects.
+// filter selects. Truncated: the filter selects more tasks than are listed.
 type ListView struct {
-	Tasks []ListItemView `json:"tasks"`
-	Total AgentTimeView  `json:"total"`
+	Tasks     []ListItemView `json:"tasks"`
+	Total     AgentTimeView  `json:"total"`
+	Truncated bool           `json:"truncated"`
 }
 
 // EventView is one recorded runner event of an attempt. Data is the process's output as text, never markup.
@@ -848,7 +849,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	out := ListView{Tasks: make([]ListItemView, 0, len(l.Tasks)), Total: agentTimeView(l.Total)}
+	out := ListView{Tasks: make([]ListItemView, 0, len(l.Tasks)), Total: agentTimeView(l.Total), Truncated: l.Truncated}
 	for _, it := range l.Tasks {
 		out.Tasks = append(out.Tasks, ListItemView{TaskView: taskView(it.Task), Time: timeView(it.Time)})
 	}

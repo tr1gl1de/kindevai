@@ -71,7 +71,7 @@ describe("task desk (KIN-393)", () => {
     const { container } = await renderApp("/tasks/t1");
     await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 }); // two lazy chunks on a loaded machine
     const main = screen.getByRole("main");
-    const decision = await within(main).findByRole("region", { name: "Run plan revision 2" });
+    const decision = await within(main).findByRole("region", { name: "Run plan version 2" });
     const done = await within(main).findByRole("region", { name: "Steps" });
     expect(decision.compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(done).getByText("Bills are stored and can be listed.")).toBeInTheDocument();
@@ -85,13 +85,13 @@ describe("task desk (KIN-393)", () => {
     await renderApp("/tasks/t1", "en", null, { retry: false, staleTime: 30_000 }); // as main.tsx
     await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
     await screen.findByRole("region", { name: "Steps" });
-    expect(screen.queryByRole("region", { name: "Run plan revision 2" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Run plan version 2" })).toBeNull();
     serve(task("AWAITING_APPROVAL"), [approval]);
-    expect(await screen.findByRole("region", { name: "Run plan revision 2" }, { timeout: 10_000 })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Run plan version 2" }, { timeout: 10_000 })).toBeInTheDocument();
   });
 
   // KIN-608: whether the approvals are read again depends on the task, which may be loaded, or come to life, after them.
-  describe.each([["ide", "region", "Run plan revision 2"], ["classic", "link", "Review and approve"]] as const)("approvals known before the task moves: %s", (shell, role, name) => {
+  describe.each([["ide", "region", "Run plan version 2"], ["classic", "link", "Review and approve"]] as const)("approvals known before the task moves: %s", (shell, role, name) => {
     const decision = () => screen.findByRole(role, { name }, { timeout: 10_000 });
 
     it("reads them again once the task is loaded", async () => {

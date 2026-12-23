@@ -209,6 +209,8 @@ function DetailsTab({ d, projectName }: { d: TaskDetail; projectName: string }) 
             </>
           )}
           {d.publication && <PublicationStatus p={d.publication} />}
+          <dt>{t("tasks.exactState")}</dt>
+          <dd>{t(`tasks.state_${task.state}`)}</dd>
           <dt>{t("tasks.createdAt")}</dt>
           <dd><RelativeTime iso={task.createdAt} /></dd>
           <dt>{t("tasks.updatedAt")}</dt>

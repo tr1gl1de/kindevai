@@ -47,7 +47,7 @@ describe("PlanView", () => {
     expect(items.map((li) => li.querySelector(".plan-step-title")?.textContent)).toEqual(["Login API", "Login page", "Review the change"]);
     const [api, ui, review] = items as [HTMLElement, HTMLElement, HTMLElement];
     expect(within(api).getByText("API").tagName).toBe("STRONG");
-    expect(within(api).getByText(/acme\/api · Implementer/)).toBeInTheDocument();
+    expect(within(api).getByText(/acme\/api · Coder/)).toBeInTheDocument();
     expect(within(api).getByText("Reads: acme/web")).toBeInTheDocument();
     expect(within(ui).getByText(/After step 1/)).toBeInTheDocument();
     expect(within(review).getByText(/After steps 1, 2/)).toBeInTheDocument();
@@ -115,7 +115,7 @@ describe("live state (KIN-406 criteria 4-5)", () => {
     expect(within(api).getByText("Succeeded")).toBeInTheDocument();
     expect(within(ui).getByText("Waiting")).toBeInTheDocument();
     expect(within(ui).getByText("Waiting for a machine: no machine of this project has node")).toBeInTheDocument();
-    expect(within(review).getByText("Pending")).toBeInTheDocument();
+    expect(within(review).getByText("Not started")).toBeInTheDocument();
     // How to install it is one fold away, under the reason.
     const help = within(ui).getByText("How to install it");
     expect(help.closest("details")).not.toHaveAttribute("open");

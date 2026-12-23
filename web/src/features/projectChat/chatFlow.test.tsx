@@ -56,7 +56,7 @@ describe("task cards (KIN-582)", () => {
     const link = await screen.findByRole("link", { name: "Receipt <b>link</b>" });
     expect(link).toHaveAttribute("href", "/tasks/t-9f");
     expect(screen.queryByText("model words")).toBeNull(); // the server's title, not the model's
-    expect(screen.getByText("Running")).toBeInTheDocument();
+    expect(screen.getByText("In progress")).toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -160,7 +160,7 @@ describe("task cards (KIN-582)", () => {
   });
 
   it.each([
-    ["wrong_state", "COMPLETED", /Why: the task cannot do this now: it is “Completed”\./],
+    ["wrong_state", "COMPLETED", /Why: the task cannot do this now: it is “Done”\./],
     ["wrong_state", "PAUSED", /it is “Paused”/],
   ])("says what state the task is in when a confirmed step was refused (%s %s), never that it was done", async (reason, result, words) => {
     await show({ actions: [act("a1", { type: "resume_task", status: "pending_confirmation", tasks: [task("t1", "Old")], proposal: {} })] });
@@ -285,7 +285,7 @@ describe("working line (KIN-582)", () => {
   it.each([
     ["no_runner", /no machine of the project/i],
     ["runners_busy", /all machines are busy/i],
-    ["no_agent", /no AI agent can answer/i],
+    ["no_agent", /an AI program: none can answer/i],
   ] as const)("says why it waits: %s", async (wait, words) => {
     await show({ messages: [question()], live: { runId: "r1", state: "waiting", wait, running: false, toolsNext: 0 } });
     expect(await screen.findByText(words)).toBeInTheDocument();

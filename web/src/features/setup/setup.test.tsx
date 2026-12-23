@@ -340,10 +340,10 @@ describe("the guide to the first task (KIN-282)", () => {
     expect(await screen.findByText("Done! This step is complete.", undefined, { timeout: 8000 })).toBeInTheDocument();
     expect(approved).toEqual({ projectIds: ["p1"] });
     expect(screen.queryByText("secret-token")).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Public IPv4 for AI" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Public IPv4 for AI programs" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    const clis = await screen.findByRole("region", { name: "AI CLIs" });
+    const clis = await screen.findByRole("region", { name: "AI programs" });
     expect(within(clis).getByText("claude setup-token")).toBeInTheDocument();
     state.runners = [runner()];
     await waitFor(() => expect(toggle(/AI program signed in/)).toBeInTheDocument(), { timeout: 8000 });
@@ -354,7 +354,7 @@ describe("the guide to the first task (KIN-282)", () => {
     panel({ ...connected, runners: [runner()], checks: [{ ...check("check"), state: "failed", code: "egress_ip_mismatch", expectedIpv4: "198.51.100.1" }] });
     await renderApp("/setup?step=machine");
     expect(await screen.findByText(/The IPv4 check you turned on for this machine does not pass yet/)).toBeInTheDocument();
-    expect(await screen.findByRole("region", { name: "Public IPv4 for AI" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Public IPv4 for AI programs" })).toBeInTheDocument();
   });
 
   it("says that it waits for the address, not that AI is paused, while a check that is on has no result", async () => {
@@ -368,7 +368,7 @@ describe("the guide to the first task (KIN-282)", () => {
     panel({ ...connected, runners: [runner()], checks: [] });
     await renderApp("/setup?step=machine");
     expect(await screen.findByText("Checking the machine…")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Public IPv4 for AI" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Public IPv4 for AI programs" })).not.toBeInTheDocument();
     expect(screen.queryByText(/IPv4/)).not.toBeInTheDocument();
   });
 
@@ -472,6 +472,23 @@ describe("the guide to the first task (KIN-282)", () => {
     expect(await screen.findByText("The plan is ready and waits for your decision.")).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/approvals/a1");
     expect(screen.queryByRole("button", { name: "Start the example task" })).not.toBeInTheDocument();
+  });
+
+  // KIN-590: the reason "runner" alone sounds like it ends by itself; a machine that is off waits for a person.
+  it.each([["runner", "runner_offline"], ["cli_limit", "cli_auth"]])("says a stopped sample task waits for the Owner when only they can lift it: %s, %s", async (blockReason, kind) => {
+    panel({ ...ready, guide: { repository, sampleTaskId: "t9" } });
+    const stopped = task("BLOCKED");
+    server.use(
+      http.get("/api/tasks/t9", () => json({ ...stopped, task: { ...stopped.task, blockReason } })),
+      http.get("/api/blockers", ({ request }) => new URL(request.url).searchParams.get("taskId") !== "t9" ? apiError(500, "internal") : json({
+        generatedAt: at, truncated: false, summary: { total: 1, mine: 1, byKind: {}, byWho: {} },
+        blockers: [{ id: "b1", kind, projectId: "p1", projectName: "Web", taskId: "t9", taskState: "BLOCKED", title: "x", who: { kind: "owner" }, action: "open_runner", where: { href: "/tasks/t9" }, impact: 1, actionable: true, since: at }],
+      })),
+    );
+    await renderApp("/setup");
+    const line = (await screen.findByText("The task is waiting. Open it to see what for.")).closest("output")!;
+    expect(await within(line as HTMLElement).findByText("Waiting for you")).toBeInTheDocument();
+    expect(line).not.toHaveTextContent("In progress");
   });
 
   // KIN-608: the task page read the empty list just before the plan was ready, and the guide kept that answer.
@@ -592,10 +609,10 @@ describe("reminders of an unfinished setup", () => {
     expect(within(banner).getByRole("progressbar", { name: "Finish setup 3/6" })).toHaveAttribute("aria-valuetext", "3 of 6 steps done");
     expect(within(banner).getByRole("link", { name: "Continue setup" })).toHaveAttribute("href", "/setup");
     await expectAccessible(container);
-    await userEvent.setup().click(within(banner).getByRole("button", { name: "Hide setup guide" }));
+    await userEvent.setup().click(within(banner).getByRole("button", { name: "Hide the step-by-step setup" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: /Finish setup/ })).not.toBeInTheDocument());
     await waitFor(() => expect(screen.queryByRole("link", { name: /^Setup: / })).not.toBeInTheDocument());
-    await expectStatus("Setup guide hidden.");
+    await expectStatus("Step-by-step setup hidden.");
   });
 
   it("are never shown to members", async () => {

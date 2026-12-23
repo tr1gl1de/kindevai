@@ -14,17 +14,17 @@ func TestADecisionMessageSaysWhereToAnswer(t *testing.T) {
 	opts := []domain.DecisionOption{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}}
 	in := domain.TaskEvent{Kind: domain.TaskEventDecision, DecisionID: "d1", Options: opts, InChat: true, Question: "Which?"}
 	if got := domain.RenderTaskEvents(domain.LangEN, "Fix", "Shop", []domain.TaskEvent{in}); !strings.Contains(got,
-		"The agent asks for your decision: choose an option below or open the task.") {
+		"The agent waits for your answer: choose an option below or open the task.") {
 		t.Fatalf("en = %q", got)
 	}
 	if got := domain.RenderTaskEvents(domain.LangRU, "Fix", "Shop", []domain.TaskEvent{in}); !strings.Contains(got,
-		"Агент просит вашего решения: выберите вариант ниже или откройте задачу.") {
+		"Агент ждёт вашего ответа: выберите вариант ниже или откройте задачу.") {
 		t.Fatalf("ru = %q", got)
 	}
 	app := in
 	app.InChat = false
 	if got := domain.RenderTaskEvents(domain.LangEN, "Fix", "Shop", []domain.TaskEvent{app}); !strings.Contains(got,
-		"open the task to answer") {
+		"waits for your answer: open the task.") {
 		t.Fatalf("in app = %q", got)
 	}
 }
@@ -63,13 +63,13 @@ func TestAClosedDecisionIsShownBelowTheMessage(t *testing.T) {
 		{domain.LangRU, domain.DecisionStatus{State: "answered", Label: "Files", By: "maxim", Channel: "web", At: at},
 			"Ответ: «Files» — maxim, в приложении, 2026-12-17 10:05 UTC."},
 		{domain.LangEN, domain.DecisionStatus{State: "expired", At: at},
-			"The decision request expired at 2026-12-17 10:05 UTC: nobody answered in time."},
+			"The question expired at 2026-12-17 10:05 UTC: nobody answered in time."},
 		{domain.LangRU, domain.DecisionStatus{State: "expired", At: at},
-			"Запрос решения истёк 2026-12-17 10:05 UTC: никто не ответил вовремя."},
+			"Срок вопроса истёк 2026-12-17 10:05 UTC: никто не ответил вовремя."},
 		{domain.LangEN, domain.DecisionStatus{State: "cancelled", At: at},
-			"The decision request was cancelled at 2026-12-17 10:05 UTC: the step no longer waits for it."},
+			"The question was cancelled at 2026-12-17 10:05 UTC: the step no longer waits for it."},
 		{domain.LangRU, domain.DecisionStatus{State: "cancelled", At: at},
-			"Запрос решения отменён 2026-12-17 10:05 UTC: шаг его больше не ждёт."},
+			"Вопрос отменён 2026-12-17 10:05 UTC: шаг его больше не ждёт."},
 	} {
 		got := domain.DecisionClosedText(c.l, "Fix\n• question", c.s)
 		if got != "Fix\n• question\n\n"+c.want {

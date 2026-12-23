@@ -38,7 +38,7 @@ describe("a board card's blocker line", () => {
   });
 
   it("does not call the question the Owner's decision in the queue's wait label (KIN-591)", async () => {
-    expect((await tFor("en"))("queues.wait_decision")).toBe("Waits for a decision");
-    expect((await tFor("ru"))("queues.wait_decision")).toBe("Ждёт решения");
+    expect((await tFor("en"))("queues.wait_decision")).toBe("Waits for an answer to the agent's question");
+    expect((await tFor("ru"))("queues.wait_decision")).toBe("Ждёт ответа на вопрос агента");
   });
 });

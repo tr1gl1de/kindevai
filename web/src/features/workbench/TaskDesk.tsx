@@ -195,6 +195,8 @@ function About({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
       <TaskRequest d={d} />
       <TaskAutonomy taskId={task.id} state={task.state} part="rest" />
       <dl className="details">
+        <dt>{t("tasks.exactState")}</dt>
+        <dd>{t(`tasks.state_${task.state}`)}</dd>
         <dt>{t("tasks.createdAt")}</dt>
         <dd><RelativeTime iso={task.createdAt} /></dd>
         <dt>{t("tasks.updatedAt")}</dt>

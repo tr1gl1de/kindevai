@@ -70,7 +70,7 @@ describe("global step-up prompt (KIN-442)", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Run" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
-    expect(dialog).toHaveAccessibleDescription(/Creating a runner enrolment token is a sensitive action/);
+    expect(dialog).toHaveAccessibleDescription(/Creating a token that connects a machine is a sensitive action/);
     await expectAccessible(document.body);
     await fill(user, within(dialog).getByLabelText("Your password"), "correct horse battery");
     await user.click(within(dialog).getByRole("button", { name: "Confirm with password" }));

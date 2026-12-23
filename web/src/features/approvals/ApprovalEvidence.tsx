@@ -7,7 +7,6 @@ import { Badge } from "../../ui/Badge";
 import { Card } from "../../ui/Card";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Markdown } from "../../ui/Markdown";
-import { TaskStateBadge } from "../tasks/badges";
 import { PlanView } from "../tasks/PlanView";
 import { StateBadge } from "./badges";
 import { Disclosure } from "../../ui/Disclosure";
@@ -113,7 +112,7 @@ export function Technical({ d }: { d: ApprovalDetail }) {
           <dd>{t(`approvals.scope_${a.scope}`)} · {t(`approvals.reason_${a.reason}`)}</dd>
           <dt>{t("approvals.taskState")}</dt>
           <dd>
-            <TaskStateBadge state={d.task.state} />
+            {t(`tasks.state_${d.task.state}`)}
           </dd>
           <dt>{t("approvals.requested")}</dt>
           <dd><RelativeTime iso={a.requestedAt} /></dd>

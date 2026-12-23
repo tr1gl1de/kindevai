@@ -73,15 +73,15 @@ The agent starts on its own. It asks you before starting only if you set "Ask me
 
 The first card says what you decide: what will be done, every file the plan may change, by repository, the risk and why, and
 what happens after you approve. Beside it (on a phone, below it) stand what you asked for, the plan step by step and the plan
-chat. If the plan is a new revision, its changes come first, and files that were not in the last one are marked **new**.
+chat. If the plan is a new version, its changes come first, and files that were not in the last one are marked **new**.
 
 ![Your decision under what it applies to: 1 approve, 2 ask for changes, 3 reject](shot:approval)
 
 Then answer:
 
-1. **Approve revision**: the agent starts to work.
+1. **Approve version**: the agent starts to work.
 2. **Ask for changes**: write in the comment what to change. The planner answers in the plan chat and may propose a new
-   revision; it comes back to you for a new decision.
+   version; it comes back to you for a new decision.
 3. **Reject**: write in the comment why. Nothing runs. A new plan has to be requested on the task page.
 
 The same page decides the other requests. **Merge into dev** shows the pull requests, their checks and what the second agent
@@ -106,7 +106,7 @@ name) shows **Thinking** while a step runs. It is shown [live only and never sto
 add? Write it in the same chat and press **Instruct**: the agent reads it at the start of its next attempt. The line over
 the field always says what a message will do.
 
-**You should see** the state **Completed** and the mark **Merged** next to the pull request.
+**You should see** the state **Done** and the mark **Merged** next to the pull request.
 
 ![A finished task: the pull requests are merged, and "What was done" tells each step in plain words](shot:task-done)
 

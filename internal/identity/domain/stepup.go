@@ -220,9 +220,9 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 	var what string
 	switch {
 	case scope.Action() == "terminal" && ru:
-		what = "открыть терминал на раннере " + scope.Target()
+		what = "открыть терминал на машине " + scope.Target()
 	case scope.Action() == "terminal":
-		what = "open a terminal on runner " + scope.Target()
+		what = "open a terminal on machine " + scope.Target()
 	case scope.Action() == "autonomy" && ru: // KIN-291
 		what = "изменить, что агенты проекта " + scope.Target() + " делают без вашего одобрения"
 	case scope.Action() == "autonomy":
@@ -244,27 +244,27 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 	case scope.Action() == "read_access":
 		what = "let the agents, and so the AI provider, read the code of all repositories of project " + scope.Target()
 	case scope.Action() == "egress_skip" && ru: // KIN-289
-		what = "отключить проверку внешнего IPv4 на раннере " + scope.Target()
+		what = "отключить проверку внешнего IPv4 на машине " + scope.Target()
 	case scope.Action() == "egress_skip":
-		what = "skip the public IPv4 check on runner " + scope.Target()
+		what = "skip the public IPv4 check on machine " + scope.Target()
 	case scope.Action() == "egress_unskip" && ru:
-		what = "снова включить проверку внешнего IPv4 на раннере " + scope.Target()
+		what = "снова включить проверку внешнего IPv4 на машине " + scope.Target()
 	case scope.Action() == "egress_unskip":
-		what = "check the public IPv4 on runner " + scope.Target() + " again"
+		what = "check the public IPv4 on machine " + scope.Target() + " again"
 	case scope.Action() == "mirrors_prune" && ru: // KIN-168
-		what = "удалить неиспользуемые зеркала репозиториев на раннере " + scope.Target()
+		what = "удалить неиспользуемые зеркала репозиториев на машине " + scope.Target()
 	case scope.Action() == "mirrors_prune":
-		what = "delete unused repository mirrors on runner " + scope.Target()
+		what = "delete unused repository mirrors on machine " + scope.Target()
 	case scope.Action() == "account" && scope.Target() == "password" && ru:
 		what = "задать пароль для учётной записи " + login
 	case scope.Action() == "account" && scope.Target() == "password":
 		what = "set a password for account " + login
 	case scope.Action() == "passkey" && scope.Target() == "register" && ru: // KIN-171
-		what = "добавить passkey для учётной записи " + login
+		what = "добавить ключ доступа для учётной записи " + login
 	case scope.Action() == "passkey" && scope.Target() == "register":
 		what = "add a passkey to account " + login
 	case scope.Action() == "passkey" && scope.Target() == "revoke" && ru: // KIN-177
-		what = "удалить passkey учётной записи " + login
+		what = "удалить ключ доступа учётной записи " + login
 	case scope.Action() == "passkey" && scope.Target() == "revoke":
 		what = "remove a passkey from account " + login
 	case scope.Action() == "sessions" && scope.Target() == "revoke" && ru: // KIN-176
@@ -276,9 +276,9 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 	case scope.Action() == "review" && scope.Target() == "revoke_all":
 		what = "revoke everything selected in the security review"
 	case scope.Action() == "provision" && ru: // KIN-210
-		what = "установить Docker и раннер Kindevai на сервер по SSH (задание " + scope.Target() + ")"
+		what = "установить Docker и программу Kindevai на сервер по SSH (задание " + scope.Target() + ")"
 	case scope.Action() == "provision":
-		what = "install Docker and the Kindevai runner on a server over SSH (job " + scope.Target() + ")"
+		what = "install Docker and the Kindevai program on a server over SSH (job " + scope.Target() + ")"
 	case scope.Action() == "github_app" && ru: // KIN-280
 		what = "создать приложение GitHub и подключить его к Kindevai (подключённое раньше будет заменено)"
 	case scope.Action() == "github_app":
@@ -332,13 +332,13 @@ func guardedPrompt(scope StepUpScope, login string, ru bool) string {
 	words := map[string][2]string{
 		"approval":                {"approve the L2 plan of approval " + a, "одобрить план уровня L2 (одобрение " + a + ")"},
 		"approval_critical":       {"approve the L3 plan of approval " + a, "одобрить план уровня L3 (одобрение " + a + ")"},
-		"decision":                {"answer the agent's decision request " + a + " of an L2 task with option " + b, "ответить на запрос решения агента " + a + " (задача уровня L2) вариантом " + b},
-		"decision_critical":       {"answer the agent's decision request " + a + " of an L3 task with option " + b, "ответить на запрос решения агента " + a + " (задача уровня L3) вариантом " + b},
-		"enrollment_token":        {"create a runner enrolment token", "создать токен подключения раннера"},
-		"enrollment_token_revoke": {"revoke runner enrolment token " + t, "отозвать токен подключения раннера " + t},
-		"runner_revoke":           {"revoke runner " + t, "отозвать раннер " + t},
-		"runner_approve":          {"approve runner " + t + " and let it work for the chosen projects", "одобрить раннер " + t + " для выбранных проектов"},
-		"runner_projects":         {"change which projects runner " + t + " works for", "изменить проекты, для которых работает раннер " + t},
+		"decision":                {"answer the agent's question " + a + " of an L2 task with option " + b, "ответить на вопрос агента " + a + " (задача уровня L2) вариантом " + b},
+		"decision_critical":       {"answer the agent's question " + a + " of an L3 task with option " + b, "ответить на вопрос агента " + a + " (задача уровня L3) вариантом " + b},
+		"enrollment_token":        {"create a token that connects a machine", "создать токен подключения машины"},
+		"enrollment_token_revoke": {"revoke machine connection token " + t, "отозвать токен подключения машины " + t},
+		"runner_revoke":           {"revoke machine " + t, "отозвать машину " + t},
+		"runner_approve":          {"approve machine " + t + " and let it work for the chosen projects", "одобрить машину " + t + " для выбранных проектов"},
+		"runner_projects":         {"change which projects machine " + t + " works for", "изменить проекты, для которых работает машина " + t},
 		"repository_add":          {"add repositories to project " + t, "добавить репозитории в проект " + t},
 		"repository_update":       {"change the settings of repository " + b + " in project " + a, "изменить настройки репозитория " + b + " в проекте " + a},
 		"repository_remove":       {"remove repository " + b + " from project " + a, "удалить репозиторий " + b + " из проекта " + a},
@@ -375,31 +375,31 @@ func settingsPrompt(action, t, a, b, login string, lang int) string {
 		case "system":
 			return pick("change which network profile applies to everything", "изменить сетевой профиль для всей установки")
 		case "runner":
-			return pick("change which network profile applies to runner "+b, "изменить сетевой профиль для раннера "+b)
+			return pick("change which network profile applies to machine "+b, "изменить сетевой профиль для машины "+b)
 		case "project":
 			return pick("change which network profile applies to project "+b, "изменить сетевой профиль для проекта "+b)
 		case "role":
-			return pick("change which network profile applies to the "+b+" CLI", "изменить сетевой профиль для CLI "+b)
+			return pick("change which network profile applies to the AI program "+b, "изменить сетевой профиль для программы ИИ "+b)
 		}
 		return pick("change a network profile assignment", "изменить назначение сетевого профиля")
 	case "agent_resume":
-		return pick("turn the "+t+" CLI on again for all projects (this lifts an emergency stop)",
-			"снова включить CLI "+t+" для всех проектов (это снимает экстренную остановку)")
+		return pick("turn the AI program "+t+" on again for all projects (this lifts an emergency stop)",
+			"снова включить программу ИИ "+t+" для всех проектов (это снимает аварийную остановку)")
 	case "agent_switch":
-		return pick("turn on the "+b+" CLI in project "+a, "включить CLI "+b+" в проекте "+a)
+		return pick("turn on the AI program "+b+" in project "+a, "включить программу ИИ "+b+" в проекте "+a)
 	case "ghrunners_policy":
 		return pick("weaken the resource protection of machine "+t, "ослабить защиту ресурсов машины "+t)
 	case "agent_binding":
 		if b == "" {
-			return pick("change which CLI and model the "+a+" role uses in all projects", "изменить CLI и модель роли "+a+" во всех проектах")
+			return pick("change which AI program and model the "+a+" role uses in all projects", "изменить программу ИИ и модель роли "+a+" во всех проектах")
 		}
-		return pick("change which CLI and model the "+b+" role uses in project "+a, "изменить CLI и модель роли "+b+" в проекте "+a)
+		return pick("change which AI program and model the "+b+" role uses in project "+a, "изменить программу ИИ и модель роли "+b+" в проекте "+a)
 	case "youtrack_bind":
 		return pick("link project "+t+" to a YouTrack project", "связать проект "+t+" с проектом YouTrack")
 	case "youtrack_trigger":
 		return pick("change the YouTrack tag that starts agents in project "+t, "изменить тег YouTrack, который запускает агентов в проекте "+t)
 	case "youtrack_autoplan":
-		return pick("let YouTrack issues of project "+t+" go to the AI planner at once", "сразу отправлять задачи YouTrack проекта "+t+" ИИ-планировщику")
+		return pick("let YouTrack issues of project "+t+" go to the planner at once", "сразу отправлять задачи YouTrack проекта "+t+" планировщику")
 	case "youtrack_states":
 		return pick("change which YouTrack states project "+t+" sets", "изменить, какие состояния YouTrack ставит проект "+t)
 	case "youtrack_user_link":

@@ -149,9 +149,9 @@ describe("machines list: load, agent and additions", () => {
     await screen.findByRole("heading", { level: 1, name: "Machines" });
     const row = (await within(screen.getByRole("main")).findByRole("link", { name: "build-01" })).closest("tr")!;
     expect(within(row).getByText("0.9.0")).toBeInTheDocument();
-    expect(within(row).getByText("Runner outdated")).toHaveAttribute("title", "The Control Plane runs 1.0.0. Update the runner on this machine.");
+    expect(within(row).getByText("The Kindevai program needs an update")).toHaveAttribute("title", "The panel runs 1.0.0. Update the Kindevai program on this machine.");
     const other = within(screen.getByRole("main")).getByRole("link", { name: "anna-macbook" }).closest("tr")!;
-    expect(within(other).queryByText("Runner outdated")).not.toBeInTheDocument();
+    expect(within(other).queryByText("The Kindevai program needs an update")).not.toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -160,7 +160,7 @@ describe("machines list: load, agent and additions", () => {
     serveNode();
     server.use(http.get("/api/runners", () => json([old, mac])), http.get("/api/runners/r1", () => json(old)));
     await renderApp("/machines/r1?tab=access", "ru");
-    expect(await screen.findByText("Раннер устарел")).toHaveAttribute("title", "Панель управления работает на версии 1.0.0. Обновите раннер на этой машине.");
+    expect(await screen.findByText("Нужно обновить программу Kindevai")).toHaveAttribute("title", "Панель работает на версии 1.0.0. Обновите программу Kindevai на этой машине.");
   });
 
   it("says what failed and retries", async () => {
@@ -205,7 +205,7 @@ describe("machine page: hardware and load", () => {
     const limits = await screen.findByRole("region", { name: "Allocated to CI workloads" });
     expect(await within(limits).findByRole("progressbar", { name: "CPU allocated" })).toHaveAttribute("aria-valuetext", "4 of 8 cores (50%)");
     expect(within(limits).getByRole("progressbar", { name: "CI workloads use of the allocation, CPU" })).toBeInTheDocument();
-    expect(within(limits).getByText(/2 runners/)).toBeInTheDocument();
+    expect(within(limits).getByText(/2 GitHub runners/)).toBeInTheDocument();
     expect(within(limits).getByRole("progressbar", { name: "Memory allocated" })).toHaveAttribute("aria-valuetext", expect.stringContaining("16 GiB of 32 GiB"));
     await expectAccessible(container);
   });
@@ -396,7 +396,7 @@ describe("add server via SSH", () => {
 
     // Step-up for provision:j1, then the install goes on.
     const stepUp = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
-    expect(stepUp).toHaveAccessibleDescription(/Installing the runner on a machine over SSH/);
+    expect(stepUp).toHaveAccessibleDescription(/Installing the Kindevai program on a machine over SSH/);
     await fill(user, within(stepUp).getByLabelText("Your password"), "owner-pass");
     await user.click(within(stepUp).getByRole("button", { name: "Confirm with password" }));
     await waitFor(() => expect(confirms).toBe(2));
@@ -440,9 +440,9 @@ describe("add server via SSH", () => {
   });
 
   it.each([
-    ["en", "added", /A runner already works on 203\.0\.113\.10, without access to Docker/, /equivalent to root: whoever controls the runner can do anything/, "Install", /I allow the runner on 203\.0\.113\.10 to use Docker/],
-    ["ru", "added", /уже работает раннер, доступа к Docker у него нет/, /равносилен правам «root»/, "Установить", /Разрешаю раннеру на 203\.0\.113\.10 пользоваться Docker/],
-    ["en", "ci", /already has access to Docker/, /equivalent to root/, "Install", /I allow the runner on/],
+    ["en", "added", /The Kindevai program already works on 203\.0\.113\.10, without access to Docker/, /equivalent to root: whoever controls the Kindevai program can do anything/, "Install", /I allow the Kindevai program on 203\.0\.113\.10 to use Docker/],
+    ["ru", "added", /уже работает программа Kindevai, доступа к Docker у неё нет/, /равносилен правам «root»/, "Установить", /Разрешаю программе Kindevai на 203\.0\.113\.10 пользоваться Docker/],
+    ["en", "ci", /already has access to Docker/, /equivalent to root/, "Install", /I allow the Kindevai program on/],
   ] as const)("asks before an existing runner gets access to Docker (KIN-317): %s, %s", async (lang, dockerAccess, what, root, install, consent) => {
     const steps = awaiting.plan!.steps.map((s) =>
       s.id === "runner" ? { ...s, reason: "upgrade_merge", dockerAccess } : { ...s, run: false, dangerous: false, reason: "present", packages: undefined });
@@ -504,7 +504,7 @@ describe("add server via SSH", () => {
     const done = await screen.findByRole("region", { name: "Installation" });
     await userEvent.setup().click(await within(done).findByRole("button", { name: "Check again" }));
     await waitFor(() => expect(calls).toBe(2));
-    expect(within(done).getByText(/has not registered yet/)).toBeInTheDocument();
+    expect(within(done).getByText(/has not connected yet/)).toBeInTheDocument();
   });
 
   it("explains a failed sign-in and lets the Owner start again", async () => {

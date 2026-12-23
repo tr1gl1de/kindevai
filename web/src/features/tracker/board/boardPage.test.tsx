@@ -78,7 +78,7 @@ describe("board page", () => {
     expect(within(login).getByText("Assigned to the agent")).toBeInTheDocument();
     expect(within(cardsOf("To do")[2]!).getByText("Blocked by DEMO-4")).toBeInTheDocument();
     expect(within(cardsOf("To do")[2]!).getByText("Assigned to anna.k")).toBeInTheDocument();
-    expect(within(cardsOf("In progress")[0]!).getByText("Running")).toBeInTheDocument();
+    expect(within(cardsOf("In progress")[0]!).getByText("In progress")).toBeInTheDocument();
     expect(within(column("Backlog")).getByText("No cards here yet.")).toBeInTheDocument();
     await expectAccessible(container);
   });
@@ -487,7 +487,7 @@ describe("what a card says about agents and blockers (KIN-278)", () => {
     server.use(http.get("/api/agent-queues", () => apiError(500, "internal")));
     await renderApp("/projects/p1/board");
     await screen.findByRole("region", { name: "In progress" });
-    expect(within(cardsOf("In progress")[0]!).getByText("Running")).toBeInTheDocument();
+    expect(within(cardsOf("In progress")[0]!).getByText("In progress")).toBeInTheDocument();
   });
 
   it("does not ask for the queue when no card has an agent at work", async () => {

@@ -60,7 +60,7 @@ describe("a new task", () => {
     const sent = panel();
     const { form, user } = await open();
     expect(within(form).getByLabelText("Title")).toHaveFocus();
-    expect(within(form).getByText(/The agent starts only when you press “Plan with AI”/)).toBeInTheDocument();
+    expect(within(form).getByText(/The agent starts only when you press “Make a plan”/)).toBeInTheDocument();
     expect(within(form).getByText(/They are deleted 1 hr after the task is finished or 7 days after it failed, and after 30 days at the latest\./)).toBeInTheDocument();
     await expectAccessible(form);
     await fill(user, within(form).getByLabelText("Title"), "Receipt link");

@@ -7,6 +7,7 @@ import { Tag } from "../../../ui/Tag";
 import { formatDuration } from "../../../ui/format";
 import { waitsFor, whatHolds } from "../../blockers/who";
 import { TaskStateBadge } from "../../tasks/badges";
+import { ownerState } from "../../tasks/ownerState";
 import { hasDefaultName, needsPerson, personBlocker } from "./model";
 import { workLine } from "./work";
 import { Avatar } from "../../../ui/Avatar";
@@ -20,9 +21,6 @@ export function columnTitle(t: TFunction, c: Pick<BoardColumn, "name" | "categor
 
 /** Only #rrggbb from the label reaches a style attribute (label colours are user input). */
 export const safeColor = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : undefined);
-
-/** The states in which a task stands still: what holds it says why. */
-const STOPPED: readonly string[] = ["AWAITING_APPROVAL", "BLOCKED", "FAILED"];
 
 /**
  * What a card shows on the board: key, priority (not "normal"), title, what holds it, the agent task's state with the
@@ -60,7 +58,9 @@ export function BoardCardBody({ card, boardLabels, work, refused, mine, link, hr
   // KIN-586: a line about the task's own wait tells its state and its reason: neither is said twice. A link or a note is
   // about the card, so the task's reason stays beside it.
   const own = !!lead && lead.kind !== "dependency" && lead.kind !== "manual";
-  const badge = !own || !STOPPED.includes(card.task?.state ?? "");
+  const holds = blockers?.map((b) => ({ ...b, actionable: b === waiting ? !!mine : undefined }));
+  const shown = card.task && ownerState(card.task.state, { reason: card.task.blockReason, holds }).state;
+  const badge = !own || (shown !== "waiting" && shown !== "failed");
   const agentWork = workLine(t, work, !!blocked || !!card.task?.blockReason);
   return (
     <>
@@ -94,7 +94,7 @@ export function BoardCardBody({ card, boardLabels, work, refused, mine, link, hr
           {card.task && (badge || agentWork) && (
             <span className="board-card-task">
               <span className="visually-hidden">{t("board.agentTask")}: </span>
-              {badge && <TaskStateBadge state={card.task.state} />}
+              {badge && <TaskStateBadge state={card.task.state} reason={card.task.blockReason} holds={holds} />}
               {card.task.blockReason && !own && <span className="muted small">{t(`tasks.block_${card.task.blockReason}`)}</span>}
               {agentWork && <span>{agentWork}</span>}
             </span>

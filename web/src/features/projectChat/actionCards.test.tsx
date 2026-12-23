@@ -153,6 +153,6 @@ describe("project stream (KIN-543)", () => {
   it("speaks Russian", async () => {
     await wrap(<ProjectStream tools={tools} running={false} summary={{ text: "Готово.", prUrl: "https://github.com/o/r/pull/2" }} />, "ru");
     expect(screen.getByRole("button", { name: /2 шага/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Открыть запрос на слияние/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Открыть пул-реквест/ })).toBeInTheDocument();
   });
 });

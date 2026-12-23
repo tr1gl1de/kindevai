@@ -83,20 +83,20 @@ test("add a runner: copy the command, paste the token, approve, online", async (
   daemon = spawn(agent, ["run", "--data-dir", data, "--projects", "none"], { stdio: "ignore", env: { HOME: dir, PATH: "/usr/bin:/bin" } });
   await expect(dialog.getByText(/is online/)).toBeVisible({ timeout: 60_000 });
   // KIN-290: the next step is an AI CLI: the runner has none here, and nothing is installed by itself.
-  const clis = dialog.getByRole("region", { name: "AI CLIs" });
+  const clis = dialog.getByRole("region", { name: "AI programs" });
   await expect(clis.getByText("Not installed")).toHaveCount(2, { timeout: 30_000 });
   await expect(clis.getByRole("button", { name: "Install Claude Code" })).toBeEnabled();
 
   // KIN-571: the public IPv4 check is optional (KIN-513), so adding a machine asks nothing about it.
-  await expect(dialog.getByRole("heading", { name: "Public IPv4 for AI" })).toHaveCount(0);
+  await expect(dialog.getByRole("heading", { name: "Public IPv4 for AI programs" })).toHaveCount(0);
 
   // KIN-275: its page says what is left, the AI CLI alone, and offers the check without requiring it.
   await dialog.getByRole("link", { name: "Open machine" }).click();
-  const left = page.getByRole("region", { name: /gets no AI work yet: 1 step left/ });
+  const left = page.getByRole("region", { name: /gets no tasks yet: 1 step left/ });
   await expect(left).toBeVisible();
   await expect(left.getByText(/IPv4/)).toHaveCount(0);
   await page.getByRole("tab", { name: "Access" }).click();
-  const check = page.getByRole("region", { name: "Public IPv4 for AI" });
+  const check = page.getByRole("region", { name: "Public IPv4 for AI programs" });
   await expect(check.getByText("Off", { exact: true })).toBeVisible();
   await expect(check.getByRole("button", { name: /^Turn on for / })).toBeVisible();
   const id = new URL(page.url()).pathname.split("/").at(-1)!;

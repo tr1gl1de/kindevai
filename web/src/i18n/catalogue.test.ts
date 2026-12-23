@@ -103,6 +103,91 @@ describe("catalogue copy (KIN-165)", () => {
   });
 });
 
+/**
+ * KIN-590: one word for one thing (glossary: KB KIN-A-25). Words the owner no longer sees, with what to write instead.
+ * Commands, flags, file names and the labels GitHub itself shows are not prose and are taken out first.
+ */
+const FORBIDDEN: Record<"en" | "ru", [RegExp, string][]> = {
+  en: [
+    [/(?<!GitHub(?: Actions)? )\brunners?\b/i, "machine, or the Kindevai program on it; “GitHub runner” for GitHub's own"],
+    [/\bCLIs?\b/, "AI program"],
+    [/\brevisions?\b/i, "version of the plan"],
+    [/\b(?:red|green) CI\b|\bCI (?:is|was|turned) (?:red|green)\b/i, "CI failed / passed"],
+    [/\bcontrol plane\b/i, "panel"],
+    [/\bsetup (?:guide|wizard)\b/i, "step-by-step setup"],
+    [/\b[Tt]he AI\b(?! (?:program|provider|account|service|limit|subscription))/, "the agent"],
+    [/\bPRs?\b(?! #)/, "pull request"],
+  ],
+  ru: [
+    [/раннер(?!\S* GitHub)/i, "машина или программа Kindevai на ней; «раннер GitHub» — только у GitHub"],
+    [/(?<![а-яё])нод(?:а|ы|е|у|ой|ах|ам|ами)?(?![а-яё])/i, "машина"],
+    [/\bCLI\b/, "программа ИИ"],
+    [/ревизи/i, "версия плана"],
+    [/блокер/i, "задержка"],
+    [/(?:красн|зел[её]н)\S* CI|CI \S*\s?(?:красн|зел[её]н|упал)/i, "CI прошёл / не прошёл"],
+    [/(?<![а-яё])(?:с?мер[дж]ж|влит|влив)/i, "слить, слияние"],
+    [/мастер\S* настройки/i, "настройка по шагам"],
+    [/(?<!Mini )\bApp\b(?! ID)/, "приложение GitHub"],
+    [/\bPRs?\b(?! #)/, "пул-реквест"],
+  ],
+};
+
+/** Text without commands, paths, flags, placeholders and «quoted Latin» (other products' own labels). */
+const said = (text: string) =>
+  text
+    .replace(/\{\{[^}]*\}\}/g, "X")
+    .replace(/«[^«»А-Яа-яЁё]*»|“ai-[^”]*”/g, " ")
+    .replace(/(?:~\/|\/)?[\w.]*[-/.][\w./-]*\w/g, (m) => (/^(?:[A-Za-z]+-[a-z-]+|[A-Za-z]+\/[A-Za-z]+)$/.test(m) && !/^ai-/.test(m) ? m : " "));
+
+const forbidden = (lng: "en" | "ru", text: string) => FORBIDDEN[lng].filter(([word]) => word.test(said(text))).map(([, better]) => better);
+
+/** What the guard must not trip over, each with its reason. */
+const EXCEPTIONS: Record<string, string> = {
+  "runners.seededReposNone": "a command: ai-runner run",
+  "blockers.restartByHand": "a command: ai-runner run",
+};
+
+describe("one word for one thing (KIN-590)", () => {
+  it("knows a forbidden word in any form, and leaves commands and GitHub's own runners alone", () => {
+    for (const bad of ["Раннер не в сети", "на раннере", "Ревизия 2", "2 блокера", "CI красный", "Выберите CLI", "Открыть PR", "Проверить App", "на ноде"]) {
+      expect([bad, forbidden("ru", bad).length]).toEqual([bad, 1]);
+    }
+    for (const bad of ["The runner is offline", "Approve revision 2", "Pick an AI CLI", "The AI is answering", "CI is red", "Open PR"]) {
+      expect([bad, forbidden("en", bad).length]).toEqual([bad, 1]);
+    }
+    for (const good of ["Раннеры GitHub", "Выполните «ai-runner update»", "Введите App ID", "Telegram Mini App", "PR #{{n}}", "сноды нет"]) {
+      expect([good, forbidden("ru", good)]).toEqual([good, []]);
+    }
+    expect(forbidden("en", "GitHub runners: use ~/.local/bin/ai-runner and --runner-output-limit-mb")).toEqual([]);
+  });
+
+  it.each(["en", "ru"] as const)("%s uses the words of the glossary", (lng) => {
+    const found = leaves(resources[lng].translation)
+      // The page and the texts of GitHub's own runners: there “runner” can mean nothing else.
+      .filter(([key]) => !(/^gh[A-Z]|^audit\.kinds\.ghrunner_|^github/.test(key) && lng === "en") && !/^gh[A-Z]/.test(key) && !(key in EXCEPTIONS))
+      .flatMap(([key, text]) => forbidden(lng, text).map((better) => `${key}: ${text} → ${better}`));
+    expect(found).toEqual([]);
+  });
+
+  it("has no text that nothing shows", () => {
+    const files = import.meta.glob("../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+    const src = Object.entries(files).filter(([f]) => !/\.test\.|\/locales\//.test(f)).map(([, text]) => text).join("\n");
+    const words = new Set(src.match(/[A-Za-z][\w.-]*/g));
+    // Keys put together from parts: `tasks.owner_${state}`, "blockers.kind_" + kind.
+    const esc = (x: string) => x.replace(/[.*+?^$()[\]{}|\\]/g, "\\$&");
+    const built = [
+      ...[...src.matchAll(/`([a-zA-Z][\w.]*\$\{[^`]*)`/g)].map((m) => m[1]!.split(/\$\{[^}]*\}+/).map(esc).join("[\\w.-]+")),
+      ...[...src.matchAll(/"([a-zA-Z]\w*\.[\w.]*[_.])"/g)].map((m) => `${esc(m[1]!)}.*`),
+    ];
+    const pattern = new RegExp(`^(?:${[...new Set(built)].join("|")})$`);
+    const orphans = leaves(resources.en.translation)
+      .map(([key]) => key.replace(/_(?:zero|one|two|few|many|other)$/, ""))
+      // A part of a key kept in a table ("overview.x" as "x") counts as used: only what is surely unused is told.
+      .filter((key) => !pattern.test(key) && !key.split(".").some((_, i, all) => words.has(all.slice(i).join("."))));
+    expect([...new Set(orphans)]).toEqual([]);
+  });
+});
+
 // KIN-358: the field-specific "required" messages.
 describe("form.enter messages (KIN-358)", () => {
   const enter = (r: object) => Object.keys((r as { form: { enter: object } }).form.enter).sort();

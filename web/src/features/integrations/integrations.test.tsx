@@ -504,10 +504,10 @@ describe("GitHub App (owner)", () => {
       notes: [/existing App: Permissions & events/, /Installed GitHub Apps, or in an organisation/], error: /not a GitHub App private key.*client secret/i,
     },
     {
-      lang: "ru" as const, key: "Закрытый ключ", guide: "Как настроить GitHub App", link: "Открыть ваши приложения GitHub",
+      lang: "ru" as const, key: "Закрытый ключ", guide: "Как настроить приложение GitHub", link: "Открыть ваши приложения GitHub",
       path: /PEM-файл из «Credentials → Key pairs» целиком; «client secret» не подойдёт\.$/, appId: /«General → About».*не «Client ID»/,
-      steps: [/«GitHub App name».*«Homepage URL»/, /Включите вебхук/, /^Права на репозиторий/, /^Подпишитесь на события/, /«Only on this account».*«Create GitHub App»/, /«Credentials → Key pairs → New key» \(не вкладка «Client secrets».*внизу страницы «General → Private keys», кнопка «Generate a private key»/, /App ID.*«General → About»/, /«Install App» в меню приложения/, /«Сохранить GitHub App»\. Kindevai сразу проверит подключение/, /зарегистрируйте репозиторий/],
-      notes: [/у существующего приложения — «Permissions & events»/, /«Settings → Applications → Installed GitHub Apps», у организации/], error: /не закрытый ключ GitHub App.*client secret/i,
+      steps: [/«GitHub App name».*«Homepage URL»/, /Включите вебхук/, /^Права на репозиторий/, /^Подпишитесь на события/, /«Only on this account».*«Create GitHub App»/, /«Credentials → Key pairs → New key» \(не вкладка «Client secrets».*внизу страницы «General → Private keys», кнопка «Generate a private key»/, /App ID.*«General → About»/, /«Install App» в меню приложения/, /«Сохранить приложение GitHub»\. Kindevai сразу проверит подключение/, /зарегистрируйте репозиторий/],
+      notes: [/у существующего приложения — «Permissions & events»/, /«Settings → Applications → Installed GitHub Apps», у организации/], error: /не закрытый ключ приложения GitHub.*client secret/i,
     },
   ])("says where GitHub keeps the App's private key, also when replacing it ($lang)", async ({ lang, key, guide, link, path, appId, steps, notes, error }) => {
     server.use(
@@ -530,7 +530,7 @@ describe("GitHub App (owner)", () => {
     for (const note of notes) expect(within(section).getByText(note)).toBeInTheDocument();
 
     await fill(user, field, "not-a-pem-client-secret");
-    await user.click(within(section).getByRole("button", { name: lang === "en" ? "Save GitHub App" : "Сохранить GitHub App" }));
+    await user.click(within(section).getByRole("button", { name: lang === "en" ? "Save GitHub App" : "Сохранить приложение GitHub" }));
     expect(await within(section).findByText(error)).toBeInTheDocument();
     expect(field).toHaveAccessibleDescription(path); // the way to the right key stays next to the error
     await expectAccessible(section);

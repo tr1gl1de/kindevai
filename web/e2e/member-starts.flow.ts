@@ -112,7 +112,7 @@ test("a member starts, the Owner decides; with the Owner's permit nobody is aske
   const start = async (title: string) => {
     const { task } = await member<Detail>("POST", "/api/tasks", { projectId: project, title, description: "Add a line to README.md." });
     await ivan.goto(`${panel.url}/tasks/${task.id}`);
-    await ivan.getByRole("button", { name: "Plan with AI" }).click();
+    await ivan.getByRole("button", { name: "Make a plan" }).click();
     return task.id;
   };
   const state = (id: string) => () => owner<Detail>("GET", `/api/tasks/${id}`);

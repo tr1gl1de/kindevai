@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import type { BlockerWho, CardBlocker } from "../../api/types";
+import type { Blocker, BlockerWho, CardBlocker } from "../../api/types";
 
 /** Who acts, as a short sentence part: "The Owner", "The AI agent", a teammate's login. */
 export function whoIs(t: TFunction, who: BlockerWho): string {
@@ -7,15 +7,18 @@ export function whoIs(t: TFunction, who: BlockerWho): string {
   return t(`blockers.whoIs_${who.kind}`, { key: who.id ?? "" });
 }
 
+/** A card names the blocking card by its key; the blockers' own list describes it. */
+type Holding = Pick<CardBlocker | Blocker, "kind" | "who" | "blockedBy">;
+
 /**
  * What holds a board card (KIN-247) and the blocker that leads it: with several, the one a person has to settle goes
  * before one that ends by itself; blocked-by links are named together. No lead when nothing holds it.
  */
-export function whatHolds(t: TFunction, blockers: CardBlocker[] | undefined, note?: string): { lead?: CardBlocker; same: CardBlocker[]; what: string } {
+export function whatHolds(t: TFunction, blockers: readonly Holding[] | undefined, note?: string): { lead?: Holding; same: Holding[]; what: string } {
   const lead = blockers?.find((b) => b.who.kind !== "system") ?? blockers?.[0];
   if (!lead) return { same: [], what: "" };
   const same = blockers!.filter((b) => b.kind === lead.kind);
-  const keys = same.flatMap((b) => b.blockedBy ?? []);
+  const keys = same.flatMap((b) => (typeof b.blockedBy === "object" ? b.blockedBy.key : b.blockedBy) ?? []);
   const what =
     lead.kind === "dependency" && keys.length > 0 ? t("board.blockedBy", { keys: keys.join(", ") })
     : lead.kind === "manual" && note ? t("board.blockedNote", { note })

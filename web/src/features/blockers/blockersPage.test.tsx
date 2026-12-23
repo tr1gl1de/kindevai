@@ -87,7 +87,7 @@ describe("blockers page", () => {
     const card = await item("Build the web app");
     expect(card.closest("li")?.parentElement).toHaveClass("card-list", "card-rows"); // rows in compact density (KIN-466)
     expect(within(card).getByText("No machine can do this work")).toBeInTheDocument();
-    expect(within(card).getByText("Install node, go on a machine of this project, then restart its runner.")).toBeInTheDocument();
+    expect(within(card).getByText("Install node, go on a machine of this project, then restart the Kindevai program there.")).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "build-box" })).toHaveAttribute("href", "/runners/r7");
     expect(within(card).getByText("r8")).toBeInTheDocument();
     const commands = [...card.querySelectorAll(".cli-command code")].map((c) => c.textContent);
@@ -113,7 +113,7 @@ describe("blockers page", () => {
     serve([tool]);
     await renderApp("/blockers", "ru");
     const card = await item("Build the web app");
-    expect(within(card).getByText("Установите node, go на машину этого проекта и перезапустите её раннер.")).toBeInTheDocument();
+    expect(within(card).getByText("Установите node, go на машину этого проекта и перезапустите на ней программу Kindevai.")).toBeInTheDocument();
     expect(within(card).getByText("Машины без него")).toBeInTheDocument();
   });
 
@@ -166,7 +166,7 @@ describe("blockers page", () => {
     serve([chained]);
     await renderApp("/blockers");
     const card = await item("Charge saved cards");
-    expect(within(card).getByText("The AI agent")).toBeInTheDocument();
+    expect(within(card).getByText("The agent")).toBeInTheDocument();
     expect(within(card).getByText("3 tasks")).toBeInTheDocument();
     expect(within(card).getByText("High", { exact: false })).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "Open card PAY-9 for Charge saved cards" })).toHaveAttribute("href", "/issues/PAY-9");
@@ -201,14 +201,14 @@ describe("blockers page", () => {
   it("is good news when nothing is blocked, and offers the rest when nothing waits for me", async () => {
     serve([]);
     const { container, unmount } = await renderApp("/blockers");
-    const empty = await screen.findByRole("region", { name: "Nothing is blocked" });
+    const empty = await screen.findByRole("region", { name: "Nothing is held up" });
     expect(empty.querySelector("svg.kibi")).toHaveAttribute("data-mood", "success");
     await expectAccessible(container);
     unmount();
 
     await renderApp("/blockers?mine=1");
     await userEvent.setup().click(await screen.findByRole("button", { name: "Show all blockers" }));
-    expect(await screen.findByRole("region", { name: "Nothing is blocked" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Nothing is held up" })).toBeInTheDocument();
   });
 
   it("offers to clear filters that match nothing or name a project the user does not see", async () => {

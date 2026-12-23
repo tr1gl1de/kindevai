@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useMatch, useNavigate } from "react-router";
 import { BareButton } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
-import { agentIcon, blockedIcon, closeIcon, decisionsIcon, overviewIcon } from "../../ui/icons";
+import { agentIcon, blockedIcon, closeIcon, inboxIcon, overviewIcon } from "../../ui/icons";
 import { Menu } from "../../ui/Menu";
 import { useWaiting } from "../inbox/useWaiting";
 import { useAgentQueues } from "../queues/api";
@@ -111,12 +111,14 @@ function useTabMarks() {
   for (const item of waiting.items) {
     for (const e of item.entries) {
       if (e.type === "approval") needs.add(e.approval.taskId);
-      if (e.type === "blocker" && e.blocker.taskId) stuck.add(e.blocker.taskId);
+      if (e.type === "blocker" && e.blocker.taskId) needs.add(e.blocker.taskId); // only what the person can lift is among the items
     }
   }
+  // Their own tasks that somebody else has to move.
+  for (const b of waiting.blockers.data?.blockers ?? []) if (b.taskId && !b.actionable && b.who.kind !== "system") stuck.add(b.taskId);
   const running = new Set((queues.data?.running ?? []).map((q) => q.taskId));
   return (id: string) => {
-    const [icon, word] = needs.has(id) ? [decisionsIcon, "workbench.markNeedsYou"] as const
+    const [icon, word] = needs.has(id) ? [inboxIcon, "workbench.markNeedsYou"] as const
       : stuck.has(id) ? [blockedIcon, "workbench.markStuck"] as const
       : running.has(id) ? [agentIcon, "workbench.markWorking"] as const : [undefined, undefined];
     if (!icon) return null;

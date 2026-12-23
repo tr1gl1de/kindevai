@@ -48,7 +48,7 @@ export function BlockerItem({ b }: { b: Blocker }) {
         <ItemAbout itemKey={b.issue?.key}>
           <span>{b.projectName}</span>
           <PriorityBadge priority={b.priority} />
-          {b.taskState && <TaskStateBadge state={b.taskState} />}
+          {b.taskState && <TaskStateBadge state={b.taskState} holds={[b]} />}
         </ItemAbout>
         <h3 id={title} className="blocker-title touch-links">{own ? <Link to={own}>{b.title}</Link> : b.title}</h3>
         <p className="line">

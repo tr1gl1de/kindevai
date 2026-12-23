@@ -142,7 +142,7 @@ describe("integrations on the overview", () => {
     const c = await card();
     expect(row(c, "GitHub")).toHaveTextContent("Not set up");
     expect(row(c, "Telegram bot")).toHaveTextContent("Not set up");
-    expect(within(c).getByRole("link", { name: "Finish in the setup guide" })).toHaveAttribute("href", "/setup");
+    expect(within(c).getByRole("link", { name: "Finish the step-by-step setup" })).toHaveAttribute("href", "/setup");
   });
 
   // KIN-268: YouTrack is optional while every project uses the built-in board.

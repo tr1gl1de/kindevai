@@ -321,7 +321,7 @@ func TestTaskEventsRecheckRecipientsAtDelivery(t *testing.T) {
 	}
 	f.flushAfterWindow(t)
 	sent := f.out.sent(t)
-	if len(sent) != 1 || sent[0].ChatID != 100 || !strings.Contains(sent[0].Text, "revision 2") {
+	if len(sent) != 1 || sent[0].ChatID != 100 || !strings.Contains(sent[0].Text, "Plan version 2") {
 		t.Fatalf("sent = %+v", sent)
 	}
 }
@@ -344,7 +344,7 @@ func TestPlanAnswerReachesParticipantsOnly(t *testing.T) {
 	}
 	f.flushAfterWindow(t)
 	sent := f.out.sent(t)
-	if len(sent) != 1 || sent[0].ChatID != 200 || !strings.Contains(sent[0].Text, "чате плана") || sent[0].Button != "Открыть задачу" {
+	if len(sent) != 1 || sent[0].ChatID != 200 || !strings.Contains(sent[0].Text, "обсуждении плана") || sent[0].Button != "Открыть задачу" {
 		t.Fatalf("sent = %+v", sent)
 	}
 }
@@ -407,7 +407,7 @@ func TestADecisionNoticeLinksToTheTask(t *testing.T) {
 		t.Fatalf("sent %d", n)
 	}
 	m := f.out.sent(t)[0]
-	if !strings.Contains(m.Text, "asks for your decision") || !strings.Contains(m.Text, "SQLite or files?") ||
+	if !strings.Contains(m.Text, "waits for your answer") || !strings.Contains(m.Text, "SQLite or files?") ||
 		m.StartParam != "work_T1" || m.WebURL != "https://ai.example.com/tasks/T1" {
 		t.Fatalf("message %+v", m)
 	}

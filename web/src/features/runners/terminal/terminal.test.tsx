@@ -146,7 +146,7 @@ describe("runner terminal (KIN-140)", () => {
     const { container } = await renderApp("/machines/r1?tab=access");
     const card = await screen.findByRole("region", { name: "Machine terminal" });
     expect(within(card).getByText("--allow-terminal", { selector: "code" }).parentElement).toHaveTextContent(
-      "Disabled on the runner — start it with --allow-terminal",
+      "Turned off on the machine. Start the Kindevai program there with --allow-terminal",
     );
     expect(within(card).queryByRole("button", { name: "Open terminal" })).toBeNull();
     await expectAccessible(container);
@@ -164,7 +164,7 @@ describe("runner terminal (KIN-140)", () => {
     await renderApp("/machines/r1?tab=access");
     const user = userEvent.setup();
     const card = await screen.findByRole("region", { name: "Machine terminal" });
-    expect(within(card).getByText(/Runs outside the task sandbox as the runner OS user/)).toBeInTheDocument();
+    expect(within(card).getByText(/Runs outside the task sandbox as the user the Kindevai program runs as/)).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Open terminal" }));
     expect(await within(card).findByText(/Another terminal session is already open/)).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -180,7 +180,7 @@ describe("runner terminal (KIN-140)", () => {
     const term = fake.FakeTerminal.last!;
     expect(term.options.screenReaderMode).toBe(true);
     await waitFor(() => expect(term.written.join("")).toBe("$ "));
-    expect(within(card).getByText(/Runs outside the task sandbox as the runner OS user\. Actions are audited\./)).toBeInTheDocument();
+    expect(within(card).getByText(/Runs outside the task sandbox as the user the Kindevai program runs as\. Actions are audited\./)).toBeInTheDocument();
     expect(within(card).getByText(/This session is recorded/)).toBeInTheDocument();
     expect(await within(card).findByRole("timer")).toHaveTextContent(/Ends after 1\d:\d\d without input · at most (60:00|59:\d\d) left/);
     await expectAccessible(container);
@@ -276,7 +276,7 @@ describe("runner terminal (KIN-140)", () => {
     await renderApp("/machines/r1?tab=access", "ru");
     const user = userEvent.setup();
     const card = await screen.findByRole("region", { name: "Терминал машины" });
-    expect(within(card).getByText(/Работает вне песочницы задачи от имени пользователя ОС раннера/)).toBeInTheDocument();
+    expect(within(card).getByText(/Работает вне песочницы задачи от имени пользователя, под которым запущена программа Kindevai/)).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Открыть терминал" }));
     const dialog = await screen.findByRole("alertdialog");
     await user.type(await within(dialog).findByLabelText("Ваш пароль"), "secret");

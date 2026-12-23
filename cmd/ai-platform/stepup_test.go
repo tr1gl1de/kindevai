@@ -112,7 +112,7 @@ func TestStepUpTelegramRoundTrip(t *testing.T) {
 				t.Fatalf("outbox delivered %d, %v", n, err)
 			}
 			if len(api.sent) != 1 || api.sent[0]["chat_id"] != float64(4242) ||
-				!strings.Contains(api.sent[0]["text"].(string), "open a terminal on runner r1") {
+				!strings.Contains(api.sent[0]["text"].(string), "open a terminal on machine r1") {
 				t.Fatalf("sent = %v", api.sent)
 			}
 			if err := m.poller.PollOnce(ctx); err != nil {

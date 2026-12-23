@@ -39,16 +39,16 @@ export const heroes: Hero[] = [
     path: (ids) => `/tasks/${ids.mergedTask}`,
     caption: {
       en: "Every task in one timeline, from the plan to the merged pull request",
-      ru: "Каждая задача в одной ленте — от плана до влитого PR",
+      ru: "Каждая задача в одной ленте — от плана до слитого пул-реквеста",
     },
   },
   {
     key: "runner-limits",
     path: (ids) => `/machines/${ids.runner}?tab=limits`,
-    scrollTo: { en: "CLI limits", ru: "Лимиты CLI" },
+    scrollTo: { en: "Limits of AI programs", ru: "Лимиты программ ИИ" },
     caption: {
-      en: "Your machines run the AI CLIs on your own subscriptions, limits in view",
-      ru: "Ваши машины запускают CLI агентов по вашим подпискам — лимиты на виду",
+      en: "Your machines run AI programs on your own subscriptions, limits in view",
+      ru: "Ваши машины запускают программы ИИ по вашим подпискам — лимиты на виду",
     },
   },
   {

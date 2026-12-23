@@ -72,7 +72,7 @@ different places: together they open all your stored tokens.
 
 ## 3. Update the machines { #update-agent }
 
-Old machines keep working, but new functions are missing. The list **Machines** marks them **Runner outdated**.
+Old machines keep working, but new functions are missing. The list **Machines** marks them **The Kindevai program needs an update**.
 
 In v0.2 this list is called **Servers**: in the menu, under **Infrastructure**.
 
@@ -80,7 +80,7 @@ In the menu open **Machines** and click the machine.
 
 ![The Runner card: 1 the Update runner button](shot:server-update)
 
-1. Click **Update runner** and confirm.
+1. Click **Update the program** and confirm.
 
 **You should see** the new version after a minute or two. If the new program does not connect within 2 minutes, the old one
 comes back by itself.

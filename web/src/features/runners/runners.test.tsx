@@ -70,9 +70,9 @@ describe("machines list (owner)", () => {
 
     const tokenRow = (await screen.findByRole("cell", { name: "Waiting" })).closest("tr")!;
     await user.click(within(tokenRow).getByRole("button", { name: "Revoke" }));
-    const confirm = screen.getByRole("alertdialog", { name: "Revoke this enrollment token?" });
+    const confirm = screen.getByRole("alertdialog", { name: "Revoke this connection token?" });
     await user.click(within(confirm).getByRole("button", { name: "Revoke" }));
-    await expectStatus("The enrollment token is revoked.");
+    await expectStatus("The connection token is revoked.");
   });
 
   it("explains why a token can no longer be revoked", async () => {
@@ -231,8 +231,8 @@ describe("runner parallel-step limit (KIN-116)", () => {
     expect(slider).toHaveAttribute("min", "1");
     expect(slider).toHaveAttribute("max", "6");
     expect(slider).toHaveAttribute("aria-valuetext", "4 steps");
-    expect(slider).toHaveAccessibleDescription(/Not set: the runner's flag applies/);
-    expect(within(section).queryByRole("button", { name: "Use the runner's flag" })).toBeNull();
+    expect(slider).toHaveAccessibleDescription(/Not set: the machine's flag applies/);
+    expect(within(section).queryByRole("button", { name: "Use the machine's flag" })).toBeNull();
     await expectAccessible(container);
 
     await user.click(within(section).getByRole("radio", { name: "2" }));
@@ -241,8 +241,8 @@ describe("runner parallel-step limit (KIN-116)", () => {
     await waitFor(() => expect(gauge).toHaveAttribute("aria-valuetext", "3 steps of 2 steps (150%)"));
     expect(within(section).getByText("Over the limit")).toBeInTheDocument();
 
-    await user.click(within(section).getByRole("button", { name: "Use the runner's flag" }));
-    await expectStatus("Parallel-step limit cleared: the runner's flag applies.");
+    await user.click(within(section).getByRole("button", { name: "Use the machine's flag" }));
+    await expectStatus("Parallel-step limit cleared: the machine's flag applies.");
     expect(bodies).toEqual([{ maxParallelSteps: 2 }, { maxParallelSteps: null }]);
   });
 
@@ -428,7 +428,7 @@ describe("runner terminal capability (KIN-138)", () => {
     expect(within(section).getByText("Terminal")).toBeInTheDocument();
     expect(within(section).getByText("Allowed on the machine")).toBeInTheDocument();
     expect(within(section).getByText("--allow-terminal", { selector: "code" }).parentElement).toHaveTextContent(
-      "only the runner's own --allow-terminal flag changes this",
+      "only the machine's own --allow-terminal flag changes this",
     );
     expect(within(section).queryByRole("button")).toBeNull();
     expect(within(section).queryByRole("checkbox")).toBeNull();
@@ -524,7 +524,7 @@ describe("runner page layout (KIN-181)", () => {
     const { container } = await renderApp("/machines/r1?tab=access", "ru");
     const caps = await screen.findByRole("region", { name: "Возможности" });
     expect(flagsIn(caps)).toEqual(["--allow-terminal", "--repo-seed"]);
-    expect(within(caps).getByText(/меняется только флагом/).textContent).toContain("флагом --allow-terminal на самом раннере");
+    expect(within(caps).getByText(/меняется только флагом/).textContent).toContain("флагом --allow-terminal на самой машине");
     expect(flagsIn(screen.getByRole("region", { name: "Терминал машины" }))).toEqual(["--allow-terminal"]);
     await userEvent.setup().click(screen.getByRole("tab", { name: "Лимиты и политика" }));
     expect(flagsIn(await screen.findByRole("region", { name: "Параллельные шаги" }))).toEqual(["--max-parallel-steps"]);
@@ -578,7 +578,7 @@ describe("adding a machine with step-up (KIN-442)", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Add machine" }));
     const stepUp = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
-    expect(stepUp).toHaveAccessibleDescription(/Creating a runner enrolment token/);
+    expect(stepUp).toHaveAccessibleDescription(/Creating a token that connects a machine/);
     await expectAccessible(container);
     await user.type(within(stepUp).getByLabelText("Your password"), "correct horse battery");
     await user.click(within(stepUp).getByRole("button", { name: "Confirm with password" }));

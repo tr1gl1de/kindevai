@@ -103,7 +103,7 @@ test("the agent runs from a card, a blocked card needs the Owner's word, earlier
   await expect(page).toHaveURL(/\/tasks\//);
   // The task leads back to its card, where the state moves on without a reload until the demo run is merged.
   await page.getByRole("link", { name: "PAY-5", exact: true }).click();
-  await expect(agent.getByRole("status")).toContainText("Completed", { timeout: 120_000 });
+  await expect(agent.getByRole("status")).toContainText("Done", { timeout: 120_000 });
   await expect(region(page, "Details").getByText("Done", { exact: true })).toBeVisible();
   await agent.getByRole("link", { name: /^Open agent task .+\d{4}/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Show refund status on the order page" })).toBeVisible();

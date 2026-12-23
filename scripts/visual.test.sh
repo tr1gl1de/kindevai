@@ -52,7 +52,12 @@ P
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 G
-chmod +x "$tmp/bin/docker" "$tmp/bin/gh"
+cat >"$tmp/bin/node" <<'N'
+#!/bin/sh
+echo "tidy: $*"
+exit "${FAKE_NODE_RC:-0}"
+N
+chmod +x "$tmp/bin/docker" "$tmp/bin/gh" "$tmp/bin/node"
 export PATH="$tmp/bin:$PATH"
 
 # ---- visual.sh ----
@@ -75,6 +80,12 @@ out=$(SCREENS="overview bord" v check); code "unknown screen" $? 1
 check "unknown screen" "$out" "unknown screen 'bord'"
 (FAKE_DOCKER_RC=1 v check >/dev/null); code "differing screens fail the run" $? 1
 v >/dev/null; code "no mode" $? 1
+# KIN-561: what was recorded is compressed, whether or not the run passed; a comparison touches nothing
+check "update tidies the recorded pictures" "$(v update)" "tidy: $r/web/tooling/tidyBaselines.ts"
+refute "check tidies nothing" "$(v check)" "tidy:"
+out=$(FAKE_DOCKER_RC=1 v update); code "a failed update keeps its exit code" $? 1
+check "a failed update is tidied too" "$out" "tidy:"
+(FAKE_NODE_RC=1 v update >/dev/null); code "a failed tidying fails the run" $? 1
 
 # a timeout is not a screenshot difference
 out=$(FAKE_DOCKER_RC=124 VISUAL_TIMEOUT=900 v check); code "timeout keeps its exit code" $? 124

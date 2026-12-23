@@ -80,13 +80,11 @@ export const isOpenFor = (a: Alert) => a.state === "OPEN" && a.canManage;
  * Everything the user can act on now: the Owner's decisions, the blockers they can lift, the open failures they manage.
  * In no order of importance: the page sorts it (order.ts), the menu only counts.
  */
-export function collectWaiting({ approvals = [], blockers, alerts = [], owner, join = true }: {
+export function collectWaiting({ approvals = [], blockers, alerts = [], owner }: {
   approvals?: readonly Approval[];
   blockers?: readonly Blocker[];
   alerts?: readonly Alert[];
   owner: boolean;
-  /** false: the blockers or the alerts did not load, so what is left of them is not to be matched. */
-  join?: boolean;
 }): WaitingItem[] {
   const g = grouper(blockers ?? []);
   const shown = new Map<string, WaitingEntry>();
@@ -109,7 +107,8 @@ export function collectWaiting({ approvals = [], blockers, alerts = [], owner, j
     g.add(key, entry);
   }
   for (const a of alerts.filter(isOpenFor)) {
-    const cause = join ? sameCause(a, blockers ?? []) : undefined;
+    // Data of a list whose later refetch failed still matches (the page says it may be stale); no data, nothing to match.
+    const cause = sameCause(a, blockers ?? []);
     const entry = cause && standing.get(cause.id);
     if (entry && entry.type !== "alert" && !entry.joined) {
       entry.joined = a;

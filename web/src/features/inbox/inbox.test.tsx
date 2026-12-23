@@ -208,7 +208,6 @@ describe("Waiting for you", () => {
   });
 });
 
-// KIN-274: an approval is a security boundary. The list shows requests; only the request's own page decides.
 // KIN-628: the blocker and the alert about one stop of one task are one entry.
 describe("one cause, one entry", () => {
   const stuck = () => entry("Settle payouts");
@@ -264,16 +263,25 @@ describe("one cause, one entry", () => {
     expect(await screen.findByRole("alert")).toBeInTheDocument();
   });
 
-  it("parts the two again when a later load of one list fails", async () => {
+  // A list that has been loaded may be stale, as the notice says; parting the rows would pull them from under the user.
+  it.each(["/api/blockers", "/api/alerts"])("keeps the entry, its open menu and the focus when a later load of %s fails", async (path) => {
     serve({ approvals: [], holds: [ci], alerts: [blocked] });
     const { client } = await renderApp("/inbox");
-    expect(lines(await stuck())).toHaveLength(1);
-    server.use(http.get("/api/blockers", () => apiError(500, "internal")));
+    await userEvent.setup().click(within(await stuck()).getByRole("button", { name: /^More actions/ }));
+    const item = screen.getByRole("menuitem", { name: "Resolve" });
+    await waitFor(() => expect(screen.getAllByRole("menuitem")).toContain(document.activeElement));
+    const focused = document.activeElement;
+    server.use(http.get(path, () => apiError(500, "internal")));
     await act(() => client.invalidateQueries());
-    await waitFor(async () => expect(lines(await stuck())).toHaveLength(2));
+    expect(await screen.findByText(/^The list is incomplete/)).toBeInTheDocument();
+    expect(item).toBeInTheDocument();
+    expect(document.activeElement).toBe(focused);
+    expect(screen.getAllByRole("article", { hidden: true })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^Got it/, hidden: true })).toHaveLength(1);
   });
 });
 
+// KIN-274: an approval is a security boundary. The list shows requests; only the request's own page decides.
 describe("deciding stays on the request's page", () => {
   it.each(["/inbox", "/approvals"])("%s has nothing that approves or rejects, whatever is pressed", async (route) => {
     const writes = serve({ alerts: [] });

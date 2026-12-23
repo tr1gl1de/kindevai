@@ -12,6 +12,7 @@
   list-style: none;
 }
 .inbox-entry {
+  container: inbox-entry / inline-size;
   padding-block: var(--space-12);
 }
 .inbox-entry + .inbox-entry {
@@ -39,11 +40,12 @@
 .inbox-tone[data-tone="danger"] {
   color: var(--danger);
 }
-/* A phone: the action under its text, in line with it. */
+/* The action under its text, in line with it; beside it only where the entry is wide enough for both (the side panels
+   take their share of the window, so the window says nothing about that). */
 .inbox-action {
   grid-column: 2;
 }
-@media (min-width: 768px) {
+@container inbox-entry (min-width: 48rem) {
   .inbox-row {
     grid-template-columns: 20px minmax(0, 1fr) auto;
     align-items: center;

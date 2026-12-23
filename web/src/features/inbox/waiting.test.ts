@@ -94,7 +94,7 @@ describe("one cause of a task is one entry", () => {
     alert({ id: "S", kind: "task_blocked", subject: "t1", details: { taskId: "t1", reason }, ...a });
   const joined = (items: ReturnType<typeof collectWaiting>) =>
     items.flatMap((i) => i.entries.map((e) => [`${e.type}:${e.id}`, e.type === "alert" ? undefined : e.joined?.id]));
-  const collect = (blockers: Blocker[], alerts: Alert[], more: { approvals?: Approval[]; join?: boolean } = {}) =>
+  const collect = (blockers: Blocker[], alerts: Alert[], more: { approvals?: Approval[] } = {}) =>
     joined(collectWaiting({ blockers, alerts, owner: true, ...more }));
 
   it.each([
@@ -146,10 +146,6 @@ describe("one cause of a task is one entry", () => {
   it("joins the alert to the request that stands for its blocker", () => {
     const scope = stopped({ kind: "approval_scope", where: { href: "/approvals/a1" } });
     expect(collect([scope], [about("approval")], { approvals: [approval({})] })).toEqual([["approval:a1", "S"]]);
-  });
-
-  it("joins nothing when told a list is not to be trusted", () => {
-    expect(collect([stopped({})], [about("ci")], { join: false })).toEqual([["blocker:b1", undefined], ["alert:S", undefined]]);
   });
 
   it("sorts a joined entry as its two parts were sorted", () => {

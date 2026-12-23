@@ -38,6 +38,8 @@ var (
 	ErrGitHubAnswerTooLarge = errors.New("github: answer too large for Kindevai")
 	// ErrGitHubSuspended: the App's installation is suspended by its account; only a person lifts it (KIN-528).
 	ErrGitHubSuspended = fmt.Errorf("installation suspended: %w", ErrGitHubForbidden)
+	// ErrGitHubIPAllowList: the organisation's IP allow list does not let this server in (KIN-621).
+	ErrGitHubIPAllowList = fmt.Errorf("ip allow list: %w", ErrGitHubForbidden)
 )
 
 // RunnerPermissionHint is the actionable message for ErrGitHubPermissionMissing on runner calls.

@@ -2524,6 +2524,8 @@ export interface GHRunner {
   repositoryGone: boolean;
   /** KIN-619: the repository's account has suspended the GitHub App; the runner cannot be managed on GitHub. */
   installationSuspended?: boolean;
+  /** KIN-621: why GitHub refuses the App the repository's account for another reason; same effect. */
+  installationRefusal?: "ip_allow_list" | "permission_missing" | "forbidden";
   labels: string[];
   image: string;
   dockerMode: string;
@@ -2598,6 +2600,16 @@ export interface GHRepository {
   private: boolean;
   archived: boolean;
   syncedAt: string;
+  /** KIN-621: its installation is suspended or refused, so it takes no runner. */
+  blocked?: GHBlockReason;
+}
+
+export type GHBlockReason = "suspended" | NonNullable<GHRunner["installationRefusal"]>;
+
+/** GET /api/github/repositories also names the accounts that give the App nothing (KIN-621). */
+export interface GHBlockedAccount {
+  account: string;
+  reason: GHBlockReason;
 }
 
 export type DockerMode = "dind" | "isolated" | "host-socket";

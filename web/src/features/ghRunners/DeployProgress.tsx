@@ -11,7 +11,7 @@ import { ciQueuedIcon, errorIcon, ghRunnersIcon, successIcon } from "../../ui/ic
 import { StepPanel } from "../../ui/Wizard";
 import { useGHRunners } from "./api";
 import { ONLINE_STATES } from "./model";
-import { ReasonLabel, shownReason, StateBadge } from "./parts";
+import { ReasonLabel, shownReason, StateBadge, appBlock, blockTexts } from "./parts";
 import { RunsOn } from "./RunsOn";
 
 /** How long readiness may take before the page suggests what to check (image pull, registration). */
@@ -71,7 +71,7 @@ export function DeployProgress({ ids, at, labels, scheduleFailed, lostAnswer }: 
               <div className="gh-progress-head">
                 {r ? <Link className="tap-link" to={`/github-runners/${encodeURIComponent(id)}`}>{r.name}</Link> : <span>{id}</span>}
                 {r && <StateBadge state={r.actual} />}
-                {r?.installationSuspended && <Badge tone="warning">{t("ghRunners.appSuspended")}</Badge>}
+                {r && appBlock(r) && <Badge tone="warning">{blockTexts(t, r)!.badge}</Badge>}
               </div>
               <ol className="plain-list gh-checks">
                 <CheckItem state="done" label={t("ghDeploy.check_created")} />

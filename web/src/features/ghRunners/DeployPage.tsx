@@ -111,7 +111,7 @@ function Compose({ machines, store }: { machines: Runner[]; store: DeployStore }
   const budget = useNodeBudget(form.nodeId);
   const modes = useDockerModes(form.nodeId);
   const machine = machines.find((r) => r.id === form.nodeId);
-  const repository = usableRepositories(repos.data).find((r) => r.id === form.repositoryId);
+  const repository = usableRepositories(repos.data?.repositories).find((r) => r.id === form.repositoryId && !r.blocked);
   const req = toDeployRequest(form);
   const { run, check } = useDeployStart(store);
   const busy = !!running;

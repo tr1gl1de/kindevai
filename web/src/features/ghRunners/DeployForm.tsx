@@ -96,6 +96,7 @@ export function DeployForm({ form, set, errors, register, machines, extra, setEx
         </div>
         <Repository form={form} set={set} error={errors.repository} register={register("repository")} />
       </div>
+      <BlockedAccounts />
       <div className="item" ref={(el) => register("count")(el?.querySelector<HTMLElement>('input[type="range"]') ?? null)}>
         <Slider
           label={t("ghDeploy.count")}
@@ -171,7 +172,8 @@ function Repository({ form, set, error, register }: { form: Form; set: Setter; e
   const failed = useLoadFailed(repos);
   const refresh = useRefreshRepositories();
   const [refreshed, setRefreshed] = useState(false);
-  const all = repos.data;
+  const all = repos.data?.repositories;
+  const blocked = repos.data?.installations ?? [];
   const usable = useMemo(() => usableRepositories(all), [all]);
   const hidden = (all?.length ?? 0) - usable.length;
   if (repos.isPending) return <Skeleton lines={2} />;
@@ -184,7 +186,7 @@ function Repository({ form, set, error, register }: { form: Form; set: Setter; e
   );
   return (
     <div ref={(el) => register(el?.querySelector<HTMLElement>('[role="combobox"]') ?? null)}>
-      {all.length === 0 ? (
+      {all.length === 0 && blocked.length > 0 ? null : all.length === 0 ? (
         <div className="warning gh-no-repos">
           <p>
             <strong>{t("ghDeploy.noRepos")}</strong>
@@ -200,7 +202,12 @@ function Repository({ form, set, error, register }: { form: Form; set: Setter; e
         <ComboboxField
           label={t("ghDeploy.repository")}
           error={error}
-          options={usable.map((r) => ({ value: String(r.id), label: r.fullName }))}
+          options={usable.map((r) => ({
+            value: String(r.id),
+            label: r.fullName,
+            disabled: !!r.blocked,
+            hint: r.blocked && t(r.blocked === "suspended" ? "ghRunners.appSuspended" : "ghRunners.appRefused"),
+          }))}
           value={form.repositoryId === null ? undefined : String(form.repositoryId)}
           onValueChange={(v) => set("repositoryId", Number(v))}
           placeholder={t("ghDeploy.chooseRepository")}
@@ -213,7 +220,26 @@ function Repository({ form, set, error, register }: { form: Form; set: Setter; e
       {refresh.isError && <FormAlert message={opErrorMessage(t, refresh.error)} />}
       {usable.length === 0 && error && <p className="warning">{error}</p>}
       {hidden > 0 && <p className="muted small">{t("ghDeploy.publicHidden", { count: hidden })}</p>}
-      {all.length === 0 && <p className="muted small">{t("ghDeploy.repoPermissionHint")}</p>}
+      {all.length === 0 && blocked.length === 0 && <p className="muted small">{t("ghDeploy.repoPermissionHint")}</p>}
+    </div>
+  );
+}
+
+/** KIN-621: the accounts GitHub gives the App nothing of, why, and what their owner does. */
+function BlockedAccounts() {
+  const { t } = useTranslation();
+  const accounts = useRepositories("").data?.installations ?? [];
+  if (accounts.length === 0) return null;
+  return (
+    <div className="warning gh-blocked">
+      {accounts.map(({ account, reason }) => (
+        <p key={account}>
+          <strong>
+            {reason === "suspended" ? t("ghDeploy.accountSuspended", { account }) : t(`ghRunners.refusedWhy_${reason}`, { account })}
+          </strong>{" "}
+          {reason === "suspended" ? t("ghRunners.suspendedResume", { account }) : t(`ghRunners.refusedResume_${reason}`, { account })}
+        </p>
+      ))}
     </div>
   );
 }

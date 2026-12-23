@@ -129,10 +129,36 @@ export function reasonTexts(
   return { why: policy || !needsPolicy ? why : "", resume };
 }
 
-/** KIN-619: the account that suspended the GitHub App, and the reasons its suspension causes, which would mislead. */
+/**
+ * KIN-619, KIN-621: why GitHub gives the App nothing of the repository's account ("suspended" or the refusal), undefined
+ * when it does.
+ */
+export const appBlock = (r: GHRunner) => (r.installationSuspended ? "suspended" : r.installationRefusal);
+
+/** The account that blocks the App, and the reasons the block causes, which would mislead. */
 export const suspendedAccount = (r: GHRunner) => r.repository.split("/")[0]!;
 export const shownReason = (r: GHRunner) =>
-  r.installationSuspended && (r.reason === "repo_unavailable" || r.reason === "registration_lost") ? undefined : r.reason;
+  appBlock(r) && (r.reason === "repo_unavailable" || r.reason === "registration_lost") ? undefined : r.reason;
+
+/** The words for a blocked runner: its mark, the notice's title, why, and what an owner of the account does. */
+export function blockTexts(t: TFunction, r: GHRunner) {
+  const block = appBlock(r);
+  if (!block) return undefined;
+  const account = suspendedAccount(r);
+  if (block === "suspended")
+    return {
+      badge: t("ghRunners.appSuspended"),
+      title: t("ghRunners.suspendedTitle"),
+      why: t("ghRunners.suspendedWhy", { account }),
+      resume: t("ghRunners.suspendedResume", { account }),
+    };
+  return {
+    badge: t("ghRunners.appRefused"),
+    title: t("ghRunners.refusedTitle"),
+    why: `${t(`ghRunners.refusedWhy_${block}`, { account })} ${t("ghRunners.refusedKept")}`,
+    resume: t(`ghRunners.refusedResume_${block}`, { account }),
+  };
+}
 
 /** How long a stop waits for the running job, in the words of the slider (minutes). */
 export function waitText(t: TFunction, lng: string, sec: number): string {
@@ -149,6 +175,9 @@ export function opErrorMessage(t: TFunction, e: unknown): string {
       case "node_unavailable":
       case "repo_unavailable":
       case "installation_suspended":
+      case "installation_ip_allow_list":
+      case "installation_permission_missing":
+      case "installation_forbidden":
       case "public_repository":
       case "public_repository_dind":
       case "workloads_unsupported":

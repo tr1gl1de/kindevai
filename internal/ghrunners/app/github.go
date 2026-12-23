@@ -40,12 +40,19 @@ func failureCode(err error) string {
 	return protocol.TokenCodeGitHubUnavailable
 }
 
-// githubFailed audits a failed GitHub call for a runner (KIN-A-30 §16: GitHub API errors); cause (nil: none) names a
-// suspended installation.
+// githubFailed audits a failed GitHub call for a runner (KIN-A-30 §16: GitHub API errors); a refusal (cause, nil:
+// none) of a suspended or refused installation says so.
 func (s *Service) githubFailed(ctx context.Context, r domain.Runner, call, code string, cause error) error {
 	details := map[string]string{"call": call, "code": code, "name": r.Name, "repository": r.Repo.FullName}
-	if errors.Is(cause, ErrGitHubSuspended) {
-		details["reason"] = "installation_suspended"
+	if errors.Is(cause, ErrGitHubPermission) {
+		switch x, held := s.Suspensions(ctx).Find(r.Repo); {
+		case errors.Is(cause, ErrGitHubSuspended):
+			details["reason"] = "installation_suspended"
+		case held:
+			details["reason"] = "installation_" + x.Reason()
+		case errors.Is(cause, ErrGitHubRefused):
+			details["reason"] = "installation_" + domain.RefusalForbidden
+		}
 	}
 	return s.Tx.InTx(ctx, func(ctx context.Context) error {
 		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindGitHubCallFailed, Subject: subject(r.ID),
@@ -53,7 +60,7 @@ func (s *Service) githubFailed(ctx context.Context, r domain.Runner, call, code 
 	})
 }
 
-// Suspensions are the suspended installations of the App in use: none when the syncs found them for another App.
+// Suspensions are the suspended or refused installations of the App in use: none when the syncs found them for another App.
 func (s *Service) Suspensions(ctx context.Context) domain.Suspensions {
 	s.mu.Lock()
 	found, of := slices.Clone(s.suspended), s.suspendedApp
@@ -67,9 +74,13 @@ func (s *Service) Suspensions(ctx context.Context) domain.Suspensions {
 	return found
 }
 
-// Suspended reports that the repository's installation is suspended: its runners cannot be registered or managed.
-func (s *Service) Suspended(ctx context.Context, r domain.Repository) bool {
-	return !r.Gone && s.Suspensions(ctx).Holds(r)
+// Blocked is why the repository's runners cannot be registered or managed: its installation is suspended or refused
+// (domain.ErrInstallationSuspended, ErrInstallationRefused); nil: nothing blocks them.
+func (s *Service) Blocked(ctx context.Context, r domain.Repository) error {
+	if x, ok := s.Suspensions(ctx).Find(r); ok && !r.Gone {
+		return x.Err()
+	}
+	return nil
 }
 
 // setSuspended takes the whole list of a listing of the App appID.
@@ -87,8 +98,11 @@ func (s *Service) addSuspended(appID int64, found domain.Suspensions) {
 		s.suspended, s.suspendedApp = nil, appID
 	}
 	for _, x := range found {
-		if !slices.ContainsFunc(s.suspended, func(y domain.Suspension) bool { return y.InstallationID == x.InstallationID }) {
+		i := slices.IndexFunc(s.suspended, func(y domain.Suspension) bool { return y.InstallationID == x.InstallationID })
+		if i < 0 {
 			s.suspended = append(s.suspended, x)
+		} else {
+			s.suspended[i] = x // the reason may have changed
 		}
 	}
 }
@@ -198,6 +212,11 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 	if errors.Is(err, ErrGitHubNotSetUp) {
 		return nil
 	}
+	// Nothing to read is a complete listing all the same: it is stored, then reported (KIN-621).
+	var nothing error
+	if errors.Is(err, ErrGitHubNothingRead) {
+		nothing, err = err, nil
+	}
 	if err != nil {
 		// A restarted Control Plane learns of suspensions even while the listing fails.
 		if len(suspended) > 0 {
@@ -214,6 +233,12 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 		return err
 	}
 	s.setSuspended(appID, suspended)
+	for _, x := range suspended {
+		if x.Refusal != "" {
+			s.logger().Warn("GitHub refuses an installation of the App; its repositories are left as they are",
+				"account", x.Account, "reason", x.Refusal)
+		}
+	}
 	rs, err := s.Repo.Runners(ctx, "")
 	if err != nil {
 		return err
@@ -254,11 +279,15 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 	if err := s.Repo.PurgeDecisions(ctx, s.Now().Add(-DecisionRetention)); err != nil {
 		return err
 	}
-	return retry
+	if retry != nil {
+		return retry
+	}
+	// The person sees it as a dead message; GitHub answered, so the circuit of the other calls stays closed.
+	return messaging.Permanent(nothing)
 }
 
 // syncRepositories stores what the App appID listed. stale: another App took over meanwhile (KIN-613), so the listing says
-// nothing about the repositories any more; the switch queues a sync of its own. The repositories of a suspended
+// nothing about the repositories any more; the switch queues a sync of its own. The repositories of a suspended or refused
 // installation are missing from the listing without saying anything about them: they stay as they are.
 func (s *Service) syncRepositories(ctx context.Context, appID int64, listed []domain.Repository, suspended domain.Suspensions) (stale bool, err error) {
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {

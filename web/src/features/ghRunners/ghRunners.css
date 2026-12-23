@@ -357,12 +357,14 @@
 }
 .gh-host-socket,
 .gh-no-repos,
+.gh-blocked,
 .gh-risk {
   display: grid;
   gap: var(--space-4);
 }
 .gh-host-socket p,
 .gh-no-repos p,
+.gh-blocked p,
 .gh-risk p {
   margin: 0;
 }

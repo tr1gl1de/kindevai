@@ -174,6 +174,8 @@ func chatWaitWords(w domain.ChatWait) string {
 
 // chatSession is the native CLI session of the task's latest attempt that reported one: the runner and CLI that ran
 // it, and the step's repository. Only the task's own executions are read, so a session never comes from another task.
+// A session the work is in, or may go on in, is not lent (KIN-422, domain.SessionFree): a question must leave no trace
+// there. It is then answered in a fresh session from the context package.
 type chatSession struct {
 	Session    string
 	RunnerID   string
@@ -194,8 +196,11 @@ func (s *Service) chatSession(ctx context.Context, t domain.Task) (chatSession, 
 	var out chatSession
 	var at time.Time
 	for _, st := range e.Steps {
+		if !st.SessionFree() {
+			continue
+		}
 		for _, a := range st.Attempts {
-			if a.Report.Session != "" && a.Agent != "" && a.RunnerID != "" && !a.StartedAt.Before(at) {
+			if a.State != domain.AttemptRunning && a.Report.Session != "" && a.Agent != "" && a.RunnerID != "" && !a.StartedAt.Before(at) {
 				at = a.StartedAt
 				out = chatSession{Session: a.Report.Session, RunnerID: a.RunnerID, Agent: a.Agent, Repository: st.Repository}
 			}

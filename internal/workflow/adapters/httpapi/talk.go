@@ -18,13 +18,31 @@ type TalkBudgetView struct {
 	Max  int `json:"max"`
 }
 
+// TalkModeView is a kind the reader can choose for the next message. because: why it cannot be chosen now (plan_limit |
+// note_limit | merge_waits | no_right | no_plan | over | nothing), absent when it can.
+type TalkModeView struct {
+	Kind            string          `json:"kind"` // question | note | plan | interrupt
+	Because         string          `json:"because,omitempty"`
+	MaxMessageChars int             `json:"maxMessageChars"`
+	Messages        *TalkBudgetView `json:"messages,omitempty"`
+	Stops           []string        `json:"stops,omitempty"` // interrupt: titles of the steps it would stop (untrusted text)
+}
+
+// TalkInterruptedView is what an interrupt did (InterruptView without the note).
+type TalkInterruptedView struct {
+	Status string   `json:"status"`
+	Steps  []string `json:"steps"`
+}
+
 // TalkView is GET /api/tasks/{id}/talk: what the reader's next message does. kind: question (an agent answers, nothing
 // changes) | note (an agent reads it at its next attempt) | plan (the planner answers and may change the plan) | "" (the
 // reader may not write). because, for a question of someone who may steer the task: plan_limit | note_limit | merge_waits.
+// modes are the kinds the person can choose from instead (KIN-422), empty for who may not write.
 type TalkView struct {
-	Kind            string `json:"kind"`
-	Because         string `json:"because,omitempty"`
-	MaxMessageChars int    `json:"maxMessageChars"`
+	Kind            string         `json:"kind"`
+	Because         string         `json:"because,omitempty"`
+	Modes           []TalkModeView `json:"modes"`
+	MaxMessageChars int            `json:"maxMessageChars"`
 	// Messages are those of the plan discussion or the notes; absent for a question (its number has no limit).
 	Messages *TalkBudgetView `json:"messages,omitempty"`
 	// Hour are the reader's messages of every kind, over all tasks, in the last hour.
@@ -32,8 +50,8 @@ type TalkView struct {
 	RetryAfterSec int64          `json:"retryAfterSec,omitempty"` // the hour is used up
 }
 
-// SayRequest is POST /api/tasks/{id}/talk/messages. as is the kind the person was shown; when a message would be another
-// kind by now nothing is stored (409 talk_moved). requestKey counts over all kinds; attachments go with a plan message only.
+// SayRequest is POST /api/tasks/{id}/talk/messages. as is the kind the person was shown or chose; when a message cannot be
+// that by now nothing is stored (409 talk_moved). requestKey counts over all kinds; attachments go with a plan message only.
 type SayRequest struct {
 	As          string   `json:"as"`
 	Text        string   `json:"text"`
@@ -47,6 +65,8 @@ type SaidView struct {
 	Question *TaskChatPostedView `json:"question,omitempty"`
 	Note     *AgentNoteView      `json:"note,omitempty"`
 	Plan     *MessageView        `json:"plan,omitempty"`
+	// Interrupted stands beside the note of an interrupt.
+	Interrupted *TalkInterruptedView `json:"interrupted,omitempty"`
 }
 
 // TalkMovedBody is the 409: what a message would be now.
@@ -72,11 +92,18 @@ func (h *Handler) talk(w http.ResponseWriter, r *http.Request) {
 		h.chatFail(w, err)
 		return
 	}
+	budget := func(b app.TalkBudget) *TalkBudgetView {
+		if b == (app.TalkBudget{}) {
+			return nil
+		}
+		v := TalkBudgetView(b)
+		return &v
+	}
 	out := TalkView{Kind: string(t.Kind), Because: string(t.Because), MaxMessageChars: t.MaxMessageChars, Hour: TalkBudgetView(t.Hour),
-		RetryAfterSec: int64(t.RetryAfter / time.Second)}
-	if t.Messages != (app.TalkBudget{}) {
-		b := TalkBudgetView(t.Messages)
-		out.Messages = &b
+		RetryAfterSec: int64(t.RetryAfter / time.Second), Messages: budget(t.Messages), Modes: make([]TalkModeView, 0, len(t.Modes))}
+	for _, m := range t.Modes {
+		out.Modes = append(out.Modes, TalkModeView{Kind: string(m.Kind), Because: string(m.Because), MaxMessageChars: m.MaxMessageChars,
+			Messages: budget(m.Messages), Stops: m.Stops})
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
@@ -92,7 +119,7 @@ func (h *Handler) say(w http.ResponseWriter, r *http.Request) {
 	}
 	as := domain.TalkKind(req.As)
 	if !as.Valid() {
-		httpx.WriteError(w, http.StatusUnprocessableEntity, "invalid_kind", "as is question, note or plan")
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "invalid_kind", "as is question, note, plan or interrupt")
 		return
 	}
 	got, err := h.Service.SayInTalk(r.Context(), p, r.PathValue("id"), as, req.Text, req.RequestKey, req.Attachments...)
@@ -114,7 +141,10 @@ func (h *Handler) say(w http.ResponseWriter, r *http.Request) {
 			v.Attachments = attachmentViews(list, h.now())
 		}
 		out.Plan = &v
-	case domain.TalkNote:
+	case domain.TalkNote, domain.TalkInterrupt:
+		if got.Kind == domain.TalkInterrupt {
+			out.Interrupted = &TalkInterruptedView{Status: got.Interrupted.Status, Steps: append([]string{}, got.Interrupted.Steps...)}
+		}
 		n := got.Note
 		out.Note = &AgentNoteView{ID: n.ID, Author: n.Author, Text: n.Text, CreatedAt: n.CreatedAt, RequestKey: n.RequestKey}
 	default:

@@ -23,8 +23,13 @@ func TestTalkAPI(t *testing.T) {
 		*talk.Messages != (TalkBudgetView{Used: 0, Max: 20}) || talk.MaxMessageChars != 4000 || talk.Hour.Max == 0 {
 		t.Fatalf("owner %d %+v", c, talk)
 	}
+	if len(talk.Modes) != 2 || talk.Modes[0].Kind != "question" || talk.Modes[0].Because != "" || talk.Modes[1].Kind != "plan" ||
+		talk.Modes[1].Because != "" || talk.Modes[1].Messages == nil {
+		t.Fatalf("the owner chooses from %+v", talk.Modes)
+	}
 	talk = TalkView{}
-	if c := do("member", "GET", base+"/talk", "", &talk); c != http.StatusOK || talk.Kind != "question" || talk.Messages != nil {
+	if c := do("member", "GET", base+"/talk", "", &talk); c != http.StatusOK || talk.Kind != "question" || talk.Messages != nil ||
+		len(talk.Modes) != 2 || talk.Modes[1].Because != "no_right" {
 		t.Fatalf("member %d %+v", c, talk)
 	}
 	if c := do("outsider", "GET", base+"/talk", "", nil); c != http.StatusNotFound {
@@ -38,8 +43,10 @@ func TestTalkAPI(t *testing.T) {
 		t.Fatalf("a made-up kind %d", c)
 	}
 	var moved TalkMovedBody
-	if c := do("member", "POST", say, `{"as":"plan","text":"Drop the tests"}`, &moved); c != http.StatusConflict || moved.Error != "talk_moved" || moved.Now != "question" {
-		t.Fatalf("a member about the plan %d %+v", c, moved)
+	for _, as := range []string{"plan", "note", "interrupt"} { // KIN-422: who may only ask, only asks
+		if c := do("member", "POST", say, `{"as":"`+as+`","text":"Drop the tests"}`, &moved); c != http.StatusConflict || moved.Error != "talk_moved" || moved.Now != "question" {
+			t.Fatalf("a member as %s %d %+v", as, c, moved)
+		}
 	}
 	var said, again SaidView
 	body := `{"as":"plan","text":"Split step a","requestKey":"draft-0001"}`

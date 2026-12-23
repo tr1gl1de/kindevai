@@ -15,19 +15,34 @@ const (
 	TalkQuestion TalkKind = "question" // the agent answers; nothing about the task changes (KIN-417)
 	TalkNote     TalkKind = "note"     // an agent reads it at the start of its next attempt (KIN-398)
 	TalkPlan     TalkKind = "plan"     // the planner answers and may change the plan (KIN-43)
+	// TalkInterrupt stops the running attempts at a safe point; the agent goes on with the message (KIN-532). It is stored
+	// as a note.
+	TalkInterrupt TalkKind = "interrupt"
 )
 
 // Valid reports a kind a message can have.
-func (k TalkKind) Valid() bool { return k == TalkQuestion || k == TalkNote || k == TalkPlan }
+func (k TalkKind) Valid() bool {
+	return k == TalkQuestion || k == TalkNote || k == TalkPlan || k == TalkInterrupt
+}
 
-// TalkReason says why a message of someone who may work on the task is only a question now.
+// TalkReason says why a message cannot be of a kind now.
 type TalkReason string
 
 const (
 	TalkPlanLimit  TalkReason = "plan_limit"  // the plan discussion has all its messages
 	TalkNoteLimit  TalkReason = "note_limit"  // the task has all the notes an agent can be given
 	TalkMergeWaits TalkReason = "merge_waits" // the work is done and its merge waits for a decision: no attempt follows
+	TalkNoRight    TalkReason = "no_right"    // the person may ask, not steer the agent on this task
+	TalkNoPlan     TalkReason = "no_plan"     // there is no plan yet
+	TalkOver       TalkReason = "over"        // the task has ended: no agent works on it any more
+	TalkNothing    TalkReason = "nothing"     // no attempt that an interrupt would stop runs at this moment
 )
+
+// TalkMode is one thing a message could be now: Because "" when it may, else why not (KIN-422).
+type TalkMode struct {
+	Kind    TalkKind
+	Because TalkReason
+}
 
 // TalkStand is what the kind of the next message depends on.
 type TalkStand struct {
@@ -35,35 +50,73 @@ type TalkStand struct {
 	MayAsk     bool // a role in the project
 	MayWork    bool // may start and steer the agent on this task
 	MergeWaits bool
-	PlanLeft   int // messages the plan discussion still takes
-	NotesLeft  int // notes the task still takes
+	PlanLeft   int  // messages the plan discussion still takes
+	NotesLeft  int  // notes the task still takes
+	Stoppable  bool // an interrupt would stop an attempt now
 }
 
-// NextTalk is what the next message does.
-func NextTalk(s TalkStand) (TalkKind, TalkReason) {
+// TalkModes are the kinds the person can choose from where the task stands (KIN-422), a question first: it changes
+// nothing and is open to everyone who may write. Empty for a reader who may not. The person's choice never widens
+// anything: a mode with a reason is refused, whoever asks for it.
+func TalkModes(s TalkStand) []TalkMode {
+	if !s.MayAsk {
+		return nil
+	}
+	out := []TalkMode{{Kind: TalkQuestion}}
+	add := func(k TalkKind, why TalkReason) {
+		if !s.MayWork {
+			why = TalkNoRight
+		}
+		out = append(out, TalkMode{Kind: k, Because: why})
+	}
 	switch {
-	case !s.MayAsk:
-		return TalkNone, ""
-	case !s.MayWork:
-		return TalkQuestion, ""
 	case s.Task.PlanRevision > 0 && (s.Task.State == TaskReady || s.Task.State == TaskAwaitingApproval):
-		if s.PlanLeft <= 0 {
-			return TalkQuestion, TalkPlanLimit
-		}
-		return TalkPlan, ""
+		add(TalkPlan, when(s.PlanLeft <= 0, TalkPlanLimit))
 	case TakesAgentNotes(s.Task):
+		why := when(s.NotesLeft <= 0, TalkNoteLimit)
 		if s.MergeWaits {
-			return TalkQuestion, TalkMergeWaits
+			why = TalkMergeWaits
 		}
-		if s.NotesLeft <= 0 {
-			return TalkQuestion, TalkNoteLimit
+		add(TalkNote, why)
+		if why == "" {
+			why = when(!s.Stoppable, TalkNothing)
 		}
-		return TalkNote, ""
+		add(TalkInterrupt, why)
+	case s.Task.State == TaskCompleted || s.Task.State == TaskFailed || s.Task.State == TaskCancelled:
+		add(TalkNote, TalkOver)
+	default:
+		add(TalkPlan, TalkNoPlan)
+	}
+	return out
+}
+
+func when(is bool, why TalkReason) TalkReason {
+	if is {
+		return why
+	}
+	return ""
+}
+
+// NextTalk is what the next message does unless the person chooses otherwise: what steers the work where that is possible,
+// else a question. An interrupt is always the person's own choice.
+func NextTalk(s TalkStand) (TalkKind, TalkReason) {
+	modes := TalkModes(s)
+	if len(modes) == 0 {
+		return TalkNone, ""
+	}
+	if len(modes) > 1 {
+		steer := modes[1]
+		if steer.Because == "" {
+			return steer.Kind, ""
+		}
+		if s.MayWork && steer.Because != TalkOver && steer.Because != TalkNoPlan {
+			return TalkQuestion, steer.Because
+		}
 	}
 	return TalkQuestion, ""
 }
 
-// TalkMoved refuses a message written for another kind than it would have now: nothing of it was stored.
+// TalkMoved refuses a message written for a kind it cannot have now: nothing of it was stored. Now is what it would be.
 type TalkMoved struct {
 	Now     TalkKind
 	Because TalkReason

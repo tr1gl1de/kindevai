@@ -22,7 +22,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 HAS_GO  := $(wildcard go.mod)
 HAS_WEB := $(wildcard web/package.json)
 
-.PHONY: help build docs docs-serve test test-go test-web test-hooks test-scripts test-budget test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean gallery clean web-deps visual-build test-visual test-visual-quick test-visual-update test-visual-pull test-demo-flow demo-capture visual-browser docker release-snapshot
+.PHONY: help build docs docs-serve test test-go test-web test-hooks test-scripts test-budget test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean gallery clean web-deps visual-build test-visual test-visual-quick test-e2e test-visual-update test-visual-pull test-demo-flow demo-capture visual-browser docker release-snapshot
 
 # KIN-154: the demo's own data directory (never KINDEV_DATA_DIR); the binary refuses to remove one it did not seed.
 DEMO_DIR := data/demo
@@ -123,6 +123,9 @@ test-visual: visual-build ## screenshots of key screens x themes/widths/EN-RU/Mi
 test-visual-quick: ## only some screens: make test-visual-quick SCREENS="overview board" [VARIANTS=desktop-light-en]
 	@[ -n "$(SCREENS)" ] || { echo 'usage: make test-visual-quick SCREENS="overview board" [VARIANTS="desktop-light-en mobile-dark-ru"]'; exit 2; }
 	@$(MAKE) --no-print-directory test-visual
+
+test-e2e: visual-build ## all of web/e2e without comparing pictures: behaviour, axe, layout shift (PW_ARGS="e2e/forms.e2e.ts")
+	scripts/visual.sh check --ignore-snapshots $(PW_ARGS)
 
 test-visual-update: visual-build ## re-record the baselines that changed (web/e2e/__screenshots__)
 	scripts/visual.sh update $(PW_ARGS)

@@ -7,7 +7,7 @@ import { http } from "msw";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Me, Member, Project, RiskPolicy, TaskList, TaskListItem } from "../../api/types";
 import { primaryOverflow } from "../../test/hierarchy";
-import { apiError, json, owner, server } from "../../test/msw";
+import { apiError, heldAnswer, json, owner, server } from "../../test/msw";
 import { expectAccessible, fill, renderApp } from "../../test/render";
 import { baseCss } from "../../test/baseCss";
 
@@ -81,6 +81,23 @@ function stat(label: string, group = "Project at a glance"): string {
 const tabNames = () => screen.getAllByRole("tab").map((x) => x.textContent);
 
 describe("project page (KIN-160)", () => {
+  // KIN-631: drawn one after another, what is set up and the latest tasks push each other about.
+  it("shows what is set up and the latest tasks together", async () => {
+    setup();
+    const late = heldAnswer();
+    server.use(http.get("/api/projects/p1/members", async () => {
+      await late.opened();
+      return json(members);
+    }));
+    await renderApp("/projects/p1");
+    await waitFor(() => expect(late.asked()).toBe(true));
+    await waitFor(() => expect(stat("Waiting for you")).toBe("1"));
+    expect(screen.queryByRole("link", { name: "Fix VAT rounding" })).toBeNull();
+    late.open();
+    expect(await screen.findByRole("link", { name: "Fix VAT rounding" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "What is set up" })).toBeInTheDocument();
+  });
+
   // KIN-627: the figures and the badges come from one read of the server's, made now and then; the list moves as before.
   it("reads the figures apart from the list, and shows each recent task in the group the server counted it in", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

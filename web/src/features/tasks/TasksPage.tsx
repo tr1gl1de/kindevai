@@ -13,6 +13,7 @@ import { Intro } from "../../ui/Intro";
 import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
 import { errorMessage, useLoadFailed } from "../../ui/errors";
+import { useCappedWait } from "../../ui/useCappedWait";
 import { useUrlParams } from "../../ui/useUrlParams";
 import { whatHolds } from "../blockers/who";
 import { useMe } from "../identity/api";
@@ -44,7 +45,10 @@ export function TasksPage() {
   // KIN-627: a group is picked by the server from every task, with what holds it.
   const list = useTaskPages(state && state !== ALL ? { projectId, state: "", group: state } : { projectId, state: state === ALL ? "" : ACTIVE });
   const { byTask: holds, loading: holdsLoading, known } = useHolds();
-  const byHold = BY_HOLD.includes(state); // their badges wait for the blockers, so that they do not jump
+  const byHold = BY_HOLD.includes(state); // what they hold is told by the blockers alone
+  // KIN-631: what holds a task is a second line in its row, and the projects name it: the rows come with both, or without
+  // the one that is late.
+  const late = useCappedWait(holdsLoading || (projects.isPending && projects.errorUpdateCount === 0));
   const shown = list.data?.tasks ?? [];
   // The next page's failure is said beside its button, not as a list that may be out of date.
   const listFailed = useLoadFailed({ ...list, notApplied: list.isFetchNextPageError });
@@ -123,7 +127,7 @@ export function TasksPage() {
           ))}
         </SelectField>
       </FilterBar>}
-      {list.isPending || (byHold && holdsLoading) || (noActive && every.isLoading) ? (
+      {list.isPending || late || (byHold && holdsLoading) || (noActive && every.isLoading) ? (
         <Skeleton variant="table" columns={4} />
       ) : listFailed || !list.data ? (
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />

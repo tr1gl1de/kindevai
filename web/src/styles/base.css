@@ -64,6 +64,12 @@ code.cli-flag {
 .name-glue {
   white-space: nowrap;
 }
+/* 0.6 em (JetBrains Mono) over Consolas' own 1126/2048 em (--font-mono). */
+@font-face {
+  font-family: "Kindevai Consolas";
+  src: local("Consolas");
+  size-adjust: 109.1%;
+}
 code,
 pre,
 kbd,

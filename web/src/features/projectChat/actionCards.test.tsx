@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { OrchestratorAction, ToolCalls } from "../../api/types";
 import { createQueryClient } from "../../app/queryClient";
 import { createI18n, loadFullCatalogue, type Locale } from "../../i18n";
-import { json, server } from "../../test/msw";
+import { heldAnswer, json, server } from "../../test/msw";
 import { expectAccessible } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
 import { ProjectChat } from "./ProjectChat";
@@ -19,13 +19,16 @@ const old = "2026-12-16T10:00:00Z";
 const act = (id: string, cursor: number, over: Partial<OrchestratorAction>): OrchestratorAction =>
   ({ id, cursor, type: "cancel_task", status: "applied", payloadHash: "h", payload: "{}", tasks: [], messageId: "m2", createdAt: old, ...over });
 
-async function show(actions: OrchestratorAction[], locale: Locale = "en") {
+async function show(actions: OrchestratorAction[], locale: Locale = "en", ready?: () => Promise<void>) {
   server.use(
     http.get("/api/projects/p1/orchestrator/messages", () => json({ nextBefore: 0, messages: [
       { id: "m2", cursor: 2, role: "assistant", text: "I did it.", createdAt: old },
       { id: "m1", cursor: 1, role: "user", authorId: "u1", text: "Please", createdAt: old },
     ] })),
-    http.get("/api/projects/p1/orchestrator/actions", () => json({ actions, nextBefore: 0 })),
+    http.get("/api/projects/p1/orchestrator/actions", async () => {
+      await ready?.();
+      return json({ actions, nextBefore: 0 });
+    }),
   );
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   const i18n = await createI18n({ lng: locale });
@@ -34,6 +37,26 @@ async function show(actions: OrchestratorAction[], locale: Locale = "en") {
     <QueryClientProvider client={client}><I18nextProvider i18n={i18n}><MemoryRouter><ProjectChat projectId="p1" userId="u1" /></MemoryRouter></I18nextProvider></QueryClientProvider>,
   );
 }
+
+// KIN-631: cards that come after their lines push the history out of place while it is being read.
+it("shows the history together with its cards, not before them", async () => {
+  const late = heldAnswer();
+  server.use(http.get("/api/projects/p1/orchestrator/live", () => json({ running: false, toolsNext: 0 })));
+  await show([act("a1", 1, { type: "cancel_task", status: "rejected", reason: "forbidden" })], "en", late.opened);
+  await waitFor(() => expect(late.asked()).toBe(true));
+  expect(screen.queryByText("I did it.")).toBeNull();
+  late.open();
+  await screen.findByText("I did it.");
+  expect(screen.getByRole("list", { name: "Actions of the orchestrator" })).toBeInTheDocument();
+});
+
+it("shows the history without its cards when they are slow", async () => {
+  const late = heldAnswer();
+  await show([], "en", late.opened);
+  expect(await screen.findByText("I did it.")).toBeInTheDocument();
+  expect(late.asked()).toBe(true);
+  late.open();
+});
 
 describe("held actions (KIN-539)", () => {
   it("shows Confirm and Dismiss for a held action and sends the tap", async () => {

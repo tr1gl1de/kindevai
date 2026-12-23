@@ -222,6 +222,7 @@ tr:has(+ .details-row-line) > td {
 /* The words beside a long state go under it where fewer than some ten letters would fit, never cut to one (KIN-590). */
 .data-list-status > :not(.badge, .visually-hidden) {
   flex: 1 1 96px;
+  max-width: max-content; /* KIN-631: words shorter than that stay beside the state too */
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

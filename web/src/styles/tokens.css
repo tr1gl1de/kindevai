@@ -211,7 +211,9 @@
   /* Folded code shows this much of itself (ui/CodeBlock, FOLD_LINES). */
   --code-fold-height: calc(12 * var(--leading-code));
   --font-ui: "Nunito Sans Variable", "Nunito Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  /* KIN-631: until JetBrains Mono is there a letter takes the same 0.6 em, so a line with code in it does not wrap anew when
+     it comes: Menlo, Liberation and DejaVu are that wide, Consolas is scaled to it (base.css). */
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", Menlo, "Kindevai Consolas", "Liberation Mono", "DejaVu Sans Mono", ui-monospace, monospace;
   font-family: var(--font-ui);
 }
 

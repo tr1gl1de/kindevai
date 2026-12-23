@@ -11,6 +11,8 @@ import { ChatWelcome, MessageList, type ChatMessage } from "../../ui/MessageList
 import { addIcon, stepsIcon, tasksIcon } from "../../ui/icons";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
+import { useCappedWait } from "../../ui/useCappedWait";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import { ActionCards, byMessage, destructive } from "./ActionCards";
 import { keys, oldestFirst, readNewest, useAwaiting, useProjectActions, useProjectChat, usePostProjectMessage, useRunStream } from "./api";
 import { Notice, useNoticeHeadline } from "./Notice";
@@ -57,11 +59,15 @@ export function ProjectChat({ projectId, userId, screen, decorate, tail = EMPTY 
   const stored = oldestFirst(data?.pages);
   const asked = useAwaiting(stored);
   // KIN-539: the run's steps, live; KIN-582: its state is what says the orchestrator is busy.
-  const run = useShownData(useRunStream(projectId, !failed));
+  const live = useRunStream(projectId, !failed);
+  const run = useShownData(live);
   const working = !!run?.runId && (run.state === "waiting" || run.state === "running" || run.running);
   const waiting = asked || working;
   const qc = useQueryClient();
   const acts = useProjectActions(projectId, waiting, !failed);
+  // KIN-631: the cards stand under the lines and the run under them all: drawn one after another they push what is being
+  // read out of place. The history comes with both, or without the one that is late.
+  const reading = useCappedWait(useFirstLoad(q, acts.first, live));
   const newest = stored.at(-1)?.id;
   useEffect(() => {
     if (newest) void qc.invalidateQueries({ queryKey: ["project-actions", projectId] });
@@ -164,7 +170,7 @@ export function ProjectChat({ projectId, userId, screen, decorate, tail = EMPTY 
 
   return (
     <section className={screen ? "chat-column project-chat project-chat-screen" : "chat-column project-chat"} aria-label={t("projectChat.title")}>
-      {q.isPending ? (
+      {q.isPending || reading ? (
         <Skeleton variant="card" />
       ) : failed ? (
         <ErrorState message={isApiError(q.error, "not_found") ? t("projectChat.unavailable") : errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
@@ -181,7 +187,7 @@ export function ProjectChat({ projectId, userId, screen, decorate, tail = EMPTY 
         </>
       )}
       {/* A chat that could not be read yet still shows what waits to go into it. */}
-      {!data && unsent.line && <MessageList label={t("projectChat.history")} messages={[unsent.line]} />}
+      {(!data || reading) && unsent.line && <MessageList label={t("projectChat.history")} messages={[unsent.line]} />}
       <output className="visually-hidden">{said.words && <span key={said.n}>{said.words}</span>}</output>
       <Sender projectId={projectId} draft={draft} unsent={unsent} box={box} />
     </section>

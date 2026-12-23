@@ -143,6 +143,11 @@
 .setup-later h2 {
   margin: 0 0 var(--space-8);
 }
+/* KIN-631: with a mouse the lines are 20 px high; the gap keeps the links 24 px apart (WCAG 2.5.8). */
+.setup-later ul {
+  display: grid;
+  gap: var(--space-8);
+}
 .setup-later li {
   display: flex;
   flex-wrap: wrap;

@@ -1170,6 +1170,19 @@ export const screens: Screen[] = [
   // KIN-588: the deploy form on build-01 as it opens, filled, with a plan that does not fit, with "Advanced" open on the
   // machine's Docker without the trust it needs, and the progress after a start (answered here: nothing is created).
   { name: "github-runners-deploy", path: (ids) => `/github-runners/new?server=${ids.runner}` },
+  // KIN-621, KIN-631: accounts GitHub gives the App nothing of. A line under the picker leads to the note about them, which
+  // stands after the start button, so the button is on the first screen (900 px).
+  {
+    name: "github-runners-deploy-accounts",
+    path: (ids) => `/github-runners/new?server=${ids.runner}`,
+    answer: {
+      path: /^\/api\/github\/repositories$/,
+      json: async (get) => ({
+        ...((await get("/api/github/repositories?query=")) as object),
+        installations: [{ account: "acme-labs", reason: "ip_allow_list" }, { account: "nimbus-data", reason: "suspended" }],
+      }),
+    },
+  },
   { name: "github-runners-deploy-filled", path: (ids) => `/github-runners/new?server=${ids.runner}`, open: (page) => deployForm(page, 3) },
   { name: "github-runners-deploy-over", path: (ids) => `/github-runners/new?server=${ids.runner}`, open: (page) => deployForm(page, 16) },
   {

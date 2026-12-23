@@ -7,6 +7,7 @@
   padding: var(--hairline) var(--space-8);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
+  color: var(--text); /* also in a muted line: on its tint the quieter colour is too faint (KIN-631) */
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
   font-weight: var(--weight-label);

@@ -123,17 +123,40 @@ export function MessageList({ label, messages, before: above }: { label: string;
     const first = lines[from];
     anchor.current = first ? { el: first, top: first.getBoundingClientRect().top - content.current!.getBoundingClientRect().top } : null;
   }, []);
+  const box = useRef<number | null>(null); // the height of the box, at the last placing
   const place = useCallback(() => {
     const el = log.current;
     if (!el) return;
-    if (following.current) return toEnd();
+    const lost = (box.current ?? el.clientHeight) - el.clientHeight;
+    box.current = el.clientHeight;
+    // KIN-631 (WCAG 2.4.11): what the keyboard is on in a message stays in view, whatever else moves the list.
+    const active = document.activeElement;
+    const focused = active !== el && el.contains(active) && active!.matches(":focus-visible") ? active!.getBoundingClientRect() : null;
+    const edge = el.getBoundingClientRect();
+    if (following.current) {
+      // Going on to the end would carry it over the upper edge: a small step of an answer being written, or the whole way
+      // back when the keyboard has gone up to it and the browser has not told of that scroll yet.
+      const toGo = el.scrollHeight - el.scrollTop - el.clientHeight;
+      const whole = focused && focused.top >= edge.top - 1 && focused.bottom <= edge.bottom + Math.max(lost, 0) + 1;
+      if (toGo < 1 || !whole || focused.top - toGo >= edge.top) return toEnd();
+      following.current = false;
+      setAway(true);
+      holdPlace();
+    }
+    // The box lost room at its lower edge (the row of "Jump to latest", a phone's keyboard) and what stood there with it.
+    const under = focused ? focused.bottom - edge.bottom : 0;
+    if (lost > 0 && under > 0 && under <= lost + 1) { // clientHeight is rounded
+      el.scrollTop += under;
+      holdPlace();
+      return;
+    }
     const a = anchor.current;
     if (!a?.el.isConnected || !content.current) return;
     const moved = a.el.getBoundingClientRect().top - content.current.getBoundingClientRect().top - a.top;
     if (Math.abs(moved) < 1) return;
     a.top += moved; // counted once, though the browser tells of this scroll later
     el.scrollTop += moved;
-  }, [toEnd]);
+  }, [toEnd, holdPlace]);
 
   // After each change and before it is painted: the person's own new message takes the list to the end; otherwise the
   // list follows only a reader who is there.
@@ -145,9 +168,13 @@ export function MessageList({ label, messages, before: above }: { label: string;
     if (before && !before.pending && newLines(messages, before.ids).some((m) => m.author === "user" && !m.other)) {
       following.current = true;
       setAway(false);
+      return toEnd();
     }
     place();
-  }, [messages, place]);
+  }, [messages, place, toEnd]);
+
+  // The row of "Jump to latest" takes its room together with the list's answer to it, not a frame before.
+  useLayoutEffect(place, [away, place]);
 
   // A streamed answer, a code block or a fold that opens grows the list without a new message; a tab bar or a keyboard
   // that comes takes room from its box.

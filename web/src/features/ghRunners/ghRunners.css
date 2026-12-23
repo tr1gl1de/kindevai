@@ -114,8 +114,10 @@
   row-gap: var(--space-4);
   min-width: 0;
 }
+/* KIN-631: a reason too long for the first line leaves it; the repository stays on that line, beside the state. */
 .gh-list .data-list-facts {
   flex-basis: 4rem;
+  align-self: flex-start;
 }
 /* At 320 px the name still stands beside the checkbox, not under it. */
 .gh-list .data-list-main {
@@ -333,6 +335,7 @@
     grid-template-columns: minmax(0, 3fr) minmax(18rem, 2fr);
     grid-template-rows: auto 1fr;
     grid-template-areas: "fields review" "actions review";
+    row-gap: var(--gap-text); /* KIN-631: the start button is on the first screen (900 px) with every line above it */
   }
 }
 .gh-block {

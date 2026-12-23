@@ -1,11 +1,11 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { delay, http } from "msw";
 import { act } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TelegramLaunch } from "../telegram/webapp";
 import type { Approval, AttemptWorkspace, Blocker, Me, PlanningRun, Project, Step, TaskDetail, TaskList, TaskListItem } from "../../api/types";
-import { apiError, json, owner, server } from "../../test/msw";
+import { apiError, heldAnswer, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 import { boardKey } from "../tracker/board/api";
 import { stages } from "./StepsSection";
@@ -113,6 +113,29 @@ describe("task list", () => {
     await user.selectOptions(screen.getByLabelText("State"), "All states");
     await screen.findByRole("link", { name: "Add login" });
     expect(asked).toContain("projectId=p1");
+  });
+
+  // KIN-631: the reason a task waits is a second line in its row: added later, it pushes every row under it down.
+  it("shows the rows together with what holds them", async () => {
+    const listed = heldAnswer();
+    const held: Blocker = { id: "b1", kind: "no_runner", title: "Add login", projectId: "p1", projectName: "Alpha", taskId: "t1", taskState: "BLOCKED",
+      since: "2026-12-15T10:00:00Z", impact: 1, who: { kind: "owner" }, action: "install_tool", where: { href: "/runners" }, actionable: true, mine: true };
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/tasks", () => {
+        listed.open();
+        return json<TaskList>({ tasks: [listItem({ state: "BLOCKED" })], total: { ms: 0, status: "none" } });
+      }),
+      http.get("/api/blockers", async () => {
+        await listed.opened();
+        await delay(100); // the list is there first
+        return json({ generatedAt: "2026-12-15T10:00:00Z", blockers: [held], truncated: false, summary: { total: 1, mine: 1, byKind: {}, byWho: {} } });
+      }),
+    );
+    await renderApp("/tasks");
+    const row = (await screen.findByRole("link", { name: "Add login" })).closest("tr") as HTMLElement;
+    expect(within(row).getByText("Waiting for you")).toBeInTheDocument();
   });
 
   // KIN-627: the server picks the group from every task and pages it.

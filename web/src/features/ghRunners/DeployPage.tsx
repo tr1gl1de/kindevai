@@ -10,13 +10,15 @@ import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
 import { useFieldErrors } from "../../ui/form";
 import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
+import { useCappedWait } from "../../ui/useCappedWait";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useIntegrations } from "../integrations/queries";
 import { MissingRunnerRight } from "../integrations/RunnerRight";
 import { useRunners } from "../runners/queries";
 import { useNodeBudget } from "../servers/api";
 import { useDockerModes, useRepositories } from "./api";
 import { deployIssues, initialDeploy, parseLabels, planFit, toDeployRequest, type DeployField, type DeployForm as Form, type DeployIssue, type LabelError } from "./deploy";
-import { DeployForm, usableRepositories, type Extra, type Setter } from "./DeployForm";
+import { BlockedAccounts, DeployForm, usableRepositories, type Extra, type Setter } from "./DeployForm";
 import { DeployProgress } from "./DeployProgress";
 import { useDeployStore, type Confirm, type DeployStore } from "./deployStore";
 import { ResourceSummary } from "./ResourceSummary";
@@ -109,12 +111,16 @@ function Compose({ machines, store }: { machines: Runner[]; store: DeployStore }
 
   const repos = useRepositories("");
   const budget = useNodeBudget(form.nodeId);
+  const integrations = useIntegrations();
   const modes = useDockerModes(form.nodeId);
   const machine = machines.find((r) => r.id === form.nodeId);
   const repository = usableRepositories(repos.data?.repositories).find((r) => r.id === form.repositoryId && !r.blocked);
   const req = toDeployRequest(form);
   const { run, check } = useDeployStart(store);
   const busy = !!running;
+  // KIN-631: the note about refused accounts and what already runs on the machine can stand above the sliders and the button: the form
+  // comes with them, so nothing is pushed away from under the pointer.
+  const reading = useCappedWait(useFirstLoad(repos, budget, integrations));
 
   // A refusal that belongs to a field is shown there, also one that arrived while the page was left.
   const { show } = fe;
@@ -124,10 +130,10 @@ function Compose({ machines, store }: { machines: Runner[]; store: DeployStore }
     if (refused?.field && ADVANCED_FIELDS.includes(refused.field)) setAdvancedOpen(true);
   }
   useEffect(() => {
-    if (!refused) return;
+    if (!refused || reading) return; // no field to focus before the form is there
     store.markSeen();
     if (refused.field) show({ [refused.field]: refused.message(t) });
-  }, [store, refused, show, t]);
+  }, [store, refused, reading, show, t]);
 
   // KIN-221: a host-socket deploy is confirmed with a step-up, and the grant is used up by the request it confirms.
   // Confirmations the page can foresee are asked first, so a refusal for them does not cost a second step-up.
@@ -157,6 +163,7 @@ function Compose({ machines, store }: { machines: Runner[]; store: DeployStore }
 
   // A host-socket deploy waits for what start() needs to ask its confirmations before the step-up.
   const checking = form.dockerMode === "host-socket" && !!form.nodeId && (modes.isPending || budget.isPending);
+  if (reading) return <Skeleton lines={4} />;
   return (
     <form
       className="gh-deploy"
@@ -196,6 +203,7 @@ function Compose({ machines, store }: { machines: Runner[]; store: DeployStore }
             </Button>
           </>
         )}
+        <BlockedAccounts whenChoice />
       </div>
       {ask && (
         <ConfirmDialog

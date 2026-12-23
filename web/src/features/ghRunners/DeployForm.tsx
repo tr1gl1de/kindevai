@@ -251,7 +251,7 @@ export function BlockedAccounts({ whenChoice }: { whenChoice: boolean }) {
   const accounts = data?.installations ?? [];
   if (accounts.length === 0 || hasChoice(data?.repositories) !== whenChoice) return null;
   return (
-    <div id={NOTE_ID} role="group" aria-label={t("ghDeploy.accountsRefused", { count: accounts.length })} tabIndex={-1} className="warning gh-blocked">
+    <section id={NOTE_ID} aria-label={t("ghDeploy.accountsRefused", { count: accounts.length })} tabIndex={-1} className="warning gh-blocked">
       {accounts.map(({ account, reason }) => (
         <p key={account}>
           <strong>
@@ -260,7 +260,7 @@ export function BlockedAccounts({ whenChoice }: { whenChoice: boolean }) {
           {reason === "suspended" ? t("ghRunners.suspendedResume", { account }) : t(`ghRunners.refusedResume_${reason}`, { account })}
         </p>
       ))}
-    </div>
+    </section>
   );
 }
 

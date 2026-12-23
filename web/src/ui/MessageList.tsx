@@ -173,6 +173,9 @@ export function MessageList({ label, messages, before: above }: { label: string;
     place();
   }, [messages, place, toEnd]);
 
+  // The row of "Jump to latest" takes its room together with the list's answer to it, not a frame before.
+  useLayoutEffect(place, [away, place]);
+
   // A streamed answer, a code block or a fold that opens grows the list without a new message; a tab bar or a keyboard
   // that comes takes room from its box.
   useEffect(() => {

@@ -725,7 +725,7 @@ describe("Deploy form: accounts that give the GitHub App nothing (KIN-621)", () 
     const { container } = await renderApp("/github-runners/new?server=n1");
     await screen.findByRole("button", { name: /^Deploy/ });
     await user.click(screen.getByRole("link", { name: "GitHub gives no access to 2 accounts" })); // there with the form
-    const note = screen.getByRole("group", { name: "GitHub gives no access to 2 accounts" });
+    const note = screen.getByRole("region", { name: "GitHub gives no access to 2 accounts" });
     expect(note).toHaveFocus();
     expect(within(note).getByText(/beta has suspended the GitHub App/)).toBeInTheDocument();
     await expectAccessible(container);

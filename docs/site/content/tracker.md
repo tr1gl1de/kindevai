@@ -90,8 +90,7 @@ person who **put the tag on it**, and Kindevai has to know this person.
 
 Open **Board**: within a minute it shows the issues. Open one and click **Run the agent** ([how it works](youtrack-issues.md)).
 
-Or work from YouTrack: put the tag `kindevai` on an issue there. Within a minute a task appears under **Tasks**. Open it and click **Plan
-with AI**, or turn on **Plan new tasks from YouTrack with AI automatically** on the project's page.
+Or work from YouTrack: put the tag `kindevai` on an issue there. Within a minute a task appears under **Tasks**. Open it and click **Make a plan**, or turn on **Plan new tasks from YouTrack automatically** on the project's page.
 
 **If not:** look at **Recent issues** on the project's page. It names the reason. The most frequent one: the person who put
 the tag is not linked (step 4).

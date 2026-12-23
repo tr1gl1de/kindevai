@@ -101,17 +101,17 @@ there? Then check from top to bottom:
 
 1. Is it **Online**?
 2. Is your project ticked on the tab **Access and details**, under **Projects this machine may work on**?
-3. Does the card **Public IPv4 for AI** say **Off**, **Confirmed** or **Check skipped**? "AI is paused" means that the VPN or proxy is
+3. Does the card **Public IPv4 for AI programs** say **Off**, **Confirmed** or **Check skipped**? "AI is paused" means that the VPN or proxy is
    off or the address has changed: turn it on, or [confirm the new address](network.md#ipv4).
 4. Does **Capabilities** on the same tab show a version next to `claude` or `codex`? If not: [The program is not found](#cli-missing).
-5. Is a limit used up on the tab **Limits and policy**, under **CLI limits**? The work starts again after the reset.
+5. Is a limit used up on the tab **Limits and policy**, under **Limits of AI programs**? The work starts again after the reset.
 6. Is the program switched on under **Agents**?
 
 ## The program is not found { #cli-missing }
 
-Open the machine's page and the card **AI CLIs**. **Not installed**? [Install it from there](cli-login.md#install).
+Open the machine's page and the card **AI programs**. **Not installed**? [Install it from there](cli-login.md#install).
 
-**Not visible to the runner**, although `claude --version` works in your terminal? The reason: the runner is a service, and
+**Kindevai does not see it**, although `claude --version` works in your terminal? The reason: the runner is a service, and
 it looks in fewer folders than your terminal.
 
 1. Find the folder: `which claude`. It prints, for example, `/home/maria/.local/bin/claude`.
@@ -140,7 +140,7 @@ Open **Waiting for you → Blockers** and read the bold line. [The most frequent
 
 | What happens | Why, and what to do |
 |---|---|
-| A new task stays at "Created" | Nobody has started it. Click **Plan with AI** on its page |
+| A new task stays at "Created" | Nobody has started it. Click **Make a plan** on its page |
 | A YouTrack issue does not become a task | The person who put the tag is not linked: [step 4](tracker.md#connect-youtrack). The project's page names the reason |
 | It waits under **Waiting for you → Decisions** | Only the Owner can approve |
 | The tests always fail | Run the test command on the machine yourself. Often a program such as Node.js is missing there |

@@ -75,11 +75,11 @@ The Overview lists what waits for you in **Waiting for you**; its **Blockers** l
 - **Up next**: waiting work in the order it will start, with the reason it waits. Planning goes first, then the higher
   priority, then the longer wait. A full day of waiting counts as one priority level, so low-priority work is not forgotten.
   Running work is never interrupted.
-- **On hold**: work that is not in the queue yet, for example until a plan is approved or CI passes.
+- **Waiting**: work that is not in the queue yet, for example until a plan is approved or CI passes.
 
 Change a card's priority to move its waiting work up or down.
 
-Group the same list by **Runner** or **AI CLI** to see who is busy. Work that several runners can take is listed under each
+Group the same list by **Runner** or **AI program** to see who is busy. Work that several runners can take is listed under each
 of them. The Owner also finds a runner's own part under **Work** on the runner's page.
 
 !!! note "Estimates"

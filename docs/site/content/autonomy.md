@@ -39,7 +39,7 @@ The tab says in three lists what the agent does **without asking you**, when it 
 
 At neither level does a plan wait for your approval before work starts; to be asked about one task, tick **Ask me about this task** on it.
 
-A project set up before these two levels may show **Full (no release PR)** or **Earlier combination**: it works as stored until you pick one of the two and save.
+A project set up before these two levels may show **Full (no release pull request)** or **Custom**: it works as stored until you pick one of the two and save.
 
 Work starts without asking under both levels. **With review**, every merge into `dev` waits for you. **Full** still waits
 for you before merging a change that touches a category switched on in the project's **Risk policy**, or a plan the agent

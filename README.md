@@ -330,7 +330,7 @@ connected) and `controlPlaneVersion`; **Machines** marks an outdated agent. The 
 agent did not advertise (an older agent would silently ignore it): the action fails with `409 agent_update_required`
 instead. Runners from before this release implement the commands that existed then.
 
-**Update runner** (KIN-232). On **Machines**, an outdated agent that can update itself gets an **Update runner** action on
+**Update the program** (KIN-232). On **Machines**, an outdated agent that can update itself gets an **Update the program** action on
 its page, and the list offers **Update outdated runners (n)**. Owner only, after a confirmation and a step-up;
 `runners.agent_update_requested` and `runners.agent_update_result` are audited. The Control Plane sends only its own
 release version (`agent.update`), never a URL or a checksum. The runner opts in with `ai-runner run --self-update=system`
@@ -1141,7 +1141,7 @@ diagnostic endpoint (default `https://api64.ipify.org`, configurable per profile
 reachability of the AI providers, GitHub and YouTrack — and shows the result, failure reason and time. On the runner
 machine itself: `ai-runner test-network` (it also says whether strict egress is available there and why not).
 
-**Public IPv4 for AI** (KIN-289). For now you set up the VPN or proxy on the machine yourself, and Kindevai makes sure
+**Public IPv4 for AI programs** (KIN-289). For now you set up the VPN or proxy on the machine yourself, and Kindevai makes sure
 that AI CLIs leave from the right address. This works in every profile mode, not only `strict`.
 
 - **Optional, per runner**: off by default, so a new runner gets AI steps without it. On the machine's page the Owner turns it on by confirming the current IPv4 (or typing addresses). Where the check is on (and on machines from before it, or already skipped) the Owner can tick "Skip the IPv4 check on this machine". Only the Owner can set or clear the skip,
@@ -1698,7 +1698,7 @@ What happens:
    installer prints the newest pre-migration backup and the commands to restore it.
 
 **From the Dashboard.** Once the Control Plane is upgraded, runners installed by this `install.sh` can be updated from
-**Machines** with **Update runner** (see [Runner version and command gating](#runners)): the same SHA-256 check and
+**Machines** with **Update the program** (see [Runner version and command gating](#runners)): the same SHA-256 check and
 rollback, run on the server by `kindevai-runner-update.service`. The installer adds that unit, the
 `--self-update` flag to the runner's service and, for a system install, a polkit rule that lets the runner start only
 that unit. To opt out, set `--self-update=` (empty) on the runner's `ExecStart` line; the merge keeps it (a removed flag
@@ -1881,7 +1881,7 @@ worktree's port), where passkeys work (WebAuthn refuses an IP address) — and t
   `build-01` offers the runner terminal — a simulated shell inside the Control Plane that starts no process and reads
   no file (the Owner's step-up still applies).
 - The dataset stays as seeded: the scheduler is off and an in-process fake answers pull requests, CI and merges.
-  **Plan with AI** on any created task (seeded or new) plays a simulated run to the end — plan, implement (with test
+  **Make a plan** on any created task (seeded or new) plays a simulated run to the end — plan, implement (with test
   evidence and two sample files in the **Files** panel), review, publish, then the pull request's CI and the merge —
   a few seconds per phase (`--demo-pace`, default 3s); live pull request numbers continue after the seeded ones. The
   secondary **Demo** action picks how the run goes (happy path, failing step, flaky step then a retry, …). These

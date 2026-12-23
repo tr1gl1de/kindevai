@@ -110,13 +110,16 @@ describe("project chat (KIN-542)", () => {
     await screen.findByText("Plan the release");
     const log = screen.getByRole("log");
     Object.defineProperties(log, { scrollHeight: { value: 900, configurable: true }, clientHeight: { value: 300, configurable: true } });
-    log.scrollTop = 0;
+    log.scrollTop = 600; // the end, and from there a few pixels up with the wheel (KIN-633)
+    fireEvent.scroll(log);
+    fireEvent.wheel(log);
+    log.scrollTop = 590;
     fireEvent.scroll(log);
     list = page([msg("m2", 2, "user", "Ship it on Friday", { authorId: "u2" }), ...list.messages]);
     await act(() => client.invalidateQueries({ queryKey: ["project-chat"] }));
     await screen.findByText("Ship it on Friday");
     expect(await screen.findAllByText(/: Ship it on Friday$/)).toHaveLength(1);
-    expect(log.scrollTop).toBe(0);
+    expect(log.scrollTop).toBe(590);
   });
 
   it("loads older messages with the cursor", async () => {

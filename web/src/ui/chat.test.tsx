@@ -39,6 +39,15 @@ function layout(el: HTMLElement, box: { scrollHeight: number; clientHeight: numb
   Object.defineProperty(el, "clientHeight", { configurable: true, get: () => box.clientHeight });
 }
 
+/** The reader scrolls a chat from its end to `top`, with a wheel. */
+function scrollUp(log: HTMLElement, top: number) {
+  log.scrollTop = log.scrollHeight;
+  fireEvent.scroll(log);
+  fireEvent.wheel(log);
+  log.scrollTop = top;
+  fireEvent.scroll(log);
+}
+
 const file = (name: string) => new File(["x"], name, { type: "text/plain" });
 
 describe("CodeBlock in Markdown", () => {
@@ -411,8 +420,7 @@ describe("MessageList", () => {
     const { again } = await list(talk);
     const log = screen.getByRole("log", { name: "Chat" });
     layout(log, { scrollHeight: 900, clientHeight: 300 });
-    log.scrollTop = 0;
-    fireEvent.scroll(log);
+    scrollUp(log, 0);
     again([...talk, { id: "3", author: "user", text: "Mine" }, { id: "4", author: "agent", text: "", streaming: true }]);
     expect(log.scrollTop).toBe(900);
   });
@@ -470,8 +478,7 @@ describe("MessageList", () => {
     const { again } = await list([...talk, pending]);
     const log = screen.getByRole("log", { name: "Chat" });
     layout(log, { scrollHeight: 900, clientHeight: 300 });
-    log.scrollTop = 0;
-    fireEvent.scroll(log);
+    scrollUp(log, 0);
     again([...talk, mine, pending]); // the server's copy is there a moment before the waiting one goes
     again([...talk, mine]);
     expect(log.scrollTop).toBe(0);
@@ -542,8 +549,7 @@ describe("a feed of several voices (KIN-435)", () => {
     const { again } = await list(talk);
     const log = screen.getByRole("log", { name: "Chat" });
     layout(log, { scrollHeight: 900, clientHeight: 300 });
-    log.scrollTop = 0;
-    fireEvent.scroll(log);
+    scrollUp(log, 0);
     again([{ id: "0", author: "user", text: "Mine, long ago" }, ...talk, colleague("3", "Mind the cents.")]);
     expect(log.scrollTop).toBe(0);
     expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
@@ -558,8 +564,7 @@ describe("a feed of several voices (KIN-435)", () => {
     const show = (messages: ChatMessage[]) => rerender(<I18nextProvider i18n={i18n}><MessageList label="Chat" messages={messages} /></I18nextProvider>);
     const log = screen.getByRole("log", { name: "Chat" });
     Object.defineProperties(log, { scrollHeight: { value: 1000, configurable: true }, clientHeight: { value: 200, configurable: true } });
-    log.scrollTop = 100;
-    fireEvent.scroll(log);
+    scrollUp(log, 100);
     expect(await screen.findByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
     const theirs: ChatMessage = { id: "c", author: "user", other: true, authorName: "A colleague", text: "Look", say: "A colleague: Look" };
     const late: ChatMessage = { ...theirs, id: "l", text: "Long ago", say: "A colleague: Long ago", old: true };
@@ -581,8 +586,7 @@ describe("a feed of several voices (KIN-435)", () => {
       line.getBoundingClientRect = () => new DOMRect(0, above + i * 400 - log.scrollTop, 100, 380);
     });
     log.querySelector(".message-list-content")!.getBoundingClientRect = () => new DOMRect(0, -log.scrollTop, 100, 2000);
-    log.scrollTop = 450;
-    fireEvent.scroll(log);
+    scrollUp(log, 450);
     above = 600; // what the older lines take
     again([{ id: "0", author: "agent", text: "Long ago" }, ...talk]);
     expect(log.scrollTop).toBe(1050);
@@ -602,8 +606,7 @@ describe("a feed of several voices (KIN-435)", () => {
     box.clientHeight = 300; // the task's files came under the chat
     fireEvent.scroll(log);
     expect(screen.queryByRole("button", { name: "Jump to latest" })).not.toBeInTheDocument();
-    log.scrollTop = 100;
-    fireEvent.scroll(log); // the reader's own scroll
+    scrollUp(log, 100);
     expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
   });
 

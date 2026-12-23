@@ -43,8 +43,10 @@ export interface ChatMessage {
   actions?: ReactNode;
 }
 
-/** Closer to the end than this, the list follows what is added. */
+/** Scrolled down to closer to the end than this, the list follows what is added; further up it offers the way back. */
 const NEAR_PX = 48;
+/** A scroll that comes this soon after the reader's hand or key is theirs, whatever else moved the list meanwhile. */
+const ACT_MS = 500;
 /** How much of a finished answer is read out: its first sentence, at most this long; the rest is in the list. */
 const READ_CHARS = 100;
 /** The status is emptied this long before it speaks, so the same words are read again (a retried answer). */
@@ -71,7 +73,8 @@ function newLines(messages: ChatMessage[], known: ReadonlySet<string>): ChatMess
 /**
  * A conversation with the agent (KIN-429), as in Claude and Cursor: the person's messages on the right, the agent's as
  * plain full-width text without a card. It keeps the newest message in view while the reader is at the end, and stays
- * where the reader scrolled to otherwise, offering "Jump to latest"; sending always goes to the end.
+ * where the reader scrolled to otherwise, a few pixels up included, offering "Jump to latest" once the end is out of
+ * sight; sending always goes to the end. Only the reader leaves the end, never a change of size (`look`, KIN-633).
  * Accessibility (APG, WCAG 4.1.3): a `log` that a keyboard can scroll; it is not read out by itself (aria-live off), as
  * every streamed word would be: a polite status says once that the agent answers and then reads the finished answer's
  * first sentence (a retry is announced again, the same words included).
@@ -86,9 +89,9 @@ export function MessageList({ label, messages, before: above }: { label: string;
   const log = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const following = useRef(true);
-  // Of the box, as last seen: at a scroll, or when the list placed itself. It gets taller without a scroll, and a
-  // reader's first scroll after a change of height is theirs (KIN-632).
-  const height = useRef<number | null>(null);
+  const top = useRef(0); // where the list stood when it was last looked at, or where it put itself
+  const box = useRef(0); // the height of its box, at the last placing (0: not shown)
+  const acted = useRef(Number.NEGATIVE_INFINITY); // when the reader last touched the list, by hand or by key
   const [away, setAway] = useState(false);
   const [scrolled, setScrolled] = useState(false); // something lies above the top edge: it fades (no layout read)
   const [said, setSaid] = useState("");
@@ -97,14 +100,38 @@ export function MessageList({ label, messages, before: above }: { label: string;
   useEffect(() => () => window.clearTimeout(sayLater.current), []);
   const known = useRef<{ ids: Set<string>; pending: boolean } | null>(null);
 
-  const put = useRef<number>(undefined); // where the list has just put itself: the browser tells of that scroll later
   const toEnd = useCallback(() => {
     const el = log.current;
     if (!el) return;
-    const was = el.scrollTop;
     el.scrollTop = el.scrollHeight;
-    if (el.scrollTop !== was) put.current = el.scrollTop;
+    top.current = el.scrollTop;
+    box.current = el.clientHeight;
   }, []);
+
+  // Has the reader left the end, or come back to it? Asked at a scroll and before every placing, as the browser may not
+  // have told of a scroll yet. What counts is where the list stood before, not how far the end is: that changes with the
+  // sizes. A change of size moves a list up in one way only: the browser cuts its place to a nearer end.
+  // - At the end: there, however it came there.
+  // - Higher than before: the reader's, whatever moved it (a screen reader scrolls without any input event). Except when the
+  //   box has changed its height too and they have not touched the list: it was cut, and the end has moved on since. An
+  //   answer that grows is no such excuse: it cuts nothing, and comes with every frame.
+  // - Not higher: nobody scrolled up, though the end may be far by now.
+  // True when it was cut: the list has to be placed again.
+  const look = useCallback((el: HTMLElement): boolean => {
+    const end = el.scrollHeight - el.clientHeight;
+    const now = Math.min(el.scrollTop, end); // iOS lets the list be pulled past its end
+    if (now >= end - 1) following.current = true;
+    else if (following.current) {
+      const cut = box.current !== el.clientHeight && performance.now() - acted.current > ACT_MS;
+      if (now >= top.current - 1 || cut) return now < top.current - 1; // `top` stays: steps under a pixel add up
+      following.current = false;
+    } else if (now > top.current && end - now < NEAR_PX) following.current = true;
+    top.current = now;
+    return false;
+  }, []);
+  const act = () => {
+    acted.current = performance.now();
+  };
 
   // The first message in view and how far down the content it stands: whatever grows above it, the reader's line does not
   // move. Not measured from the box: a scroll the browser has not told of yet (Home, a wheel) would be taken back. The
@@ -125,13 +152,23 @@ export function MessageList({ label, messages, before: above }: { label: string;
     const first = lines[from];
     anchor.current = first ? { el: first, top: first.getBoundingClientRect().top - content.current!.getBoundingClientRect().top } : null;
   }, []);
-  const box = useRef<number | null>(null); // the height of the box, at the last placing
+  /** The way back is offered once the end is out of sight, and stays until the reader is there. */
+  const offer = useCallback((el: HTMLElement) => {
+    if (following.current) setAway(false);
+    else if (el.scrollHeight - el.scrollTop - el.clientHeight >= NEAR_PX) setAway(true);
+  }, []);
   const place = useCallback(() => {
     const el = log.current;
     if (!el) return;
-    const lost = (box.current ?? el.clientHeight) - el.clientHeight;
+    if (!el.clientHeight) { // not shown: nothing to place, and what it has scrolled to says nothing
+      box.current = 0;
+      return;
+    }
+    const was = following.current;
+    look(el);
+    if (was && !following.current) holdPlace();
+    const lost = box.current - el.clientHeight;
     box.current = el.clientHeight;
-    if (el.clientHeight) height.current = el.clientHeight; // 0: a list that is not shown
     // KIN-631 (WCAG 2.4.11): what the keyboard is on in a message stays in view, whatever else moves the list.
     const active = document.activeElement;
     const focused = active !== el && el.contains(active) && active!.matches(":focus-visible") ? active!.getBoundingClientRect() : null;
@@ -141,25 +178,31 @@ export function MessageList({ label, messages, before: above }: { label: string;
       // back when the keyboard has gone up to it and the browser has not told of that scroll yet.
       const toGo = el.scrollHeight - el.scrollTop - el.clientHeight;
       const whole = focused && focused.top >= edge.top - 1 && focused.bottom <= edge.bottom + Math.max(lost, 0) + 1;
-      if (toGo < 1 || !whole || focused.top - toGo >= edge.top) return toEnd();
+      if (toGo < 1 || !whole || focused.top - toGo >= edge.top) {
+        setAway(false);
+        return toEnd();
+      }
       following.current = false;
-      setAway(true);
       holdPlace();
     }
     // The box lost room at its lower edge (the row of "Jump to latest", a phone's keyboard) and what stood there with it.
     const under = focused ? focused.bottom - edge.bottom : 0;
     if (lost > 0 && under > 0 && under <= lost + 1) { // clientHeight is rounded
       el.scrollTop += under;
+      top.current = el.scrollTop;
       holdPlace();
-      return;
+      return offer(el);
     }
     const a = anchor.current;
-    if (!a?.el.isConnected || !content.current) return;
+    if (!a?.el.isConnected || !content.current) return offer(el);
     const moved = a.el.getBoundingClientRect().top - content.current.getBoundingClientRect().top - a.top;
-    if (Math.abs(moved) < 1) return;
-    a.top += moved; // counted once, though the browser tells of this scroll later
-    el.scrollTop += moved;
-  }, [toEnd, holdPlace]);
+    if (Math.abs(moved) >= 1) {
+      a.top += moved; // counted once, though the browser tells of this scroll later
+      el.scrollTop += moved;
+      top.current = el.scrollTop;
+    }
+    offer(el);
+  }, [toEnd, holdPlace, look, offer]);
 
   // After each change and before it is painted: the person's own new message takes the list to the end; otherwise the
   // list follows only a reader who is there.
@@ -217,7 +260,7 @@ export function MessageList({ label, messages, before: above }: { label: string;
 
   return (
     <div className="message-list-frame" data-away={away || undefined}>
-      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the handler only keeps a focused child clear of the jump button; it adds no interaction of its own */}
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the handlers only note that the reader is at it; they add no interaction of their own */}
       <div
         ref={log}
         role="log"
@@ -229,17 +272,17 @@ export function MessageList({ label, messages, before: above }: { label: string;
         data-scrolled={scrolled || undefined}
         onScroll={({ currentTarget: el }) => {
           setScrolled(el.scrollTop > 0);
-          // A box that changed its height was not scrolled by the reader: the observer places the list again.
-          const resized = height.current !== null && height.current !== el.clientHeight;
-          height.current = el.clientHeight;
-          // Nor was the list's own: by the time the browser tells of it the content may have grown.
-          const own = el.scrollTop === put.current;
-          put.current = undefined;
-          if ((resized || own) && following.current) return;
-          following.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_PX;
-          setAway(!following.current);
-          holdPlace();
+          if (!el.clientHeight) return; // not shown
+          // At once: the size observer keeps silent when the box is back at its height by then.
+          if (look(el)) return place();
+          offer(el);
+          if (!following.current) holdPlace();
         }}
+        onWheel={act}
+        onTouchMove={act}
+        onPointerDown={act}
+        onKeyDown={act}
+        onFocus={act}
       >
         <div ref={content} className="message-list-content">
           {above}

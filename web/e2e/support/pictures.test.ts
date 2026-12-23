@@ -1,0 +1,39 @@
+import { checkCoreScreens, comparesPicture, coreScreens, orphanPictures, pictureVariants } from "./pictures";
+import { matrix } from "./matrix";
+import { screens } from "./screens";
+
+// KIN-561: which pictures the visual suite compares.
+
+const names = screens.map((s) => s.name);
+
+describe("comparesPicture", () => {
+  it("compares a core screen in every variant", () => {
+    for (const v of matrix) expect(comparesPicture("overview", v.name)).toBe(true);
+  });
+
+  it("compares any other screen on the desktop in light and on the phone in dark, both in Russian", () => {
+    expect(matrix.map((v) => v.name).filter((v) => comparesPicture("not-found", v))).toEqual(["desktop-light-ru", "mobile-dark-ru"]);
+    for (const v of pictureVariants) expect(matrix.map((m) => m.name)).toContain(v);
+  });
+});
+
+describe("checkCoreScreens", () => {
+  it("accepts the set as it is", () => expect(() => checkCoreScreens(names)).not.toThrow());
+
+  it("fails on a name no screen has", () => {
+    expect(() => checkCoreScreens(names, [...coreScreens, "overveiw"])).toThrow(/overveiw/);
+  });
+});
+
+describe("orphanPictures", () => {
+  it("names the files the suite never compares: a screen gone, and a variant a screen is not compared in", () => {
+    const files = [
+      "desktop-light-en/overview.png",
+      "desktop-light-ru/not-found.png",
+      "desktop-light-en/not-found.png",
+      "mobile-dark-ru/gone.png",
+      "terminal/terminal.png",
+    ];
+    expect(orphanPictures(files, names)).toEqual(["desktop-light-en/not-found.png", "mobile-dark-ru/gone.png"]);
+  });
+});

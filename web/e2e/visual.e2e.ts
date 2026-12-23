@@ -3,6 +3,7 @@ import { axeViolations, unknownViolations } from "./support/axe";
 import type { Variant } from "./support/matrix";
 import { ids, miniAppFragment, prepare, settle, test } from "./support/page";
 import { screens, type Screen } from "./support/screens";
+import { checkCoreScreens, comparesPicture } from "./support/pictures";
 import { layoutShift, recordLayoutShift } from "./support/layoutShift";
 import { blankTail, centreStretch, flattenFrame, frameGap, holdableMedia, inPageFrame, measureOverview, pageTopInDocument } from "./support/overviewLayout";
 import { smallTouchTargets } from "./support/touch";
@@ -13,6 +14,9 @@ import { cutTexts } from "./support/cutTexts";
 // baseline, plus page-level checks — no horizontal scroll, no console errors (CSP violations included), axe WCAG 2.2
 // AA clean, no layout shift over 0.1 while the page loads (KIN-271). The checks are soft, so one run reports all of them
 // and still records the screenshot.
+// KIN-561: which of the pictures are compared is support/pictures.ts's to say; the checks run for every one.
+
+checkCoreScreens(screens.map((s) => s.name));
 
 for (const s of screens) {
   test.describe(s.name, () => {
@@ -161,7 +165,7 @@ for (const s of screens) {
       if (gap && !s.menu) expect.soft((await page.evaluate(frameGap))!.under, "strip under the frame in the picture (px)").toBeLessThanOrEqual(0);
       expect.soft(cropped, "page cut by its pane in the full-page picture (px)").toBeLessThanOrEqual(1);
       // A menu closes when the window resizes, as a capture of a long page does: its picture is the window only.
-      await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: !s.menu });
+      if (comparesPicture(s.name, info.project.name)) await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: !s.menu });
       if (s.menu) await expect.soft(page.getByRole("menu"), "the menu after the picture").toBeVisible({ timeout: 1000 });
       // The failures the screen asks for are expected; anything else is a bug.
       const expected = (e: string) => !!s.fail && /^HTTP 500 /.test(e) && s.fail.test(e.slice("HTTP 500 ".length));

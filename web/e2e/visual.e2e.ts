@@ -281,7 +281,7 @@ test.describe("page check fixtures", () => {
   // and one the app itself left short stays short: the picture must show the product's fault.
   const chat = async (page: import("@playwright/test").Page) => {
     await page.setViewportSize({ width: 800, height: 600 });
-    await page.setContent('<div id="log" style="height:50vh;overflow-y:auto"><div style="height:1000px">log</div></div>');
+    await page.setContent('<meta name="viewport" content="width=device-width"><div id="log" style="height:50vh;overflow-y:auto"><div style="height:1000px">log</div></div>');
     const log = page.locator("#log");
     await log.evaluate((e) => (e.scrollTop = e.scrollHeight));
     return {

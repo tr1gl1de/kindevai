@@ -29,11 +29,23 @@ const hexRe = /^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const AA = 4.6;
 
 /**
- * KIN-164: the colour mixed towards black (dark) or white until it reaches AA against every background, keeping its
- * hue; unchanged when it already does. Opaque #rrggbb out.
+ * How much of the text and of the button colour the fills under words take: --action-fill, --state-press and
+ * --state-selected of styles/tokens.css (theme.test.ts compares them).
  */
-function readable(fg: string, backgrounds: string[], dark: boolean): string {
-  const ok = (c: string) => backgrounds.every((bg) => contrast(c, bg) >= AA);
+export const FILLS = { action: 0.08, press: 0.1, selected: 0.2 };
+
+/** `top` laid over `ground` with this share of it, as color-mix(in srgb, top share, transparent) paints it. */
+function over(top: string, share: number, ground: string): string {
+  const [a, b] = [rgb(top), rgb(ground)];
+  return `#${a.map((v, i) => Math.round(v * share + b[i]! * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * KIN-164: the colour mixed towards black (dark) or white until it reaches AA against every background, keeping its
+ * hue; unchanged when it already does. `own` are backgrounds that take some of the colour itself. Opaque #rrggbb out.
+ */
+function readable(fg: string, backgrounds: string[], dark: boolean, own: (c: string) => string[] = () => []): string {
+  const ok = (c: string) => [...backgrounds, ...own(c)].every((bg) => contrast(c, bg) >= AA);
   if (ok(fg)) return fg;
   const from = rgb(fg);
   const to = dark ? 0 : 255;
@@ -47,7 +59,9 @@ function readable(fg: string, backgrounds: string[], dark: boolean): string {
 /**
  * Telegram sends its palette as is, and some of its defaults miss WCAG AA (white on the light button #3390ec is 3.6:1,
  * the light hint is 4.3:1 on its secondary background). Text, hints and links are nudged away from the backgrounds
- * they are painted on (--bg, --surface); the button towards the opposite of its label.
+ * they are painted on (--bg, --surface); the button towards the opposite of its label. Text and hints also stand on the
+ * fills mixed over those (KIN-631: a segment not chosen, the current row), where the hint of the light theme had 3.7:1; links on a
+ * panel and on a ghost button that is pressed.
  */
 function withReadableText(colours: Map<string, string>, darkTheme: boolean) {
   const get = (name: string) => {
@@ -56,13 +70,17 @@ function withReadableText(colours: Map<string, string>, darkTheme: boolean) {
   };
   // The tokens' own fallbacks (styles.css) where Telegram leaves a background out.
   const backgrounds = [get("bg-color") ?? (darkTheme ? "#191916" : "#f9f6ec"), get("secondary-bg-color") ?? (darkTheme ? "#242420" : "#ffffff")];
-  for (const name of ["text-color", "hint-color", "link-color"]) {
-    const v = get(name);
-    if (v) colours.set(`--tg-theme-${name}`, readable(v, backgrounds, !darkTheme));
-  }
+  const put = (name: string, v: string) => (colours.set(`--tg-theme-${name}`, v), v);
   const button = get("button-color");
   const label = get("button-text-color");
-  if (button && label) colours.set("--tg-theme-button-color", readable(button, [label], relativeLuminance(label) > 0.179));
+  const fill = button && label ? put("button-color", readable(button, [label], relativeLuminance(label) > 0.179)) : (button ?? "#ffb928");
+  const selected = backgrounds.map((bg) => over(fill, FILLS.selected, bg));
+  const [text, hint, link] = [get("text-color"), get("hint-color"), get("link-color")];
+  const words = text
+    ? put("text-color", readable(text, [...backgrounds, ...selected], !darkTheme, (c) => backgrounds.map((bg) => over(c, FILLS.press, bg))))
+    : darkTheme ? "#f9f6ec" : "#242420";
+  if (hint) put("hint-color", readable(hint, [...backgrounds, ...selected, ...backgrounds.map((bg) => over(words, FILLS.action, bg))], !darkTheme));
+  if (link) put("link-color", readable(link, [...backgrounds, ...[FILLS.action, FILLS.press].flatMap((share) => backgrounds.map((bg) => over(words, share, bg)))], !darkTheme));
 }
 
 /**

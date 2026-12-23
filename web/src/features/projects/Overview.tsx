@@ -12,6 +12,7 @@ import { errorMessage, useShownData } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { StatTile, StatTiles } from "../../ui/StatTile";
+import { useCappedWait } from "../../ui/useCappedWait";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useProjectAutonomy } from "../autonomy/api";
 import { levelLabel } from "../autonomy/result";
@@ -41,6 +42,9 @@ export function Overview({ project, owner, manages }: { project: Project; owner:
   const read = useShownData(tasks);
   const list = read?.tasks;
   const holds = useHolds();
+  // KIN-631: the latest tasks stand under what is set up: both come together, so neither moves the other.
+  const reading = useCappedWait(useFirstLoad(tasks, useMembers(project.id, true), useProjectIntegrations(project.id, owner), useRunners(undefined, owner),
+    useProjectAutonomy(project.id, manages)) || holds.loading);
   // KIN-627: the server counts every task of the project, with what holds it.
   const n = (state: OwnerState) => {
     const amount = counted && (counted.counts?.[state] ?? 0);
@@ -57,8 +61,14 @@ export function Overview({ project, owner, manages }: { project: Project; owner:
           <StatTile label={t("tasks.agentTime")} value={read ? <AgentTimeValue ms={read.total.ms} status={read.total.status} /> : "—"} />
         </StatTiles>
       </section>
-      <SetUp project={project} owner={owner} manages={manages} />
-      <RecentTasks project={project} tasks={tasks} list={list} counted={counted?.tasks} holds={holds.byTask} manages={manages} />
+      {reading ? (
+        <Skeleton variant="card" lines={6} />
+      ) : (
+        <>
+          <SetUp project={project} owner={owner} manages={manages} />
+          <RecentTasks project={project} tasks={tasks} list={list} counted={counted?.tasks} holds={holds.byTask} manages={manages} />
+        </>
+      )}
     </div>
   );
 }

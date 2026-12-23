@@ -34,7 +34,7 @@ test("checkbox and switch take Space; a checkbox ignores Enter", async ({ page, 
   await page.keyboard.press("Space");
   await expect(box).not.toBeChecked();
   // A click on the words is a click on the box.
-  await page.getByText("Ask me before a merge").first().click();
+  await box.locator("xpath=ancestor::label").getByText("Ask me before a merge").click();
   await expect(box).toBeChecked();
 
   const toggle = page.getByRole("switch", { name: "Mute notifications" }).first();

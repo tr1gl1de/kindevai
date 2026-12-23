@@ -168,6 +168,8 @@ export function useProjectActions(projectId: string, waiting: boolean, enabled: 
   const newestData = useShownData(behind ? { ...newest, data: { actions: [], nextBefore: 0 }, dataUpdatedAt: older.dataUpdatedAt } : newest);
   useReadOnResume(paused, () => enabled && older.refetch({ cancelRefetch: false }));
   return {
+    /** The first read of the cards, for a screen that waits for them. */
+    first: older,
     /** What is on the screen may be old: nothing is confirmed on it. */
     stale: older.isError || newest.isError,
     actions: merge(olderData?.pages, older.dataUpdatedAt, newestData, newest.dataUpdatedAt),

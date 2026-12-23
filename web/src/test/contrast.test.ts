@@ -6,6 +6,7 @@
 // surfaces must stay readable with any Telegram palette (KIN-114, at the end).
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { FILLS } from "../features/telegram/client";
 import { baseCss } from "./baseCss";
 
 const srcDir = fileURLToPath(new URL("..", import.meta.url));
@@ -190,7 +191,7 @@ const varsIn = (value: string) => [...value.matchAll(/var\((--[\w-]+)/g)].map((m
  * set on them. No single pair says whether they read, so each is computed below over every ground, under the hover veil too.
  */
 const MIXES: Record<string, { of: string; text: string[] }> = {
-  "--action-fill": { of: "--text", text: ["--text", "--muted"] },
+  "--action-fill": { of: "--text", text: ["--text", "--muted", "--link"] },
   "--state-selected": { of: "--primary", text: ["--text", "--muted"] },
   "--state-hover": { of: "--text", text: ["--text", "--muted"] },
   "--state-press": { of: "--text", text: ["--text"] },
@@ -259,6 +260,17 @@ describe.each(Object.entries(themes))("%s theme, mixed fills (KIN-567)", (theme,
     const hovered = over(t["--text"]!, share("--state-hover").part, t["--surface"]!);
     expect(selected).not.toBe(hovered);
   });
+});
+
+// KIN-631: in the Mini App the words are nudged against the same fills, computed from Telegram's colours.
+it("tells the Mini App the shares of the fills", () => {
+  const share = (token: string) => Number(new RegExp(`${token}: color-mix\\(in srgb, var\\(--[\\w-]+\\) (\\d+)%, transparent\\)`).exec(css)?.[1]) / 100;
+  expect(FILLS).toEqual({ action: share("--action-fill"), press: share("--state-press"), selected: share("--state-selected") });
+});
+
+// KIN-631: a badge in a muted line would take that colour, too faint on its tint.
+it("writes a badge in the text colour wherever it stands", () => {
+  expect(rules(css).find((r) => r.selector === ".badge")!.body).toMatch(/(^|[;\s])color: var\(--text\)/);
 });
 
 describe.each(Object.keys(sheets))("%s", (file) => {

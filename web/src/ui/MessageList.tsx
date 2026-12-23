@@ -123,17 +123,40 @@ export function MessageList({ label, messages, before: above }: { label: string;
     const first = lines[from];
     anchor.current = first ? { el: first, top: first.getBoundingClientRect().top - content.current!.getBoundingClientRect().top } : null;
   }, []);
+  const box = useRef<number | null>(null); // the height of the box, at the last placing
   const place = useCallback(() => {
     const el = log.current;
     if (!el) return;
-    if (following.current) return toEnd();
+    const lost = (box.current ?? el.clientHeight) - el.clientHeight;
+    box.current = el.clientHeight;
+    // KIN-631 (WCAG 2.4.11): what the keyboard is on in a message stays in view, whatever else moves the list.
+    const active = document.activeElement;
+    const focused = active !== el && el.contains(active) && active!.matches(":focus-visible") ? active!.getBoundingClientRect() : null;
+    const edge = el.getBoundingClientRect();
+    if (following.current) {
+      // The keyboard has gone up to it, and the browser has not told of that scroll yet.
+      const toGo = el.scrollHeight - el.scrollTop - el.clientHeight;
+      const leaves = focused && focused.bottom > edge.top && focused.top >= edge.top && focused.top - toGo < edge.top;
+      if (!leaves || toGo < NEAR_PX) return toEnd();
+      following.current = false;
+      setAway(true);
+      holdPlace();
+      return;
+    }
+    // The box lost room at its lower edge (the row of "Jump to latest", a phone's keyboard) and what stood there with it.
+    const under = focused ? focused.bottom - edge.bottom : 0;
+    if (lost > 0 && under > 0 && under <= lost + 1) { // clientHeight is rounded
+      el.scrollTop += under;
+      holdPlace();
+      return;
+    }
     const a = anchor.current;
     if (!a?.el.isConnected || !content.current) return;
     const moved = a.el.getBoundingClientRect().top - content.current.getBoundingClientRect().top - a.top;
     if (Math.abs(moved) < 1) return;
     a.top += moved; // counted once, though the browser tells of this scroll later
     el.scrollTop += moved;
-  }, [toEnd]);
+  }, [toEnd, holdPlace]);
 
   // After each change and before it is painted: the person's own new message takes the list to the end; otherwise the
   // list follows only a reader who is there.

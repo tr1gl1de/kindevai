@@ -96,7 +96,7 @@ export function DeployForm({ form, set, errors, register, machines, extra, setEx
         </div>
         <Repository form={form} set={set} error={errors.repository} register={register("repository")} />
       </div>
-      <BlockedAccounts />
+      <BlockedAccounts whenChoice={false} />
       <div className="item" ref={(el) => register("count")(el?.querySelector<HTMLElement>('input[type="range"]') ?? null)}>
         <Slider
           label={t("ghDeploy.count")}
@@ -225,11 +225,17 @@ function Repository({ form, set, error, register }: { form: Form; set: Setter; e
   );
 }
 
-/** KIN-621: the accounts GitHub gives the App nothing of, why, and what their owner does. */
-function BlockedAccounts() {
+/**
+ * KIN-621: the accounts GitHub gives the App nothing of, why, and what their owner does. Placed twice (KIN-631): with
+ * nothing to choose it is the answer and stands under the empty picker; beside a repository that works it stands after
+ * the start button, which it pushed off the screen.
+ */
+export function BlockedAccounts({ whenChoice }: { whenChoice: boolean }) {
   const { t } = useTranslation();
-  const accounts = useRepositories("").data?.installations ?? [];
-  if (accounts.length === 0) return null;
+  const data = useRepositories("").data;
+  const accounts = data?.installations ?? [];
+  const choice = usableRepositories(data?.repositories).some((r) => !r.blocked);
+  if (accounts.length === 0 || choice !== whenChoice) return null;
   return (
     <div className="warning gh-blocked">
       {accounts.map(({ account, reason }) => (

@@ -147,6 +147,48 @@ test("the list stays where the reader scrolled to, and Jump to latest brings the
   expect(errors).toEqual([]);
 });
 
+// KIN-631: a control of a message that the Tab key reached was left under the list's edge (WCAG 2.4.11).
+test("what the keyboard is on stays in view when Jump to latest takes its row and when an answer starts", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop-light-en", "one variant is enough: the behaviour does not change with them");
+  await open(page, info.project.metadata as Variant);
+  const log = page.getByRole("log", { name: "Chat about the task" });
+  const jump = page.getByRole("button", { name: "Jump to latest" });
+  const first = log.getByRole("button").first();
+  const hidden = () => log.evaluate((el) => {
+    const [at, list] = [document.activeElement!.getBoundingClientRect(), el.getBoundingClientRect()];
+    return Math.max(0, Math.round(list.top - at.top), Math.round(at.bottom - list.bottom));
+  });
+
+  // The list is at its end; the browser scrolls the control just into view at the lower edge.
+  await log.focus();
+  await page.keyboard.press("End"); // the keyboard is in use: the focus shows
+  await log.evaluate((list) => {
+    // One that can stand at the lower edge with the end of the list clearly under it.
+    const under = (b: Element) => b.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
+    const b = [...list.querySelectorAll("button")].filter((x) => list.scrollTop + under(x) > 0 && under(x) < -80).at(-1)!;
+    b.focus({ preventScroll: true });
+    list.scrollTop += under(b);
+  });
+  await expect(jump).toBeVisible();
+  expect(await log.evaluate((el) => el.contains(document.activeElement) && el !== document.activeElement)).toBe(true);
+  await expect.poll(hidden).toBe(0);
+
+  // An answer starts before the browser has told of the scroll to the control.
+  await jump.click();
+  await expect(jump).toHaveCount(0);
+  await page.keyboard.press("End");
+  const retry = log.getByRole("article", { name: "Agent" }).last().getByRole("button", { name: "Retry answer" });
+  await first.evaluate((b: HTMLElement, again) => {
+    const list = b.closest(".message-list")!;
+    b.focus({ preventScroll: true });
+    list.scrollTop += b.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    (again as HTMLElement).click();
+  }, await retry.elementHandle());
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  await expect(jump).toBeVisible();
+  expect(await hidden()).toBe(0);
+});
+
 test("the composer stays under the list in its column, even when the column runs past the screen", async ({ page, errors }, info) => {
   test.skip(!["mobile-light-en", "desktop-light-en"].includes(info.project.name), "one phone and one desktop");
   await open(page, info.project.metadata as Variant);

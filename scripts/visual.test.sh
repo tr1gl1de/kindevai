@@ -83,7 +83,8 @@ m="$r/web/e2e/__screenshots__/INCOMPLETE"
 [ -e "$m" ] || { echo "FAIL: a timeout leaves the INCOMPLETE marker"; fail=1; }
 v check >/dev/null; [ ! -e "$m" ] || { echo "FAIL: the next run removes the marker"; fail=1; }
 check "timeout: configurable inside the container" "$(VISUAL_TIMEOUT=900 v check)" "[timeout][900]"
-check "timeout: default" "$(v check)" "[timeout][1500]"
+check "timeout: default of the whole matrix" "$(v check)" "[timeout][5400]"
+check "timeout: default of a narrowed run" "$(VARIANTS=desktop-light-en v check)" "[timeout][1500]"
 refute "other failures are no timeout" "$(FAKE_DOCKER_RC=1 v check)" "did not finish"
 (VISUAL_TIMEOUT=soon v check >/dev/null); code "bad timeout" $? 1
 

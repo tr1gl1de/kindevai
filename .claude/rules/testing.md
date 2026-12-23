@@ -79,7 +79,7 @@ paths:
   label `visual`. Never wait for it before merging; `make test` does not run it.
 - **CI runs the suite as shards (KIN-560)**: the whole matrix is ~23 min, so `visual.yml` runs one job per group of
   variants (`light-en`, `light-other`, `dark-en`, `dark-other`) plus one for the terminal check, each ~6 min, with the
-  container stopped at `VISUAL_TIMEOUT` (900 s in CI, default 1500) and the job at 25 min, so the uploads always get to run. The jobs are `visual-shard (<shard>)`; the job `visual` aggregates them (`needs`, `always()`) and is the one status name: green only when every shard is. A new variant in
+  container stopped at `VISUAL_TIMEOUT` (900 s in CI; by default 1500 with `SCREENS` or `VARIANTS`, 5400 for the whole matrix) and the job at 25 min, so the uploads always get to run. The jobs are `visual-shard (<shard>)`; the job `visual` aggregates them (`needs`, `always()`) and is the one status name: green only when every shard is. A new variant in
   `matrix.ts` must be added to a shard (a script test fails otherwise). Timeout = exit 124 with its own message, not a
   screenshot difference; whatever was recorded before it is still uploaded, with an `INCOMPLETE` marker file (written by `visual.sh`) in the artifact. A job that fails does not stop the others.
 - **A task that changes the UI checks its screens locally**:
@@ -88,6 +88,9 @@ paths:
   Diffs: `web/test-results/**/*-diff.png`. Only the screens you meant to change may differ; console/axe/scroll failures
   are bugs to fix. Safe in parallel worktrees: no network, own port and in-memory data per container, 2 workers and
   4 CPUs each (`VISUAL_WORKERS`, `VISUAL_CPUS`).
+- **Behaviour without pictures (KIN-631)**: `make test-e2e` runs all of `web/e2e` in the same container with
+  `--ignore-snapshots` (keyboard, focus, axe, layout shift, console), e.g. `PW_ARGS=e2e/forms.e2e.ts`. A plain
+  `npx playwright test` builds the gallery itself when it is missing, but not again after a change: `npm run build:gallery`.
 - **Baselines are refreshed after the merge, never in the feature PR** (parallel PRs would invalidate each other's
   PNGs). Whoever merged the UI change owns it:
   1. The `Visual` run on dev goes red and uploads the re-recorded sets `visual-baselines-<shard>` and `visual-report-<shard>` (expected /

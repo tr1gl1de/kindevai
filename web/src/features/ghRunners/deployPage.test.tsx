@@ -9,7 +9,7 @@ import { App } from "../../app/App";
 import { createQueryClient } from "../../app/queryClient";
 import { createI18n } from "../../i18n";
 import type { DockerModes, GHRepository, GHRunner, NodeBudget, NodeMetrics, NodePolicy, Runner } from "../../api/types";
-import { apiError, json, owner, server } from "../../test/msw";
+import { apiError, gate, json, owner, server } from "../../test/msw";
 import { expectAccessible, fill, renderApp } from "../../test/render";
 import { ghRunner } from "./fixtures";
 import { defaultPolicy } from "./policy";
@@ -675,6 +675,34 @@ describe("Deploy form: accounts that give the GitHub App nothing (KIN-621)", () 
     expect(screen.getByText(/beta has suspended the GitHub App/)).toBeInTheDocument();
     expect(screen.queryByText("The GitHub App reaches no repositories yet.")).not.toBeInTheDocument();
     await expectAccessible(container);
+  });
+
+  it("puts the note after the start button while another repository can be chosen, above it when none can (KIN-631)", async () => {
+    serve();
+    const beta = [{ account: "beta", reason: "suspended" }];
+    const after = (note: HTMLElement) => !!(deployButton().compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING);
+    answer([repo(7, "acme/payments")], beta);
+    const { unmount } = await renderApp("/github-runners/new?server=n1");
+    expect(after(await screen.findByText(/beta has suspended the GitHub App/))).toBe(true);
+    unmount();
+    answer([{ ...repo(8, "beta/web"), blocked: "suspended" }], beta);
+    await renderApp("/github-runners/new?server=n1");
+    expect(after(await screen.findByText(/beta has suspended the GitHub App/))).toBe(false);
+  });
+
+  it("opens the form with the note about the accounts, not before it (KIN-631)", async () => {
+    serve();
+    const late = gate();
+    server.use(http.get("/api/github/repositories", async () => {
+      await late.opened();
+      return json({ repositories: [repo(7, "acme/payments")], installations: [{ account: "beta", reason: "suspended" }] });
+    }));
+    await renderApp("/github-runners/new?server=n1");
+    await waitFor(() => expect(late.asked()).toBe(true));
+    expect(screen.queryByRole("button", { name: /^Deploy/ })).toBeNull();
+    late.open();
+    expect(await screen.findByRole("button", { name: /^Deploy/ })).toBeInTheDocument();
+    expect(screen.getByText("beta has suspended the GitHub App.")).toBeInTheDocument();
   });
 
   it("marks a refused repository, which cannot be chosen, beside the ones that work", async () => {

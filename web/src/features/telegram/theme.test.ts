@@ -1,7 +1,7 @@
 // KIN-114: the Mini App follows Telegram's theme after a reload and when the user switches it inside Telegram,
 // instead of falling back to the OS scheme.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyThemeParams, followTheme, relativeLuminance } from "./client";
+import { applyThemeParams, FILLS, followTheme, relativeLuminance } from "./client";
 import { isLaunch, readLaunch as read } from "./webapp";
 
 /** readLaunch with the theme module, as main.tsx loads it for a Mini App launch. */
@@ -9,7 +9,7 @@ const readLaunch = (loc?: Location) => read(loc, applyThemeParams);
 
 const INIT = "query_id=AAQ&user=%7B%22id%22%3A42%7D&auth_date=1800000000&hash=abc";
 const DARK = { bg_color: "#17212b", text_color: "#f5f5f5", hint_color: "#708499", link_color: "#6ab3f3" };
-const LIGHT = { bg_color: "#ffffff", text_color: "#000000", hint_color: "#707579" };
+const LIGHT = { bg_color: "#ffffff", text_color: "#000000", hint_color: "#50555a" };
 
 const root = document.documentElement;
 const tg = (name: string) => root.style.getPropertyValue(`--tg-theme-${name}`);
@@ -86,7 +86,7 @@ describe("Telegram theme", () => {
     host.Telegram!.WebView!.receiveEvent("theme_changed", { theme_params: LIGHT });
     expect(root.dataset.theme).toBe("light");
     expect(tg("bg-color")).toBe("#ffffff");
-    expect(tg("hint-color")).toBe("#707579");
+    expect(tg("hint-color")).toBe("#50555a");
     // The light theme sets no link colour: the dark one must not linger.
     expect(tg("link-color")).toBe("");
 
@@ -231,6 +231,30 @@ describe("Telegram theme contrast", () => {
       }
     }
     expect(ratio(tg("button-text-color"), tg("button-color")), "button label").toBeGreaterThanOrEqual(4.5);
+  });
+
+  // KIN-631: words also stand on fills mixed over the backgrounds: a segment not chosen, a panel, the current row.
+  const over = (top: string, share: number, ground: string) =>
+    `#${[1, 3, 5].map((i) => Math.round(parseInt(top.slice(i, i + 2), 16) * share + parseInt(ground.slice(i, i + 2), 16) * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
+
+  it.each([
+    ["light", TG_LIGHT],
+    ["dark", TG_DARK],
+    ["dark blue", { ...DARK, secondary_bg_color: "#232e3c", button_color: "#5288c1", button_text_color: "#ffffff" }],
+    ["without a button colour", { ...TG_LIGHT, button_color: undefined, button_text_color: undefined }],
+  ])("reaches 4.5:1 for text, hints and links on the fills over the backgrounds (%s)", (_, theme) => {
+    readLaunch(at(launchHash(theme)));
+    for (const bg of [tg("bg-color"), tg("secondary-bg-color")]) {
+      const action = over(tg("text-color"), FILLS.action, bg);
+      const selected = over(tg("button-color") || "#ffb928", FILLS.selected, bg);
+      for (const fill of [action, selected]) {
+        for (const fg of ["text-color", "hint-color"]) expect(ratio(tg(fg), fill), `${fg} on ${fill}`).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(ratio(tg("text-color"), over(tg("text-color"), FILLS.press, bg)), "pressed").toBeGreaterThanOrEqual(4.5);
+      for (const share of [FILLS.action, FILLS.press]) {
+        expect(ratio(tg("link-color"), over(tg("text-color"), share, bg)), `link on ${share} over ${bg}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 
   it("keeps colours that already pass and the hue of those it changes", () => {

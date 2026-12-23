@@ -86,3 +86,74 @@ describe("what waits for the user", () => {
     expect(shape(later)).toEqual([["approval:a3"]]);
   });
 });
+
+// KIN-628: a task's blocker and the alert about the same stop are one entry.
+describe("one cause of a task is one entry", () => {
+  const stopped = (b: Partial<Blocker>) => blocker({ taskState: "BLOCKED", ...b });
+  const about = (reason: string, a: Partial<Alert> = {}) =>
+    alert({ id: "S", kind: "task_blocked", subject: "t1", details: { taskId: "t1", reason }, ...a });
+  const joined = (items: ReturnType<typeof collectWaiting>) =>
+    items.flatMap((i) => i.entries.map((e) => [`${e.type}:${e.id}`, e.type === "alert" ? undefined : e.joined?.id]));
+  const collect = (blockers: Blocker[], alerts: Alert[], more: { approvals?: Approval[] } = {}) =>
+    joined(collectWaiting({ blockers, alerts, owner: true, ...more }));
+
+  it.each([
+    ["network", "network"],
+    ["runner", "runner_offline"],
+    ["runner", "runner_disabled"],
+    ["runner", "pinned_runner_offline"],
+    ["runner", "pinned_runner_disabled"],
+    ["runner", "runner_lost"],
+    ["runner", "no_runner"],
+    ["runner", "runners_at_limit"],
+    ["approval", "approval_scope"],
+    ["cli_limit", "cli_limit"],
+    ["agent", "agent_unavailable"],
+    ["ci", "ci_failing"],
+    ["ci", "ci_no_checks"],
+    ["ci", "merge_failed"],
+    ["ci", "pr_failed"],
+    ["decision", "decision"],
+  ] as const)("joins the %s alert to the %s blocker", (reason, kind) => {
+    expect(collect([stopped({ kind })], [about(reason)])).toEqual([["blocker:b1", "S"]]);
+  });
+
+  it("keeps an alert of another or an unknown cause as its own entry", () => {
+    for (const reason of ["runner", "something_new", "__proto__", ""]) {
+      expect(collect([stopped({ kind: "merge_failed" })], [about(reason)])).toEqual([["blocker:b1", undefined], ["alert:S", undefined]]);
+    }
+  });
+
+  it("never joins an alert of another kind, task, or a task that is not stopped", () => {
+    const other = alert({ id: "Y", kind: "youtrack_write_failed", subject: "PAY-1", details: { taskId: "t1", reason: "ci" } });
+    expect(collect([stopped({})], [other])).toEqual([["blocker:b1", undefined], ["alert:Y", undefined]]);
+    expect(collect([stopped({ taskId: "t2" })], [about("ci")])).toEqual([["blocker:b1", undefined], ["alert:S", undefined]]);
+    for (const taskState of ["RUNNING", undefined] as const) {
+      expect(collect([blocker({ taskState })], [about("ci")])).toEqual([["blocker:b1", undefined], ["alert:S", undefined]]);
+    }
+  });
+
+  it("keeps an alert whose blocker is gone or is not the user's to lift", () => {
+    expect(collect([], [about("ci")])).toEqual([["alert:S", undefined]]);
+    expect(collect([stopped({ actionable: false })], [about("ci")])).toEqual([["alert:S", undefined]]);
+  });
+
+  it("joins the alert once, to the first blocker of its cause", () => {
+    const two = [stopped({ id: "m", kind: "manual" }), stopped({ id: "p", kind: "pr_failed" }), stopped({ id: "c" })];
+    expect(collect(two, [about("ci")])).toEqual([["blocker:m", undefined], ["blocker:p", "S"], ["blocker:c", undefined]]);
+  });
+
+  it("joins the alert to the request that stands for its blocker", () => {
+    const scope = stopped({ kind: "approval_scope", where: { href: "/approvals/a1" } });
+    expect(collect([scope], [about("approval")], { approvals: [approval({})] })).toEqual([["approval:a1", "S"]]);
+  });
+
+  it("sorts a joined entry as its two parts were sorted", () => {
+    const items = byUrgency(collectWaiting({
+      blockers: [stopped({ since: at(11) }), stopped({ id: "b2", taskId: "t2", since: at(10) })],
+      alerts: [about("ci", { firstSeenAt: at(8) })],
+      owner: true,
+    }));
+    expect(items.map((i) => i.entries[0]!.id)).toEqual(["b1", "b2"]);
+  });
+});

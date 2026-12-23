@@ -1,12 +1,34 @@
-import type { Alert, Approval, Blocker, GitHubApp, YouTrackConnection } from "../../api/types";
+import type { Alert, Approval, Blocker, BlockerKind, GitHubApp, YouTrackConnection } from "../../api/types";
 
 // KIN-274: what waits for the user, one item per task. Part of the first visit (the menu's counter): types only, no imports.
 
 export type WaitingEntry =
   /** ready: can be decided now; a merge into dev is requested with the plan but decided after verification. */
-  | { type: "approval"; id: string; ready: boolean; approval: Approval }
-  | { type: "blocker"; id: string; blocker: Blocker }
+  | { type: "approval"; id: string; ready: boolean; approval: Approval; joined?: Alert }
+  | { type: "blocker"; id: string; blocker: Blocker; joined?: Alert }
   | { type: "alert"; id: string; alert: Alert };
+
+/** The alert an entry carries: its own, or (KIN-628) the one about the same stop that joined it. */
+export const alertOf = (e: WaitingEntry) => (e.type === "alert" ? e.alert : e.joined);
+
+/** KIN-628: the blockers each reason of a task_blocked alert can be (workflow/app/blockers.go). */
+const REASON_BLOCKERS = new Map<string, readonly BlockerKind[]>([
+  ["network", ["network"]],
+  ["runner", ["runner_offline", "runner_disabled", "pinned_runner_offline", "pinned_runner_disabled", "runner_lost", "no_runner", "runners_at_limit"]],
+  ["approval", ["approval_scope"]],
+  ["cli_limit", ["cli_limit"]],
+  ["agent", ["agent_unavailable"]],
+  ["ci", ["ci_failing", "ci_no_checks", "merge_failed", "pr_failed"]],
+  ["decision", ["decision"]],
+]);
+
+/** The blocker that certainly is the stop the alert tells of: the same task, still stopped, for the same reason code. */
+function sameCause(a: Alert, blockers: readonly Blocker[]) {
+  if (a.kind !== "task_blocked") return undefined;
+  const task = alertTask(a);
+  const kinds = REASON_BLOCKERS.get(a.details.reason ?? "");
+  return blockers.find((b) => b.actionable && b.taskState === "BLOCKED" && b.taskId === task && kinds?.includes(b.kind));
+}
 
 /** A task (or a card, or a failure that belongs to neither) with everything about it that waits. */
 export interface WaitingItem {
@@ -65,20 +87,33 @@ export function collectWaiting({ approvals = [], blockers, alerts = [], owner }:
   owner: boolean;
 }): WaitingItem[] {
   const g = grouper(blockers ?? []);
-  const shown = new Set<string>();
+  const shown = new Map<string, WaitingEntry>();
   if (owner) {
     for (const item of groupApprovals(approvals, blockers, owner).ready) {
       g.items.set(item.key, item);
-      for (const e of item.entries) shown.add(approvalHref(e.id));
+      for (const e of item.entries) shown.set(approvalHref(e.id), e);
     }
   }
+  /** The entry that stands for each blocker. */
+  const standing = new Map<string, WaitingEntry>();
   for (const b of blockers ?? []) {
+    if (!b.actionable) continue;
     // The request itself is in the list already: its blocker says the same.
-    if (!b.actionable || (APPROVAL_KINDS.test(b.kind) && shown.has(b.where.href))) continue;
+    const request = APPROVAL_KINDS.test(b.kind) ? shown.get(b.where.href) : undefined;
+    const entry: WaitingEntry = request ?? { type: "blocker", id: b.id, blocker: b };
+    standing.set(b.id, entry);
+    if (request) continue;
     const key = b.taskId ? g.task(b.taskId) : b.issue ? `card:${b.projectId}/${b.issue.key}` : `blocker:${b.id}`;
-    g.add(key, { type: "blocker", id: b.id, blocker: b });
+    g.add(key, entry);
   }
   for (const a of alerts.filter(isOpenFor)) {
+    // Data of a list whose later refetch failed still matches (the page says it may be stale); no data, nothing to match.
+    const cause = sameCause(a, blockers ?? []);
+    const entry = cause && standing.get(cause.id);
+    if (entry && entry.type !== "alert" && !entry.joined) {
+      entry.joined = a;
+      continue;
+    }
     const task = alertTask(a);
     g.add(task ? g.task(task) : `alert:${a.id}`, { type: "alert", id: a.id, alert: a });
   }

@@ -1,3 +1,6 @@
+// @vitest-environment node
+import { readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { checkCoreScreens, comparesPicture, coreScreens, orphanPictures, pictureVariants } from "./pictures";
 import { matrix } from "./matrix";
 import { screens } from "./screens";
@@ -26,6 +29,13 @@ describe("checkCoreScreens", () => {
 });
 
 describe("orphanPictures", () => {
+  it("finds no picture in the repository that is never compared", () => {
+    const dir = fileURLToPath(new URL("../__screenshots__", import.meta.url));
+    const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".png"));
+    expect(files.length).toBeGreaterThan(0);
+    expect(orphanPictures(files, names), "delete these files").toEqual([]);
+  });
+
   it("names the files the suite never compares: a screen gone, and a variant a screen is not compared in", () => {
     const files = [
       "desktop-light-en/overview.png",

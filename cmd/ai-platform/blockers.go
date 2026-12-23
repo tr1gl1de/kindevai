@@ -21,6 +21,7 @@ func wireBlockers(d *sql.DB, trk *trackerModule, apv *approvalsModule, runners w
 		Work: trackerwf.Blockers{Tasks: &workflowapp.TaskBlockers{Service: apv.Workflow, Repo: workflowdb.New(d),
 			Runners: runners, Approvals: approvalswf.Pending{Svc: apv.Approvals}}, Rights: apv.Workflow}}
 	trk.Service.Blockers = b
+	apv.Workflow.Holds = b // KIN-627: the task list's groups are told by the same holds
 	return &trackerhttp.BlockersHandler{Blockers: b, Handler: trk.API}
 }
 

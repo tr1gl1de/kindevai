@@ -399,6 +399,23 @@ func (s *Blockers) List(ctx context.Context, a projects.Actor, q BlockerQuery) (
 	return out, nil
 }
 
+// HeldTasks tells which of the projects' tasks something holds, and whether that waits for a person (KIN-627): the
+// workflow's part of the list, by the same rules. A card's links and note do not hold the task's work. Trusted: the
+// caller checked that its user sees the projects.
+func (s *Blockers) HeldTasks(ctx context.Context, projectIDs []string) (map[string]bool, error) {
+	work, err := s.Work.WorkBlockers(ctx, projectIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(work))
+	for _, w := range work {
+		b := Blocker{WorkBlocker: w}
+		b.resolve(false)
+		out[w.TaskID] = out[w.TaskID] || b.Who.Kind != WhoSystem
+	}
+	return out, nil
+}
+
 // answerable asks the workflow, once, which of the questions among the blockers the actor may answer.
 func (s *Blockers) answerable(ctx context.Context, a projects.Actor, all []Blocker) (map[string]bool, error) {
 	var questions []WorkBlocker

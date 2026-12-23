@@ -96,7 +96,10 @@ type Repository interface {
 	// RecentFailures counts, per runner id, the attempts that FAILED or were lost (UNKNOWN) since (KIN-76).
 	RecentFailures(ctx context.Context, since time.Time) (map[string]int, error)
 	ListTasks(ctx context.Context, f TaskFilter, limit int) ([]domain.Task, error) // newest first
-	LatestExecution(ctx context.Context, taskID string) (domain.Execution, error)  // domain.ErrNotFound
+	// TaskStandings and TaskCounts read the projects' tasks in states, without their texts (KIN-627).
+	TaskStandings(ctx context.Context, projectIDs []string, states []domain.TaskState) ([]TaskStanding, error)
+	TaskCounts(ctx context.Context, projectIDs []string, states []domain.TaskState) (map[domain.TaskState]int, error)
+	LatestExecution(ctx context.Context, taskID string) (domain.Execution, error) // domain.ErrNotFound
 	// AgentTimes returns the agent time (KIN-25: attempts' work periods and plan discussion answers) of the tasks
 	// ids and the sum over every task f selects, a running period counting up to now. It reads a per-task aggregate,
 	// not every attempt (KIN-75).
@@ -302,6 +305,8 @@ type Service struct {
 	Pause              Pause // optional: maintenance mode (KIN-41)
 	// Planning stores planner runs (KIN-34); nil: the planner step is off. IssueContext reads a YouTrack issue's
 	// context package from the outbox handler (with Outbox); nil: planners get the task title only.
+	// Holds tells the task list what holds its tasks (KIN-627); nil: only the states and their reasons do.
+	Holds        TaskHolds
 	Planning     PlanningRepository
 	IssueContext IssueContextSource
 	// TestCommands gives a repository's test command for the review loop's implementer attempts (KIN-35); nil: none.

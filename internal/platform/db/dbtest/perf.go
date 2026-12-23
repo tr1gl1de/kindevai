@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"net/url"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -16,7 +17,46 @@ import (
 // processor time of the process instead of the time on the wall.
 
 // Counter counts the SQL statements a database ran.
-type Counter struct{ n atomic.Int64 }
+type Counter struct {
+	n   atomic.Int64
+	mu  sync.Mutex
+	log *[]Statement // set while Record runs
+}
+
+// Statement is one statement as the repository issued it, with its arguments: what a query plan is asked of.
+type Statement struct {
+	SQL  string
+	Args []any
+}
+
+// Record runs fn and returns the statements it ran, in order.
+func (c *Counter) Record(fn func()) []Statement {
+	var out []Statement
+	c.mu.Lock()
+	c.log = &out
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.log = nil
+		c.mu.Unlock()
+	}()
+	fn()
+	return out
+}
+
+func (c *Counter) ran(q string, args []driver.NamedValue) {
+	c.n.Add(1)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.log == nil {
+		return
+	}
+	s := Statement{SQL: q}
+	for _, a := range args {
+		s.Args = append(s.Args, a.Value)
+	}
+	*c.log = append(*c.log, s)
+}
 
 // Count runs fn and returns how many statements it ran.
 func (c *Counter) Count(fn func()) int {
@@ -77,12 +117,12 @@ type countedConn struct {
 }
 
 func (c *countedConn) ExecContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Result, error) {
-	c.counter.n.Add(1)
+	c.counter.ran(q, args)
 	return c.sqliteConn.ExecContext(ctx, q, args)
 }
 
 func (c *countedConn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
-	c.counter.n.Add(1)
+	c.counter.ran(q, args)
 	return c.sqliteConn.QueryContext(ctx, q, args)
 }
 

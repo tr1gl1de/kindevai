@@ -7,7 +7,7 @@ import type { Blocker, TaskState, WaitReason } from "../../api/types";
 import { createI18n, loadFullCatalogue, type Locale } from "../../i18n";
 import { en } from "../../i18n/locales/en";
 import { ru } from "../../i18n/locales/ru";
-import { countGroups, groupFromAddress, groupWord, holdsByTask, OWNER_STATES, ownerState, SERVER_STATES, stateLine, stateWord, type Hold } from "./ownerState";
+import { countGroups, groupFromAddress, groupWord, holdsByTask, OWNER_STATES, ownerState, stateLine, stateWord, type Hold } from "./ownerState";
 
 // KIN-590: ten states of the server, one table of words. The states and reasons are read from the Go code, so one added
 // there fails here until it has a word.
@@ -122,15 +122,6 @@ describe("filters and counters", () => {
     expect(["", "constructor", "ready", "<b>"].map(groupFromAddress)).toEqual(["", "", "", ""]);
   });
 
-  it("asks the server for every state a group may show", () => {
-    for (const s of goStates) expect(SERVER_STATES[ownerState(s).state]).toContain(s);
-    for (const r of goReasons) expect(SERVER_STATES[ownerState("BLOCKED", { reason: r }).state]).toContain("BLOCKED");
-    for (const s of goStates.filter((x) => !["done", "failed", "closed"].includes(ownerState(x).state))) {
-      const { state } = ownerState(s, { holds: [hold("decision", owner)] });
-      expect(SERVER_STATES[state]).toContain(s);
-    }
-  });
-
   it("counts each task in the group its badge shows", () => {
     const b = (taskId: string, taskState: TaskState, h: Hold) => ({ ...h, taskId, taskState }) as Blocker;
     const blockers = [
@@ -159,5 +150,25 @@ describe("filters and counters", () => {
     expect(groupWord(t.ru, "waiting", true)).toBe("Ждёт вас");
     expect(groupWord(t.ru, "waiting", false)).toBe("Ждёт человека");
     expect(groupWord(t.en, "done", false)).toBe("Done");
+  });
+});
+
+// KIN-627: the server picks a group's tasks by the same rule; this table is read by the Go test too (ownerstate_test.go).
+describe("the table shared with the server", () => {
+  type Row = { state: TaskState; reason: WaitReason | ""; none: string; system: string; person: string };
+  const { rows } = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../../internal/workflow/domain/testdata/owner_states.json"), "utf8")) as { rows: Row[] };
+  const byPerson = hold("approval_plan", owner);
+  const bySystem = hold("network", system);
+
+  it("covers every state and reason", () => {
+    expect(new Set(rows.map((r) => `${r.state}/${r.reason}`)).size).toBe(goStates.length * (goReasons.length + 1));
+  });
+
+  it("gives the group the badge shows", () => {
+    for (const r of rows) {
+      const reason = r.reason || undefined;
+      const got = [[], [bySystem], [byPerson], [bySystem, byPerson]].map((holds) => ownerState(r.state, { reason, holds }).state);
+      expect([r.state, r.reason, ...got]).toEqual([r.state, r.reason, r.none, r.system, r.person, r.person]);
+    }
   });
 });

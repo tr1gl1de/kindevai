@@ -1374,14 +1374,19 @@ export interface AgentTime {
 
 export interface TaskListItem extends Task {
   time: TaskTime;
+  /** The task's group as the server's filter and figures have it (KIN-627). */
+  group?: "preparing" | "waiting" | "working" | "done" | "failed" | "closed";
 }
 
 /** GET /api/tasks?projectId=&state=A,B — at most 200 tasks; total covers every task the filter selects. */
 export interface TaskList {
   tasks: TaskListItem[];
   total: AgentTime;
-  /** The filter selects more tasks than are listed (the newest 200). */
+  /** More tasks follow this page of at most 200, from `next`. The total is of the whole filter. */
   truncated?: boolean;
+  next?: string;
+  /** The sizes of the owner's groups over every task of the scope, when asked for (KIN-627). */
+  counts?: Record<string, number>;
 }
 
 export interface Attempt {

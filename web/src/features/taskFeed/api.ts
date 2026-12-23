@@ -1,0 +1,116 @@
+import { useEffect, useRef } from "react";
+import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { api, ApiError } from "../../api/client";
+import type { DiscussionMessage, DiscussionThread, TaskChat, TaskChatPosted, TaskDetail } from "../../api/types";
+import { threadKey } from "../planDiscussion/api";
+import { chatKey, posted } from "../taskChat/api";
+import { usePaused, useReadOnResume } from "../thinking/paused";
+import { notesKey, type AgentNote, type AgentNotes } from "./notesApi";
+
+/** What a message about a task does: the server decides it (KIN-435, workflow/domain/talk.go). */
+export type TalkKind = "question" | "note" | "plan";
+export type TalkReason = "plan_limit" | "note_limit" | "merge_waits";
+interface Budget {
+  used: number;
+  max: number;
+}
+
+/** GET /api/tasks/{id}/talk. */
+export interface Talk {
+  /** "": the reader may not write. */
+  kind: TalkKind | "";
+  because?: TalkReason;
+  maxMessageChars: number;
+  /** The messages of the plan discussion or the notes; absent for a question. */
+  messages?: Budget;
+  /** The reader's messages of every kind and task in the last hour. */
+  hour: Budget;
+  retryAfterSec?: number;
+}
+
+/** POST …/talk/messages: the stored message under its kind. */
+export interface Said {
+  kind: TalkKind;
+  question?: TaskChatPosted;
+  note?: AgentNote;
+  plan?: DiscussionMessage;
+}
+
+const key = (taskId: string) => ["tasks", taskId, "talk"] as const;
+const path = (taskId: string) => `/api/tasks/${encodeURIComponent(taskId)}/talk`;
+/** The kind follows the task; what the task's own events do not tell (the hour, a colleague's message) is read at this pace. */
+export const TALK_POLL_MS = 15_000;
+
+/** What the next message does. Read again at once when the task changes. */
+export function useTalk(d: TaskDetail) {
+  const qc = useQueryClient();
+  const paused = usePaused();
+  const taskId = d.task.id;
+  const q = useQuery({
+    queryKey: key(taskId),
+    queryFn: ({ signal }) => api<Talk>("GET", path(taskId), undefined, signal),
+    refetchInterval: paused ? false : TALK_POLL_MS,
+    refetchIntervalInBackground: false,
+  });
+  useReadOnResume(paused, () => q.refetch({ cancelRefetch: false }));
+  const stand = JSON.stringify([d.task.state, d.task.planRevision, d.canWork, d.canManage, (d.pullRequests ?? []).map((p) => [p.ci, p.merge])]);
+  const was = useRef(stand);
+  useEffect(() => {
+    if (was.current === stand) return;
+    was.current = stand;
+    void qc.invalidateQueries({ queryKey: key(taskId) });
+  }, [stand, qc, taskId]);
+  return q;
+}
+
+/** The refusal of a message written for something else than it would be now: nothing of it was stored. */
+export function movedTo(e: unknown): { now: TalkKind | ""; because?: TalkReason } | undefined {
+  if (!(e instanceof ApiError) || e.code !== "talk_moved") return undefined;
+  return { now: (e.body?.now as TalkKind | undefined) ?? "", because: e.body?.because as TalkReason | undefined };
+}
+
+export interface Saying {
+  taskId: string;
+  as: TalkKind;
+  text: string;
+  requestKey: string;
+  attachments?: string[];
+  signal?: AbortSignal;
+}
+
+/** Puts what the server stored into the history it belongs to, before that is read again. */
+function place(qc: QueryClient, taskId: string, r: Said) {
+  if (r.question) qc.setQueryData<TaskChat>(chatKey(taskId), (was) => was && posted(was, r.question!));
+  if (r.note) qc.setQueryData<AgentNotes>(notesKey(taskId), (was) => was && { ...was, notes: withNew(was.notes, { ...r.note!, read: r.note!.read ?? null }) });
+  if (r.plan) {
+    const files = new Set(r.plan.attachments?.map((a) => a.id));
+    qc.setQueryData<DiscussionThread>(threadKey(taskId), (was) => was && {
+      ...was, messages: withNew(was.messages, r.plan!), inFlight: was.inFlight || r.plan!.status === "PENDING", drafts: was.drafts?.filter((f) => !files.has(f.id)),
+    });
+  }
+}
+const withNew = <T extends { id: string }>(list: T[], x: T) => (list.some((y) => y.id === x.id) ? list : [...list, x]);
+
+const sayKey = (chat: string) => ["say", chat] as const;
+/** A message to this task is on its way, from whichever part of its chat. */
+export const useSaying = (taskId: string) => useIsMutating({ mutationKey: sayKey(taskId) }) > 0;
+
+/**
+ * Sends a message as the kind the person was shown. The task is part of it: one that waited goes where it was written,
+ * whatever is on screen by then (KIN-581). `chat`: the task whose chat sends it.
+ */
+export function useSay(chat: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: sayKey(chat),
+    mutationFn: ({ taskId, signal, attachments, ...m }: Saying) =>
+      api<Said>("POST", `${path(taskId)}/messages`, attachments?.length ? { ...m, attachments } : m, signal),
+    onSuccess: async (r, { taskId }) => {
+      // A read that started before must not take the message away again.
+      await Promise.all([chatKey(taskId), notesKey(taskId), threadKey(taskId)].map((queryKey) => qc.cancelQueries({ queryKey })));
+      place(qc, taskId, r);
+    },
+    onSettled: (_, _e, { taskId }) =>
+      Promise.all([key(taskId), chatKey(taskId), notesKey(taskId), threadKey(taskId)].map((queryKey) => qc.invalidateQueries({ queryKey }))),
+  });
+}

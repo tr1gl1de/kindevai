@@ -27,16 +27,18 @@ import { ChatInPanelContext } from "../projectChat/panel";
 import { PausedContext } from "../thinking/paused";
 import { useShellKeys } from "./keys";
 import { OpenTabs } from "./OpenTabs";
-import { TalkHiddenContext, TalkSwitch, useKeptPlaces, useRightTalk } from "./RightTalk";
+import { TalkSwitch, useKeptPlaces, useRightTalk } from "./RightTalk";
 import { Splitter } from "./Splitter";
 import { StatusBar } from "./StatusBar";
 import { isBoolean, isWidthIn, useKept } from "./useKept";
-import { TaskTalk } from "./TaskTalk";
 import { WorkList } from "./WorkList";
 import "./workbench.css";
 
 // The panel's card loads when the panel first opens, as in the classic shell.
 const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "RunnerStatusCard");
+
+// KIN-435: the task's one chat, in the right panel beside the task.
+const TaskFeed = page(() => import("../taskFeed/TaskFeed"), "TaskFeed");
 
 // KIN-542: the project's chat, in the right panel while a project is open (managers only).
 const ProjectChat = page(() => import("../projectChat/ProjectChat"), "ProjectChat");
@@ -87,6 +89,16 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   useEffect(() => {
     if (wantChat) setRightOnProject(true); // arriving by the chat's address opens the panel
   }, [wantChat, setRightOnProject]);
+  const wantTalk = narrow ? null : talk.linked;
+  const room = useRef(roomy);
+  useEffect(() => {
+    room.current = roomy;
+  }, [roomy]);
+  useEffect(() => {
+    if (wantTalk === null) return;
+    setRightOnTask(true); // a link to the task's chat opens the panel that holds it, once per arrival
+    if (!room.current) setLeftOn(false);
+  }, [wantTalk, setRightOnTask, setLeftOn]);
   const frame = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLElement>(null);
   useMainHeight(frame, main);
@@ -178,12 +190,10 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
           <MaintenanceBanner owner={owner} />
           <ContextPanelSlotContext.Provider value={narrow ? "page" : showRight ? slot : null}>
             <ChatInPanelContext.Provider value={talk.onProjectPage && showRight}>
-            <TalkHiddenContext.Provider value={talk.taskTalkHidden}>
               <PlaceContext.Provider value={placeIcon(pathname)}>
                 {/* KIN-542: the chat's own address leads to the project, whose right panel holds the chat (as the talk's does). */}
                 {chatAddress && !narrow ? <Navigate to={`/projects/${encodeURIComponent(chatAddress.params.id ?? "")}`} replace /> : children}
               </PlaceContext.Provider>
-            </TalkHiddenContext.Provider>
             </ChatInPanelContext.Provider>
           </ContextPanelSlotContext.Provider>
         </main>
@@ -198,7 +208,13 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
             <div ref={taskSide} className="wb-side" hidden={talk.side === "project" || talk.undecided}>
               {/* On a task the panel is the conversation; the machine is in the task's details. */}
               <PausedContext.Provider value={talk.side === "project" || talk.undecided}>
-                {taskId && <TaskTalk key={taskId} taskId={taskId} userId={me.id} heading={!talk.switchable} />}
+                {taskId && (
+                  <ChunkErrorBoundary>
+                    <Suspense fallback={<Skeleton variant="card" />}>
+                      <TaskFeed key={taskId} taskId={taskId} userId={me.id} as="panel" heading={!talk.switchable} />
+                    </Suspense>
+                  </ChunkErrorBoundary>
+                )}
               </PausedContext.Provider>
               <div ref={setSlot} className="context-slot" />
               {!taskId && !talk.onProjectPage && !talk.projectPending && (

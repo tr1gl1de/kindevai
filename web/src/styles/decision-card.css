@@ -13,6 +13,7 @@
 }
 .decision-card-head {
   display: flex;
+  flex-wrap: wrap; /* a phone: the badge goes under a long heading, not beside its broken lines */
   align-items: center;
   gap: var(--space-12);
   padding: var(--space-12) var(--space-16);
@@ -45,7 +46,7 @@
 }
 .decision-card-title {
   display: grid;
-  flex: 1;
+  flex: 1 1 12rem;
   min-width: 0;
 }
 .decision-card-heading {

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -565,11 +565,42 @@ describe("task timeline (KIN-159)", () => {
     expect(screen.getByRole("tab", { name: "Plan" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("lands on the latest chat message from a #chat link", async () => {
+  it("opens the task's chat from a #chat link (KIN-435)", async () => {
     page(awaiting(), { messages: [msg({}), msg({ id: "m2", text: "And Google", createdAt: "2026-11-25T08:10:00Z" })] });
-    await renderApp("/tasks/t1?tab=plan#chat"); // a chat link always opens the activity
-    const last = (await screen.findByText("And Google")).closest("li") as HTMLElement;
-    await waitFor(() => expect(last).toHaveFocus());
+    await renderApp("/tasks/t1?tab=plan#chat"); // whatever tab the address names
+    const log = await screen.findByRole("log", { name: "Everything said and done about the task" }, { timeout: 15_000 });
+    expect(within(log).getByText("And Google")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Task chat" })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(screen.getByRole("region", { name: "Task chat" })).toHaveFocus());
+  });
+
+  it("the chat's link to a plan that waits leads to its approval (#decide), one place on the page", async () => {
+    page(awaiting(), { messages: [] });
+    server.use(http.get("/api/approvals", () => json([approval])));
+    const { container } = await renderApp("/tasks/t1#decide");
+    const link = await screen.findByRole("link", { name: "Review and approve" });
+    await waitFor(() => expect(link).toHaveFocus());
+    expect(container.querySelectorAll("#decide")).toHaveLength(1);
+  });
+
+  it.each(["#ask-%E0%A4%A", "#decide%"])("a broken address (%s) leaves the page as it is", async (hash) => {
+    page(awaiting(), { messages: [] });
+    await renderApp(`/tasks/t1${hash}`);
+    expect(await screen.findByRole("heading", { level: 1, name: "Add login" })).toBeInTheDocument();
+  });
+
+  it("shows no merge card once the merge was decided elsewhere", async () => {
+    let state: TaskDetail["task"]["state"] = "VERIFYING";
+    page(awaiting(), { messages: [] });
+    server.use(
+      http.get("/api/tasks/t1", () => json(awaiting({ task: { ...awaiting().task, state } }))),
+      http.get("/api/tasks/t1/chat", () => json({ messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000, review: { approvalId: "ap9", canDecide: false, pulls: [], decided: false, summary: "", hash: "h" } })),
+    );
+    const { client, container } = await renderApp("/tasks/t1");
+    await waitFor(() => expect(container.querySelector("#decide")).not.toBeNull());
+    state = "COMPLETED";
+    await act(() => client.invalidateQueries({ queryKey: ["tasks"] }));
+    await waitFor(() => expect(container.querySelector("#decide")).toBeNull());
   });
 });
 

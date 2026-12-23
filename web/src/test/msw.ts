@@ -32,6 +32,10 @@ export const handlers = [
   http.get("/api/projects", () => json([])),
   // KIN-371: the agent has no thoughts to show unless a test says otherwise.
   http.get("/api/tasks/:id/steps/:step/attempts/:fence/thinking", () => json({ state: "waiting", from: 0, next: 0, active: false })),
+  // KIN-435: a task nobody has talked about; a message to it is a question unless a test says otherwise.
+  http.get("/api/tasks/:id/talk", () => json({ kind: "question", maxMessageChars: 4000, hour: { used: 0, max: 30 } })),
+  http.get("/api/tasks/:id/chat", () => json({ messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 })),
+  http.get("/api/tasks/:id/notes", () => json({ notes: [], canWrite: false, maxMessageChars: 1000 })),
   http.get("/api/invitations", () => json([])),
   http.get("/api/projects/:id/youtrack", () => json({ connected: false, binding: null, status: "ok", lastPolledAt: null, recent: [] })),
   // KIN-248: a project takes its tasks from YouTrack unless a test says otherwise.

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../../api/client";
+import { fileDeleted, keepEarlier } from "../taskFeed/earlier";
 import { usePaused, useReadOnResume } from "../thinking/paused";
 import { uploadFile, type Upload as UploadOf } from "../../api/upload";
 import type {
@@ -34,11 +35,12 @@ export const readThread = (taskId: string) => api<DiscussionThread>("GET", path(
 
 /** The plan chat; `enabled` false (no plan yet) asks nothing. */
 export function useDiscussion(taskId: string, enabled = true) {
+  const qc = useQueryClient();
   const paused = usePaused();
   const thread = useQuery({
     queryKey: keys.thread(taskId),
     enabled,
-    queryFn: ({ signal }) => api<DiscussionThread>("GET", path(taskId), undefined, signal),
+    queryFn: async ({ signal }) => keepEarlier(qc, "plan", taskId, await api<DiscussionThread>("GET", path(taskId), undefined, signal)),
     refetchInterval: (q) => {
       const d = q.state.data;
       if (!d || paused) return false;
@@ -116,6 +118,7 @@ export function useDeleteSentAttachment(taskId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => removeAttachment(taskId, id),
+    onSuccess: (_, id) => fileDeleted(qc, taskId, id),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["tasks", "one", taskId] }); // a file of the task itself (KIN-368)
       return qc.invalidateQueries({ queryKey: keys.thread(taskId) });

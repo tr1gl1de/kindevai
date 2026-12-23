@@ -90,6 +90,9 @@ export function Molecules({ s }: { s: Strings }) {
           <Specimen wide label={s.chat.streamingState}>
             <PlayComposer label={s.chat.composer} initial={s.chat.draft} streaming onStop={nothing} />
           </Specimen>
+          <Specimen wide label={s.chat.effectState}>
+            <PlayComposer label={s.chat.composer} placeholder={s.chat.placeholder} effect={<p>{s.chat.effect}</p>} sendLabel={s.chat.ask} />
+          </Specimen>
           <Specimen wide label={s.chat.attachments}>
             <PlayComposer label={s.chat.composer} placeholder={s.chat.filesHint} attachments={files} />
           </Specimen>

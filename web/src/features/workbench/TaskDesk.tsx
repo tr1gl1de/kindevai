@@ -1,4 +1,4 @@
-import { Suspense, useContext, useId, useState } from "react";
+import { Suspense, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useTalkScreen } from "./useTalkScreen";
@@ -12,18 +12,18 @@ import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { page } from "../../app/page";
 import type { Approval, TaskDetail } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
-import { ContextPanelSlotContext } from "../../ui/ContextPanelSlot";
 import { plainText } from "../planDiscussion/plainText";
 import { ErrorState, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage, useLoadFailed, useShownData } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { Tabs } from "../../ui/Tabs";
-import { chatIcon, infoIcon, stepsIcon } from "../../ui/icons";
+import { infoIcon, stepsIcon } from "../../ui/icons";
 import { subject } from "../approvals/ApprovalDecision";
 import { useApproval } from "../approvals/api";
-import { OpenDecisions, talkHasDecisions, useFirstDecisionsRead } from "../decisions/AgentDecisions";
-import { TalkHiddenContext } from "./RightTalk";
+import { OpenDecisions, useFirstDecisionsRead } from "../decisions/AgentDecisions";
+import { decideHash, placeId, useFeedPlace } from "../taskFeed/places";
+import { talkPath } from "../taskFeed/talkPath";
 import { RiskBadge } from "../approvals/badges";
 import { useTaskBlockers } from "../blockers/api";
 import { useProjects } from "../projects/queries";
@@ -38,16 +38,14 @@ import { DeskPullRequests } from "../tasks/DeskPullRequests";
 import { TaskHeader } from "../tasks/TaskHeader";
 
 const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "RunnerStatusCard");
-// KIN-421: the task chat loads when its tab is first chosen.
 // KIN-564: the steps with attempts and logs load when the desk shows them (the bundle budget).
 const StepFeed = page(() => import("../tasks/StepFeed"), "StepFeed");
 const UsageLine = page(() => import("../tasks/AttemptRow"), "UsageValue");
-const TaskChat = page(() => import("../taskChat/TaskChat"), "TaskChat");
 
 /**
  * A task in the workbench's centre (KIN-393; KIN-563; owner 15.12.2026: "I don't need to look at code"): a compact
- * header that says the state, what is needed from the person and what happens next; then tabs: one feed of the steps,
- * what else is known about the task, and the chat. Code, logs and test output are folded and drawn only when opened.
+ * header that says the state, what is needed from the person and what happens next; then tabs: one feed of the steps
+ * and what else is known about the task. The chat stands beside it (KIN-435). Code, logs and test output are folded and drawn only when opened.
  * The classic page stays at the same address for a browser that chose the classic frame.
  */
 export function TaskDesk({ isOwner }: { isOwner: boolean }) {
@@ -58,11 +56,11 @@ export function TaskDesk({ isOwner }: { isOwner: boolean }) {
   const { hash, search } = useLocation();
   // No right panel (narrower than 1024 px, the Mini App): the talk is a screen of its own, one button away.
   const talkScreen = useTalkScreen();
+  const oldTab = new URLSearchParams(search).get("tab") === "chat";
   const back = { to: "/tasks", label: t("tasks.back") };
-  // A chat link (Telegram's "open the chat", #chat) lands on the talk: its own screen without a right panel.
-  if (talkScreen && hash === taskChatHash) return <Navigate to={`/tasks/${encodeURIComponent(id)}/talk`} replace />;
-  // KIN-428: the same for the task chat: no tab squeezed under the header, a screen of its own (`/tasks/:id/chat`).
-  if (talkScreen && new URLSearchParams(search).get("tab") === "chat") return <Navigate to={`/tasks/${encodeURIComponent(id)}/chat`} replace />;
+  // A chat link (Telegram's "open the chat", #chat; the former chat tab, ?tab=chat) leads to the task's one chat: the
+  // right panel, or its own screen without one.
+  if (talkScreen ? hash === taskChatHash || oldTab : oldTab) return <Navigate to={talkPath(id, talkScreen)} replace />;
   if (q.isPending) return <PageSkeleton back={back} title={t("tasks.detailTitle")} />;
   if (isApiError(q.error, "not_found") || isApiError(q.error, "forbidden")) {
     return (
@@ -85,9 +83,6 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   const approvals = useTaskApprovals(task.id, d.canManage);
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  // KIN-569: with the right panel open the talk in it says what happens to a request; the page stays silent then.
-  const talkHidden = useContext(TalkHiddenContext); // KIN-579: the project's chat stands in the talk's place
-  const talkSays = useContext(ContextPanelSlotContext) instanceof HTMLElement && !talkHidden && talkHasDecisions(d);
   const readingDecisions = useFirstDecisionsRead(d);
   // A task with nothing to show as steps yet opens on what it was asked to do. Chosen once: a poll that brings the plan
   // does not take the open tab away.
@@ -107,7 +102,9 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   // On the first load the card and the reason a task stands still come with the page: both are tall and would push
   // everything down.
   const readingReview = useFirstLoad(approvals, chat, blockers);
-  if ((d.canManage && approvals.isPending) || projects.isPending || readingDecisions || readingReview) return <PageSkeleton title={task.title} />;
+  const loading = (d.canManage && approvals.isPending) || projects.isPending || readingDecisions || readingReview;
+  useFeedPlace(!loading);
+  if (loading) return <PageSkeleton title={task.title} />;
   const projectName = projects.data?.find((p) => p.id === task.projectId)?.name ?? task.projectId;
   // The decision stands below as the page's one primary action: the header offers no approval at all, so it cannot
   // point at another request than the one on the screen.
@@ -116,9 +113,9 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   const card = review && (!decision || !review.canDecide || review.approvalId === decision.id) ? review : undefined;
   const decisionBlock = card ? <MergeReview taskId={task.id} card={card} level={2} />
     : decision && (mayMerge && chat.isPending ? <Skeleton variant="card" /> : <Decision a={decision} />);
-  // KIN-563: one feed of the steps, what else is known about the task, and the chat: tabs right under the header.
+  // KIN-563: one feed of the steps and what else is known about the task: tabs right under the header.
   const asked = params.get("tab");
-  const tab = asked === "chat" || asked === "steps" || asked === "about" ? asked : first;
+  const tab = asked === "steps" || asked === "about" ? asked : first;
   const select = (id: string) => {
     const next = new URLSearchParams(params);
     next.set("tab", id);
@@ -131,29 +128,17 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   // What the merge card says about a pull request and the steps behind it is not said a second time.
   const carded = new Set(card?.pulls.map((p) => `${p.repository}#${p.number}`));
   const onCard = new Set((d.execution?.steps ?? []).filter((s) => prs.some((p) => carded.has(`${p.repository}#${p.number}`) && p.branch.endsWith(`--${s.id}`))).map((s) => s.id));
-  const chatTab = {
-    id: "chat",
-    label: t("workbench.deskChat"),
-    icon: chatIcon,
-    content: (
-      <ChunkErrorBoundary>
-        <Suspense fallback={<Skeleton variant="card" />}>
-          <TaskChat taskId={task.id} canManage={d.canManage} decides={!card} leftover={false} />
-        </Suspense>
-      </ChunkErrorBoundary>
-    ),
-  };
   return (
     <div className="stack wb-desk">
       <TaskHeader d={d} projectName={projectName} approvals={others} blockers={holds} isOwner={isOwner} plain
         first={
           <>
-            <OpenDecisions d={d} quiet={talkSays} />
+            <OpenDecisions d={d} />
             {!card && <ReviewLeftover taskId={task.id} level={2} />}
             <TaskAutonomy taskId={task.id} state={task.state} part="notice" />
           </>
         }
-        decision={decisionBlock}
+        decision={decisionBlock && <div id={placeId(decideHash)} tabIndex={-1}>{decisionBlock}</div>}
         summary={
           <>
             {unknown && (
@@ -161,14 +146,12 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
             )}
             {talkScreen && (
               <p className="row">
-                <Link to={`/tasks/${encodeURIComponent(task.id)}/talk`} className={buttonClass("secondary")}>{t("workbench.talkOpen")}</Link>
-                <Link to={`/tasks/${encodeURIComponent(task.id)}/chat`} className={buttonClass("secondary")}>{t("workbench.chatOpen")}</Link>
+                <Link to={talkPath(task.id, true)} className={buttonClass("secondary")}>{t("taskFeed.title")}</Link>
               </p>
             )}
             <DeskPullRequests d={d} prs={prs} carded={carded} refused={refused} />
           </>
         } />
-      {/* KIN-428: no right panel (a phone, the Mini App): the chat is a screen of its own, not a tab. */}
       <Tabs
         label={t("workbench.deskTabs")}
         selected={tab}
@@ -192,7 +175,6 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
             icon: infoIcon,
             content: <About d={d} isOwner={isOwner} />,
           },
-          ...(talkScreen ? [] : [chatTab]),
         ]}
       />
       {/* The files the agents returned and what they did in the tracker: the right panel on a computer, the page on a

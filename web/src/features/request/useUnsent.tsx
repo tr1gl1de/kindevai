@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { isApiError } from "../../api/client";
 import { Button } from "../../ui/Button";
+import { CopyButton } from "../../ui/CopyButton";
 import { Icon } from "../../ui/Icon";
 import { noNetworkIcon, warningIcon } from "../../ui/icons";
 import type { ChatMessage } from "../../ui/MessageList";
@@ -40,13 +43,13 @@ export function useUnsent(place: string, draft: ChatDraft, box: RefObject<HTMLTe
    * Sends `text` (`sent`: with what else makes it this message, its files). Resolves to true when the server has it, false
    * when it waits, undefined when an earlier send is still out; rejects with what `say` words.
    */
-  const send = async (text: string, how: { post: (requestKey: string, signal: AbortSignal) => Promise<unknown>; mark?: Sending["mark"] }, { sent = text, files }: { sent?: string; files?: Unsent["files"] } = {}) => {
+  const send = async (text: string, how: { post: (requestKey: string, signal: AbortSignal) => Promise<unknown>; mark?: Sending["mark"] }, { sent = text, files, as }: { sent?: string; files?: Unsent["files"]; as?: Unsent["as"] } = {}) => {
     if (busy.current) return undefined;
     busy.current = true;
     setOut(true);
     try {
       const requestKey = unsentOf(place) ? "" : draft.requestKey(sent);
-      const done = await sendOrWait(place, { text, sent, requestKey, files }, { post: (signal) => how.post(requestKey, signal), mark: how.mark });
+      const done = await sendOrWait(place, { text, sent, requestKey, files, as }, { post: (signal) => how.post(requestKey, signal), mark: how.mark });
       if (done) draft.delivered(text); // words typed meanwhile stay
       else draft.handOver(text);
       return done;
@@ -67,14 +70,8 @@ export function useUnsent(place: string, draft: ChatDraft, box: RefObject<HTMLTe
     onBack?.(m);
     box.current?.focus();
   };
-  const why = !waiting?.why ? "" : typeof waiting.why === "object" ? t("request.unsentError", { error: say(waiting.why.error) }) : t(`request.unsent_${waiting.why}`);
-  const line: ChatMessage | undefined = waiting && {
-    id: "unsent",
-    author: "user",
-    text: waiting.text,
-    pending: true,
-    under: <UnsentState m={waiting} why={why} onCancel={cancel} onSend={() => void sendAnyway(place)} box={box} />,
-  };
+  const line = useUnsentLine(place, say, cancel, box);
+  const why = whyHeld(t, waiting, say);
   const state = waiting?.state === "waiting" ? t("request.unsentWaiting") : why;
   const told = !waiting ? doubt && t("request.unsentDoubt")
     : state && mayHaveArrived(waiting) ? `${state.replace(/\.$/, "")}. ${t("request.unsentTried")}` : state;
@@ -84,6 +81,8 @@ export function useUnsent(place: string, draft: ChatDraft, box: RefObject<HTMLTe
     sending: out,
     waiting,
     line,
+    /** Takes the message that waits back into the field. */
+    cancel,
     status: (
       <>
         <output className="visually-hidden">{told}</output>
@@ -95,10 +94,48 @@ export function useUnsent(place: string, draft: ChatDraft, box: RefObject<HTMLTe
   };
 }
 
+type Kind = NonNullable<Unsent["as"]>;
+
+/**
+ * The message that waits, as a line of the list: for a screen whose list is drawn apart from its field, `onBack` takes it
+ * back into the field. `now`: what a message of this chat is at the moment ("": the person may not write), where that changes.
+ */
+export function useUnsentLine(place: string, say: (e: unknown) => string, onBack: () => void, box: RefObject<HTMLTextAreaElement | null>, now?: Kind | ""): ChatMessage | undefined {
+  const { t } = useTranslation();
+  const m = useSyncExternalStore(watchUnsent, () => unsentOf(place));
+  if (!m) return undefined;
+  const files = (m.files ?? []).map((f) => f.name).join(", ");
+  return {
+    id: "unsent",
+    author: "user",
+    text: m.text,
+    pending: true,
+    // It goes as what it was written as, or not at all (KIN-435).
+    meta: m.as && <span>{t(`taskFeed.as_${m.as}`)}</span>,
+    under: (
+      <>
+        {files && <p className="small muted">{files}</p>}
+        <UnsentState m={m} why={whyHeld(t, m, say, now)} over={isOver(m, now)} mute={now === ""} onCancel={onBack} onSend={() => void sendAnyway(place)} box={box} />
+      </>
+    ),
+  };
+}
+
+/** What it was written as is over: the server will refuse it however often it is sent (KIN-435). */
+const isOver = (m: Unsent, now?: Kind | "") => m.state === "held"
+  && ((typeof m.why === "object" && isApiError(m.why.error, "talk_moved")) || (!!m.as && now !== undefined && m.as !== now));
+
+function whyHeld(t: TFunction, m: Unsent | undefined, say: (e: unknown) => string, now?: Kind | ""): string {
+  if (!m?.why) return "";
+  if (now === "") return t("taskFeed.movedNone");
+  if (isOver(m, now)) return m.as ? t("request.unsentOver", { as: t(`taskFeed.becomes_${m.as}`) }) : t("request.unsent_moved");
+  return typeof m.why === "object" ? t("request.unsentError", { error: say(m.why.error) }) : t(`request.unsent_${m.why}`);
+}
+
 /** An earlier try may have arrived, its answer lost. `moved` has looked for it in the chat: it did not. */
 const mayHaveArrived = (m: Unsent) => m.tried && m.why !== "moved";
 
-function UnsentState({ m, why, onCancel, onSend, box }: { m: Unsent; why: string; onCancel: () => void; onSend: () => void; box: RefObject<HTMLTextAreaElement | null> }) {
+function UnsentState({ m, why, over, mute, onCancel, onSend, box }: { m: Unsent; why: string; over: boolean; mute: boolean; onCancel: () => void; onSend: () => void; box: RefObject<HTMLTextAreaElement | null> }) {
   const { t } = useTranslation();
   // The buttons go as the message goes: whoever had the focus on one is taken to the field.
   const [handOn] = useState(() => (el: HTMLElement | null) => () => {
@@ -114,8 +151,14 @@ function UnsentState({ m, why, onCancel, onSend, box }: { m: Unsent; why: string
       {mayHaveArrived(m) && <p className="muted">{t("request.unsentTried")}</p>}
       {looksSecret(m.text) && <p className="muted">{t("request.draftSecret")}</p>}
       <div className="actions">
-        {m.state === "held" && <Button ref={handOn} size="sm" onClick={onSend}>{t("request.unsentSend")}</Button>}
-        <Button ref={handOn} size="sm" variant="ghost" onClick={onCancel}>{t("request.unsentCancel")}</Button>
+        {mute ? <CopyButton size="sm" text={m.text} failedHint={t("chat.copyFailed")} /> // no field to put it into
+          : over ? <Button ref={handOn} size="sm" onClick={onCancel}>{t("request.unsentBack")}</Button>
+          : (
+            <>
+              {m.state === "held" && <Button ref={handOn} size="sm" onClick={onSend}>{t("request.unsentSend")}</Button>}
+              <Button ref={handOn} size="sm" variant="ghost" onClick={onCancel}>{t("request.unsentCancel")}</Button>
+            </>
+          )}
       </div>
     </div>
   );

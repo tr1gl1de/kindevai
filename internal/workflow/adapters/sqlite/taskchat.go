@@ -74,9 +74,10 @@ func (r *Repository) ChatMessage(ctx context.Context, id string) (domain.ChatMes
 }
 
 // ChatMessages returns the task's newest limit messages, oldest first.
-func (r *Repository) ChatMessages(ctx context.Context, taskID string, limit int) ([]domain.ChatMessage, error) {
+func (r *Repository) ChatMessages(ctx context.Context, taskID, before string, limit int) ([]domain.ChatMessage, error) {
 	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT `+chatMessageCols+` FROM (SELECT rowid AS rid, * FROM task_chat_messages
-		WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?) ORDER BY created_at, rid`, taskID, limit)
+		WHERE task_id = ? AND
+		(? = '' OR (created_at, rowid) < (SELECT created_at, rowid FROM task_chat_messages WHERE id = ?)) ORDER BY created_at DESC, rowid DESC LIMIT ?) ORDER BY created_at, rid`, taskID, before, before, limit)
 	if err != nil {
 		return nil, fmt.Errorf("listing chat messages: %w", err)
 	}

@@ -130,10 +130,11 @@ func (r *Repository) SaveMessage(ctx context.Context, m *domain.DiscussionMessag
 }
 
 // Messages returns the task's newest limit messages, oldest first.
-func (r *Repository) Messages(ctx context.Context, taskID string, limit int) ([]domain.DiscussionMessage, error) {
+func (r *Repository) Messages(ctx context.Context, taskID, before string, limit int) ([]domain.DiscussionMessage, error) {
 	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT `+messageCols+`, COALESCE(request_key, '') FROM (SELECT rowid AS rid, * FROM
-		plan_discussion_messages WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?) ORDER BY created_at, rid`,
-		taskID, limit)
+		plan_discussion_messages WHERE task_id = ? AND
+		(? = '' OR (created_at, rowid) < (SELECT created_at, rowid FROM plan_discussion_messages WHERE id = ?)) ORDER BY created_at DESC, rowid DESC LIMIT ?) ORDER BY created_at, rid`,
+		taskID, before, before, limit)
 	if err != nil {
 		return nil, fmt.Errorf("listing discussion messages: %w", err)
 	}

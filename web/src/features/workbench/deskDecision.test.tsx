@@ -52,15 +52,17 @@ afterEach(() => {
 });
 
 describe("the merge decision on the task page (KIN-583)", () => {
-  it("is the review card with Merge and Rework, once, on the chat tab too", async () => {
+  it("is the review card with Merge and Rework, once: the chat has a line that leads to it", async () => {
     restore = stubViewport(1440);
     serve(task("VERIFYING"), { approvals: [merge], review: card() });
-    const { main, container } = await open("/tasks/t1?tab=chat");
+    const { main, container } = await open();
     const region = await within(main).findByRole("region", { name: title });
     expect(within(region).getByRole("button", { name: "Merge into dev" })).toBeInTheDocument();
     expect(within(region).getByRole("button", { name: "Rework" })).toBeInTheDocument();
-    await within(main).findByRole("textbox", { name: "Your question to the agent" }, { timeout: 15_000 });
-    expect(within(main).getAllByRole("button", { name: "Merge into dev" })).toHaveLength(1);
+    const chat = await screen.findByRole("region", { name: "Task chat" }, { timeout: 15_000 });
+    await userEvent.click(await within(chat).findByRole("link", { name: "Go to the decision" }));
+    expect(document.activeElement).toContainElement(region);
+    expect(screen.getAllByRole("button", { name: "Merge into dev" })).toHaveLength(1);
     expect(within(main).queryByRole("link", { name: "Review and decide" })).toBeNull();
     // The chat's own send button aside, the page offers one primary action.
     expect([...main.querySelectorAll(".button.primary")].filter((b) => !b.closest("form"))).toHaveLength(1);

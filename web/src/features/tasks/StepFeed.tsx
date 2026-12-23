@@ -5,6 +5,7 @@ import { Disclosure } from "../../ui/Disclosure";
 import { Icon } from "../../ui/Icon";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { agentIcon, doneIcon, errorIcon } from "../../ui/icons";
+import { placeId, stepHash, useFeedPlace } from "../taskFeed/places";
 import { AttemptRow } from "./AttemptRow";
 import { AgentTimeValue, StepStateBadge } from "./badges";
 import { ReviewSection } from "./ReviewSection";
@@ -32,6 +33,7 @@ export function StepFeed({ d, isOwner, onCard, planShown, told }: {
   const { t } = useTranslation();
   const id = useId();
   useAttemptLink();
+  useFeedPlace();
   const e = d.execution;
   // A new plan that has not run yet stands above what ran under the old one.
   const planned = d.revision && (!e || e.planRevision !== d.revision.number) ? d.revision : undefined;
@@ -100,7 +102,7 @@ function FeedStep({ n, d, s, isOwner, onCard, verdictSaid, told }: {
   const shownVerdict = !verdictSaid && verdict;
   const reason = s.reason !== told && !s.attempts.some((a) => a.error === s.reason) ? s.reason : undefined;
   return (
-    <li className="feed-step">
+    <li className="feed-step" id={placeId(stepHash(s.id))} tabIndex={-1}>
       <span className={`feed-mark ${mark?.tone ?? ""}`}>
         {mark ? <Icon of={mark.icon} size={16} /> : <span aria-hidden="true">{n}</span>}
         {quiet && <span className="visually-hidden">{t(`tasks.step_${s.state}`)}</span>}

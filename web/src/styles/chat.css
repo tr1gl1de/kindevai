@@ -28,6 +28,7 @@
   contain: inline-size;
   overflow-y: auto;
   overscroll-behavior: contain;
+  overflow-anchor: none; /* MessageList keeps the reader's line itself (KIN-435) */
   /* A focused row never rests under the jump button (WCAG 2.4.11): the list scrolls it clear of it. */
   border-radius: var(--radius-sm); /* only the focus ring shows it */
 }
@@ -144,6 +145,45 @@
   margin: 0;
 }
 
+/* Words shown as they are, never as Markdown: their lines stay. */
+.chat-plain-text {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+/* What the platform tells in a chat: a mark, what happened, the way to it. */
+.chat-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  min-width: 0;
+}
+.chat-notice-icon {
+  flex: none;
+  color: var(--muted);
+}
+.chat-notice-success {
+  color: var(--success);
+}
+.chat-notice-danger {
+  color: var(--danger);
+}
+.chat-notice-warning {
+  color: var(--warn-text);
+}
+.chat-notice-body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chat-notice-body > p {
+  margin: 0;
+}
+.chat-notice-head {
+  margin: 0;
+  font-weight: var(--weight-label);
+}
+
 /* KIN-430: a chat inside a page (the plan discussion, the workbench talk): the list and the composer in one column, as
    tall as what it holds. The list is at most the view's height less the composer's room, then scrolls inside; never
    less than a few lines. Nothing is clipped: what stands under the list (the composer, an alert, the files being sent,
@@ -162,7 +202,19 @@
   max-block-size: max(8rem, calc(100dvh - var(--page-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - 16rem));
 }
 
-/* The actions under a message (with .row-actions): always there, for touch and keyboard too. */
+/* The actions under a message (with .row-actions): quiet icons, always there for a finger; with a mouse they show on the
+   message under the pointer or with the focus in it, and keep their room, so nothing moves (KIN-435). */
+.message-actions .button.ghost.icon-button {
+  color: var(--muted);
+}
+.message-actions .button.ghost.icon-button:hover {
+  color: var(--text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .message:not(:hover, :focus-within) .message-actions {
+    opacity: 0;
+  }
+}
 .message-user .message-actions {
   justify-content: flex-end;
 }
@@ -386,6 +438,7 @@
    already leaves and the keyboard covers (KIN-577). */
 .composer {
   --keyboard-inset: 0px;
+  container: composer / inline-size;
   flex: none;
   /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a floor of zero, not a spacing */
   margin-bottom: max(0px, calc(var(--keyboard-inset) - var(--safe-bottom, 0px)));
@@ -429,6 +482,7 @@
 .composer-text:focus-visible {
   outline: none;
 }
+.composer-attach,
 .composer-pill,
 .composer-actions > .button {
   border-radius: var(--radius-full);
@@ -439,6 +493,16 @@
   padding-inline-start: var(--space-8); /* in line with the text above (KIN-577) */
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
+}
+/* KIN-435: how Enter behaves is read with the field; it is in sight where there is room for it, while it helps: with the
+   focus in the field, or before anything is typed. */
+.composer-keys {
+  display: none;
+}
+@container composer (width >= 32rem) {
+  .composer-text:is(:focus, :placeholder-shown) + .composer-bar .composer-keys {
+    display: revert;
+  }
 }
 /* KIN-577: on a phone, beside pill actions the line has the width to itself, above them: between them and Send it was a
    narrow column of short lines. */
@@ -482,7 +546,24 @@
   padding: 0;
   border-radius: calc(var(--radius-lg) - var(--space-8)); /* KIN-431: concentric inside the composer */
 }
+/* KIN-435: Send in words where a message can be several things. */
+.composer-send-words {
+  inline-size: auto;
+  padding-inline: var(--space-12); /* beside "Attach files" on a phone */
+  border-radius: var(--radius-full); /* as every button with words */
+}
+/* What the message will do: the head of the composer, over the text it speaks of. */
+.composer-effect {
+  padding: var(--space-4) var(--space-8) 0;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.composer-effect > p {
+  margin: 0;
+}
 .composer-attach {
+  flex: none;
   cursor: pointer;
 }
 .composer-files:focus-visible + .composer-attach {
@@ -504,7 +585,6 @@
 }
 /* KIN-577: an empty chat taller than the height its screen gives it (a small phone) makes the page longer, so the field
    is never under what follows the chat. */
-.task-chat:has(> .chat-welcome),
 .chat-column:has(> .chat-welcome) {
   min-block-size: max-content;
 }

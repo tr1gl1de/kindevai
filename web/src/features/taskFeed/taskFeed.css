@@ -1,0 +1,50 @@
+/* KIN-435: the one feed of a task. Layout comes from .chat-column; only what is its own is here. */
+.task-feed {
+  min-width: 0;
+}
+.task-feed > h2 {
+  margin: 0;
+}
+/* A tab of the classic page and a screen of its own: the column has the view's height (the screen measures it,
+   useFillView; this is the size before that), the history scrolls inside it and the field stands at its bottom. */
+.task-feed-tab,
+.task-feed-screen {
+  min-block-size: max(22rem, calc(100dvh - var(--page-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - 10rem));
+}
+.task-feed-panel > .message-list-frame,
+.task-feed-panel > .skeleton,
+.task-feed-tab > .message-list-frame,
+.task-feed-tab > .skeleton,
+.task-feed-screen > .message-list-frame,
+.task-feed-screen > .skeleton {
+  flex: 1 1 0;
+  min-block-size: 11rem;
+  max-block-size: none;
+}
+.task-feed-facts {
+  margin: 0;
+}
+/* The question an answer belongs to, over the answer in the person's own bubble. */
+.task-feed-asked {
+  display: block;
+}
+.task-feed-earlier {
+  align-self: center;
+}
+.task-feed-effect {
+  display: flex;
+  gap: var(--space-8);
+}
+.task-feed-effect p {
+  margin: 0;
+}
+.task-feed-does {
+  color: var(--text);
+}
+.task-feed-effect > svg {
+  flex: none;
+  height: 1lh; /* in the middle of the first line */
+}
+.task-feed-changed {
+  color: var(--warn-text);
+}

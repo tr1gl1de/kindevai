@@ -1,18 +1,13 @@
-// KIN-528: a refused merge says its cause in one sentence with the matching next step, on the task page and in the
-// task chat of a phone, EN and RU; GitHub's own text stays folded.
-import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+// KIN-528: a refused merge says its cause in one sentence with the matching next step, on the task page,
+// EN and RU; GitHub's own text stays folded.
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { I18nextProvider } from "react-i18next";
-import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
-import type { BlockerList, MergeCause, PullRequest, TaskChat as Chat, TaskDetail } from "../../api/types";
-import { createQueryClient } from "../../app/queryClient";
+import type { BlockerList, MergeCause, PullRequest, TaskDetail } from "../../api/types";
 import { createI18n, loadFullCatalogue } from "../../i18n";
 import { json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
-import { TaskChat } from "../taskChat/TaskChat";
 import { mergeRefusalOf, mergeRefusalWords, MERGE_CAUSES } from "./mergeRefusal";
 
 const said = "the pull request cannot be merged: unknown: <img src=x onerror=alert(1)>";
@@ -109,31 +104,14 @@ describe("why a merge was refused (KIN-528)", () => {
     await expectAccessible(container);
   });
 
-  async function chatScreen(d: TaskDetail) {
-    serve(d);
-    const chat: Chat = { review: null, messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 };
-    server.use(http.get("/api/tasks/t1/chat", () => json(chat)));
-    const client = createQueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-    const i18n = await createI18n({ lng: "en" });
-    await loadFullCatalogue(i18n);
-    render(
-      <QueryClientProvider client={client}>
-        <I18nextProvider i18n={i18n}>
-          <MemoryRouter>
-            <TaskChat taskId="t1" canManage={d.canManage} screen />
-          </MemoryRouter>
-        </I18nextProvider>
-      </QueryClientProvider>,
-    );
-  }
-
-  it("says it in the chat screen, where the review card stood, and retries after a confirmation", async () => {
+  it("retries from the page after a confirmation", async () => {
     let retried = 0;
-    await chatScreen(detail([pr({ mergeCause: "merge_commits_disabled" })]));
+    serve(detail([pr({ mergeCause: "merge_commits_disabled" })]));
     server.use(http.post("/api/tasks/t1/retry-merge", () => {
       retried++;
       return json(detail([]));
     }));
+    await renderApp("/tasks/t1");
     expect(await screen.findByText("The repository does not allow merge commits.")).toBeInTheDocument();
     // GitHub's own text: the same folded details as on the task page.
     expect(screen.getByText(/onerror/).closest("details")).not.toHaveAttribute("open");
@@ -156,12 +134,6 @@ describe("why a merge was refused (KIN-528)", () => {
     expect(within(await screen.findByRole("alertdialog")).getByRole("button", { name })).toBeInTheDocument();
   });
 
-  it("does the same in the chat screen", async () => {
-    await chatScreen(detail([pr({ mergeCause: "conflict", agentOnRetry: true })]));
-    await userEvent.click(await screen.findByRole("button", { name: "Let the agent resolve the conflict" }));
-    expect(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Let the agent resolve the conflict" })).toBeInTheDocument();
-  });
-
   // Where no agent would start (the server says so), the button is the plain retry and the conflict stays.
   it.each([
     ["en", "Retry merge", "Let the agent resolve the conflict", /agent cannot start on it now/],
@@ -175,8 +147,9 @@ describe("why a merge was refused (KIN-528)", () => {
     expect(within(header).getByRole("status")).toHaveTextContent(todo);
   });
 
-  it("offers no retry in the chat to who may not work on the task", async () => {
-    await chatScreen(detail([pr()], { canManage: false }));
+  it("offers no retry to who may not work on the task", async () => {
+    serve(detail([pr()], { canManage: false }));
+    await renderApp("/tasks/t1");
     expect(await screen.findByText("An approving review is missing.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry merge" })).not.toBeInTheDocument();
   });

@@ -1,4 +1,4 @@
-// KIN-516: the review card in the task chat — Merge sends the reviewed fingerprint; a moved diff is refused and the card refreshed.
+// KIN-516: the the merge's review card — Merge sends the reviewed fingerprint; a moved diff is refused and the card refreshed.
 import { QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -11,7 +11,8 @@ import { createQueryClient } from "../../app/queryClient";
 import { createI18n, loadFullCatalogue } from "../../i18n";
 import { json, owner, server } from "../../test/msw";
 import { keys } from "../tasks/queries";
-import { TaskChat } from "./TaskChat";
+import { useTaskChat } from "./api";
+import { MergeReview } from "./MergeReview";
 
 const card = (fingerprint: string, over: Partial<ReviewCardData> = {}): ReviewCardData => ({
   approvalId: "ap1", fingerprint, planRevision: 1, planHash: "h".repeat(64), risk: "L2", canDecide: true, ci: "passed",
@@ -20,6 +21,13 @@ const card = (fingerprint: string, over: Partial<ReviewCardData> = {}): ReviewCa
   reviewer: { verdict: "approve", summary: "ok", findings: 0 }, reworkRound: 0, reworkLimit: 3, ...over,
 });
 const chat = (review: ReviewCardData | null): Chat => ({ review, messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 });
+
+/** The card where the task's page has it, from the chat read that carries it. */
+function Card() {
+  const q = useTaskChat("t1");
+  if (!q.data) return null;
+  return q.data.review ? <MergeReview taskId="t1" card={q.data.review} level={2} /> : <p>none</p>;
+}
 
 async function show() {
   server.use(http.get("/api/auth/me", () => json(owner)));
@@ -30,7 +38,7 @@ async function show() {
     <QueryClientProvider client={client}>
       <I18nextProvider i18n={i18n}>
         <MemoryRouter>
-          <TaskChat taskId="t1" canManage />
+          <Card />
         </MemoryRouter>
       </I18nextProvider>
     </QueryClientProvider>,
@@ -44,11 +52,11 @@ const writeRework = async (text: string) => {
 };
 const send = () => userEvent.click(screen.getByRole("button", { name: "Send back to the agent" }));
 
-describe("review card in the task chat (KIN-516)", () => {
+describe("the merge's review card (KIN-516)", () => {
   it("shows no card without a waiting merge", async () => {
     server.use(http.get("/api/tasks/t1/chat", () => json(chat(null))));
     await show();
-    await screen.findByRole("textbox");
+    await screen.findByText("none");
     expect(screen.queryByText("Pull request ready for your review")).not.toBeInTheDocument();
   });
 

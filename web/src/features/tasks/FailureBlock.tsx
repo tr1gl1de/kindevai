@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Blocker, TaskDetail } from "../../api/types";
@@ -6,6 +7,28 @@ import { whoIs } from "../blockers/who";
 import { refusalSaid, type Failure } from "./failure";
 import { mergeRefusalWords } from "./mergeRefusal";
 import { ConflictFiles, PullRequestLink } from "./MergeRefusalParts";
+
+/** What happened, in one sentence, for the header and the task's chat; for a refused merge (KIN-528) its cause and what to do. */
+export function failureWords(t: TFunction, d: TaskDetail, failure: Failure, known: boolean) {
+  const { cause, where } = failure;
+  const { state, blockReason } = d.task;
+  // KIN-528: a refused merge is told by its typed cause: the sentence, and the step that fits it.
+  const refusal = refusalSaid(d, failure);
+  const words = refusal && mergeRefusalWords(t, refusal);
+  // "The agent's work failed" says nothing: the step and how it failed does, or that no reason is known.
+  const vague = !cause || cause.kind === "failed";
+  const happened = words ? words.happened
+    : vague && where ? t(`failure.at_${where.why}`, { step: where.step ?? "" })
+    : !vague ? t(`blockers.kind_${cause.kind}`)
+    : state === "BLOCKED" && blockReason ? t(`tasks.block_${blockReason}`)
+    : known ? t("failure.unknown")
+    : t(`taskPage.status_${state}`);
+  return { happened, refusal, words };
+}
+
+/** What to do about what stopped the task. */
+export const failureTodo = (t: TFunction, b: Blocker) =>
+  b.kind === "failed" && b.action === "retry_task" ? t("failure.advise_retry") : blockerTodo(t, b);
 
 /**
  * KIN-583: a FAILED or BLOCKED task in plain words: what happened, what was tried, what to do and who does it. It is
@@ -22,24 +45,14 @@ export function FailureStatus({ d, failure, known, work }: {
 }) {
   const { t } = useTranslation();
   const { cause, others, attempts, ciRounds, ciMax, where } = failure;
-  const { state, blockReason } = d.task;
-  // KIN-528: a refused merge is told by its typed cause: the sentence, and the step that fits it.
-  const refusal = refusalSaid(d, failure);
-  const words = refusal && mergeRefusalWords(t, refusal);
-  // "The agent's work failed" says nothing: the step and how it failed does, or that no reason is known.
-  const vague = !cause || cause.kind === "failed";
-  const happened = words ? words.happened
-    : vague && where ? t(`failure.at_${where.why}`, { step: where.step ?? "" })
-    : !vague ? t(`blockers.kind_${cause.kind}`)
-    : state === "BLOCKED" && blockReason ? t(`tasks.block_${blockReason}`)
-    : known ? t("failure.unknown")
-    : t(`taskPage.status_${state}`);
+  const { state } = d.task;
+  const { happened, refusal, words } = failureWords(t, d, failure, known);
   const attemptAt = where?.stepId && where.attempt
     ? `/tasks/${encodeURIComponent(d.task.id)}?tab=steps#attempt-${encodeURIComponent(where.stepId)}-${where.attempt}` : undefined;
   const todo = (b: Blocker) => (
     <>
       {(b.actionable || b.who.kind === "system") && (
-        <span>{words && b === cause ? words.todo : b.kind === "failed" && b.action === "retry_task" ? t("failure.advise_retry") : blockerTodo(t, b)}</span>
+        <span>{words && b === cause ? words.todo : failureTodo(t, b)}</span>
       )}{" "}
       {b.who.kind !== "system" && <span>{t("blockers.who")}: {b.actionable ? t("blockers.whoIs_you") : whoIs(t, b.who)}</span>}
     </>

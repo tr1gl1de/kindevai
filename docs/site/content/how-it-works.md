@@ -116,14 +116,14 @@ flowchart LR
 ## What you see in the Dashboard
 
 On a computer the panel is laid out like an editor: the sections on the left edge, the list of what needs you, what the
-agents do and what comes next beside it, the open tasks as tabs, the talk with the agent on the right. Panels change
+agents do and what comes next beside it, the open tasks as tabs, the task's chat on the right. Panels change
 their width and fold (`Alt+1`, `Alt+2`, `Alt+0`). On a phone and in the Telegram Mini App the same screens come one at a
 time.
 
 | Page | Purpose |
 |---|---|
 | **Overview** | What waits for you, what the agents work on now, the capacity of your machines, metrics, integrations, recent activity. |
-| **Tasks** | The active tasks (choose **All states** for the finished ones). A task opens as a tab: first what it needs from you, then **What was done** in plain words, the plan and the checks; no code (the pull request on GitHub has it). Beside it **Talk with the agent**: the plan chat, the agent's thinking and messages to it while it works. |
+| **Tasks** | The active tasks (choose **All states** for the finished ones). A task opens as a tab: first what it needs from you, then **What was done** in plain words, the plan and the checks; no code (the pull request on GitHub has it). Beside it the **Task chat**: everything said and done about the task in one feed, the agent's thinking, and one field to discuss the plan, instruct the agent or ask it. |
 | **Waiting for you** | Plans and merges waiting for the Owner, what blocks tasks, the agents' queue, alerts. |
 | **Machines**, **GitHub runners** | The machines that do the work, what each still needs, its load and limits; GitHub Actions runners. |
 | **Agents** | CLI routing, roles, limits. |

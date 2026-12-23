@@ -723,6 +723,7 @@ func (h *Handler) Register(mux httpx.Router) {
 	h.registerAgentNotes(mux)     // KIN-398
 	h.registerInterrupt(mux)      // KIN-532
 	h.registerTaskChat(mux)       // KIN-417
+	h.registerTalk(mux)           // KIN-435
 	h.registerDecisions(mux)      // KIN-480
 	h.registerTrackerActions(mux) // KIN-487
 	h.registerAttachments(mux)
@@ -767,6 +768,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusConflict, "invalid_state", "the task's state does not allow this")
 	case errors.As(err, &ve):
 		httpx.WriteJSON(w, http.StatusUnprocessableEntity, httpx.ErrorBody{Error: "validation", Message: ve.Code, Field: ve.Field})
+	case errors.Is(err, app.ErrRequestKeyUsed): // KIN-435
+		httpx.WriteError(w, http.StatusConflict, "request_key_used", "these words were stored already, as a message of another kind")
 	case errors.Is(err, app.ErrBoardFull):
 		httpx.WriteError(w, http.StatusConflict, "too_many_issues", "the project has too many cards")
 	case errors.Is(err, app.ErrPlannerUnavailable):

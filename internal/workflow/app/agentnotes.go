@@ -115,6 +115,9 @@ func (s *Service) storeAgentNote(ctx context.Context, p auth.Principal, t domain
 			}
 		}
 	}
+	if err := s.keyIsFree(ctx, p, t, requestKey, domain.TalkNote); err != nil {
+		return out, false, nil, err
+	}
 	n, err := domain.NewAgentNote(s.NewID(), t, p.UserID, text, lim, now)
 	n.RequestKey = requestKey
 	var le *domain.LimitError

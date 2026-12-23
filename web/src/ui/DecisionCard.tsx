@@ -39,11 +39,9 @@ export interface DecisionCardProps {
   onAnswerText?: (text: string) => void;
   /** The reader's own words an answered request was closed with: shown as plain text. */
   answerText?: string;
-  /** The reader's unsent words, when they are kept outside the card (two places show one request). */
+  /** The reader's unsent words, when they are kept outside the card (it may go away under the writer). */
   words?: string;
   onWordsChange?: (text: string) => void;
-  /** Another card of the same request says what happens to it: this one is silent to screen readers. */
-  quiet?: boolean;
   /** The longest answer the server takes, in characters. */
   textLimit?: number;
   /** The last line: until when it waits, who answered and when, why it closed. */
@@ -61,9 +59,8 @@ const TONE: Record<DecisionCardState, Tone> = { open: "warning", answered: "succ
  * The shell of every decision a person is asked for (KIN-486): the stamp and the heading on the warning band while it
  * waits, then what the caller puts under it. A question (DecisionCard), a plan and a merge (the approval page) wear it.
  */
-export function DecisionShell({ ref, open, state, heading, headingId, level, headingRef, context, badge, className, children }: {
+export function DecisionShell({ ref, state, heading, headingId, level, headingRef, context, badge, className, children }: {
   ref?: Ref<HTMLElement>;
-  open: boolean;
   state: DecisionCardState;
   heading: ReactNode;
   headingId: string;
@@ -71,7 +68,7 @@ export function DecisionShell({ ref, open, state, heading, headingId, level, hea
   level?: 2 | 3;
   headingRef?: Ref<HTMLSpanElement>;
   context?: ReactNode;
-  /** What became of it, once it no longer waits. */
+  /** What became of it once it no longer waits; what else is known while it does (a merge's CI). */
   badge?: ReactNode;
   className?: string;
   children: ReactNode;
@@ -87,7 +84,7 @@ export function DecisionShell({ ref, open, state, heading, headingId, level, hea
           <Heading id={headingId} ref={headingRef as Ref<HTMLHeadingElement>} tabIndex={headingRef ? -1 : undefined} className="decision-card-heading">{heading}</Heading>
           {context && <span className="decision-card-context">{context}</span>}
         </div>
-        {!open && badge}
+        {badge}
       </header>
       {children}
     </section>
@@ -106,7 +103,7 @@ export function DecisionShell({ ref, open, state, heading, headingId, level, hea
  * the chosen one marked in words. Every text of the agent is text, never markup.
  */
 export function DecisionCard({ heading, context, question, options, recommended, state, answer, canAnswer, sending, onAnswer,
-  onAnswerText, answerText, words: kept, onWordsChange, quiet, textLimit = 2000, status, error }: DecisionCardProps) {
+  onAnswerText, answerText, words: kept, onWordsChange, textLimit = 2000, status, error }: DecisionCardProps) {
   const { t } = useTranslation();
   const id = useId();
   const [own, setOwn] = useState("");
@@ -157,7 +154,7 @@ export function DecisionCard({ heading, context, question, options, recommended,
     </>
   );
   return (
-    <DecisionShell ref={card} open={open} state={state} heading={heading} headingId={`${id}-h`} headingRef={headingRef} context={context}
+    <DecisionShell ref={card} state={state} heading={heading} headingId={`${id}-h`} headingRef={headingRef} context={context}
       badge={state !== "open" && <Badge tone={TONE[state]}>{t(`decisionCard.state_${state}`)}</Badge>}>
       <p id={`${id}-q`} className="decision-card-question">{question}</p>
       {pickable ? (
@@ -233,7 +230,7 @@ export function DecisionCard({ heading, context, question, options, recommended,
           </Button>
         </form>
       )}
-      <output className="visually-hidden">{sending && !quiet ? t("decisionCard.sendingAnnounce") : ""}</output>
+      <output className="visually-hidden">{sending ? t("decisionCard.sendingAnnounce") : ""}</output>
       {status && <div ref={statusRef} tabIndex={-1} className="decision-card-status">{status}</div>}
       {error}
     </DecisionShell>

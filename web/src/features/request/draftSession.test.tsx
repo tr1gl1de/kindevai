@@ -22,7 +22,7 @@ async function expire() {
       revision: null, planning: null, execution: null, canManage: true, pullRequests: [], time: { agentMs: 0, agentStatus: "none", calendarMs: 0 } })),
     http.get("/api/tasks/t1/tracker-actions", () => json({ actions: [] })),
     http.get("/api/tasks/t1/chat", () => json({ messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 })),
-    http.post("/api/tasks/t1/chat/messages", () => {
+    http.post("/api/tasks/t1/talk/messages", () => {
       current = null;
       return apiError(401, "unauthenticated");
     }),
@@ -30,11 +30,11 @@ async function expire() {
   await renderApp("/tasks/t1/chat");
   const user = userEvent.setup();
   await fill(user, await box(), "half a question");
-  await user.click(screen.getByRole("button", { name: "Send" }));
+  await user.click(screen.getByRole("button", { name: "Ask" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
   return user;
 }
-const box = () => screen.findByRole("textbox", { name: "Your question to the agent" });
+const box = () => screen.findByRole("textbox", { name: "Message about the task" });
 const signIn = async (user: ReturnType<typeof userEvent.setup>, login: string) => {
   await fill(user, await screen.findByLabelText("Login"), login);
   await fill(user, screen.getByLabelText("Password"), "a long password 1");

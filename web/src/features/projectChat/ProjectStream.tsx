@@ -41,8 +41,8 @@ export function ProjectStream({ tools, capped, running, summary, hosts }: { tool
       )}
       {summary && (
         <Card title={t("projectChat.stream.summary")} headingLevel={3} className="project-stream-summary">
-          <p className="project-chat-text">{summary.text}</p>
-          {pr ? <p><ExternalLink href={pr}>{t("projectChat.stream.pr")}</ExternalLink></p> : summary.prUrl && <p className="project-chat-text small">{summary.prUrl}</p>}
+          <p className="chat-plain-text">{summary.text}</p>
+          {pr ? <p><ExternalLink href={pr}>{t("projectChat.stream.pr")}</ExternalLink></p> : summary.prUrl && <p className="chat-plain-text small">{summary.prUrl}</p>}
         </Card>
       )}
     </div>

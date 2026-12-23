@@ -25,8 +25,9 @@ type TaskChatRepository interface {
 	// task already or a second answer of a turn.
 	CreateChatMessage(ctx context.Context, m domain.ChatMessage) error
 	ChatMessage(ctx context.Context, id string) (domain.ChatMessage, error)
-	// ChatMessages returns the task's newest limit messages, oldest first.
-	ChatMessages(ctx context.Context, taskID string, limit int) ([]domain.ChatMessage, error)
+	// ChatMessages returns the task's newest limit messages, oldest first; before ("": the newest of all) is the message
+	// they come before.
+	ChatMessages(ctx context.Context, taskID, before string, limit int) ([]domain.ChatMessage, error)
 	ChatQuestionByRequestKey(ctx context.Context, taskID, author, key string) (domain.ChatMessage, error)
 	ForgetChatRequestKey(ctx context.Context, messageID string) error
 	SetChatQuestionTurn(ctx context.Context, messageID, turnID string) error
@@ -109,48 +110,9 @@ func (s *Service) AskTaskChat(ctx context.Context, p auth.Principal, taskID, tex
 		if err != nil {
 			return err
 		}
-		if err := s.mayAsk(ctx, p, t); err != nil {
-			return err
-		}
 		projectID = t.ProjectID
-		now := s.now()
-		if done, err := s.askedBefore(ctx, p, t, requestKey, now, &out); done || err != nil {
-			return err
-		}
-		lim, err := s.Discussion.DiscussionLimits(ctx)
-		if err != nil {
-			return err
-		}
-		m, err := domain.NewChatQuestion(s.NewID(), t, p.UserID, text, requestKey, lim, now)
-		var le *domain.LimitError
-		if errors.As(err, &le) {
-			refused = le
-			return s.chatLimitHit(ctx, p, t, le)
-		}
-		if err != nil {
-			return err
-		}
-		if le, err = s.chatSendAllowed(ctx, p, t, lim, now); err != nil || le != nil {
-			if le != nil {
-				refused = le
-			}
-			return err
-		}
-		turn := domain.NewChatTurn(s.NewID(), m, p.UserID, 1, now)
-		m.TurnID = turn.ID
-		if err := s.Chats.CreateChatMessage(ctx, m); err != nil {
-			return err
-		}
-		if err := s.Chats.CreateChatTurn(ctx, &turn); err != nil {
-			if errors.Is(err, domain.ErrConflict) {
-				return &domain.LimitError{Code: domain.LimitAnswerInFlight}
-			}
-			return err
-		}
-		out = TaskChatPosted{Message: m, Turn: turn}
-		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindTaskChatAsked, ProjectID: t.ProjectID,
-			Subject: "task:" + t.ID, Details: map[string]string{"message": m.ID, "turn": turn.ID, "state": string(t.State),
-				"chars": strconv.Itoa(len([]rune(m.Text)))}})
+		out, refused, err = s.storeQuestion(ctx, p, t, text, requestKey)
+		return err
 	})
 	if err != nil {
 		return TaskChatPosted{}, err
@@ -159,6 +121,52 @@ func (s *Service) AskTaskChat(ctx context.Context, p auth.Principal, taskID, tex
 		return TaskChatPosted{}, refused
 	}
 	return s.withWait(ctx, p, projectID, out)
+}
+
+// storeQuestion stores the question and its turn in the caller's transaction (see AskTaskChat). A refusal by a limit
+// comes back as refused (it is recorded, so the caller commits and then reports it); every other refusal as err.
+func (s *Service) storeQuestion(ctx context.Context, p auth.Principal, t domain.Task, text, requestKey string) (out TaskChatPosted, refused, err error) {
+	if err := s.mayAsk(ctx, p, t); err != nil {
+		return out, nil, err
+	}
+	now := s.now()
+	if done, err := s.askedBefore(ctx, p, t, requestKey, now, &out); done || err != nil {
+		return out, nil, err
+	}
+	if err := s.keyIsFree(ctx, p, t, requestKey, domain.TalkQuestion); err != nil {
+		return out, nil, err
+	}
+	lim, err := s.Discussion.DiscussionLimits(ctx)
+	if err != nil {
+		return out, nil, err
+	}
+	m, err := domain.NewChatQuestion(s.NewID(), t, p.UserID, text, requestKey, lim, now)
+	var le *domain.LimitError
+	if errors.As(err, &le) {
+		return out, le, s.chatLimitHit(ctx, p, t, le)
+	}
+	if err != nil {
+		return out, nil, err
+	}
+	if le, err = s.chatSendAllowed(ctx, p, t, lim, now); err != nil {
+		return out, nil, err
+	} else if le != nil {
+		return out, le, nil
+	}
+	turn := domain.NewChatTurn(s.NewID(), m, p.UserID, 1, now)
+	m.TurnID = turn.ID
+	if err := s.Chats.CreateChatMessage(ctx, m); err != nil {
+		return out, nil, err
+	}
+	if err := s.Chats.CreateChatTurn(ctx, &turn); err != nil {
+		if errors.Is(err, domain.ErrConflict) {
+			return out, nil, &domain.LimitError{Code: domain.LimitAnswerInFlight}
+		}
+		return out, nil, err
+	}
+	return TaskChatPosted{Message: m, Turn: turn}, nil, s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindTaskChatAsked,
+		ProjectID: t.ProjectID, Subject: "task:" + t.ID, Details: map[string]string{"message": m.ID, "turn": turn.ID, "state": string(t.State),
+			"chars": strconv.Itoa(len([]rune(m.Text)))}})
 }
 
 // askedBefore fills out with the question an earlier try of the same submission stored, while its key counts; a key
@@ -364,6 +372,7 @@ type TaskChatEntry struct {
 // TaskChatThread is a task's chat as its readers see it.
 type TaskChatThread struct {
 	Messages []TaskChatEntry // the newest MaxTaskChatList, oldest first
+	Earlier  bool            // there are older messages than these
 	Active   *domain.ChatTurn
 	// Wait says why the active turn is QUEUED ("" while a runner can take it or it runs); WaitDetail is routing's own
 	// words (they name runners), for the Owner and the project's managers only.
@@ -377,6 +386,20 @@ type TaskChatThread struct {
 
 // TaskChat returns the task's chat to anyone who sees the task (domain.ErrNotFound otherwise).
 func (s *Service) TaskChat(ctx context.Context, p auth.Principal, taskID string) (TaskChatThread, error) {
+	return s.TaskChatPage(ctx, p, taskID, "")
+}
+
+// newest cuts a list read with one more than the limit asked for, oldest first, and says whether there was more.
+func newest[T any](all []T, limit int) ([]T, bool) {
+	if len(all) <= limit {
+		return all, false
+	}
+	return all[len(all)-limit:], true
+}
+
+// TaskChatPage is TaskChat; with before, a message of the task's chat, it is the page of its messages before that one, and
+// nothing about now: neither the turn at work nor the review (domain.ErrNotFound: no such message).
+func (s *Service) TaskChatPage(ctx context.Context, p auth.Principal, taskID, before string) (TaskChatThread, error) {
 	if err := s.taskChatOn(); err != nil {
 		return TaskChatThread{}, err
 	}
@@ -392,10 +415,18 @@ func (s *Service) TaskChat(ctx context.Context, p auth.Principal, taskID string)
 	}
 	var out TaskChatThread
 	out.CanAsk = s.mayAsk(ctx, p, t) == nil
-	msgs, err := s.Chats.ChatMessages(ctx, t.ID, MaxTaskChatList)
+	if before != "" {
+		if m, err := s.Chats.ChatMessage(ctx, before); err != nil {
+			return out, err
+		} else if m.TaskID != t.ID {
+			return out, domain.ErrNotFound
+		}
+	}
+	msgs, err := s.Chats.ChatMessages(ctx, t.ID, before, MaxTaskChatList+1)
 	if err != nil {
 		return out, err
 	}
+	msgs, out.Earlier = newest(msgs, MaxTaskChatList)
 	var ids []string
 	withTools := map[string]bool{} // the newest MaxToolTurns answers show their turn's tool calls (KIN-497)
 	for i := len(msgs) - 1; i >= 0; i-- {
@@ -425,6 +456,9 @@ func (s *Service) TaskChat(ctx context.Context, p auth.Principal, taskID string)
 		}
 		out.Messages = append(out.Messages, e)
 	}
+	if out.Limits, err = s.Discussion.DiscussionLimits(ctx); err != nil || before != "" {
+		return out, err
+	}
 	active, err := s.Chats.ActiveChatTurn(ctx, t.ID)
 	switch {
 	case err == nil:
@@ -438,9 +472,6 @@ func (s *Service) TaskChat(ctx context.Context, p auth.Principal, taskID string)
 			}
 		}
 	case !errors.Is(err, domain.ErrNotFound):
-		return out, err
-	}
-	if out.Limits, err = s.Discussion.DiscussionLimits(ctx); err != nil {
 		return out, err
 	}
 	out.Review, err = s.reviewCard(ctx, t)

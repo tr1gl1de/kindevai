@@ -19,7 +19,6 @@ import { TelegramContext, useTelegramLaunch } from "../features/telegram/Telegra
 import { rememberSignedOut, SignedOut } from "../features/identity/signedOutGate";
 import { startTarget, type TelegramLaunch } from "../features/telegram/webapp";
 import { useWorkbenchFlag } from "../features/workbench/flag";
-import { useMediaQuery } from "../ui/useMediaQuery";
 
 const AcceptInvitePage = page(() => import("../features/identity/AcceptInvitePage"), "AcceptInvitePage");
 const RecoverPage = page(() => import("../features/identity/RecoverPage"), "RecoverPage");
@@ -78,23 +77,13 @@ const SettingsLayout = page(() => import("../features/settings/SettingsLayout"),
 // KIN-391: the hybrid shell, an opt-in preview (KIN-401); its own chunk, so the first visit does not carry it.
 const Workbench = page(() => import("../features/workbench/Workbench"), "Workbench");
 const TaskDesk = page(() => import("../features/workbench/TaskDesk"), "TaskDesk"); // KIN-393: the task without code
-const TaskChatRoute = page(() => import("../features/taskChat/TaskChatScreen"), "TaskChatRoute"); // KIN-428: the task chat as a screen
-const TalkScreen = page(() => import("../features/workbench/TalkScreen"), "TalkScreen"); // KIN-395: the talk as a screen
+const TalkRoute = page(() => import("../features/taskFeed/TalkScreen"), "TalkRoute"); // KIN-395, KIN-435: a task's chat as a screen
+const OldChatRoute = page(() => import("../features/taskFeed/TalkScreen"), "OldChatRoute");
 const PageNotFound = page(() => import("./PageNotFound"), "PageNotFound");
 const LinkConfirmPage = page(() => import("../features/telegram/LinkConfirmPage"), "LinkConfirmPage");
 const StartRedirect = page(() => import("../features/telegram/StartRedirect"), "StartRedirect", { core: true }); // KIN-249
 const TelegramWebLoginPage = page(() => import("../features/telegram/TelegramWebLoginPage"), "TelegramWebLoginPage");
 const TelegramSettingsPage = page(() => import("../features/telegram/TelegramSettingsPage"), "TelegramSettingsPage");
-
-/**
- * The talk as a screen where there is no right panel to hold it (narrower than 1024 px, whatever the frame); where there
- * is one, its address leads to the task (KIN-395, KIN-399).
- */
-function TalkRoute({ userId }: { userId: string }) {
-  const wide = useMediaQuery("(min-width: 1024px)");
-  const tg = useTelegramLaunch();
-  return wide && !tg ? <Navigate to=".." relative="path" replace /> : <TalkScreen userId={userId} />;
-}
 
 /** Shown while a page's chunk or the signed-in user loads: a page-shaped skeleton, never a focusable "Loading…". */
 const Waiting = () => (
@@ -193,11 +182,9 @@ function Gate() {
               <Route path="/issues/:key" element={<IssuePage me={me.data} />} />
               <Route path="/tasks" element={<TasksPage />} />
               <Route path="/tasks/:id" element={hybrid ? <TaskDesk isOwner={me.data.role === "owner"} /> : <TaskPage isOwner={me.data.role === "owner"} />} />
-              {/* The workbench has the talk in its right panel: there the address leads to the task. */}
               {/* KIN-401: the classic view has the task's page for the talk's address (a link kept from the preview). */}
               <Route path="/tasks/:id/talk" element={hybrid ? <TalkRoute userId={me.data.id} /> : <TaskTalkAddress />} />
-              {/* KIN-428: the task chat as a screen of its own on a phone and in the Mini App; elsewhere it is the task's tab. */}
-              <Route path="/tasks/:id/chat" element={<TaskChatRoute hybrid={hybrid} />} />
+              <Route path="/tasks/:id/chat" element={<OldChatRoute hybrid={hybrid} />} />
               <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />
               <Route element={<InboxLayout />}>
                 <Route path="/inbox" element={<InboxPage />} />

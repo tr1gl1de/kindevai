@@ -5,7 +5,7 @@ import { api, ApiError, isApiError } from "../../api/client";
 import { checkConnection, gatewayStatus, isOffline, onConnection } from "../../api/connection";
 import type { DiscussionAttachment, SessionStatus } from "../../api/types";
 import { DRAFT_TTL_MS, kept, live, session } from "./forget";
-import { forgetCopies, forgetText, dropOwn, onTaken, takenElsewhere, writeText } from "./textDrafts";
+import { forgetCopies, forgetText, dropOwn, onTaken, takenElsewhere, writeText, type WrittenAs } from "./textDrafts";
 
 /** No answer for so long: is it the network? */
 const SLOW_MS = 15_000;
@@ -21,6 +21,8 @@ export interface Message {
   requestKey: string;
   /** The files it carries (the plan chat). */
   files?: DiscussionAttachment[];
+  /** What it was written as, where a chat takes several kinds (KIN-435): it goes as that or not at all. */
+  as?: WrittenAs;
 }
 
 export interface Sending {
@@ -110,7 +112,7 @@ export async function sendOrWait(place: string, m: Message, how: Sending): Promi
   const still = how.mark?.();
   const wait = (tried: boolean) => {
     if (!live(since)) return; // signed out meanwhile: nothing of it stays
-    writeText(leftAt(place), { text: m.text, sent: m.sent, requestKey: m.requestKey });
+    writeText(leftAt(place), { text: m.text, as: m.as, sent: m.sent, requestKey: m.requestKey });
     put(place, { ...m, ...how, still, at: Date.now(), since, tried, state: "waiting" });
   };
   if (isOffline()) {
@@ -142,7 +144,7 @@ export async function sendAnyway(place: string) {
   const m = unsentOf(place);
   if (m?.state !== "held") return;
   // The person has decided about the copy in the other tab too.
-  if (m.why === "elsewhere") writeText(leftAt(place), { text: m.text, sent: m.sent, requestKey: m.requestKey });
+  if (m.why === "elsewhere") writeText(leftAt(place), { text: m.text, as: m.as, sent: m.sent, requestKey: m.requestKey });
   // Without a network it waits again, for what is known now.
   put(place, { ...m, state: "waiting", why: undefined, still: isOffline() ? m.mark?.() : undefined, at: Date.now() });
   if (!isOffline()) await go(place);

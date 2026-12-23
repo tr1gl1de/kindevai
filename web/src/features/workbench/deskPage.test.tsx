@@ -77,7 +77,7 @@ describe("task page (KIN-563)", () => {
     await userEvent.click(within(main).getByRole("button", { name: "More actions" }));
     expect(await screen.findByRole("menuitem", { name: "Cancel task" })).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
-    expect(within(main).getAllByRole("tab").map((x) => x.textContent)).toEqual(["Steps", "About the task", "Ask the agent"]);
+    expect(within(main).getAllByRole("tab").map((x) => x.textContent)).toEqual(["Steps", "About the task"]);
     expect(within(main).getByRole("tab", { name: "Steps" })).toHaveAttribute("aria-selected", "true");
     await expectAccessible(container);
   });
@@ -137,7 +137,7 @@ describe("task page (KIN-563)", () => {
     expect(within(main).getAllByText(/The member ivan/)).toHaveLength(1);
   });
 
-  it("on a phone the same tabs stand under the header, without the chat one", async () => {
+  it("on a phone the same tabs stand under the header, with a link to the chat", async () => {
     restore = stubViewport(390);
     serve(task("RUNNING"));
     const { main } = await open();

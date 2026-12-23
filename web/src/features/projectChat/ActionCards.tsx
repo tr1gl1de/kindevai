@@ -111,11 +111,11 @@ function Words({ text }: { text: string }) {
   const { t } = useTranslation();
   return (
     <>
-      <p className="project-chat-text small action-quote">{clip(text)}</p>
+      <p className="chat-plain-text small action-quote">{clip(text)}</p>
       {text.length > EXCERPT && (
         <Disclosure title={t("projectChat.actions.fullText")} variant="technical">
           {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a pane that scrolls must take the keyboard (WCAG 2.1.1) */}
-          <p className="project-chat-text small action-full" tabIndex={0}>{text}</p>
+          <p className="chat-plain-text small action-full" tabIndex={0}>{text}</p>
         </Disclosure>
       )}
     </>
@@ -147,11 +147,11 @@ function Plan({ proposal: { steps = [], removed = [], planRevision } }: { propos
       if (!v?.length && f !== "repository" && f !== "scope" && f !== "dependsOn") return [];
       const name = t(FIELD_KEY[f]);
       return [
-        <li key={f} className="project-chat-text">
+        <li key={f} className="chat-plain-text">
           {Array.isArray(v) && v.length > 0 ? (
             <>
               {name}:
-              <ul className="action-steps" aria-label={name}>{v.map((x, i) => <li key={i} className="project-chat-text">{x}</li>)}</ul>
+              <ul className="action-steps" aria-label={name}>{v.map((x, i) => <li key={i} className="chat-plain-text">{x}</li>)}</ul>
             </>
           ) : `${name}: ${typeof v === "string" && v ? v : t("projectChat.plan.none")}`}
         </li>,
@@ -166,7 +166,7 @@ function Plan({ proposal: { steps = [], removed = [], planRevision } }: { propos
             <span>{t("projectChat.plan.removed", { count: removed.length })}</span>
           </p>
           <ul className="action-steps small">
-            {removed.map((s, i) => <li key={i} className="project-chat-text">{stepName(s)}</li>)}
+            {removed.map((s, i) => <li key={i} className="chat-plain-text">{stepName(s)}</li>)}
           </ul>
         </div>
       )}
@@ -175,9 +175,9 @@ function Plan({ proposal: { steps = [], removed = [], planRevision } }: { propos
         <ol className="action-steps small">
           {steps.map((s, i) => (
             <li key={i}>
-              <p className="project-chat-text action-card-title">{stepName(s)}</p>
+              <p className="chat-plain-text action-card-title">{stepName(s)}</p>
               {s.change && (
-                <p className="project-chat-text">
+                <p className="chat-plain-text">
                   {t(CHANGE_KEY[s.change])}
                   {s.changed?.length ? `: ${s.changed.map((f) => (own(FIELD_KEY, f) ? t(FIELD_KEY[f]).toLowerCase() : "")).filter(Boolean).join(", ")}` : ""}
                 </p>
@@ -215,7 +215,7 @@ export function ActionCard({ action: a, projectId, primary = false, stale = fals
   const done = a.status === "applied" || a.status === "accepted";
   // Every action but create_task is about a task that must be there; a rejection already says why.
   const gone = !!type && tasks.length === 0 && (type === "create_task" ? a.status === "applied" : done || pending);
-  const goneLine = gone && <p className="project-chat-text muted small">{t("projectChat.actions.taskGone")}</p>;
+  const goneLine = gone && <p className="chat-plain-text muted small">{t("projectChat.actions.taskGone")}</p>;
   // A refusal over the task's state: the result is that state (KIN-582), said in the reader's words.
   const wrongState = a.reason === "wrong_state";
   const why = (x: OrchestratorAction) => {
@@ -223,7 +223,7 @@ export function ActionCard({ action: a, projectId, primary = false, stale = fals
     const state = x.result === "PAUSED" ? t("projectChat.actions.state_paused") : x.result && i18n.exists(`tasks.state_${x.result}`) ? t(`tasks.state_${x.result as TaskState}`) : (x.result ?? "");
     return t("projectChat.actions.why", { reason: code ? t(REASON_KEY[code], { state }) : t("projectChat.actions.reason_unknown") });
   };
-  const result = a.result && !wrongState && <p className="project-chat-text muted small" role="note">{t("projectChat.actions.result", { result: a.result })}</p>;
+  const result = a.result && !wrongState && <p className="chat-plain-text muted small" role="note">{t("projectChat.actions.result", { result: a.result })}</p>;
   // Why it cannot be confirmed: nothing to show, or a plan with nothing to compare it with.
   const unreadable = !gone && (!q ? "projectChat.actions.unreadable" : type === "revise_plan" && !q.planRevision ? "projectChat.actions.noPlan" : undefined);
   const changed = isApiError(decide.error) && decide.error.code === "changed";
@@ -247,7 +247,7 @@ export function ActionCard({ action: a, projectId, primary = false, stale = fals
           <span className="action-task-title"><TaskLink id={task.id} title={task.title} /></span>
           <TaskStateBadge state={task.state} />
         </div>
-        <p className="project-chat-text muted small">{t("projectChat.actions.done_create_task")}</p>
+        <p className="chat-plain-text muted small">{t("projectChat.actions.done_create_task")}</p>
         {result}
       </>
     );
@@ -276,17 +276,17 @@ export function ActionCard({ action: a, projectId, primary = false, stale = fals
         </div>
         {tasks.length > 0 && <Tasks tasks={tasks} numbered={type === "reorder"} />}
         {goneLine}
-        {q?.title && <p className="project-chat-text action-card-title">{q.title}</p>}
+        {q?.title && <p className="chat-plain-text action-card-title">{q.title}</p>}
         {q?.text && <Words text={q.text} />}
         {q?.steps && <Plan proposal={q} />}
         {(a.status === "rejected" || a.status === "failed") && (
-          <p className="project-chat-text small" role="note">{why(a)}</p>
+          <p className="chat-plain-text small" role="note">{why(a)}</p>
         )}
         {result}
-        {changed && <p className="project-chat-text small">{t("projectChat.actions.changed")}</p>}
+        {changed && <p className="chat-plain-text small">{t("projectChat.actions.changed")}</p>}
         {pending && projectId && (
           <>
-            {!gone && <p className="project-chat-text small">{t(unreadable || (type === "create_task" ? "projectChat.actions.needsConfirmCreate" : "projectChat.actions.needsConfirm"))}</p>}
+            {!gone && <p className="chat-plain-text small">{t(unreadable || (type === "create_task" ? "projectChat.actions.needsConfirmCreate" : "projectChat.actions.needsConfirm"))}</p>}
             <div className="actions">
               {!gone && !unreadable && (
                 <Button size="sm" variant={destructive(a) ? "danger" : primary ? "primary" : "secondary"} disabled={decide.isPending || stale} onClick={() => tap("confirm")}>
@@ -299,7 +299,7 @@ export function ActionCard({ action: a, projectId, primary = false, stale = fals
             </div>
           </>
         )}
-        {decide.isError && !taken && <p className="project-chat-text small" role="alert">{isApiError(decide.error, "network") ? errorMessage(t, decide.error) : t("projectChat.actions.decideFailed")}</p>}
+        {decide.isError && !taken && <p className="chat-plain-text small" role="alert">{isApiError(decide.error, "network") ? errorMessage(t, decide.error) : t("projectChat.actions.decideFailed")}</p>}
       </>
     );
   }

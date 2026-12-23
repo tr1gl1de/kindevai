@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { BareButton, IconButton } from "./Button";
 import { Icon, type IconNode } from "./Icon";
@@ -21,6 +21,14 @@ export interface ChatMessage {
   meta?: ReactNode;
   /** Under the words: the files the message carries, what became of it (read by the agent). */
   under?: ReactNode;
+  /** Another person's message: it comes in like an answer and does not take the reader to the end. */
+  other?: boolean;
+  /** For a line nobody asked for (a notice, a colleague's message): the words that tell of it when it comes. */
+  say?: string;
+  /** Said before this list was opened, though it came into it later (a history that was read late): not news. */
+  old?: boolean;
+  /** It stays at the end whatever comes (a part that could not be read, what waits for the person). */
+  tail?: boolean;
   /** The person's message that has not gone yet. */
   pending?: boolean;
   /** The answer is still being written: its text grows. */
@@ -42,11 +50,6 @@ const READ_CHARS = 100;
 /** The status is emptied this long before it speaks, so the same words are read again (a retried answer). */
 const SAY_MS = 100;
 
-/** Scrolls a list to its newest message. */
-function end(el: HTMLElement | null) {
-  if (el) el.scrollTop = el.scrollHeight;
-}
-
 /** The words of an answer without Markdown's marks, for the screen reader's announcement. */
 function plain(text: string): string {
   const words = text.replace(/```[^\n]*\n?/g, " ").replace(/[*_`~#>|]/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
@@ -56,74 +59,130 @@ function plain(text: string): string {
 }
 
 /**
+ * The lines that are new: not known, and not above everything known (older ones that were loaded). One that comes in
+ * between, before what still runs or waits at the end, is news like one at the end; `old` ones are history wherever they stand.
+ */
+function newLines(messages: ChatMessage[], known: ReadonlySet<string>): ChatMessage[] {
+  // What stays at the end (an answer being written, a message that waits) says nothing of what came above it.
+  const first = messages.findIndex((m) => known.has(m.id) && !m.streaming && !m.pending && !m.tail);
+  return messages.slice(first + 1).filter((m) => !known.has(m.id) && !m.old);
+}
+
+/**
  * A conversation with the agent (KIN-429), as in Claude and Cursor: the person's messages on the right, the agent's as
  * plain full-width text without a card. It keeps the newest message in view while the reader is at the end, and stays
  * where the reader scrolled to otherwise, offering "Jump to latest"; sending always goes to the end.
  * Accessibility (APG, WCAG 4.1.3): a `log` that a keyboard can scroll; it is not read out by itself (aria-live off), as
  * every streamed word would be: a polite status says once that the agent answers and then reads the finished answer's
  * first sentence (a retry is announced again, the same words included).
+ * Everything that came with one read is said together, once: lines that were loaded above the known ones are not news.
  * The focus never moves unless the person presses "Jump to latest", which leaves it on the list.
- * The height comes from the screen: the list fills its column and scrolls inside it.
+ * The height comes from the screen: the list fills its column and scrolls inside it. `before` stands above the first
+ * message (a button that loads older ones): what is loaded there leaves the line being read where it is.
  */
-export function MessageList({ label, messages }: { label: string; messages: ChatMessage[] }) {
+export function MessageList({ label, messages, before: above }: { label: string; messages: ChatMessage[]; before?: ReactNode }) {
   const { t } = useTranslation();
   const id = useId();
   const log = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  const height = useRef<number | null>(null); // of the box, at the last scroll
   const [away, setAway] = useState(false);
   const [scrolled, setScrolled] = useState(false); // something lies above the top edge: it fades (no layout read)
   const [said, setSaid] = useState("");
-  const seen = useRef<Map<string, boolean | string> | null>(null);
+  const seen = useRef<{ ids: Set<string>; live: Map<string, boolean | string> } | null>(null);
   const sayLater = useRef<number>(undefined);
   useEffect(() => () => window.clearTimeout(sayLater.current), []);
-  const known = useRef<Set<string> | null>(null);
+  const known = useRef<{ ids: Set<string>; pending: boolean } | null>(null);
 
-  const toEnd = () => end(log.current);
+  const put = useRef<number>(undefined); // where the list has just put itself: the browser tells of that scroll later
+  const toEnd = useCallback(() => {
+    const el = log.current;
+    if (!el) return;
+    const was = el.scrollTop;
+    el.scrollTop = el.scrollHeight;
+    if (el.scrollTop !== was) put.current = el.scrollTop;
+  }, []);
+
+  // The first message in view and how far down the content it stands: whatever grows above it, the reader's line does not
+  // move. Not measured from the box: a scroll the browser has not told of yet (Home, a wheel) would be taken back. The
+  // browser's own anchoring is off (chat.css): Safari has none, and two would correct each other.
+  const anchor = useRef<{ el: Element; top: number } | null>(null);
+  const holdPlace = useCallback(() => {
+    const el = log.current;
+    const lines = content.current?.getElementsByClassName("message");
+    if (!el || !lines) return;
+    const edge = el.getBoundingClientRect().top;
+    let from = 0;
+    let to = lines.length; // the first line whose bottom is under the upper edge
+    while (from < to) {
+      const mid = (from + to) >> 1;
+      if (lines[mid]!.getBoundingClientRect().bottom > edge) to = mid;
+      else from = mid + 1;
+    }
+    const first = lines[from];
+    anchor.current = first ? { el: first, top: first.getBoundingClientRect().top - content.current!.getBoundingClientRect().top } : null;
+  }, []);
+  const place = useCallback(() => {
+    const el = log.current;
+    if (!el) return;
+    if (following.current) return toEnd();
+    const a = anchor.current;
+    if (!a?.el.isConnected || !content.current) return;
+    const moved = a.el.getBoundingClientRect().top - content.current.getBoundingClientRect().top - a.top;
+    if (Math.abs(moved) < 1) return;
+    a.top += moved; // counted once, though the browser tells of this scroll later
+    el.scrollTop += moved;
+  }, [toEnd]);
 
   // After each change and before it is painted: the person's own new message takes the list to the end; otherwise the
   // list follows only a reader who is there.
   useLayoutEffect(() => {
     const before = known.current;
-    known.current = new Set(messages.map((m) => m.id));
-    // The person's message may come together with the start of the answer to it.
-    if (before && messages.some((m) => m.author === "user" && !before.has(m.id))) {
+    known.current = { ids: new Set(messages.map((m) => m.id)), pending: messages.some((m) => m.pending) };
+    // The person's message may come together with the start of the answer to it. Older ones loaded above are not new,
+    // nor is one that waited in the list and has now gone: the reader may be elsewhere by then.
+    if (before && !before.pending && newLines(messages, before.ids).some((m) => m.author === "user" && !m.other)) {
       following.current = true;
       setAway(false);
     }
-    if (following.current) end(log.current);
-  }, [messages]);
+    place();
+  }, [messages, place]);
 
   // A streamed answer, a code block or a fold that opens grows the list without a new message; a tab bar or a keyboard
   // that comes takes room from its box.
   useEffect(() => {
     const el = content.current;
     if (!el) return;
-    const observer = new ResizeObserver(() => {
-      if (following.current) end(log.current);
-    });
+    const observer = new ResizeObserver(place);
     observer.observe(el);
     if (log.current) observer.observe(log.current);
     return () => observer.disconnect();
-  }, []);
+  }, [place]);
 
   useEffect(() => {
     const before = seen.current;
-    const now = new Map(messages.filter((m) => m.author === "agent").map((m) => [m.id, m.streaming ? (m.status ?? true) : false] as const));
-    seen.current = now;
+    seen.current = {
+      ids: new Set(messages.map((m) => m.id)),
+      live: new Map(messages.filter((m) => m.author === "agent").map((m) => [m.id, m.streaming ? (m.status ?? true) : false] as const)),
+    };
     if (!before) return; // what was there when the list opened is not news
     const say = (text: string) => {
       setSaid("");
       window.clearTimeout(sayLater.current);
       sayLater.current = window.setTimeout(() => setSaid(text), SAY_MS);
     };
+    const news = new Set(newLines(messages, before.ids));
+    const words: string[] = [];
     for (const m of messages) {
-      if (m.author !== "agent") continue;
-      const was = before.get(m.id);
-      // A retried answer streams again under its own id.
-      if (m.streaming && was !== (m.status ?? true)) say(m.status ?? t("chat.answering"));
-      else if (!m.streaming && was !== false) say(t("chat.answered", { text: plain(m.text) }));
+      const was = before.live.get(m.id);
+      if (m.author !== "agent" || m.say) {
+        if (m.say && news.has(m)) words.push(m.say);
+      } // A retried answer streams again under its own id.
+      else if (m.streaming && was !== (m.status ?? true)) words.push(m.status ?? t("chat.answering"));
+      else if (!m.streaming && was !== false && (was !== undefined || news.has(m))) words.push(t("chat.answered", { text: plain(m.text) }));
     }
+    if (words.length > 0) say(words.join(" "));
   }, [messages, t]);
 
   return (
@@ -139,12 +198,21 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
         className="message-list"
         data-scrolled={scrolled || undefined}
         onScroll={({ currentTarget: el }) => {
+          setScrolled(el.scrollTop > 0);
+          // A box that changed its height was not scrolled by the reader: the observer places the list again.
+          const resized = height.current !== null && height.current !== el.clientHeight;
+          height.current = el.clientHeight;
+          // Nor was the list's own: by the time the browser tells of it the content may have grown.
+          const own = el.scrollTop === put.current;
+          put.current = undefined;
+          if ((resized || own) && following.current) return;
           following.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_PX;
           setAway(!following.current);
-          setScrolled(el.scrollTop > 0);
+          holdPlace();
         }}
       >
         <div ref={content} className="message-list-content">
+          {above}
           {messages.map((m) => (
             <Message key={m.id} message={m} authorId={`${id}-${m.id}`} />
           ))}

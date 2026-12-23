@@ -871,7 +871,7 @@ describe("Telegram deep link", () => {
     }
   }
 
-  it("focuses the plan chat's latest message after the Mini App sign-in", async () => {
+  it("opens the task's chat after the Mini App sign-in", async () => {
     await withScroll(async (scrolled) => {
       const launch: TelegramLaunch = { initData: "query_id=x&hash=abc", startParam: "task_t1", languageCode: "en" };
       server.use(
@@ -882,14 +882,15 @@ describe("Telegram deep link", () => {
         http.get("/api/tasks/t1/discussion", () => json(chat)),
       );
       const { container } = await renderApp("/", "en", launch);
-      const latest = (await screen.findByText("Done: two steps now.")).closest("li")!;
-      await waitFor(() => expect(latest).toHaveFocus());
-      expect(scrolled).toContain(latest);
+      expect(await screen.findByText("Done: two steps now.", {}, { timeout: 15_000 })).toBeInTheDocument();
+      const chatTab = screen.getByRole("region", { name: "Task chat" });
+      await waitFor(() => expect(chatTab).toHaveFocus());
+      expect(scrolled).toContain(chatTab);
       await expectAccessible(container);
     });
   });
 
-  it("focuses the activity when the task has no chat yet", async () => {
+  it("opens the chat of a task without a plan too", async () => {
     await withScroll(async () => {
       const launch: TelegramLaunch = { initData: "query_id=x&hash=abc", startParam: "task_t1", languageCode: "en" };
       server.use(
@@ -899,7 +900,7 @@ describe("Telegram deep link", () => {
         http.get("/api/tasks/t1", () => json(detail({ revision: null }))),
       );
       await renderApp("/", "en", launch);
-      await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Activity" })).toHaveFocus());
+      await waitFor(() => expect(screen.getByRole("region", { name: "Task chat" })).toHaveFocus(), { timeout: 15_000 });
     });
   });
 
@@ -936,8 +937,8 @@ describe("Telegram deep link", () => {
       await fill(user, screen.getByLabelText("Password"), "correct horse battery");
       await user.click(screen.getByRole("button", { name: "Sign in" }));
       expect(await screen.findByRole("heading", { level: 1, name: "Add login" })).toBeInTheDocument();
-      const latest = (await screen.findByText("Done: two steps now.")).closest("li")!;
-      await waitFor(() => expect(latest).toHaveFocus());
+      expect(await screen.findByRole("tab", { name: "Task chat" })).toHaveAttribute("aria-selected", "true");
+      expect(await screen.findByText("Done: two steps now.", {}, { timeout: 15_000 })).toBeInTheDocument();
     });
   });
 });

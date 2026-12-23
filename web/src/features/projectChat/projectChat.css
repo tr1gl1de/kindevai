@@ -1,9 +1,4 @@
 /* KIN-542: the project's orchestrator chat. Layout comes from .chat-column; only what is its own is here. */
-.project-chat-text {
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-  margin: 0;
-}
 .project-chat > button {
   align-self: center;
 }
@@ -82,17 +77,6 @@
   margin: 0;
   padding-inline-start: var(--space-24);
 }
-/* A platform message: a mark, what happened, the way to the task. */
-.chat-notice {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-12);
-  min-width: 0;
-}
-.chat-notice-icon {
-  flex: none;
-  color: var(--muted);
-}
 .chat-notice-task_merged > .chat-notice-icon,
 .chat-notice-task_completed > .chat-notice-icon {
   color: var(--success);
@@ -101,16 +85,10 @@
 .chat-notice-run_failed > .chat-notice-icon {
   color: var(--danger);
 }
-.chat-notice-body {
-  flex: 1;
-}
-.chat-notice-head {
-  margin: 0;
-  font-weight: var(--weight-label);
-}
 
 /* The working line and a platform's word from the orchestrator are not an answer: no card around them. */
-.project-chat .message-agent > .message-answer:has(.run-line, .chat-notice) {
+.project-chat .message-agent > .message-answer:has(.run-line),
+.project-chat .message-agent > .message-answer:has(.chat-notice) {
   padding: 0;
   border: 0;
   background: none;

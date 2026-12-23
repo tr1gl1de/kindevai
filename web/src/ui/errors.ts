@@ -19,6 +19,7 @@ export function errorMessage(t: TFunction, e: unknown): string {
       return t(`errors.${e.code}`);
     case "runners_unavailable": // KIN-551: an interrupt needs a runner connection from this process
     case "notes_unavailable":
+    case "request_key_used": // KIN-435: the first try of these words arrived, as a message of another kind
       return t(`errors.${e.code}`);
     case "daily_start_limit":
       return t("errors.daily_start_limit");

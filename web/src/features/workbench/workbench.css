@@ -315,18 +315,17 @@ html:has(.workbench) body {
   max-width: 75ch;
 }
 
-/* KIN-394: the talk with the agent in the right panel. */
-.wb-note-text {
-  white-space: pre-line;
-  overflow-wrap: anywhere;
+/* KIN-394, KIN-435: the task's chat takes what the task's files under it leave of the panel, and scrolls in itself. */
+.wb-side > .task-feed {
+  flex: 1 0 auto;
+  min-block-size: 75%; /* long files show their beginning, and the panel scrolls to the rest */
 }
-/* The talk scrolls in itself, so the task's files and machine below it stay in reach. */
-.wb-talk {
-  margin-bottom: var(--space-16);
+.wb-side > .task-feed + .context-slot:not(:empty) {
+  margin-top: var(--space-16);
 }
 /* KIN-604: the page's files stand under the talk. While it is a placeholder they are not drawn: the conversation would
    push them out of view as it fills in. */
-.wb-side:has(> .wb-talk > .skeleton) > .context-slot {
+.wb-side:has(> .task-feed > .skeleton) > .context-slot {
   display: none;
 }
 
@@ -366,9 +365,10 @@ html:has(.workbench) body {
   padding: var(--space-16);
 }
 
-/* KIN-582: the project's chat fills the panel: the history scrolls in itself and the field stands at the bottom, as in
-   a task's chat, the empty one too. */
-.wb-side:not([hidden]):has(> .project-chat) {
+/* KIN-582: a chat fills the panel: the history scrolls in itself and the field stands at the bottom, the project's and
+   the task's, the empty one too. */
+.wb-side:not([hidden]):has(> .project-chat),
+.wb-side:not([hidden]):has(> .task-feed) {
   display: flex;
   flex-direction: column;
   height: 100%;

@@ -155,9 +155,10 @@ describe("phones and the Telegram Mini App", () => {
     expect(decl("li > a", "display", TOUCH)).toBeUndefined();
   });
 
+  // KIN-435: a message's icons may wait for the pointer where there is one, if the keyboard's focus shows them too.
   it("has no hover-only affordances: nothing is shown only on hover", () => {
     const hoverOnly = all.filter(
-      (r) => /:hover/.test(r.selector) && /^(display|visibility|opacity)$/.test(Object.keys(r.decls).join("|")),
+      (r) => /:hover/.test(r.selector) && !(r.media === "@media (hover: hover) and (pointer: fine)" && r.selector.includes(":focus-within")) && /^(display|visibility|opacity)$/.test(Object.keys(r.decls).join("|")),
     );
     expect(hoverOnly.map((r) => `${r.file}: ${r.selector}`)).toEqual([]);
   });
@@ -221,7 +222,7 @@ describe("phone composer", () => {
   });
 
   it("lets an empty chat grow past its column, so nothing that follows lies on the field", () => {
-    for (const column of [".task-chat", ".chat-column"]) expect(decl(`${column}:has(> .chat-welcome)`, "min-block-size")).toBe("max-content");
+    expect(decl(".chat-column:has(> .chat-welcome)", "min-block-size")).toBe("max-content");
   });
 
   it("does not count the safe area twice under the keyboard", () => {

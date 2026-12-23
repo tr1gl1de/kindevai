@@ -1,16 +1,23 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { buttonClass, IconButton } from "./Button";
+import { Button, buttonClass, IconButton } from "./Button";
 import { Icon } from "./Icon";
 import { attachmentIcon, moveUpIcon, stopIcon } from "./icons";
 import { Input, TextArea } from "./Input";
+import { SETTLE_MS } from "./settle";
 import { useMediaQuery } from "./useMediaQuery";
 
-/** Sets a text field's height to its text's, borders included (the box is border-box, forms.css). */
+/**
+ * Sets a text field's height to its text's, borders included (the box is border-box, forms.css). What holds
+ * the field keeps its height meanwhile: a list above would grow for a moment, and the browser would move it off its end.
+ */
 function fit(el: HTMLTextAreaElement | null) {
   if (!el) return;
+  const holder = el.parentElement;
+  if (holder) holder.style.minHeight = `${holder.offsetHeight}px`;
   el.style.height = "auto";
   el.style.height = `${el.scrollHeight + Math.max(0, el.offsetHeight - el.clientHeight)}px`;
+  if (holder) holder.style.minHeight = "";
 }
 
 /** The share of the screen the composer may rise by: a keyboard never takes more. */
@@ -50,7 +57,8 @@ export interface ComposerAttachments {
  * height the stylesheet allows, then scrolls. With a mouse Enter sends and Shift+Enter starts a new line; where a finger
  * types (KIN-577: a coarse pointer, the Mini App) there is no Shift, so Enter starts a line and the button sends.
  * Ctrl/Cmd+Enter sends everywhere (a hardware keyboard on a tablet), and a word still being composed by an input method is
- * never sent. The line under the text says which of the two it is, so no screen says it itself. While the answer streams, Stop takes Send's place and the draft is kept.
+ * never sent. The line under the text says which of the two it is, so no screen says it itself: read with the field, and in
+ * sight in a wide composer while the field has the focus or is empty (KIN-435). While the answer streams, Stop takes Send's place and the draft is kept.
  * `attachments` (off unless given): files by paste, by drop, or by the button that does the same (WCAG 2.5.7).
  * On a phone it stays above the on-screen keyboard: the visual viewport's lower edge is kept in `--keyboard-inset`, a
  * bottom margin, so the screen's chat column (the list above it scrolls) gives up that room. The screen gives the column
@@ -58,11 +66,11 @@ export interface ComposerAttachments {
  * The label is read by a screen reader only: the composer stands alone under the conversation it continues, as in every
  * chat; so every composer gives a `placeholder` that says what to write (KIN-463: a visible cue that the label alone,
  * hidden, does not give). The `counter` is a separate element from the `hint`, with a gap, in tabular figures.
- * The look (owner, 18.12.2026): one rounded card — the text on top, a row of pill actions under it (Attach, then the
+ * The look (owner, 18.12.2026): one rounded card — the text on top, a row of actions under it (Attach, an icon with a name, then the
  * screen's own `actions`, a named group), and Send, a square key with the composer's concentric corner, at the row's end. Send and Stop are icon buttons named by
  * their words (the accessible name and a pointer user's tooltip), as in every chat.
  */
-export function Composer({ label, value, onChange, onSend, onStop, streaming, placeholder, hint, counter, near, over: overLimit, attachments, actions, sendEmpty, quiet, sending, ref }: {
+export function Composer({ label, value, onChange, onSend, onStop, streaming, placeholder, hint, counter, near, over: overLimit, attachments, actions, sendEmpty, quiet, sending, effect, sendLabel, ref }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -87,6 +95,13 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
   quiet?: boolean;
   /** A message is on its way: Send waits (busy, "Sending…") and takes nothing more; the text stays editable. */
   sending?: boolean;
+  /**
+   * What the message will do, where that depends on more than the chat (KIN-435): one line at the head of the composer, in
+   * sight before anything is typed. Here a choice of modes will stand too (KIN-422).
+   */
+  effect?: ReactNode;
+  /** Send says what it does ("Ask"): a key with words instead of the arrow alone. */
+  sendLabel?: string;
   /** The text field, for a screen that puts a question back to edit it (MessageActions onEdit). */
   ref?: Ref<HTMLTextAreaElement>;
 }) {
@@ -141,6 +156,16 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
       viewport.removeEventListener("scroll", later);
     };
   }, []);
+
+  // Stop takes the place of Send by itself: a press that was on its way to Send must not end the answer.
+  const stops = !!streaming && !!onStop;
+  const stopped = useRef({ shown: stops, at: Number.NEGATIVE_INFINITY });
+  useLayoutEffect(() => {
+    if (stops !== stopped.current.shown) stopped.current = { shown: stops, at: performance.now() };
+  }, [stops]);
+  const stop = () => {
+    if (performance.now() - stopped.current.at >= SETTLE_MS) onStop?.();
+  };
 
   const send = () => {
     if (streaming || sending) return;
@@ -199,6 +224,7 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
       }}
     >
       <label htmlFor={id} className="visually-hidden">{label}</label>
+      {effect && <div id={`${id}-effect`} className="composer-effect">{effect}</div>}
       {attachments?.children}
       <TextArea
         id={id}
@@ -212,7 +238,7 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
         value={value}
         placeholder={placeholder}
         enterKeyHint={touch ? "enter" : "send"}
-        aria-describedby={[counter && `${id}-counter`, `${id}-hint`].filter(Boolean).join(" ")}
+        aria-describedby={[effect && `${id}-effect`, counter && `${id}-counter`, `${id}-hint`].filter(Boolean).join(" ")}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
@@ -230,9 +256,9 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
                     e.target.value = ""; // the same file can be chosen again
                     if (files.length) attachments.onFiles(files);
                   }} />
-                <label htmlFor={`${id}-files`} className={buttonClass("secondary", "sm", "composer-pill composer-attach")}>
+                <label htmlFor={`${id}-files`} title={t("chat.attach")} className={buttonClass("ghost", "md", "icon-button composer-attach")}>
                   <span className="button-icon" aria-hidden="true"><Icon of={attachmentIcon} /></span>
-                  {t("chat.attach")}
+                  <span className="visually-hidden">{t("chat.attach")}</span>
                 </label>
                 {attachments.hint && <span id={`${id}-files-hint`} className="visually-hidden">{attachments.hint}</span>}
               </>
@@ -240,7 +266,7 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
             {actions}
           </div>
         )}
-        <span id={`${id}-hint`} className="composer-hint muted">{t(keys)}{hint && <> {hint}</>}</span>
+        <span id={`${id}-hint`} className={hint ? "composer-hint muted" : "composer-hint composer-keys muted"}><span className="composer-keys">{t(keys)}</span>{hint && <> {hint}</>}</span>
         {counter && (
           <span id={`${id}-counter`} className={overLimit ? "composer-counter over" : "composer-counter"}>
             {counter}
@@ -253,8 +279,12 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
           <output className="visually-hidden">{overLimit ? t("chat.overLimit") : near ? t("chat.nearLimit") : ""}</output>
         )}
         {streaming && onStop ? (
-          <IconButton variant="secondary" className="composer-send" label={t("chat.stop")} icon={<Icon of={stopIcon} />} onClick={onStop} />
-        ) : !streaming && (
+          <IconButton variant="secondary" className="composer-send" label={t("chat.stop")} icon={<Icon of={stopIcon} />} onClick={stop} />
+        ) : streaming ? null : sendLabel ? (
+          <Button type="submit" variant={quiet ? "secondary" : "primary"} className="composer-send composer-send-words" loading={sending} loadingText={t("chat.sending")}>
+            {sendLabel}
+          </Button>
+        ) : (
           <IconButton type="submit" variant={quiet ? "secondary" : "primary"} className="composer-send" icon={<Icon of={moveUpIcon} />}
             label={sending ? t("chat.sending") : t("chat.send")} loading={sending} />
         )}

@@ -1,11 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../../api/client";
+import { keepEarlier } from "../taskFeed/earlier";
+import { usePaused, useReadOnResume } from "../thinking/paused";
 import type { TaskChat, TaskChatLive, TaskChatPosted, TaskChatTurn, ToolCalls } from "../../api/types";
 
 const keys = {
   chat: (taskId: string) => ["task-chat", taskId] as const,
   live: (taskId: string, turnId: string) => ["task-chat-live", taskId, turnId] as const,
 };
+
+export const chatKey = keys.chat;
 
 const path = (taskId: string) => `/api/tasks/${encodeURIComponent(taskId)}/chat`;
 
@@ -44,13 +48,17 @@ export const MAX_THINKING_CHARS = 48 * 1024;
  * tab): often while a turn is active, slowly otherwise.
  */
 export function useTaskChat(taskId: string, enabled = true) {
-  return useQuery({
+  const qc = useQueryClient();
+  const paused = usePaused();
+  const chat = useQuery({
     queryKey: keys.chat(taskId),
     enabled,
-    queryFn: ({ signal }) => api<TaskChat>("GET", path(taskId), undefined, signal),
-    refetchInterval: (q) => (q.state.data?.active ? ACTIVE_POLL_MS : IDLE_POLL_MS),
+    queryFn: async ({ signal }) => keepEarlier(qc, "chat", taskId, await api<TaskChat>("GET", path(taskId), undefined, signal)),
+    refetchInterval: (q) => (paused ? false : q.state.data?.active ? ACTIVE_POLL_MS : IDLE_POLL_MS),
     refetchIntervalInBackground: false,
   });
+  useReadOnResume(paused, () => enabled && chat.refetch({ cancelRefetch: false }));
+  return chat;
 }
 
 /** What has been streamed of a running turn so far, gathered over the live reads. Untrusted text, in memory only. */
@@ -122,9 +130,10 @@ export function gather(was: LiveAnswer | undefined, r: TaskChatLive): LiveAnswer
  */
 export function useLiveAnswer(taskId: string, turnId: string | undefined) {
   const qc = useQueryClient();
+  const paused = usePaused();
   return useQuery({
     queryKey: keys.live(taskId, turnId ?? ""),
-    enabled: !!turnId,
+    enabled: !!turnId && !paused,
     queryFn: async ({ signal }) => {
       const key = keys.live(taskId, turnId ?? "");
       const was = qc.getQueryData<LiveAnswer>(key);
@@ -167,26 +176,12 @@ function useChatAction<V, R>(taskId: string, fn: (v: V) => Promise<R>, put?: (wa
 }
 
 /** The thread with a question sent or sent again: the message in its place (or at the end) and its turn active. */
-function posted(was: TaskChat, r: TaskChatPosted): TaskChat {
+export function posted(was: TaskChat, r: TaskChatPosted): TaskChat {
   const at = was.messages.findIndex((m) => m.id === r.message.id);
   const messages = at < 0 ? [...was.messages, r.message] : was.messages.map((m, i) => (i === at ? r.message : m));
   const turn = r.message.turn;
   const open = turn && (turn.state === "QUEUED" || turn.state === "RUNNING");
   return { ...was, messages, active: open ? turn : was.active, wait: r.wait };
-}
-
-/** Asks a question (202: queued for a runner); the same request key gets the first one back. */
-export function useAskTaskChat() {
-  const qc = useQueryClient();
-  return useMutation({
-    // The task is part of the question: one that waited goes where it was written, whatever is on screen by then (KIN-581).
-    mutationFn: ({ taskId, signal, ...q }: { taskId: string; text: string; requestKey: string; signal?: AbortSignal }) =>
-      api<TaskChatPosted>("POST", `${path(taskId)}/messages`, q, signal),
-    onSuccess: (r, { taskId }) => {
-      qc.setQueryData<TaskChat>(keys.chat(taskId), (was) => was && posted(was, r));
-    },
-    onSettled: (_, _e, { taskId }) => qc.invalidateQueries({ queryKey: keys.chat(taskId) }),
-  });
 }
 
 /** Sends a question whose turn FAILED again (a new turn). */

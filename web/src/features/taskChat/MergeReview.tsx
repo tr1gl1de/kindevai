@@ -5,7 +5,7 @@ import { ReviewCard } from "./ReviewCard";
 import { ALREADY_SENT, useReviewActions } from "./reviewApi";
 
 /**
- * KIN-516, KIN-583: the merge that waits for the Owner, decided in place: in the task chat and on the task page. The
+ * KIN-516, KIN-583: the merge that waits for the Owner, decided in place on the task page. The
  * card goes away once the server has the answer, so what happens next is also said in a notice that stays.
  */
 export function MergeReview({ taskId, card, level }: { taskId: string; card: ReviewCardData; level?: 2 | 3 }) {

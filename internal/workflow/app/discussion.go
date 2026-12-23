@@ -29,8 +29,9 @@ type DiscussionRepository interface {
 	CreateMessage(ctx context.Context, m *domain.DiscussionMessage) error
 	Message(ctx context.Context, id string) (domain.DiscussionMessage, error)
 	SaveMessage(ctx context.Context, m *domain.DiscussionMessage) error
-	// Messages returns the task's newest limit messages, oldest first.
-	Messages(ctx context.Context, taskID string, limit int) ([]domain.DiscussionMessage, error)
+	// Messages returns the task's newest limit messages, oldest first; before ("": the newest of all) is the message they
+	// come before.
+	Messages(ctx context.Context, taskID, before string, limit int) ([]domain.DiscussionMessage, error)
 	CountUserMessages(ctx context.Context, taskID string) (int, error)
 	// UserTurnTimes returns when the user's chat turns started since `since` (all tasks): every send of a message,
 	// each send again of a failed one too (KIN-385).
@@ -114,87 +115,12 @@ func (s *Service) postMessage(ctx context.Context, p auth.Principal, taskID, tex
 	var refused error
 	replayed := false
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
-		t, lim, err := s.discussionTask(ctx, p, taskID)
+		t, err := s.Repo.Task(ctx, taskID)
 		if err != nil {
 			return err
 		}
-		now := s.now()
-		if requestKey != "" {
-			before, err := s.Discussion.MessageByRequestKey(ctx, t.ID, p.UserID, requestKey)
-			switch {
-			case errors.Is(err, domain.ErrNotFound):
-			case err != nil:
-				return err
-			case requestkey.Live(before.CreatedAt, now):
-				out, replayed = before, true
-				return nil
-			default:
-				if err := s.Discussion.ForgetMessageRequestKey(ctx, before.ID); err != nil {
-					return err
-				}
-			}
-		}
-		files, err := s.draftsToSend(ctx, p, t, attachments)
-		if err != nil {
-			return err
-		}
-		m, err := domain.NewUserMessageWithAttachments(s.NewID(), t.ID, p.UserID, t.PlanRevision, text, len(files), lim, now)
-		var le *domain.LimitError
-		if errors.As(err, &le) {
-			refused = le
-			return s.limitHit(ctx, p, t, le)
-		}
-		if err != nil {
-			return err
-		}
-		prev, inFlight, err := s.turnInFlight(ctx, t.ID)
-		if err != nil {
-			return err
-		}
-		n, err := s.Discussion.CountUserMessages(ctx, t.ID)
-		if err != nil {
-			return err
-		}
-		recent, err := s.hourlySends(ctx, p.UserID, now.Add(-time.Hour))
-		if err != nil {
-			return err
-		}
-		if decisionAnswer {
-			n = 0
-		}
-		if err := lim.Check(inFlight, n, recent, now); errors.As(err, &le) {
-			refused = le
-			return s.limitHit(ctx, p, t, le)
-		}
-		if err := s.startedBy(ctx, t, p.UserID); err != nil {
-			return err
-		}
-		run := domain.NewDiscussionRun(s.NewID(), t.ID, m.ID, p.UserID, prev, now)
-		m.RunID = run.ID
-		m.RequestKey = requestKey
-		if err := s.Discussion.CreateMessage(ctx, &m); err != nil {
-			return err
-		}
-		if len(files) > 0 {
-			ids := make([]string, len(files))
-			for i, f := range files {
-				ids[i] = f.ID
-			}
-			if err := s.Attachments.BindAttachments(ctx, ids, m.ID); err != nil {
-				return err
-			}
-		}
-		if err := s.Planning.CreatePlanningRun(ctx, &run); err != nil {
-			if errors.Is(err, domain.ErrConflict) {
-				return &domain.LimitError{Code: domain.LimitAnswerInFlight}
-			}
-			return err
-		}
-		out = m
-		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindDiscussionMessageSent,
-			ProjectID: t.ProjectID, Subject: "task:" + t.ID, Details: map[string]string{"message": m.ID,
-				"revision": strconv.Itoa(m.PlanRevision), "chars": strconv.Itoa(len([]rune(m.Text))),
-				"attachments": strconv.Itoa(len(files))}})
+		out, replayed, refused, err = s.storeMessage(ctx, p, t, text, requestKey, decisionAnswer, attachments)
+		return err
 	})
 	if err != nil {
 		return domain.DiscussionMessage{}, false, err
@@ -203,6 +129,99 @@ func (s *Service) postMessage(ctx context.Context, p auth.Principal, taskID, tex
 		return domain.DiscussionMessage{}, false, refused
 	}
 	return out, replayed, nil
+}
+
+// storeMessage stores the message and queues its answer in the caller's transaction (see postMessage). A refusal by a
+// limit comes back as refused (it is recorded, so the caller commits and then reports it); every other refusal as err.
+func (s *Service) storeMessage(ctx context.Context, p auth.Principal, t domain.Task, text, requestKey string, decisionAnswer bool,
+	attachments []string) (out domain.DiscussionMessage, replayed bool, refused, err error) {
+	if err := s.mayWork(ctx, p, t); err != nil {
+		return out, false, nil, err
+	}
+	now := s.now()
+	// Before the task's state (KIN-435): a message whose answer was lost is given back even when the plan was fixed since.
+	if requestKey != "" {
+		before, err := s.Discussion.MessageByRequestKey(ctx, t.ID, p.UserID, requestKey)
+		switch {
+		case errors.Is(err, domain.ErrNotFound):
+		case err != nil:
+			return out, false, nil, err
+		case requestkey.Live(before.CreatedAt, now):
+			return before, true, nil, nil
+		default:
+			if err := s.Discussion.ForgetMessageRequestKey(ctx, before.ID); err != nil {
+				return out, false, nil, err
+			}
+		}
+	}
+	if err := s.keyIsFree(ctx, p, t, requestKey, domain.TalkPlan); err != nil {
+		return out, false, nil, err
+	}
+	if err := discussable(t); err != nil {
+		return out, false, nil, err
+	}
+	lim, err := s.Discussion.DiscussionLimits(ctx)
+	if err != nil {
+		return out, false, nil, err
+	}
+	files, err := s.draftsToSend(ctx, p, t, attachments)
+	if err != nil {
+		return out, false, nil, err
+	}
+	m, err := domain.NewUserMessageWithAttachments(s.NewID(), t.ID, p.UserID, t.PlanRevision, text, len(files), lim, now)
+	var le *domain.LimitError
+	if errors.As(err, &le) {
+		return out, false, le, s.limitHit(ctx, p, t, le)
+	}
+	if err != nil {
+		return out, false, nil, err
+	}
+	prev, inFlight, err := s.turnInFlight(ctx, t.ID)
+	if err != nil {
+		return out, false, nil, err
+	}
+	n, err := s.Discussion.CountUserMessages(ctx, t.ID)
+	if err != nil {
+		return out, false, nil, err
+	}
+	recent, err := s.hourlySends(ctx, p.UserID, now.Add(-time.Hour))
+	if err != nil {
+		return out, false, nil, err
+	}
+	if decisionAnswer {
+		n = 0
+	}
+	if err := lim.Check(inFlight, n, recent, now); errors.As(err, &le) {
+		return out, false, le, s.limitHit(ctx, p, t, le)
+	}
+	if err := s.startedBy(ctx, t, p.UserID); err != nil {
+		return out, false, nil, err
+	}
+	run := domain.NewDiscussionRun(s.NewID(), t.ID, m.ID, p.UserID, prev, now)
+	m.RunID = run.ID
+	m.RequestKey = requestKey
+	if err := s.Discussion.CreateMessage(ctx, &m); err != nil {
+		return out, false, nil, err
+	}
+	if len(files) > 0 {
+		ids := make([]string, len(files))
+		for i, f := range files {
+			ids[i] = f.ID
+		}
+		if err := s.Attachments.BindAttachments(ctx, ids, m.ID); err != nil {
+			return out, false, nil, err
+		}
+	}
+	if err := s.Planning.CreatePlanningRun(ctx, &run); err != nil {
+		if errors.Is(err, domain.ErrConflict) {
+			return out, false, nil, &domain.LimitError{Code: domain.LimitAnswerInFlight}
+		}
+		return out, false, nil, err
+	}
+	return m, false, nil, s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindDiscussionMessageSent,
+		ProjectID: t.ProjectID, Subject: "task:" + t.ID, Details: map[string]string{"message": m.ID,
+			"revision": strconv.Itoa(m.PlanRevision), "chars": strconv.Itoa(len([]rune(m.Text))),
+			"attachments": strconv.Itoa(len(files))}})
 }
 
 // RetryMessage sends the task's latest user message again when it FAILED (a new turn). It is no new message of
@@ -230,7 +249,7 @@ func (s *Service) RetryMessage(ctx context.Context, p auth.Principal, taskID, me
 			return err
 		}
 		now := s.now()
-		latest, err := s.Discussion.Messages(ctx, t.ID, MaxDiscussionList)
+		latest, err := s.Discussion.Messages(ctx, t.ID, "", MaxDiscussionList)
 		if err != nil {
 			return err
 		}
@@ -368,6 +387,7 @@ func (s *Service) limitHit(ctx context.Context, p auth.Principal, t domain.Task,
 // DiscussionThread is a task's plan discussion as its readers see it.
 type DiscussionThread struct {
 	Messages []domain.DiscussionMessage // the newest MaxDiscussionList, oldest first
+	Earlier  bool                       // there are older messages than these
 	Limits   domain.DiscussionLimits
 	CanWrite bool // p may write and the task's plan may change now
 	// Running is the attempt that works on it now (nil: none runs yet), to follow its thinking (KIN-371).
@@ -397,6 +417,12 @@ type RunningAttempt struct {
 
 // PlanDiscussion returns the task's plan discussion to anyone who sees the task (domain.ErrNotFound otherwise).
 func (s *Service) PlanDiscussion(ctx context.Context, p auth.Principal, taskID string) (DiscussionThread, error) {
+	return s.PlanDiscussionPage(ctx, p, taskID, "")
+}
+
+// PlanDiscussionPage is PlanDiscussion; with before, a message of the task's discussion, its messages are those before that
+// one (domain.ErrNotFound: no such message).
+func (s *Service) PlanDiscussionPage(ctx context.Context, p auth.Principal, taskID, before string) (DiscussionThread, error) {
 	if err := s.discussionOn(); err != nil {
 		return DiscussionThread{}, err
 	}
@@ -414,9 +440,17 @@ func (s *Service) PlanDiscussion(ctx context.Context, p auth.Principal, taskID s
 	}
 	s.Viewers.Seen(p.UserID, t.ID, s.now()) // KIN-144: on the page, so an answer needs no Telegram message
 	var out DiscussionThread
-	if out.Messages, err = s.Discussion.Messages(ctx, t.ID, MaxDiscussionList); err != nil {
+	if before != "" {
+		if m, err := s.Discussion.Message(ctx, before); err != nil {
+			return out, err
+		} else if m.TaskID != t.ID {
+			return out, domain.ErrNotFound
+		}
+	}
+	if out.Messages, err = s.Discussion.Messages(ctx, t.ID, before, MaxDiscussionList+1); err != nil {
 		return out, err
 	}
+	out.Messages, out.Earlier = newest(out.Messages, MaxDiscussionList)
 	if out.Limits, err = s.Discussion.DiscussionLimits(ctx); err != nil {
 		return out, err
 	}
@@ -639,7 +673,7 @@ func (s *Service) discussionInput(ctx context.Context, t domain.Task, run domain
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		return in, err
 	}
-	hist, err := s.Discussion.Messages(ctx, t.ID, domain.MaxDiscussionHistory+1)
+	hist, err := s.Discussion.Messages(ctx, t.ID, "", domain.MaxDiscussionHistory+1)
 	if err != nil {
 		return in, err
 	}
@@ -873,7 +907,7 @@ func (s *Service) announceAnswer(ctx context.Context, t domain.Task, ans domain.
 	if s.Notifier == nil {
 		return nil
 	}
-	ms, err := s.Discussion.Messages(ctx, t.ID, MaxDiscussionList)
+	ms, err := s.Discussion.Messages(ctx, t.ID, "", MaxDiscussionList)
 	if err != nil {
 		return err
 	}

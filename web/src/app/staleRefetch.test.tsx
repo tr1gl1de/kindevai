@@ -115,11 +115,11 @@ const cases: Case[] = [
   { name: "TasksPage", route: "/tasks", width: 1024, failing: "/api/tasks", shown: "Add billing", field: find(newTask) },
   {
     name: "TaskDesk", route: "/tasks/t1", width: 1440, failing: "/api/tasks/t1", shown: "Add billing",
-    field: () => screen.findByRole("textbox", { name: "Message to the agent" }, { timeout: 15_000 }),
+    field: () => screen.findByRole("textbox", { name: "Message about the task" }, { timeout: 15_000 }),
   },
   {
-    name: "TaskTalk as a screen", route: "/tasks/t1/talk", width: 390, failing: "/api/tasks/t1", shown: "Add billing",
-    field: () => screen.findByRole("textbox", { name: "Message to the agent" }, { timeout: 15_000 }),
+    name: "The task's chat as a screen", route: "/tasks/t1/talk", width: 390, failing: "/api/tasks/t1", shown: "Add billing",
+    field: () => screen.findByRole("textbox", { name: "Message about the task" }, { timeout: 15_000 }),
   },
   {
     name: "ProjectPage", route: "/projects/p1/members", width: 1024, failing: "/api/projects/p1", shown: "bob",

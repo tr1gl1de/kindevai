@@ -1,10 +1,8 @@
-import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation } from "react-router";
+import { Link } from "react-router";
 import type { Blocker, BlockerRunner, Execution, PlanningRun, TaskDetail, TaskRevision } from "../../api/types";
 import { formatDateTime } from "../../ui/format";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
-import { taskChatHash } from "../telegram/webapp";
 import { useMachineName } from "../runners/queries";
 import { revisionPath, useTaskApprovals } from "./api";
 import { AttemptDisclosure } from "./AttemptRow";
@@ -23,26 +21,14 @@ const shortHash = (h: string) => h.slice(0, 12);
 export function PlanSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   const { t } = useTranslation();
   const approvals = useTaskApprovals(d.task.id, d.canManage);
-  // A notification link (/tasks/<id>#chat, KIN-145) opens the plan chat at its latest message; a task without a plan
-  // yet has no chat, so the plan section is shown instead.
-  const toChat = useLocation().hash === taskChatHash;
-  const heading = useRef<HTMLHeadingElement>(null);
-  const noChat = toChat && !d.revision;
-  useEffect(() => {
-    if (!noChat) return;
-    heading.current?.scrollIntoView?.({ block: "start" });
-    heading.current?.focus({ preventScroll: true });
-  }, [noChat]);
   return (
     <section aria-labelledby="task-plan" className="section">
-      <h2 id="task-plan" ref={heading} tabIndex={-1}>
-        {t("tasks.planTitle")}
-      </h2>
+      <h2 id="task-plan">{t("tasks.planTitle")}</h2>
       {d.planning && <PlannerRun taskId={d.task.id} run={d.planning} isOwner={isOwner} />}
       {d.revision ? <Revision taskId={d.task.id} rev={d.revision} execution={d.execution} /> : !d.planning && <p className="muted">{t("tasks.noPlan")}</p>}
       {d.revision && (
         <DiscussionPanel taskId={d.task.id} currentRevision={d.task.planRevision} canManage={canWork(d)}
-          approvals={approvals.data} focusLatest={toChat} />
+          approvals={approvals.data} />
       )}
     </section>
   );

@@ -47,7 +47,7 @@ export function RunLine({ projectId, run, onStopped }: {
         onClick={() => void stop.mutateAsync(run.runId!).then((m) => onStopped(!m), () => undefined /* said below */)}>
         {t("chat.stop")}
       </Button>
-      {stop.isError && <p className="project-chat-text small run-line-error" role="alert">{errorMessage(t, stop.error)}</p>}
+      {stop.isError && <p className="chat-plain-text small run-line-error" role="alert">{errorMessage(t, stop.error)}</p>}
     </div>
   );
 }

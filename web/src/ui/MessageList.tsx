@@ -104,7 +104,7 @@ export function MessageList({ label, messages, before: above }: { label: string;
     const el = log.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-    top.current = el.scrollTop;
+    top.current = Math.min(el.scrollTop, el.scrollHeight - el.clientHeight); // iOS lets it be pulled past its end
     box.current = el.clientHeight;
   }, []);
 
@@ -116,14 +116,17 @@ export function MessageList({ label, messages, before: above }: { label: string;
   //   box has changed its height too and they have not touched the list: it was cut, and the end has moved on since. An
   //   answer that grows is no such excuse: it cuts nothing, and comes with every frame.
   // - Not higher: nobody scrolled up, though the end may be far by now.
+  // Known limit: a script that makes the box taller, measures it and puts it back at once leaves the list higher and nothing
+  // else changed, as a screen reader does. It is taken for the reader's.
   // True when it was cut: the list has to be placed again.
   const look = useCallback((el: HTMLElement): boolean => {
     const end = el.scrollHeight - el.clientHeight;
-    const now = Math.min(el.scrollTop, end); // iOS lets the list be pulled past its end
+    const now = Math.min(el.scrollTop, end);
     if (now >= end - 1) following.current = true;
     else if (following.current) {
       const cut = box.current !== el.clientHeight && performance.now() - acted.current > ACT_MS;
-      if (now >= top.current - 1 || cut) return now < top.current - 1; // `top` stays: steps under a pixel add up
+      const up = now < top.current - 0.1; // a slow scroll moves by parts of a pixel
+      if (!up || cut) return up;
       following.current = false;
     } else if (now > top.current && end - now < NEAR_PX) following.current = true;
     top.current = now;
@@ -230,7 +233,14 @@ export function MessageList({ label, messages, before: above }: { label: string;
     const observer = new ResizeObserver(place);
     observer.observe(el);
     if (log.current) observer.observe(log.current);
-    return () => observer.disconnect();
+    // A fold that shuts cuts the list's place, and an answer that grows on in the same frame hides why: the size observer
+    // would see only the growth. This one is told right after the script that changed the content.
+    const changes = new MutationObserver(place);
+    changes.observe(el, { subtree: true, childList: true, characterData: true, attributes: true });
+    return () => {
+      observer.disconnect();
+      changes.disconnect();
+    };
   }, [place]);
 
   useEffect(() => {

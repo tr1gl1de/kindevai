@@ -29,11 +29,12 @@ async function chat() {
   const box = { content: 3000, height: 1000 };
   let top = 0;
   let told = 0;
+  let past = 0;
   const end = () => Math.max(0, box.content - box.height);
   Object.defineProperties(el, {
     scrollHeight: { configurable: true, get: () => box.content },
     clientHeight: { configurable: true, get: () => box.height },
-    scrollTop: { configurable: true, get: () => top, set: (to: number) => { top = Math.min(Math.max(0, to), end()); } },
+    scrollTop: { configurable: true, get: () => top + past, set: (to: number) => { top = Math.min(Math.max(0, to), end()); } },
   });
   const c = {
     /** The layout changes: `height` of the list's box, `content` inside it. */
@@ -49,6 +50,8 @@ async function chat() {
     /** What a browser does in a frame, in its order. */
     frame() { c.tellScroll(); c.tellSize(); },
     draw: () => rerender(<I18nextProvider i18n={i18n}><MessageList label="Chat" messages={[...talk]} /></I18nextProvider>),
+    /** Pulled past the end, as iOS allows; the box gives it back by itself. */
+    pull(px: number) { past = px; },
     by(px: number) { el.scrollTop = top + px; },
     get top() { return top; },
     get toGo() { return end() - top; },
@@ -117,6 +120,37 @@ describe("at the end of a chat (KIN-633)", () => {
     expect(c.jump).toBeInTheDocument();
   });
 
+  // A fold inside a message shuts without the list being drawn, something measures the page, and the answer goes on.
+  it.each([30, 120])("stays there when a fold shuts by %i px and the answer grows again before the size observer is told", async (px) => {
+    const c = await chat();
+    c.el.querySelector("article")!.setAttribute("data-shut", "");
+    c.lay({ content: -px });
+    await act(async () => {});
+    c.lay({ content: 300 });
+    c.frame();
+    expect(c.toGo).toBe(0);
+    expect(c.jump).toBeNull();
+  });
+
+  // Nobody can be told of it in between, and it looks just like a screen reader's scroll, which must count.
+  it("known limit: loses the end when one script makes the box taller, measures it and puts it back", async () => {
+    const c = await chat();
+    c.lay({ height: 24 });
+    c.lay({ height: -24 });
+    c.frame();
+    expect(c.toGo).toBe(24);
+  });
+
+  it("stays there when an answer grows while iOS lets the list spring back from past its end", async () => {
+    const c = await chat();
+    c.pull(20);
+    c.draw();
+    c.pull(0);
+    c.lay({ content: 60 });
+    c.frame();
+    expect(c.toGo).toBe(0);
+  });
+
   it("stays there when it is hidden and shown again", async () => {
     const c = await chat();
     c.lay({ height: -1000, content: -3000 }); // display: none
@@ -175,6 +209,19 @@ describe("a reader who scrolled up in a chat (KIN-633)", () => {
       expect(c.top).toBe(at);
     }
     expect(c.toGo).toBeGreaterThan(200);
+  });
+
+  it("gets away by less than a pixel a frame while an answer grows", async () => {
+    const c = await chat();
+    const at = c.top;
+    for (let i = 0; i < 60; i++) {
+      c.by(-0.7);
+      c.lay({ content: 8 });
+      c.draw();
+      c.frame();
+    }
+    expect(c.top).toBeCloseTo(at - 42, 3);
+    expect(c.jump).toBeInTheDocument();
   });
 
   it("is taken at their word when the scroll and an answer that grows come in one frame, without any input (a screen reader)", async () => {

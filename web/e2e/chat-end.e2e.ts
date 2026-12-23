@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import type { Variant } from "./support/matrix";
 import { ids, prepare, settle, test } from "./support/page";
 import { screens } from "./support/screens";
@@ -7,6 +7,16 @@ import { screens } from "./support/screens";
 // the end, and leaves the one who scrolled up where they are. Whether it did was a race: when changing the list, run it
 // with `--repeat-each=20`.
 test.use({ storageState: JSON.parse(process.env.VISUAL_STATE ?? "{}") });
+
+/** The reader scrolls the list: a real wheel, or, where a browser has none (WebKit as a phone), what a finger leaves. */
+async function scrollBy(page: Page, log: Locator, px: number) {
+  await log.hover();
+  if (page.context().browser()?.browserType().name() !== "webkit") return page.mouse.wheel(0, px);
+  await log.evaluate((el, by) => {
+    el.dispatchEvent(new Event("touchmove", { bubbles: true }));
+    el.scrollBy(0, by);
+  }, px);
+}
 
 /** The task's chat and the project's share the list. */
 const chats = ["talk-offline", "orchestrator-chat-offline"];
@@ -109,9 +119,8 @@ for (const name of chats) test(`only the reader leaves the end of a chat: ${name
   expect(lost).toEqual({ bad: [], loops: [] });
   await expect(page.locator(".message-list-jump")).toHaveCount(0);
 
-  // A few pixels up with a real wheel: an answer that grows does not take the reader along.
-  await log.hover();
-  await page.mouse.wheel(0, -8);
+  // A few pixels up by the reader's hand: an answer that grows does not take the reader along.
+  await scrollBy(page, log, -8);
   const toGo = () => log.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
   await expect.poll(toGo).toBeGreaterThan(1);
   const top = () => log.evaluate((el) => el.scrollTop);
@@ -126,8 +135,8 @@ for (const name of chats) test(`only the reader leaves the end of a chat: ${name
   expect(Math.abs((await top()) - at), "the reader's line moved (px)").toBeLessThanOrEqual(1);
   await expect(page.locator(".message-list-jump")).toBeVisible();
 
-  // Scrolled back to the end, by the wheel again: followed from then on.
-  await page.mouse.wheel(0, 4000);
+  // Scrolled back to the end: followed from then on.
+  await scrollBy(page, log, 4000);
   await expect(page.locator(".message-list-jump")).toHaveCount(0);
   await log.evaluate((el) => ((el.querySelector(".message-list-content")!.lastElementChild as HTMLElement).style.height = "700px"));
   await expect.poll(toGo).toBeLessThanOrEqual(1);

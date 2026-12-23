@@ -310,6 +310,7 @@ type fakeGitHub struct {
 	suspended domain.Suspensions
 	listErr   error // of Repositories alone
 	runners   map[int64][]GitHubRunner
+	runnerErr map[int64]error // of one repository's Runners
 	token     string
 	err       error
 	app       int64
@@ -340,6 +341,9 @@ func (f *fakeGitHub) Repositories(context.Context) ([]domain.Repository, domain.
 
 func (f *fakeGitHub) Runners(_ context.Context, repo domain.Repository) ([]GitHubRunner, error) {
 	if err := f.call("runners " + repo.FullName); err != nil {
+		return nil, err
+	}
+	if err := f.runnerErr[repo.ID]; err != nil {
 		return nil, err
 	}
 	return f.runners[repo.ID], nil

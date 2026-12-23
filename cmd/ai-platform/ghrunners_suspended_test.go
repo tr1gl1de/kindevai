@@ -312,7 +312,24 @@ func TestSyncPastARefusedInstallation(t *testing.T) {
 		if failures := h.deliver(); failures != 0 || len(h.dead()) != 1 {
 			t.Fatalf("%d failures towards the circuit, dead %+v", failures, h.dead())
 		}
+		// KIN-630: the periodic sync keeps failing: still one record; a different cause is a second one.
+		h.deliver()
+		h.deliver()
+		if d := h.dead(); len(d) != 1 || d[0].Attempts != 3 {
+			t.Fatalf("the same refusal again: %+v", d)
+		}
+		gh.set(func(g *twoAccounts) {
+			g.refusal.message = "The permissions requested are not granted to this installation."
+		})
+		gh.set(func(g *twoAccounts) { g.refusal.status = http.StatusUnprocessableEntity })
+		h.deliver()
+		if d := h.dead(); len(d) != 2 {
+			t.Fatalf("another refusal: %+v", d)
+		}
 		gh.set(func(g *twoAccounts) { g.refusal = nil })
+		if h.deliver(); len(h.dead()) != 0 {
+			t.Fatalf("a sync that works leaves dead letters: %+v", h.dead())
+		}
 		if err := h.sync(); err != nil {
 			t.Fatal(err)
 		}

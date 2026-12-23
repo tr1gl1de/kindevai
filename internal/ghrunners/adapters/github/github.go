@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -145,6 +146,7 @@ func (a *Adapter) Repositories(ctx context.Context) ([]domain.Repository, domain
 		}
 	}
 	if read == 0 && len(refused) > 0 {
+		slices.Sort(refused) // the same refusals read the same: one dead letter (KIN-630)
 		return out, suspended, fmt.Errorf("%w: %s", app.ErrGitHubNothingRead, strings.Join(refused, ", "))
 	}
 	return out, suspended, nil

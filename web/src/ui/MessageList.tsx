@@ -134,14 +134,14 @@ export function MessageList({ label, messages, before: above }: { label: string;
     const focused = active !== el && el.contains(active) && active!.matches(":focus-visible") ? active!.getBoundingClientRect() : null;
     const edge = el.getBoundingClientRect();
     if (following.current) {
-      // The keyboard has gone up to it, and the browser has not told of that scroll yet.
+      // Going on to the end would carry it over the upper edge: a small step of an answer being written, or the whole way
+      // back when the keyboard has gone up to it and the browser has not told of that scroll yet.
       const toGo = el.scrollHeight - el.scrollTop - el.clientHeight;
-      const leaves = focused && focused.bottom > edge.top && focused.top >= edge.top && focused.top - toGo < edge.top;
-      if (!leaves || toGo < NEAR_PX) return toEnd();
+      const whole = focused && focused.top >= edge.top - 1 && focused.bottom <= edge.bottom + Math.max(lost, 0) + 1;
+      if (toGo < 1 || !whole || focused.top - toGo >= edge.top) return toEnd();
       following.current = false;
       setAway(true);
       holdPlace();
-      return;
     }
     // The box lost room at its lower edge (the row of "Jump to latest", a phone's keyboard) and what stood there with it.
     const under = focused ? focused.bottom - edge.bottom : 0;
@@ -168,9 +168,10 @@ export function MessageList({ label, messages, before: above }: { label: string;
     if (before && !before.pending && newLines(messages, before.ids).some((m) => m.author === "user" && !m.other)) {
       following.current = true;
       setAway(false);
+      return toEnd();
     }
     place();
-  }, [messages, place]);
+  }, [messages, place, toEnd]);
 
   // A streamed answer, a code block or a fold that opens grows the list without a new message; a tab bar or a keyboard
   // that comes takes room from its box.

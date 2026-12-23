@@ -88,8 +88,9 @@ function BrowserBack() {
 /** renderApp with the browser's Back button beside the app. */
 async function renderWithBack(route: string) {
   const i18n = await createI18n({ lng: "en" });
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <I18nextProvider i18n={i18n}>
         <MemoryRouter initialEntries={[route]}>
           <App telegram={null} />
@@ -98,6 +99,7 @@ async function renderWithBack(route: string) {
       </I18nextProvider>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 async function chooseRepo(user: User, name = "acme/payments") {
@@ -545,6 +547,27 @@ describe("GitHub runner deploy form (KIN-588)", () => {
     expect(await screen.findByText(/already runs the most runners/)).toBeInTheDocument();
   });
 
+  // KIN-631: the form waits for its first reads, and there is nothing to focus before it.
+  it("focuses the field of a refusal that arrived while the page was left once the form is there", async () => {
+    serve();
+    const user = userEvent.setup();
+    const client = await renderWithBack("/github-runners/new");
+    const { release } = await leaveDuringPost(user, () => apiError(409, "node_full"));
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    client.removeQueries({ queryKey: ["github", "repositories"] }); // away for longer than the cache keeps them
+    const late = heldAnswer();
+    server.use(http.get("/api/github/repositories", async () => {
+      await late.opened();
+      return json({ repositories: [repo(7, "acme/payments")] });
+    }));
+    await user.click(screen.getByRole("button", { name: "browser back" }));
+    expect(screen.queryByRole("button", { name: /^Deploy/ })).toBeNull();
+    late.open();
+    await screen.findByRole("button", { name: /^Deploy/ });
+    await waitFor(() => expect(screen.getByRole("slider", { name: "Number of runners" })).toHaveFocus());
+  });
+
   it("asks to check a lost answer that could not be checked while the page was left", async () => {
     let down = false;
     serve();
@@ -688,6 +711,24 @@ describe("Deploy form: accounts that give the GitHub App nothing (KIN-621)", () 
     answer([{ ...repo(8, "beta/web"), blocked: "suspended" }], beta);
     await renderApp("/github-runners/new?server=n1");
     expect(after(await screen.findByText(/beta has suspended the GitHub App/))).toBe(false);
+  });
+
+  it("leads from under the picker to the note, and only when accounts are refused (KIN-631)", async () => {
+    serve();
+    const user = userEvent.setup();
+    answer([repo(7, "acme/payments")], []);
+    const { unmount } = await renderApp("/github-runners/new?server=n1");
+    await screen.findByRole("button", { name: /^Deploy/ });
+    expect(screen.queryByText(/GitHub gives no access/)).toBeNull();
+    unmount();
+    answer([repo(7, "acme/payments")], [{ account: "acme", reason: "ip_allow_list" }, { account: "beta", reason: "suspended" }]);
+    const { container } = await renderApp("/github-runners/new?server=n1");
+    await screen.findByRole("button", { name: /^Deploy/ });
+    await user.click(screen.getByRole("link", { name: "GitHub gives no access to 2 accounts" })); // there with the form
+    const note = screen.getByRole("group", { name: "GitHub gives no access to 2 accounts" });
+    expect(note).toHaveFocus();
+    expect(within(note).getByText(/beta has suspended the GitHub App/)).toBeInTheDocument();
+    await expectAccessible(container);
   });
 
   it("opens the form with the note about the accounts, not before it (KIN-631)", async () => {

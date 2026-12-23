@@ -265,7 +265,7 @@ describe.each(Object.entries(themes))("%s theme, mixed fills (KIN-567)", (theme,
 // KIN-631: in the Mini App the words are nudged against the same fills, computed from Telegram's colours.
 it("tells the Mini App the shares of the fills", () => {
   const share = (token: string) => Number(new RegExp(`${token}: color-mix\\(in srgb, var\\(--[\\w-]+\\) (\\d+)%, transparent\\)`).exec(css)?.[1]) / 100;
-  expect(FILLS).toEqual({ action: share("--action-fill"), press: share("--state-press"), selected: share("--state-selected") });
+  expect(FILLS).toEqual({ action: share("--action-fill"), press: share("--state-press"), selected: share("--state-selected"), hover: share("--state-hover") });
 });
 
 // KIN-631: a badge in a muted line would take that colour, too faint on its tint.

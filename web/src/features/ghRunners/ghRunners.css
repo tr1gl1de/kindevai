@@ -335,6 +335,7 @@
     grid-template-columns: minmax(0, 3fr) minmax(18rem, 2fr);
     grid-template-rows: auto 1fr;
     grid-template-areas: "fields review" "actions review";
+    row-gap: var(--gap-text); /* KIN-631: the start button is on the first screen (900 px) with every line above it */
   }
 }
 .gh-block {

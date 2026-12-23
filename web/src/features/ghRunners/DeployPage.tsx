@@ -130,10 +130,10 @@ function Compose({ machines, store }: { machines: Runner[]; store: DeployStore }
     if (refused?.field && ADVANCED_FIELDS.includes(refused.field)) setAdvancedOpen(true);
   }
   useEffect(() => {
-    if (!refused) return;
+    if (!refused || reading) return; // no field to focus before the form is there
     store.markSeen();
     if (refused.field) show({ [refused.field]: refused.message(t) });
-  }, [store, refused, show, t]);
+  }, [store, refused, reading, show, t]);
 
   // KIN-221: a host-socket deploy is confirmed with a step-up, and the grant is used up by the request it confirms.
   // Confirmations the page can foresee are asked first, so a refusal for them does not cost a second step-up.

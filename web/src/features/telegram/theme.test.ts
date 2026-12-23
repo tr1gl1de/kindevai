@@ -8,7 +8,7 @@ import { isLaunch, readLaunch as read } from "./webapp";
 const readLaunch = (loc?: Location) => read(loc, applyThemeParams);
 
 const INIT = "query_id=AAQ&user=%7B%22id%22%3A42%7D&auth_date=1800000000&hash=abc";
-const DARK = { bg_color: "#17212b", text_color: "#f5f5f5", hint_color: "#708499", link_color: "#6ab3f3" };
+const DARK = { bg_color: "#17212b", text_color: "#f5f5f5", hint_color: "#708499", link_color: "#75b9f4" };
 const LIGHT = { bg_color: "#ffffff", text_color: "#000000", hint_color: "#50555a" };
 
 const root = document.documentElement;
@@ -69,7 +69,7 @@ describe("Telegram theme", () => {
     expect(readLaunch(at(""))).not.toBeNull();
     expect(root.dataset.theme).toBe("dark");
     expect(tg("bg-color")).toBe("#17212b");
-    expect(tg("link-color")).toBe("#6ab3f3");
+    expect(tg("link-color")).toBe("#75b9f4");
   });
 
   it("asks the client for the current theme", () => {
@@ -98,7 +98,7 @@ describe("Telegram theme", () => {
     delete root.dataset.theme;
     readLaunch(at(""));
     expect(root.dataset.theme).toBe("dark");
-    expect(tg("link-color")).toBe("#6ab3f3");
+    expect(tg("link-color")).toBe("#75b9f4");
   });
 
   it("keeps receivers another script installed", () => {
@@ -247,12 +247,15 @@ describe("Telegram theme contrast", () => {
     for (const bg of [tg("bg-color"), tg("secondary-bg-color")]) {
       const action = over(tg("text-color"), FILLS.action, bg);
       const selected = over(tg("button-color") || "#ffb928", FILLS.selected, bg);
-      for (const fill of [action, selected]) {
-        for (const fg of ["text-color", "hint-color"]) expect(ratio(tg(fg), fill), `${fg} on ${fill}`).toBeGreaterThanOrEqual(4.5);
+      const press = over(tg("text-color"), FILLS.press, bg);
+      const hovered = (fill: string) => over(tg("text-color"), FILLS.hover, fill);
+      for (const fill of [action, selected]) expect(ratio(tg("hint-color"), fill), `hint on ${fill}`).toBeGreaterThanOrEqual(4.5);
+      // Muted words turn to the text colour under the pointer (contrast.test.ts), so only text and links meet the veil.
+      for (const fill of [action, selected, press].flatMap((f) => [f, hovered(f)])) {
+        expect(ratio(tg("text-color"), fill), `text on ${fill}`).toBeGreaterThanOrEqual(4.5);
       }
-      expect(ratio(tg("text-color"), over(tg("text-color"), FILLS.press, bg)), "pressed").toBeGreaterThanOrEqual(4.5);
-      for (const share of [FILLS.action, FILLS.press]) {
-        expect(ratio(tg("link-color"), over(tg("text-color"), share, bg)), `link on ${share} over ${bg}`).toBeGreaterThanOrEqual(4.5);
+      for (const fill of [action, press].flatMap((f) => [f, hovered(f)])) {
+        expect(ratio(tg("link-color"), fill), `link on ${fill}`).toBeGreaterThanOrEqual(4.5);
       }
     }
   });

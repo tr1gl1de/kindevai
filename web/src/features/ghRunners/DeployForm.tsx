@@ -174,6 +174,7 @@ function Repository({ form, set, error, register }: { form: Form; set: Setter; e
   const [refreshed, setRefreshed] = useState(false);
   const all = repos.data?.repositories;
   const blocked = repos.data?.installations ?? [];
+  const refused = blocked.length > 0 && hasChoice(all);
   const usable = useMemo(() => usableRepositories(all), [all]);
   const hidden = (all?.length ?? 0) - usable.length;
   if (repos.isPending) return <Skeleton lines={2} />;
@@ -215,6 +216,17 @@ function Repository({ form, set, error, register }: { form: Form; set: Setter; e
           emptyText={t("ghDeploy.noMatch")}
         />
       )}
+      {/* KIN-631: whoever misses a repository here learns why; the note itself stands after the start button. */}
+      {refused && (
+        <div className="small">
+          <a className="tap-link" href={`#${NOTE_ID}`} onClick={(e) => {
+            e.preventDefault(); // the address stays: it is a place on this page, not a step back
+            document.getElementById(NOTE_ID)?.focus();
+          }}>
+            {t("ghDeploy.accountsRefused", { count: blocked.length })}
+          </a>
+        </div>
+      )}
       {sync}
       {refreshed && <output className="muted small gh-block">{t("ghDeploy.syncQueued")}</output>}
       {refresh.isError && <FormAlert message={opErrorMessage(t, refresh.error)} />}
@@ -225,6 +237,9 @@ function Repository({ form, set, error, register }: { form: Form; set: Setter; e
   );
 }
 
+const NOTE_ID = "gh-refused-accounts";
+const hasChoice = (all: readonly GHRepository[] | undefined) => usableRepositories(all).some((r) => !r.blocked);
+
 /**
  * KIN-621: the accounts GitHub gives the App nothing of, why, and what their owner does. Placed twice (KIN-631): with
  * nothing to choose it is the answer and stands under the empty picker; beside a repository that works it stands after
@@ -234,10 +249,9 @@ export function BlockedAccounts({ whenChoice }: { whenChoice: boolean }) {
   const { t } = useTranslation();
   const data = useRepositories("").data;
   const accounts = data?.installations ?? [];
-  const choice = usableRepositories(data?.repositories).some((r) => !r.blocked);
-  if (accounts.length === 0 || choice !== whenChoice) return null;
+  if (accounts.length === 0 || hasChoice(data?.repositories) !== whenChoice) return null;
   return (
-    <div className="warning gh-blocked">
+    <div id={NOTE_ID} role="group" aria-label={t("ghDeploy.accountsRefused", { count: accounts.length })} tabIndex={-1} className="warning gh-blocked">
       {accounts.map(({ account, reason }) => (
         <p key={account}>
           <strong>

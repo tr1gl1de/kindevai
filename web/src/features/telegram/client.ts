@@ -30,9 +30,10 @@ const AA = 4.6;
 
 /**
  * How much of the text and of the button colour the fills under words take: --action-fill, --state-press and
- * --state-selected of styles/tokens.css (test/contrast.test.ts compares them).
+ * --state-selected of styles/tokens.css, and --state-hover, the veil over any of them under the pointer
+ * (test/contrast.test.ts compares them).
  */
-export const FILLS = { action: 0.08, press: 0.1, selected: 0.2 };
+export const FILLS = { action: 0.08, press: 0.1, selected: 0.2, hover: 0.06 };
 
 /** `top` laid over `ground` with this share of it, as color-mix(in srgb, top share, transparent) paints it. */
 function over(top: string, share: number, ground: string): string {
@@ -74,13 +75,17 @@ function withReadableText(colours: Map<string, string>, darkTheme: boolean) {
   const button = get("button-color");
   const label = get("button-text-color");
   const fill = button && label ? put("button-color", readable(button, [label], relativeLuminance(label) > 0.179)) : (button ?? "#ffb928");
+  /** The fills of these shares over the backgrounds, each at rest and under the pointer. */
+  const fills = (ink: string, ...shares: number[]) =>
+    shares.flatMap((share) => backgrounds.map((bg) => over(ink, share, bg))).flatMap((f) => [f, over(ink, FILLS.hover, f)]);
   const selected = backgrounds.map((bg) => over(fill, FILLS.selected, bg));
   const [text, hint, link] = [get("text-color"), get("hint-color"), get("link-color")];
   const words = text
-    ? put("text-color", readable(text, [...backgrounds, ...selected], !darkTheme, (c) => backgrounds.map((bg) => over(c, FILLS.press, bg))))
+    ? put("text-color", readable(text, [...backgrounds, ...selected], !darkTheme, (c) => [...fills(c, FILLS.action, FILLS.press), ...selected.map((f) => over(c, FILLS.hover, f))]))
     : darkTheme ? "#f9f6ec" : "#242420";
+  // Muted words turn to the text colour under the pointer (contrast.test.ts): no veil for them.
   if (hint) put("hint-color", readable(hint, [...backgrounds, ...selected, ...backgrounds.map((bg) => over(words, FILLS.action, bg))], !darkTheme));
-  if (link) put("link-color", readable(link, [...backgrounds, ...[FILLS.action, FILLS.press].flatMap((share) => backgrounds.map((bg) => over(words, share, bg)))], !darkTheme));
+  if (link) put("link-color", readable(link, [...backgrounds, ...fills(words, FILLS.action, FILLS.press)], !darkTheme));
 }
 
 /**

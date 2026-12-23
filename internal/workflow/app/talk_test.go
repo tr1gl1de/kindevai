@@ -2,7 +2,9 @@ package app
 
 import (
 	"errors"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
@@ -44,7 +46,7 @@ func TestSayInTalkKeepsTheRightsOfEachKind(t *testing.T) {
 		t.Fatalf("invisible: %v", err)
 	}
 	var moved *domain.TalkMoved
-	for _, as := range []domain.TalkKind{domain.TalkNote, domain.TalkPlan} {
+	for _, as := range []domain.TalkKind{domain.TalkNote, domain.TalkPlan, domain.TalkInterrupt} {
 		if _, err := e.svc.SayInTalk(ctx, chatMember, task.ID, as, "use MySQL", ""); !errors.As(err, &moved) || moved.Now != domain.TalkQuestion {
 			t.Fatalf("a member as %s: %v", as, err)
 		}
@@ -178,5 +180,152 @@ func TestOneKeyIsOneMessageOverEveryEndpoint(t *testing.T) {
 		if n := len(notes.notes) + len(e.chat.msgs); n != 1 {
 			t.Errorf("first %s: %d messages stored", first, n)
 		}
+	}
+}
+
+// startStep puts the task's only step to work on r1 and forgets the commands of that.
+func (e chatEnv) startStep(t *testing.T, taskID string) domain.Step {
+	t.Helper()
+	e.router.set(func(r *fakeRouter) { r.chains["implementer"] = []domain.AgentChoice{{Agent: "claude"}} })
+	e.pool.set("p1", chatRunner("r1"))
+	e.schedule(t)
+	_, ex := e.state(t, taskID)
+	if err := e.svc.StartStep(t.Context(), ex.Steps[0].ID, "r1", ex.Steps[0].Fence); err != nil {
+		t.Fatal(err)
+	}
+	e.disp.take()
+	e.disp.takeAssigned()
+	_, ex = e.state(t, taskID)
+	return ex.Steps[0]
+}
+
+// KIN-422: who may steer the task can simply ask, while an agent works and while a plan waits: nothing is told to the
+// agent, nothing is stopped, the plan stays.
+func TestAskingChangesNothing(t *testing.T) {
+	t.Parallel()
+	e, notes, task := newTalkEnv(t)
+	st := e.startStep(t, task.ID)
+	got, err := e.svc.SayInTalk(t.Context(), chatOwner, task.ID, domain.TalkQuestion, "Is it done?", "draft-0001")
+	if err != nil || got.Kind != domain.TalkQuestion || got.Question.Turn.State != domain.ChatQueued {
+		t.Fatalf("asked %+v %v", got, err)
+	}
+	if c := e.disp.take(); len(c) != 0 || len(notes.notes) != 0 {
+		t.Fatalf("commands %v, notes %v", c, notes.notes)
+	}
+	if _, ex := e.state(t, task.ID); ex.Steps[0].State != domain.StepRunning || ex.Steps[0].Fence != st.Fence {
+		t.Fatalf("the work was disturbed: %+v", ex.Steps[0])
+	}
+	waits, err := e.repo.Task(t.Context(), e.task(t, onlyStep()).ID) // its plan may still change
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k, err := e.svc.TaskTalk(t.Context(), chatOwner, waits.ID); err != nil || !k.takes(domain.TalkQuestion) {
+		t.Fatalf("a plan that waits: %+v %v", k, err)
+	}
+	if _, err := e.svc.SayInTalk(t.Context(), chatMember, waits.ID, domain.TalkQuestion, "Why?", ""); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := e.repo.Task(t.Context(), waits.ID); after.PlanRevision != waits.PlanRevision || after.State != waits.State {
+		t.Fatalf("a question changed the task: %+v", after)
+	}
+}
+
+// KIN-422: a question waits while the only machine is full, says so, and is answered once a place is free. The agent's own
+// work is not stopped for it.
+func TestAQuestionWaitsForAFreePlace(t *testing.T) {
+	t.Parallel()
+	e, _, task := newTalkEnv(t)
+	e.startStep(t, task.ID)
+	full := chatRunner("r1")
+	full.MaxParallel = 1
+	e.pool.set("p1", full)
+	got, err := e.svc.SayInTalk(t.Context(), chatOwner, task.ID, domain.TalkQuestion, "Is it done?", "")
+	if err != nil || got.Question.Wait != domain.ChatWaitBusy {
+		t.Fatalf("asked %+v %v", got.Question, err)
+	}
+	e.schedule(t)
+	if c, as := e.disp.take(), e.chatAssigned(); len(as) != 0 || len(c) != 0 {
+		t.Fatalf("on a full machine: %+v %v", as, c)
+	}
+	full.MaxParallel = 2
+	e.pool.set("p1", full)
+	e.schedule(t)
+	if as := e.chatAssigned(); len(as) != 1 {
+		t.Fatalf("a free place: %+v", as)
+	}
+}
+
+// KIN-422: an interrupt is offered while it would stop something, names it, stops it once however often it is sent, and is
+// refused with nothing stored when the attempt is over.
+func TestInterruptInTalk(t *testing.T) {
+	t.Parallel()
+	e, notes, task := newTalkEnv(t)
+	ctx := t.Context()
+	if k, err := e.svc.TaskTalk(ctx, chatOwner, task.ID); err != nil || k.takes(domain.TalkInterrupt) {
+		t.Fatalf("nothing runs yet: %+v %v", k, err)
+	}
+	var moved *domain.TalkMoved
+	if _, err := e.svc.SayInTalk(ctx, chatOwner, task.ID, domain.TalkInterrupt, "use MySQL", "draft-0000"); !errors.As(err, &moved) || moved.Now != domain.TalkNote {
+		t.Fatalf("nothing to stop: %v", err)
+	}
+	st := e.startStep(t, task.ID)
+	k, err := e.svc.TaskTalk(ctx, chatOwner, task.ID)
+	if err != nil || k.Kind != domain.TalkNote || !k.takes(domain.TalkInterrupt) || !slices.Equal(k.Modes[2].Stops, []domain.TalkStop{{StepID: st.ID, Title: st.Title, Fence: st.Fence}}) {
+		t.Fatalf("an attempt runs: %+v %v", k, err)
+	}
+	confirmed := k.Modes[2].Stops
+	first, err := e.svc.InterruptInTalk(ctx, chatOwner, task.ID, "use MySQL", "draft-0001", confirmed)
+	if err != nil || first.Kind != domain.TalkInterrupt || first.Interrupted.Status != InterruptStopping || first.Note.Text != "use MySQL" {
+		t.Fatalf("interrupted %+v %v", first, err)
+	}
+	again, err := e.svc.InterruptInTalk(ctx, chatOwner, task.ID, "use MySQL", "draft-0001", confirmed)
+	if err != nil || !again.Replayed || again.Note.ID != first.Note.ID {
+		t.Fatalf("the same press again %+v %v", again, err)
+	}
+	if c := e.disp.take(); len(c) != 1 || len(notes.notes) != 1 {
+		t.Fatalf("commands %v, notes %v", c, notes.notes)
+	}
+	if a := e.audit.last(KindTaskInterrupted); a.Subject != "task:"+task.ID {
+		t.Fatalf("audit %+v", a)
+	}
+}
+
+// KIN-422: an interrupt stops the attempts the person confirmed or nothing: another attempt of the step by then, none at
+// all, or no word of what was confirmed.
+func TestInterruptStopsOnlyWhatWasConfirmed(t *testing.T) {
+	t.Parallel()
+	e, notes, task := newTalkEnv(t)
+	ctx := t.Context()
+	first := e.startStep(t, task.ID)
+	confirmed := []domain.TalkStop{{StepID: first.ID, Fence: first.Fence}}
+	refused := func(what string, now domain.TalkKind, stops []domain.TalkStop, with []domain.TalkStop) {
+		t.Helper()
+		_, err := e.svc.InterruptInTalk(ctx, chatOwner, task.ID, "use MySQL", "draft-0001", with)
+		var moved *domain.TalkMoved
+		if !errors.As(err, &moved) || moved.Now != now || !domain.SameStops(moved.Stops, stops) {
+			t.Fatalf("%s: %v %+v", what, err, moved)
+		}
+		if c := e.disp.take(); len(c) != 0 || len(notes.notes) != 0 {
+			t.Fatalf("%s: commands %v, notes %v", what, c, notes.notes)
+		}
+	}
+	refused("nothing was confirmed", domain.TalkInterrupt, confirmed, nil)
+	refused("one more than runs", domain.TalkInterrupt, confirmed, append(slices.Clone(confirmed), domain.TalkStop{StepID: "gone", Fence: 1}))
+	// The attempt ends while the person reads the question.
+	if err := e.svc.FailStepAt(ctx, first.ID, "r1", first.Fence, "network", e.clock.now); err != nil {
+		t.Fatal(err)
+	}
+	refused("nothing runs", domain.TalkNote, nil, confirmed)
+	// The next one starts.
+	e.clock.now = e.clock.now.Add(time.Hour)
+	second := e.startStep(t, task.ID)
+	if second.ID != first.ID || second.Fence == first.Fence {
+		t.Fatalf("no second attempt: %+v", second)
+	}
+	fresh := []domain.TalkStop{{StepID: second.ID, Fence: second.Fence}}
+	refused("another attempt runs", domain.TalkInterrupt, fresh, confirmed)
+	got, err := e.svc.InterruptInTalk(ctx, chatOwner, task.ID, "use MySQL", "draft-0001", fresh)
+	if err != nil || got.Interrupted.Status != InterruptStopping || len(e.disp.take()) != 1 {
+		t.Fatalf("confirmed anew: %+v %v", got, err)
 	}
 }

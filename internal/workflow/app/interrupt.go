@@ -68,57 +68,60 @@ func (s *Service) InterruptTask(ctx context.Context, p auth.Principal, taskID, m
 		if err != nil {
 			return err
 		}
-		if err := s.mayWork(ctx, p, t); err != nil {
-			return err
-		}
-		if !domain.TakesAgentNotes(t) {
-			return fmt.Errorf("task %s is %s: %w", t.ID, t.State, ErrNotInterruptible)
-		}
-		n, replayed, limited, err := s.storeAgentNote(ctx, p, t, message, requestKey)
-		if err != nil {
-			return err
-		}
-		if limited != nil {
-			refused = limited
-			return nil
-		}
-		out = Interrupted{Note: n, Replayed: replayed, Status: InterruptQueued}
-		if replayed {
-			return nil
-		}
-		e, err := s.Repo.LatestExecution(ctx, t.ID)
-		if err != nil && !errors.Is(err, domain.ErrNotFound) {
-			return err
-		}
-		if err == nil && t.State == domain.TaskRunning {
-			var targets []domain.AgentReleased
-			if err := s.applyExecution(ctx, e, func(_ context.Context, e *domain.Execution, _ time.Time) error {
-				targets = e.RequestInterrupt()
-				return nil
-			}); err != nil {
-				return err
-			}
-			for _, tg := range targets {
-				if err := s.Dispatcher.Cancel(ctx, tg.RunnerID, tg.StepID, tg.Fence, CancelReasonInterrupted); err != nil {
-					return fmt.Errorf("queueing the interrupt of step %s: %w", tg.StepID, err)
-				}
-				if st := e.Step(tg.StepID); st != nil {
-					out.Steps = append(out.Steps, st.Key)
-				}
-			}
-			switch {
-			case len(targets) > 0:
-				out.Status = InterruptStopping
-			case e.Working():
-				out.Status = InterruptQueuedForImplementer
-			}
-		}
-		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindTaskInterrupted, ProjectID: t.ProjectID,
-			Subject: auditSubjectTaskPrefix + t.ID, Details: map[string]string{"note": n.ID, "status": out.Status,
-				"steps": strings.Join(out.Steps, ",")}})
+		out, refused, err = s.storeInterrupt(ctx, p, t, message, requestKey)
+		return err
 	})
 	if err == nil && refused != nil {
 		return Interrupted{}, refused
 	}
 	return out, err
+}
+
+// storeInterrupt is InterruptTask in the caller's transaction, which has a Dispatcher and notes. A refusal by a limit
+// comes back as refused (see storeAgentNote).
+func (s *Service) storeInterrupt(ctx context.Context, p auth.Principal, t domain.Task, message, requestKey string) (out Interrupted, refused, err error) {
+	if err := s.mayWork(ctx, p, t); err != nil {
+		return out, nil, err
+	}
+	if !domain.TakesAgentNotes(t) {
+		return out, nil, fmt.Errorf("task %s is %s: %w", t.ID, t.State, ErrNotInterruptible)
+	}
+	n, replayed, refused, err := s.storeAgentNote(ctx, p, t, message, requestKey)
+	if err != nil || refused != nil {
+		return out, refused, err
+	}
+	out = Interrupted{Note: n, Replayed: replayed, Status: InterruptQueued}
+	if replayed {
+		return out, nil, nil
+	}
+	e, err := s.Repo.LatestExecution(ctx, t.ID)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return out, nil, err
+	}
+	if err == nil && t.State == domain.TaskRunning {
+		var targets []domain.AgentReleased
+		if err := s.applyExecution(ctx, e, func(_ context.Context, e *domain.Execution, _ time.Time) error {
+			targets = e.RequestInterrupt()
+			return nil
+		}); err != nil {
+			return out, nil, err
+		}
+		for _, tg := range targets {
+			if err := s.Dispatcher.Cancel(ctx, tg.RunnerID, tg.StepID, tg.Fence, CancelReasonInterrupted); err != nil {
+				return out, nil, fmt.Errorf("queueing the interrupt of step %s: %w", tg.StepID, err)
+			}
+			if st := e.Step(tg.StepID); st != nil {
+				out.Steps = append(out.Steps, st.Key)
+			}
+		}
+		switch {
+		case len(targets) > 0:
+			out.Status = InterruptStopping
+		case e.Working():
+			out.Status = InterruptQueuedForImplementer
+		}
+	}
+	return out, nil, s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindTaskInterrupted, ProjectID: t.ProjectID,
+		Subject: auditSubjectTaskPrefix + t.ID, Details: map[string]string{"note": n.ID, "status": out.Status,
+			"steps": strings.Join(out.Steps, ",")}})
 }

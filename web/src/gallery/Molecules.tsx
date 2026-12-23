@@ -93,6 +93,11 @@ export function Molecules({ s }: { s: Strings }) {
           <Specimen wide label={s.chat.effectState}>
             <PlayComposer label={s.chat.composer} placeholder={s.chat.placeholder} effect={<p>{s.chat.effect}</p>} sendLabel={s.chat.ask} />
           </Specimen>
+          <Specimen wide label={s.chat.modesState}>
+            <PlayComposer label={s.chat.composer} placeholder={s.chat.placeholder} hint={s.chat.effect} sendLabel={s.chat.ask} sendIcon effect={
+              <Segmented label={s.chat.modesState} hideLegend fill className="gallery-composer-modes" value="ask" onChange={nothing} options={[{ value: "ask", label: s.chat.ask }, { value: "note", label: s.chat.instruct },
+                { value: "stop", label: s.chat.interrupt, unavailable: s.chat.closed }]} />} />
+          </Specimen>
           <Specimen wide label={s.chat.attachments}>
             <PlayComposer label={s.chat.composer} placeholder={s.chat.filesHint} attachments={files} />
           </Specimen>
@@ -285,6 +290,9 @@ export function Molecules({ s }: { s: Strings }) {
           </Specimen>
           <Specimen label={s.disabled}>
             <Segmented label={s.view} options={[views[0]!, { ...views[1]!, disabled: true }]} value="list" onChange={nothing} />
+          </Specimen>
+          <Specimen label={s.unavailable}>
+            <Segmented label={s.view} options={[views[0]!, { ...views[1]!, unavailable: s.chat.closed }]} value="list" onChange={nothing} />
           </Specimen>
           <Specimen label={s.legendHidden}>
             <Segmented label={s.view} hideLegend options={views} value={view} onChange={setView} />

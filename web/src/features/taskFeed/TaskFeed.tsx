@@ -20,7 +20,7 @@ import { useTask, useTaskApprovals } from "../tasks/api";
 import { taskChatHash } from "../telegram/webapp";
 import { AttemptToolCalls } from "../thinking/AttemptTools";
 import { AttemptThinking } from "../thinking/ThinkingBlock";
-import { movedTo, useSaying, useTalk, type TalkKind } from "./api";
+import { movedTo, openKinds, useSaying, useTalk, type TalkKind } from "./api";
 import { useReadEarlier, useWholeChat, useWholePlan } from "./earlier";
 import { mergeFeed, type FeedLine } from "./feed";
 import { FeedField, type FeedFieldHandle } from "./FeedField";
@@ -134,7 +134,7 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
     return hit ? t(`taskFeed.limits.${hit.code}`, { limit: hit.limit, minutes: Math.max(1, Math.ceil(hit.retryAfterSec / 60)) }) : errorMessage(t, e);
   };
   const place = taskPlace(userId || undefined, taskId);
-  const unsentLine = useUnsentLine(place, words, () => field.current?.back(), box, talk?.kind);
+  const unsentLine = useUnsentLine(place, words, () => field.current?.back(), box, talk && openKinds(talk));
   const sending = useSaying(taskId);
 
   const active = chat?.active ?? undefined;
@@ -142,7 +142,8 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
   const retry = useRetryTaskChat(taskId);
   const cancelChat = useCancelTaskChat(taskId);
   const cancelPlan = useCancelMessage(taskId);
-  const kind = talk?.kind || undefined;
+  const [kind, setKind] = useState<TalkKind>(); // what the field sends now: the person may have chosen it (KIN-422)
+  const may = (as: TalkKind) => !!talk && openKinds(talk).includes(as);
 
   const asking = active && chat?.messages.find((m) => m.role === "user" && m.turn?.id === active.id);
   const planning = plan?.messages.find(isOpen);
@@ -171,7 +172,7 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
   const lastAnswer = newest.find((l) => l.kind === "answer");
   const lastPlan = newest.find((l) => l.kind === "plan" && l.m.role === "user");
   const idle = !active && !retry.isPending && !sending;
-  const edit = (text: string) => field.current?.edit(text);
+  const edit = (as: TalkKind) => (text: string) => field.current?.edit(text, as);
   const sendAgain = (id: string) => {
     if (retry.isPending) return;
     setFailure(undefined);
@@ -180,12 +181,13 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
   const drawn = (l: FeedLine) => lineMessage(l, {
     t, taskId, userId, revision: d.task.planRevision, canAnswer: !!decisions?.canAnswer, canDeleteFiles: plan?.canDeleteAttachments,
     tellsDecisions: !onPage, retrying: retry.isPending, held: d.task.state === "BLOCKED" || d.task.state === "VERIFYING", retryable: plan && retryableId(plan),
-    // An edited message is a new one of the kind the field sends now: offered only where that is the same.
-    onEdit: (key) => ((kind === "question" && idle && key === lastQuestion?.key) || (kind === "plan" && !plan?.inFlight && key === lastPlan?.key) ? edit : undefined),
+    // An edited message is a new one of its kind: offered only while that can be sent.
+    onEdit: (key) => (may("question") && idle && key === lastQuestion?.key ? edit("question")
+      : may("plan") && !plan?.inFlight && key === lastPlan?.key ? edit("plan") : undefined),
     onRetry: (key) => {
       if (!idle || !chat?.canAsk) return undefined;
       if (l.kind === "question") return () => sendAgain(l.m.id);
-      const again = l.kind === "answer" && key === lastAnswer?.key && kind === "question" ? l.to?.text : undefined;
+      const again = l.kind === "answer" && key === lastAnswer?.key && may("question") ? l.to?.text : undefined;
       return again ? () => field.current?.ask(again) : undefined;
     },
   });
@@ -272,10 +274,9 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
           ) : undefined} />
       )}
       {shown.length === 0 && reading && <Skeleton />}
-      <FeedField ref={field} box={box} place={place} d={d} userId={userId} talk={talk} plan={plan} words={words}
+      <FeedField ref={field} box={box} place={place} d={d} userId={userId} talk={talk} plan={plan} notes={notes?.notes} words={words}
         failure={failure} onFailure={setFailure} empty={shown.length === 0 && !reading}
-        busy={kind === "question" ? !!active : kind === "plan" && !!plan?.inFlight}
-        onStop={kind === "question" ? stopChat : kind === "plan" ? stopPlan : undefined}>
+        onKind={setKind} answering={{ question: active && { stop: stopChat }, plan: plan?.inFlight ? { stop: stopPlan } : undefined }}>
         {talk ? undefined : talkQ.isError ? (
           <ErrorState message={t("taskFeed.failed_talk")} onRetry={() => void talkQ.refetch()} />
         ) : (

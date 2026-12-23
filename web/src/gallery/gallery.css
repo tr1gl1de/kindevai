@@ -228,6 +228,9 @@
   color: var(--text);
   text-decoration: none;
 }
+.gallery-composer-modes {
+  margin: 0;
+}
 .gallery-segmented {
   margin: 0;
 }

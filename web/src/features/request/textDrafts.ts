@@ -10,7 +10,7 @@ export const MAX_DRAFTS = 50;
 export const MAX_CHARS = 20_000;
 
 /** What a message does, where a chat takes several kinds (KIN-435). */
-export type WrittenAs = "question" | "note" | "plan";
+export type WrittenAs = "question" | "note" | "plan" | "interrupt";
 /**
  * `requestKey` was made for `sent` (KIN-397): sending that again gives the first one back instead of a second. `as`: what the
  * field said the words would be when they were begun. `base` (KIN-609): a digest of the text the words were written over,

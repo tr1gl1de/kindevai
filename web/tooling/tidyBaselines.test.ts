@@ -55,3 +55,13 @@ it("compresses a picture the repository does not have yet", async () => {
   await tidyBaselines(repo);
   expect(read(added).length).toBeLessThan(recorded.length);
 });
+
+it("fails for a picture it cannot read, after the others are done", async () => {
+  const dir = "web/e2e/__screenshots__/desktop-light-ru";
+  write(Buffer.from("not a picture"), `${dir}/a.png`);
+  const recorded = await picture(30);
+  const others = Array.from({ length: 12 }, (_, i) => `${dir}/b${i}.png`);
+  for (const path of others) write(recorded, path);
+  await expect(tidyBaselines(repo)).rejects.toThrow();
+  expect(others.filter((path) => read(path).length >= recorded.length)).toEqual([]);
+});

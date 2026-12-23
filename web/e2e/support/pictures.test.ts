@@ -33,7 +33,17 @@ describe("orphanPictures", () => {
     const dir = fileURLToPath(new URL("../__screenshots__", import.meta.url));
     const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".png"));
     expect(files.length).toBeGreaterThan(0);
-    expect(orphanPictures(files, names), "delete these files").toEqual([]);
+    expect(orphanPictures(files, screens), "delete these files").toEqual([]);
+  });
+
+  it("names the pictures of a screen in a variant the suite skips it in", () => {
+    const files = [
+      "miniapp-light-en/login.png", // noMiniApp
+      "desktop-light-ru/talk-question.png", // a tab bar screen, and no tab bar from 1024 px
+      "mobile-light-en/login.png",
+      "tablet-light-en/talk-question.png",
+    ];
+    expect(orphanPictures(files, screens)).toEqual(["miniapp-light-en/login.png", "desktop-light-ru/talk-question.png"]);
   });
 
   it("names the files the suite never compares: a screen gone, and a variant a screen is not compared in", () => {
@@ -44,6 +54,6 @@ describe("orphanPictures", () => {
       "mobile-dark-ru/gone.png",
       "terminal/terminal.png",
     ];
-    expect(orphanPictures(files, names)).toEqual(["desktop-light-en/not-found.png", "mobile-dark-ru/gone.png"]);
+    expect(orphanPictures(files, screens)).toEqual(["desktop-light-en/not-found.png", "mobile-dark-ru/gone.png"]);
   });
 });

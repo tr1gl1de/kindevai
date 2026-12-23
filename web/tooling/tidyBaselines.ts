@@ -48,11 +48,14 @@ export async function tidyBaselines(root: string): Promise<void> {
     ...(await list("ls-files", "--others", "--exclude-standard", "-z", "--", shots)).map((p) => [p, false] as const),
   ];
   let next = 0;
-  await Promise.all(
+  const workers = await Promise.allSettled(
     Array.from({ length: 4 }, async () => {
       for (let job; (job = todo[next++]); ) await tidy(root, job[0], job[1]);
     }),
   );
+  // Only now: a picture that cannot be read leaves no other half written.
+  const failed = workers.find((w) => w.status === "rejected");
+  if (failed) throw failed.reason;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

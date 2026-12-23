@@ -70,6 +70,9 @@ if [ "$rc" = 124 ]; then
 fi
 # KIN-561: what was recorded is compressed without losing a pixel, and a picture with the committed pixels goes back.
 if [ "$mode" = update ]; then
-  node "$root/web/tooling/tidyBaselines.ts" || die "the recorded pictures could not be compressed"
+  node "$root/web/tooling/tidyBaselines.ts" || {
+    echo "visual: the recorded pictures could not be compressed" >&2
+    [ "$rc" != 0 ] || rc=1 # the run's own code says more (124: stopped by the timeout)
+  }
 fi
 exit "$rc"

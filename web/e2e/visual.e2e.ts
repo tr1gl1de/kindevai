@@ -3,7 +3,7 @@ import { axeViolations, unknownViolations } from "./support/axe";
 import type { Variant } from "./support/matrix";
 import { ids, miniAppFragment, prepare, settle, test } from "./support/page";
 import { screens, type Screen } from "./support/screens";
-import { checkCoreScreens, comparesPicture } from "./support/pictures";
+import { checkCoreScreens, comparesPicture, skipReason } from "./support/pictures";
 import { layoutShift, recordLayoutShift } from "./support/layoutShift";
 import { blankTail, centreStretch, flattenFrame, frameGap, holdableMedia, inPageFrame, measureOverview, pageTopInDocument, tabBarBack } from "./support/overviewLayout";
 import { smallTouchTargets } from "./support/touch";
@@ -24,8 +24,8 @@ for (const s of screens) {
 
     test(`${s.name} looks right and passes the page checks`, async ({ page, errors }, info) => {
       const variant = info.project.metadata as Variant;
-      test.skip(variant.miniApp && !!s.noMiniApp, "not a Mini App screen");
-      test.skip(!!s.tabBar && variant.viewport.width >= 1024, "has no tab bar");
+      const skipped = skipReason(s, variant);
+      test.skip(!!skipped, skipped);
       await prepare(page, variant, s);
       await recordLayoutShift(page);
       await page.goto(s.path(ids()) + (variant.miniApp ? miniAppFragment(variant) : ""));

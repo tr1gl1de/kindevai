@@ -86,6 +86,7 @@ refute "check tidies nothing" "$(v check)" "tidy:"
 out=$(FAKE_DOCKER_RC=1 v update); code "a failed update keeps its exit code" $? 1
 check "a failed update is tidied too" "$out" "tidy:"
 (FAKE_NODE_RC=1 v update >/dev/null); code "a failed tidying fails the run" $? 1
+(FAKE_DOCKER_RC=124 FAKE_NODE_RC=1 v update >/dev/null); code "a failed tidying keeps the exit code of a stopped run" $? 124
 
 # a timeout is not a screenshot difference
 out=$(FAKE_DOCKER_RC=124 VISUAL_TIMEOUT=900 v check); code "timeout keeps its exit code" $? 124

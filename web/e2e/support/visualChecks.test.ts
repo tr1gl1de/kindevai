@@ -43,6 +43,7 @@ describe("a screen outside the core set", () => {
     "horizontal scroll (px)",
     "axe WCAG 2.2 AA violations",
     "touch targets under 44×44 px",
+    "texts cut or squeezed",
     "blank tail under the page's last content in its pane (px)",
     "console errors",
   ];

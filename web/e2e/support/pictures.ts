@@ -2,6 +2,9 @@
 // history for good, and all screens in all twelve variants were ~240 MB a restyle: so only the core screens are
 // compared in every variant. Every screen still opens in every variant and runs all the page checks there.
 
+import { matrix, type Variant } from "./matrix";
+import type { Screen } from "./screens";
+
 /** Where every screen is compared: one light and one dark, a desktop and a phone, in the longer language. */
 export const pictureVariants = ["desktop-light-ru", "mobile-dark-ru"];
 
@@ -22,12 +25,21 @@ export function checkCoreScreens(screenNames: string[], core: string[] = coreScr
   if (unknown.length) throw new Error(`core screens that screens.ts does not have: ${unknown.join(", ")}`);
 }
 
+/** Why the suite does not open `screen` in `variant` at all, or "". */
+export function skipReason(screen: Pick<Screen, "noMiniApp" | "tabBar">, variant: Variant): string {
+  if (variant.miniApp && screen.noMiniApp) return "not a Mini App screen";
+  if (screen.tabBar && variant.viewport.width >= 1024) return "has no tab bar";
+  return "";
+}
+
 /** Of `<variant>/<screen>.png` paths, those the suite never compares. The terminal has a project and a picture of its own. */
-export function orphanPictures(files: string[], screenNames: string[]): string[] {
+export function orphanPictures(files: string[], screens: Pick<Screen, "name" | "noMiniApp" | "tabBar">[]): string[] {
   return files.filter((f) => {
-    const [variant, file] = f.split("/");
-    const screen = file!.replace(/\.png$/, "");
-    if (variant === "terminal") return screen !== "terminal";
-    return !(screenNames.includes(screen) && comparesPicture(screen, variant!));
+    const [dir, file] = f.split("/");
+    const name = file!.replace(/\.png$/, "");
+    if (dir === "terminal") return name !== "terminal";
+    const screen = screens.find((s) => s.name === name);
+    const variant = matrix.find((m) => m.name === dir);
+    return !(screen && variant && !skipReason(screen, variant) && comparesPicture(name, variant.name));
   });
 }

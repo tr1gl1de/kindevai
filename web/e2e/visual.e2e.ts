@@ -132,7 +132,8 @@ for (const s of screens) {
       }
 
       // A fixed bar would sit in the middle of a full-page picture and hide what is under it: put it at the page's end.
-      await page.evaluate(() => {
+      // A menu's picture is the window as a person sees it: nothing is moved or freed for it.
+      if (!s.menu) await page.evaluate(() => {
         document.querySelector<HTMLElement>(".shell:has(.tab-bar)")?.style.setProperty("position", "relative");
         document.querySelector<HTMLElement>(".tab-bar")?.style.setProperty("position", "absolute");
         // The same for a bar that sticks to the bottom edge while there is something to save or to do (KIN-276).
@@ -152,12 +153,12 @@ for (const s of screens) {
       // KIN-549: the hybrid shell's rail and side panels scroll inside themselves on screen; in the picture they must not
       // set its height, so they are sized by the row (contain: size) and the page alone decides how tall it is.
       // KIN-567: never shorter than on screen, or a short page is drawn with an empty strip that no person sees.
-      const cropped = await page.evaluate(flattenFrame);
+      const cropped = s.menu ? 0 : await page.evaluate(flattenFrame);
       // What is left of the picture's height beyond the page itself (the open tasks bar aside) is a pane stretching the row.
-      const stretch = await page.evaluate(centreStretch);
+      const stretch = s.menu ? 0 : await page.evaluate(centreStretch);
       expect.soft(stretch, "centre taller than its page (px)").toBeLessThanOrEqual(1);
       expect.soft(stretch, "centre shorter than its page and its bars (px)").toBeGreaterThanOrEqual(-1);
-      if (gap) expect.soft((await page.evaluate(frameGap))!.under, "strip under the frame in the picture (px)").toBeLessThanOrEqual(0);
+      if (gap && !s.menu) expect.soft((await page.evaluate(frameGap))!.under, "strip under the frame in the picture (px)").toBeLessThanOrEqual(0);
       expect.soft(cropped, "page cut by its pane in the full-page picture (px)").toBeLessThanOrEqual(1);
       // A menu closes when the window resizes, as a capture of a long page does: its picture is the window only.
       await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: !s.menu });

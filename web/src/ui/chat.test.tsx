@@ -465,11 +465,16 @@ describe("a feed of several voices (KIN-435)", () => {
     lines.forEach((line, i) => {
       line.getBoundingClientRect = () => new DOMRect(0, above + i * 400 - log.scrollTop, 100, 380);
     });
+    log.querySelector(".message-list-content")!.getBoundingClientRect = () => new DOMRect(0, -log.scrollTop, 100, 2000);
     log.scrollTop = 450;
     fireEvent.scroll(log);
     above = 600; // what the older lines take
     again([{ id: "0", author: "agent", text: "Long ago" }, ...talk]);
     expect(log.scrollTop).toBe(1050);
+    // The reader scrolls on (Home, a wheel): drawn again before the browser tells of it, the list does not pull them back.
+    log.scrollTop = 300;
+    again([{ id: "0", author: "agent", text: "Long ago, edited" }, ...talk]);
+    expect(log.scrollTop).toBe(300);
   });
 
   it("stays at its end when its box gets smaller, though the browser tells of an earlier scroll only then", async () => {

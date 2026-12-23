@@ -101,7 +101,8 @@ export function MessageList({ label, messages, before: above }: { label: string;
 
   const toEnd = () => end(log.current);
 
-  // The first message in view and where its top stands: whatever grows above it, the reader's line does not move. The
+  // The first message in view and how far down the content it stands: whatever grows above it, the reader's line does not
+  // move. Not measured from the box: a scroll the browser has not told of yet (Home, a wheel) would be taken back. The
   // browser's own anchoring is off (chat.css): Safari has none, and two would correct each other.
   const anchor = useRef<{ el: Element; top: number } | null>(null);
   const holdPlace = useCallback(() => {
@@ -117,16 +118,18 @@ export function MessageList({ label, messages, before: above }: { label: string;
       else from = mid + 1;
     }
     const first = lines[from];
-    anchor.current = first ? { el: first, top: first.getBoundingClientRect().top - edge } : null;
+    anchor.current = first ? { el: first, top: first.getBoundingClientRect().top - content.current!.getBoundingClientRect().top } : null;
   }, []);
   const place = useCallback(() => {
     const el = log.current;
     if (!el) return;
     if (following.current) return end(el);
     const a = anchor.current;
-    if (!a?.el.isConnected) return;
-    const moved = a.el.getBoundingClientRect().top - el.getBoundingClientRect().top - a.top;
-    if (Math.abs(moved) >= 1) el.scrollTop += moved;
+    if (!a?.el.isConnected || !content.current) return;
+    const moved = a.el.getBoundingClientRect().top - content.current.getBoundingClientRect().top - a.top;
+    if (Math.abs(moved) < 1) return;
+    a.top += moved; // counted once, though the browser tells of this scroll later
+    el.scrollTop += moved;
   }, []);
 
   // After each change and before it is painted: the person's own new message takes the list to the end; otherwise the

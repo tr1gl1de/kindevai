@@ -418,7 +418,7 @@ func (s *Service) PlanDiscussion(ctx context.Context, p auth.Principal, taskID s
 
 // PlanDiscussionNewest is PlanDiscussion with the newest limit messages: MaxDiscussionList at least, MaxTalkEarlier at most.
 func (s *Service) PlanDiscussionNewest(ctx context.Context, p auth.Principal, taskID string, limit int) (DiscussionThread, error) {
-	limit = earlierLimit(limit, MaxDiscussionList)
+	limit = earlierLimit(limit)
 	if err := s.discussionOn(); err != nil {
 		return DiscussionThread{}, err
 	}

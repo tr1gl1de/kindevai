@@ -148,7 +148,7 @@ func TestNewestSaysWhetherThereAreEarlierMessages(t *testing.T) {
 	if got, earlier := newest([]int{1, 2}, 2); earlier || len(got) != 2 {
 		t.Fatalf("%v %v", got, earlier)
 	}
-	if earlierLimit(0, 200) != 200 || earlierLimit(400, 200) != 400 || earlierLimit(9999, 200) != MaxTalkEarlier {
+	if earlierLimit(0) != 200 || earlierLimit(400) != 400 || earlierLimit(9999) != MaxTalkEarlier {
 		t.Fatal("bounds")
 	}
 }

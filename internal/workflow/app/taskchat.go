@@ -54,7 +54,7 @@ const (
 // MaxTaskChatList bounds the messages one task chat response returns; MaxTalkEarlier those a reader who asks for
 // earlier ones gets, of the task chat and of the plan discussion each (KIN-435).
 const (
-	MaxTaskChatList = 200
+	MaxTaskChatList = MaxDiscussionList
 	MaxTalkEarlier  = 1000
 )
 
@@ -397,12 +397,13 @@ func newest[T any](all []T, limit int) ([]T, bool) {
 	return all[len(all)-limit:], true
 }
 
-// earlierLimit keeps what a reader asked for between one response's usual length and MaxTalkEarlier.
-func earlierLimit(asked, usual int) int { return min(max(asked, usual), MaxTalkEarlier) }
+// earlierLimit keeps what a reader asked for between one response's usual length, the same for both histories, and
+// MaxTalkEarlier.
+func earlierLimit(asked int) int { return min(max(asked, MaxDiscussionList), MaxTalkEarlier) }
 
 // TaskChatNewest is TaskChat with the newest limit messages: MaxTaskChatList at least, MaxTalkEarlier at most.
 func (s *Service) TaskChatNewest(ctx context.Context, p auth.Principal, taskID string, limit int) (TaskChatThread, error) {
-	limit = earlierLimit(limit, MaxTaskChatList)
+	limit = earlierLimit(limit)
 	if err := s.taskChatOn(); err != nil {
 		return TaskChatThread{}, err
 	}

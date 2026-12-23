@@ -1,6 +1,6 @@
 // KIN-516: the the merge's review card — Merge sends the reviewed fingerprint; a moved diff is refused and the card refreshed.
 import { QueryClientProvider, QueryObserver } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { I18nextProvider } from "react-i18next";
@@ -10,6 +10,7 @@ import type { ReviewCardData, TaskChat as Chat } from "../../api/types";
 import { createQueryClient } from "../../app/queryClient";
 import { createI18n, loadFullCatalogue } from "../../i18n";
 import { json, owner, server } from "../../test/msw";
+import { kept, TAIL } from "../request/forget";
 import { keys } from "../tasks/queries";
 import { useTaskChat } from "./api";
 import { MergeReview } from "./MergeReview";
@@ -122,6 +123,9 @@ describe("the merge's review card (KIN-516)", () => {
     await writeRework("rename it");
     await send();
     await waitFor(() => expect(JSON.stringify(client.getQueryData(["task-chat", "t1"]))).toContain("ap2"));
+    // KIN-609: the next request has a field of its own; the owner writes it there again.
+    expect(screen.getByRole("textbox", { name: "What should change?" })).toHaveValue("");
+    await userEvent.type(screen.getByRole("textbox", { name: "What should change?" }), "rename it");
     await send();
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
     expect(screen.queryByText("Already sent back to the agent.")).not.toBeInTheDocument();
@@ -134,10 +138,11 @@ describe("the merge's review card (KIN-516)", () => {
     );
     const client = await show();
     const keptAtReread: unknown[] = [];
+    const onDevice = () => Object.keys(localStorage).filter((k) => k.startsWith(TAIL)).map((k) => (JSON.parse(localStorage.getItem(k)!) as { value: { text: string } }).value.text).join("");
     const observer = new QueryObserver(client, {
       queryKey: keys.one("t1"),
       queryFn: () => {
-        keptAtReread.push(client.getQueriesData<{ text: string }>({ queryKey: ["review-kept"] }).map(([, v]) => v?.text).join(""));
+        keptAtReread.push(onDevice());
         return {};
       },
     });
@@ -147,5 +152,32 @@ describe("the merge's review card (KIN-516)", () => {
     await waitFor(() => expect(keptAtReread).toHaveLength(2));
     expect(keptAtReread[1]).toBe("");
     stop();
+  });
+
+  it("keeps the rework text over a reload, for its own request: an earlier one's is offered beside it (KIN-609)", async () => {
+    let approval = "ap1";
+    const reworks: unknown[] = [];
+    server.use(
+      http.get("/api/tasks/t1/chat", () => json(chat(card("fp1", { approvalId: approval })))),
+      http.post("/api/tasks/t1/review/rework", async ({ request }) => {
+        reworks.push(await request.json());
+        return HttpResponse.json({ id: approval, state: "superseded" });
+      }),
+    );
+    await show();
+    await writeRework("rename it");
+    cleanup();
+    kept.clear();
+    await show();
+    expect(await screen.findByRole("textbox", { name: "What should change?" })).toHaveValue("rename it");
+    expect(screen.getByText("Draft restored")).toBeInTheDocument();
+    expect(reworks).toEqual([]);
+    cleanup();
+    kept.clear();
+    approval = "ap2";
+    await show();
+    expect(await screen.findByRole("region", { name: "Unsent text" })).toHaveTextContent("rename it");
+    await userEvent.click(screen.getByRole("button", { name: "Rework" }));
+    expect(screen.getByRole("textbox", { name: "What should change?" })).toHaveValue("");
   });
 });

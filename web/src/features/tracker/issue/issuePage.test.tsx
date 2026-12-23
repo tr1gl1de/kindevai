@@ -261,11 +261,20 @@ describe("editing", () => {
     expect(now()).toMatchObject({ description: "mine", columnId: "doing" });
   });
 
-  it("asks before leaving with unsaved text", async () => {
+  it("leaves without asking: the words are kept as a draft (KIN-609)", async () => {
     const user = userEvent.setup();
     setup();
     await open();
     await edit(user, "mine");
+    await user.click(screen.getByRole("link", { name: "Tasks" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("asks before leaving with words that are not kept: they look like a key (KIN-609)", async () => {
+    const user = userEvent.setup();
+    setup();
+    await open();
+    await edit(user, `ghp_${"a".repeat(30)}`);
     await user.click(screen.getByRole("link", { name: "Tasks" }));
     expect(await screen.findByRole("alertdialog", { name: "Discard unsaved changes?" })).toBeInTheDocument();
   });

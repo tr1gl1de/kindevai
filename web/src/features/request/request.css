@@ -25,6 +25,27 @@
   margin: 0;
   color: var(--muted);
 }
+/* KIN-609: words whose field is gone: set apart from what is shown as sent, quiet, as long as they need to be. */
+.draft-left {
+  display: grid;
+  gap: var(--gap-text);
+  margin: 0;
+  padding: var(--space-12);
+  border: 1px dashed var(--field-edge);
+  border-radius: var(--radius);
+}
+.draft-left > p {
+  margin: 0;
+}
+.draft-left-why {
+  color: var(--muted);
+}
+.draft-left-text {
+  max-height: 10lh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 /* KIN-581: under a message that waits for the network, on its side of the list: why, and what can be done about it. */
 .unsent {
   display: flex;

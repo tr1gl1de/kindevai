@@ -3,20 +3,19 @@ import { useMe } from "../identity/api";
 
 /**
  * KIN-583: what must outlive the review card. The card goes away whenever the server has none (the merge was decided
- * elsewhere, CI turned red and the agent started a fix), and it must not take the Owner's typed text or the
- * explanation of a refusal with it. Kept per task in the query cache: in memory only, gone with the session.
- * KIN-580 builds shared drafts: `text` moves there, this file is the one place to change.
+ * elsewhere, CI turned red and the agent started a fix), and it must not take the explanation of a refusal with it. Kept
+ * per task in the query cache: in memory only, gone with the session. The Owner's typed text is a draft (KIN-609, reworkPlace).
  */
 export interface ReviewKept {
-  /** The rework comment as typed; cleared only by a confirmed send or by the Owner. */
-  text: string;
   /** The comment whose send got no answer: it may have gone through. */
   lost?: { text: string; approvalId: string };
   refusal?: { error: unknown; approvalId: string };
 }
 
-const EMPTY: ReviewKept = { text: "" };
-// The user is part of the key: a session re-read as another person never shows them this text.
+const EMPTY: ReviewKept = {};
+/** The drafts of this task's rework comments (features/request): one per merge request and the plan it is for. */
+export const reworkPlace = (userId: string | undefined, taskId: string) => (userId ? `${userId}/rework/${taskId}` : "");
+// The user is part of the key: a session re-read as another person never shows them this.
 const key = (userId: string | undefined, taskId: string) => ["review-kept", userId ?? "", taskId] as const;
 
 export function useReviewKept(taskId: string) {

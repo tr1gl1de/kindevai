@@ -1,8 +1,12 @@
 import { useTranslation } from "react-i18next";
 import type { ReviewCardData } from "../../api/types";
+import { useMe } from "../identity/api";
+import { DraftNotice } from "../request/DraftNotice";
+import { LeftDrafts } from "../request/LeftDrafts";
 import { useNotify } from "../../ui/notify";
 import { ReviewCard } from "./ReviewCard";
 import { ALREADY_SENT, useReviewActions } from "./reviewApi";
+import { reworkPlace } from "./reviewKept";
 
 /**
  * KIN-516, KIN-583: the merge that waits for the Owner, decided in place on the task page. The
@@ -12,9 +16,12 @@ export function MergeReview({ taskId, card, level }: { taskId: string; card: Rev
   const { t } = useTranslation();
   const notify = useNotify();
   const actions = useReviewActions(taskId, card);
+  const under = reworkPlace(useMe(true).data?.id, taskId);
   return (
+    <>
     <ReviewCard card={card} level={level} busy={actions.busy} error={actions.error}
-      draft={actions.draft} onDraft={actions.setDraft}
+      draft={actions.draft.text} onDraft={actions.draft.setText}
+      notice={<DraftNotice draft={actions.draft} />}
       onMerge={() => actions.merge().then((r) => {
         notify(t("reviewCard.merged"));
         return r;
@@ -23,5 +30,8 @@ export function MergeReview({ taskId, card, level }: { taskId: string; card: Rev
         notify(t(r === ALREADY_SENT ? "reviewCard.alreadySent" : "reviewCard.reworked"));
         return r;
       })} />
+    {/* KIN-609: what was written for an earlier request is never put into this one. */}
+    <LeftDrafts under={under} except={actions.place} />
+    </>
   );
 }

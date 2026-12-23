@@ -11,6 +11,11 @@ import { FormAlert } from "../../../ui/feedback";
 import { useNotify } from "../../../ui/notify";
 import { useUnsavedChanges } from "../../../ui/unsaved";
 import { Markdown } from "../../../ui/Markdown";
+import { digest } from "../../request/digest";
+import { DraftNotice } from "../../request/DraftNotice";
+import { LeftDrafts } from "../../request/LeftDrafts";
+import { readText } from "../../request/textDrafts";
+import { useDraft } from "../../request/useDraft";
 import { useSaveIssue } from "./api";
 import { EditConflict, isArchived, type IssueChanges } from "./model";
 
@@ -21,9 +26,12 @@ const MAX_DESCRIPTION_KB = 64;
 export const tooBig = (text: string, kb: number) => new TextEncoder().encode(text).length > kb * 1024;
 
 /** The card's description (Markdown, rendered without raw HTML or images) and the form that edits it with the title. */
-export function IssueText({ issue }: { issue: IssueDetail }) {
+export function IssueText({ issue, me }: { issue: IssueDetail; me: string }) {
   const { t } = useTranslation();
-  const [editing, setEditing] = useState(false);
+  const under = `${me}/card/${issue.key}`;
+  // KIN-609: an edit that was not saved is open again after a reload, and leaves the focus where it is.
+  const [restored, setRestored] = useState(() => !isArchived(issue) && !!(readText(`${under}/title`) || readText(`${under}/description`)));
+  const [editing, setEditing] = useState(restored);
   const opener = useRef<HTMLButtonElement>(null);
   const back = useRef(false);
   useLayoutEffect(() => {
@@ -33,6 +41,7 @@ export function IssueText({ issue }: { issue: IssueDetail }) {
   }, [editing]);
   const close = () => {
     back.current = true;
+    setRestored(false);
     setEditing(false);
   };
   return (
@@ -48,36 +57,69 @@ export function IssueText({ issue }: { issue: IssueDetail }) {
       }
     >
       {editing ? (
-        <Editor issue={issue} onClose={close} />
+        <Editor issue={issue} under={under} restored={restored} onClose={close} />
       ) : issue.description.trim() ? (
         <Markdown breaks text={issue.description} />
       ) : (
         <p className="muted">{t("issue.noDescription")}</p>
       )}
+      {isArchived(issue) && <LeftDrafts under={under} />}
     </Card>
   );
 }
 
-function Editor({ issue, onClose }: { issue: IssueDetail; onClose: () => void }) {
+/** Whether words kept for a field were written over another text than the card has now (and would replace it unseen). */
+const writtenOverOther = (place: string, current: string) => {
+  const kept = readText(place);
+  return !!kept?.text && kept.text !== current && kept.base !== digest(current);
+};
+
+type Conflict = { theirs: IssueDetail; title: boolean; description: boolean };
+
+function Editor({ issue, under, restored, onClose }: { issue: IssueDetail; under: string; restored: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const save = useSaveIssue(issue);
   // The card as it was when the edit began: a poll may bring newer versions meanwhile.
   const [base, setBase] = useState(issue);
-  const [title, setTitle] = useState(issue.title);
-  const [text, setText] = useState(issue.description);
+  const titleDraft = useDraft(`${under}/title`, undefined, digest(base.title));
+  const textDraft = useDraft(`${under}/description`, undefined, digest(base.description));
+  const [title, setTitle] = useState(() => titleDraft.text || issue.title);
+  const [text, setText] = useState(() => textDraft.text || issue.description);
+  const changeTitle = (next: string) => {
+    setTitle(next);
+    titleDraft.setText(next === base.title ? "" : next);
+  };
+  const changeText = (next: string) => {
+    setText(next);
+    textDraft.setText(next === base.description ? "" : next);
+  };
+  const forget = () => {
+    titleDraft.discard();
+    textDraft.discard();
+  };
+  const close = () => {
+    forget();
+    onClose();
+  };
   const [preview, setPreview] = useState(false);
   const [errors, setErrors] = useState<{ title?: string; text?: string; form?: string }>({});
-  const [conflict, setConflict] = useState<IssueDetail>();
+  const [conflict, setConflict] = useState<Conflict | undefined>(() => {
+    const atStart = { theirs: issue, title: writtenOverOther(`${under}/title`, issue.title), description: writtenOverOther(`${under}/description`, issue.description) };
+    return atStart.title || atStart.description ? atStart : undefined;
+  });
   const titleRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const conflictRef = useRef<HTMLDivElement>(null);
-  const dirty = title !== base.title || text !== base.description;
-  useUnsavedChanges(dirty);
-  useLayoutEffect(() => titleRef.current?.focus(), []);
+  // Leaving the page loses nothing that is kept; what is not (a secret, too long) is asked about as before.
+  useUnsavedChanges(titleDraft.secret || textDraft.secret || textDraft.tooLong);
   useLayoutEffect(() => {
-    if (conflict) conflictRef.current?.focus();
-  }, [conflict]);
+    if (!restored) titleRef.current?.focus();
+  }, [restored]);
+  const [first] = useState(conflict);
+  useLayoutEffect(() => {
+    if (conflict && !(restored && conflict === first)) conflictRef.current?.focus();
+  }, [conflict, restored, first]);
 
   const send = (from: IssueDetail) => {
     const name = title.trim();
@@ -94,18 +136,16 @@ function Editor({ issue, onClose }: { issue: IssueDetail; onClose: () => void })
     const changes: IssueChanges = {};
     if (name !== from.title) changes.title = name;
     if (text !== from.description) changes.description = text;
-    if (Object.keys(changes).length === 0) return onClose();
-    save.mutate(
-      { base: from, changes },
-      {
-        onSuccess: () => {
-          notify(t("issue.saved"));
-          onClose();
-        },
-        onError: (e) => {
-          if (e instanceof EditConflict) setConflict(e.theirs);
-          else setErrors({ form: isApiError(e, "conflict") ? t("issue.busyCard") : errorMessage(t, e) });
-        },
+    if (Object.keys(changes).length === 0) return close();
+    // Not the callbacks of mutate(): those are dropped when the editor goes while the save is on its way.
+    save.mutateAsync({ base: from, changes }).then(
+      () => {
+        notify(t("issue.saved"));
+        close();
+      },
+      (e: unknown) => {
+        if (e instanceof EditConflict) setConflict({ theirs: e.theirs, title: e.theirs.title !== from.title, description: e.theirs.description !== from.description });
+        else setErrors({ form: isApiError(e, "conflict") ? t("issue.busyCard") : errorMessage(t, e) });
       },
     );
   };
@@ -124,15 +164,15 @@ function Editor({ issue, onClose }: { issue: IssueDetail; onClose: () => void })
             </p>
             <p>{t("issue.conflictText")}</p>
           </div>
-          {conflict.title !== base.title && (
+          {conflict.title && (
             <>
               <p className="issue-conflict-label">{t("issue.conflictTheirTitle")}</p>
-              <p className="issue-theirs">{conflict.title}</p>
+              <p className="issue-theirs">{conflict.theirs.title}</p>
             </>
           )}
-          {conflict.description !== base.description && (
+          {conflict.description && (
             // The source, not the rendered text: what the user compares (and copies from) with the form below.
-            <TextAreaField label={t("issue.conflictTheirDescription")} value={conflict.description} readOnly rows={6} measure="full" />
+            <TextAreaField label={t("issue.conflictTheirDescription")} value={conflict.theirs.description} readOnly rows={6} measure="full" />
           )}
           <div className="actions issue-form-actions">
             <Button
@@ -140,19 +180,34 @@ function Editor({ issue, onClose }: { issue: IssueDetail; onClose: () => void })
               loadingText={t("issue.saving")}
               onClick={() => {
                 setConflict(undefined);
-                setBase(conflict); // the user has seen this version; a still newer one conflicts again
-                send(conflict);
+                setBase(conflict.theirs); // the user has seen this version; a still newer one conflicts again
+                send(conflict.theirs);
               }}
             >
               {t("issue.conflictMine")}
             </Button>
-            <Button variant="ghost" onClick={onClose}>
+            <Button variant="ghost" onClick={close}>
               {t("issue.conflictTheirs")}
             </Button>
           </div>
         </div>
       )}
       <FormAlert message={errors.form} />
+      <DraftNotice
+        draft={{
+          restored: titleDraft.restored || textDraft.restored,
+          secret: titleDraft.secret || textDraft.secret,
+          tooLong: textDraft.tooLong,
+          discard: () => {
+            forget();
+            setTitle(issue.title);
+            setText(issue.description);
+            setBase(issue);
+            setConflict(undefined);
+          },
+        }}
+        onDiscard={() => titleRef.current?.focus()}
+      />
       <TextField
         ref={titleRef}
         label={t("issue.titleLabel")}
@@ -161,7 +216,7 @@ function Editor({ issue, onClose }: { issue: IssueDetail; onClose: () => void })
         error={errors.title}
         autoComplete="off"
         measure="full"
-        onChange={(e) => setTitle(e.target.value)}
+        onChange={(e) => changeTitle(e.target.value)}
       />
       <Segmented
         label={t("issue.view")}
@@ -182,7 +237,7 @@ function Editor({ issue, onClose }: { issue: IssueDetail; onClose: () => void })
           rows={12}
           error={errors.text}
           measure="full"
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => changeText(e.target.value)}
         />
       )}
       <div className="actions issue-form-actions">
@@ -192,7 +247,7 @@ function Editor({ issue, onClose }: { issue: IssueDetail; onClose: () => void })
           </Button>
         )}
         {!conflict && (
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={close}>
             {t("issue.cancel")}
           </Button>
         )}

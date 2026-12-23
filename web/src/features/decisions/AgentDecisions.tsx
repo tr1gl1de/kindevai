@@ -11,6 +11,9 @@ import { formatDateTime } from "../../ui/format";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { useMe } from "../identity/api";
+import { DraftNotice } from "../request/DraftNotice";
+import { useDraft } from "../request/useDraft";
+import { useLeftDrafts } from "../request/useLeftDrafts";
 import { PLANNER_KEY } from "../taskFeed/feed";
 import { askHash, placeId } from "../taskFeed/places";
 import { SAY_MS, decisionsOff, useAnswerDecision, useTaskDecisions } from "./api";
@@ -56,12 +59,15 @@ function useOpenCards(d: TaskDetail, userId: string): { cards: { id: string; bod
   const [seenOpen, setSeenOpen] = useState<ReadonlySet<string>>(() => new Set());
   const unseen = list.filter((x) => x.state === "open" && !seenOpen.has(x.id));
   if (unseen.length > 0) setSeenOpen(new Set([...seenOpen, ...unseen.map((x) => x.id)]));
+  // KIN-609: words that never went keep their card after a reload too, to be read, copied or deleted.
+  const written = new Map(useLeftDrafts(userId && `${userId}/decision`).map((w) => [w.place, w.text.trim()]));
   const stays = (x: AgentDecision) => {
     if (x.state === "open") return true;
     const card = store.get(cardKey(userId, x.id));
     // The reader's own answer takes the card away; a read may bring it before the answer to the request itself does.
     const own = card.sent || (card.sending !== undefined && x.answeredBy === userId);
-    return seenOpen.has(x.id) && !(x.state === "answered" && own);
+    const words = written.get(wordsPlace(userId, x.id));
+    return (seenOpen.has(x.id) || (!!words && words !== x.answerText)) && !(x.state === "answered" && own);
   };
   const steps = new Map((d.execution?.steps ?? []).map((s) => [s.id, s.title]));
   const cards = list.filter(stays).map((x) => ({
@@ -125,6 +131,7 @@ function useSay(list: AgentDecision[] | undefined): string {
 }
 
 const cardKey = (userId: string, decisionId: string) => `${userId}/${decisionId}`;
+const wordsPlace = (userId: string, decisionId: string) => (userId ? `${userId}/decision/${decisionId}` : "");
 
 /** A confirmation's options are the platform's: named in the reader's language; a choice's are the agent's words. */
 export function optionLabel(t: TFunction, d: AgentDecision, id: string): string {
@@ -139,7 +146,11 @@ function Decision({ taskId, d, step, canAnswer, userId, onClosed }: {
   const { t, i18n } = useTranslation();
   const cards = useCardStore();
   const key = cardKey(userId, d.id);
-  const answer = useAnswerDecision(taskId, () => cards.patch(key, { sent: true, words: "" }));
+  const draft = useDraft(wordsPlace(userId, d.id));
+  const answer = useAnswerDecision(taskId, () => {
+    cards.patch(key, { sent: true });
+    draft.delivered(draft.text.trim());
+  });
   const card = useSyncExternalStore(cards.subscribe, () => cards.get(key));
   const send = (option: string, text?: string) => {
     // Read at once, not from the drawn card: a second press in the same moment, here or in the other place, sends nothing.
@@ -198,8 +209,9 @@ function Decision({ taskId, d, step, canAnswer, userId, onClosed }: {
       answer={d.answer}
       canAnswer={canAnswer}
       sending={card.sending}
-      words={card.words}
-      onWordsChange={(words) => cards.patch(key, { words })}
+      words={draft.text}
+      onWordsChange={draft.setText}
+      wordsNotice={<DraftNotice draft={draft} />}
       onAnswer={send}
       onAnswerText={d.kind === "choice" ? (text) => send("", text) : undefined}
       answerText={d.answerText}

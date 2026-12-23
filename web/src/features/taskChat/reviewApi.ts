@@ -3,8 +3,10 @@ import { api, isApiError } from "../../api/client";
 import type { Approval, ReviewCardData } from "../../api/types";
 import { refused } from "../../ui/stale";
 import { useDecide } from "../approvals/api";
+import { useMe } from "../identity/api";
+import { useDraft } from "../request/useDraft";
 import { keys as taskKeys } from "../tasks/queries";
-import { useReviewKept } from "./reviewKept";
+import { reworkPlace, useReviewKept } from "./reviewKept";
 
 /** What `rework` answers when an earlier try of the same send already went through. */
 export const ALREADY_SENT = "already_sent";
@@ -17,6 +19,9 @@ export function useReviewActions(taskId: string, card: ReviewCardData) {
   const qc = useQueryClient();
   const decide = useDecide(card.approvalId);
   const { kept, read, keep } = useReviewKept(taskId);
+  const under = reworkPlace(useMe(true).data?.id, taskId);
+  const place = under && `${under}/${card.approvalId}.${card.planHash}`;
+  const draft = useDraft(place);
   // Rework closes the merge request as superseded: that, and nothing weaker, says an earlier try got through.
   const sentBack = () =>
     api<Approval[]>("GET", `/api/approvals?taskId=${encodeURIComponent(taskId)}`)
@@ -37,7 +42,10 @@ export function useReviewActions(taskId: string, card: ReviewCardData) {
       }
     },
     // Before the re-read below, which is awaited: a sent text never flashes as "not confirmed".
-    onSuccess: () => keep({ text: "", lost: undefined }),
+    onSuccess: (_, comment) => {
+      draft.delivered(comment);
+      keep({ lost: undefined });
+    },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["task-chat", taskId] });
       void qc.invalidateQueries({ queryKey: ["approvals"] });
@@ -68,7 +76,7 @@ export function useReviewActions(taskId: string, card: ReviewCardData) {
     },
     busy: decide.isPending ? "merge" : rework.isPending ? "rework" : null,
     error: kept.refusal?.approvalId === card.approvalId ? kept.refusal.error : undefined,
-    draft: kept.text,
-    setDraft: (text: string) => keep({ text }),
+    draft,
+    place,
   } as const;
 }

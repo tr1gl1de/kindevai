@@ -1,12 +1,10 @@
 import { useState } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-// KIN-569: one request can stand in two places (the task's page and the talk). What the reader typed, the answer on its
-// way and what went wrong belong to the request, not to the card, so both show the same. In memory only (KIN-580).
+// KIN-569: one request can stand in two places (the task's page and the talk). The answer on its way and what went wrong
+// belong to the request, not to the card, so both show the same. The reader's own words are a draft (KIN-609).
 
 export interface CardState {
-  /** The reader's own words, not sent yet. */
-  words: string;
   /** The option (or WORDS) whose answer is on its way. */
   sending?: string;
   /** This reader's answer went through here. */
@@ -14,7 +12,7 @@ export interface CardState {
   failed?: string;
 }
 
-const EMPTY: CardState = { words: "", sent: false };
+const EMPTY: CardState = { sent: false };
 
 function createStore() {
   const cards = new Map<string, CardState>();
@@ -36,7 +34,7 @@ function createStore() {
 }
 
 // The store is an entry of the query cache, so it lives as long as the data the cards are drawn from, and signing out
-// (app/queryClient resetUserData drops the cache) forgets what was typed: no code of its own in the first load.
+// (app/queryClient resetUserData drops the cache) forgets it: no code of its own in the first load.
 const KEY = ["decision-cards"];
 type CardStore = ReturnType<typeof createStore>;
 

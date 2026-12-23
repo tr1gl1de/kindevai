@@ -42,6 +42,8 @@ export interface DecisionCardProps {
   /** The reader's unsent words, when they are kept outside the card (it may go away under the writer). */
   words?: string;
   onWordsChange?: (text: string) => void;
+  /** Said by the words, sent or not: that they were restored, or are not kept (KIN-609). */
+  wordsNotice?: ReactNode;
   /** The longest answer the server takes, in characters. */
   textLimit?: number;
   /** The last line: until when it waits, who answered and when, why it closed. */
@@ -103,7 +105,7 @@ export function DecisionShell({ ref, state, heading, headingId, level, headingRe
  * the chosen one marked in words. Every text of the agent is text, never markup.
  */
 export function DecisionCard({ heading, context, question, options, recommended, state, answer, canAnswer, sending, onAnswer,
-  onAnswerText, answerText, words: kept, onWordsChange, textLimit = 2000, status, error }: DecisionCardProps) {
+  onAnswerText, answerText, words: kept, onWordsChange, wordsNotice, textLimit = 2000, status, error }: DecisionCardProps) {
   const { t } = useTranslation();
   const id = useId();
   const [own, setOwn] = useState("");
@@ -206,6 +208,7 @@ export function DecisionCard({ heading, context, question, options, recommended,
           <p className="decision-card-words-text">{words}</p>
         </div>
       )}
+      {wordsNotice}
       {pickable && onAnswerText && (
         <form className="decision-card-words-form" onSubmit={(e) => {
           e.preventDefault();

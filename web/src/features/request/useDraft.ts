@@ -20,8 +20,9 @@ const initial = (place: string): State => {
  * this tab's: no other tab fills, clears or rewrites them. `delivered` may be called after the field is gone, so a send that
  * ends later still clears what it sent, and only that. `now`: what a message is here at the moment, kept with the words from
  * the first letter on (`as`), so that a reload or another screen does not turn them into something else unsaid (KIN-435).
+ * `base` (KIN-609): what they are written over, kept the same way.
  */
-export function useDraft(place: string, now?: WrittenAs) {
+export function useDraft(place: string, now?: WrittenAs, base?: string) {
   const [state, setState] = useState(() => initial(place));
   let shown = state;
   if (state.place !== place) {
@@ -53,7 +54,7 @@ export function useDraft(place: string, now?: WrittenAs) {
     if (next === "") used.current = undefined;
     if (!place || !live(since)) return;
     if (next === "") forgetText(place, was, self.current);
-    else writeText(place, { ...readOwn(place), text: next, as }, self.current);
+    else writeText(place, { ...readOwn(place), text: next, as, ...(base !== undefined && !was.trim() ? { base } : {}) }, self.current);
   };
 
   /** `words` were taken by the server: they leave the field and the device; what was typed meanwhile stays. */

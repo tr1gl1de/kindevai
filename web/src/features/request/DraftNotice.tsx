@@ -9,7 +9,11 @@ import "./request.css";
  * not kept. `files`: the field takes files, which a draft does not promise. `onDiscard` gets the focus
  * back to the field, as the button goes away with the words.
  */
-export function DraftNotice({ draft, files, onDiscard }: { draft: ChatDraft; files?: boolean; onDiscard?: () => void }) {
+export function DraftNotice({ draft, files, onDiscard }: {
+  draft: Pick<ChatDraft, "restored" | "secret" | "tooLong" | "discard">;
+  files?: boolean;
+  onDiscard?: () => void;
+}) {
   const { t } = useTranslation();
   // The words are there from the first render; the line comes after it, into a region a screen reader already watches.
   const [watched, setWatched] = useState(false);

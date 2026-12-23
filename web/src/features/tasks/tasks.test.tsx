@@ -358,9 +358,12 @@ describe("task list", () => {
     await user.click(await screen.findByRole("button", { name: "New task" }));
     const form = screen.getByRole("dialog", { name: "New task" });
     const field = await within(form).findByLabelText("Start in repository");
-    expect(field).toHaveDisplayValue("Default: acme/web");
+    // KIN-632: the closed list cannot wrap a long name, so the hint under it says which repository that is.
+    expect(field).toHaveDisplayValue("Default");
+    expect(field).toHaveAccessibleDescription(/The agent reads acme\/web when it plans/);
     await fill(user, within(form).getByLabelText("Title"), "Fix the footer");
     await user.selectOptions(field, "acme/api · Backend");
+    expect(field).toHaveAccessibleDescription(/The agent reads acme\/api when/);
     await user.click(within(form).getByRole("button", { name: "Create task" }));
     await waitFor(() => expect(sent).toEqual([{ projectId: "p1", title: "Fix the footer", repository: "acme/api", requestKey: expect.any(String) }]));
     await user.selectOptions(within(form).getByLabelText("Project"), "Beta");

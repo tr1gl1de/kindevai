@@ -7,6 +7,7 @@ import { layoutShift, recordLayoutShift } from "./support/layoutShift";
 import { blankTail, centreStretch, frameGap, inPageFrame, measureOverview, pageTopInDocument } from "./support/overviewLayout";
 import { smallTouchTargets } from "./support/touch";
 import { layOutName } from "./support/names";
+import { cutTexts } from "./support/cutTexts";
 
 // KIN-155: every key screen × the matrix (playwright.config.ts): a full-page screenshot compared with the committed
 // baseline, plus page-level checks — no horizontal scroll, no console errors (CSP violations included), axe WCAG 2.2
@@ -39,6 +40,9 @@ for (const s of screens) {
       expect.soft(unknownViolations(await axeViolations(page), s.name, variant), "axe WCAG 2.2 AA violations").toEqual([]);
       // Phones and the Mini App: every tap target is at least 44×44 px (ux.md; KIN-163).
       if (variant.mobile) expect.soft(await smallTouchTargets(page), "touch targets under 44×44 px").toEqual([]);
+
+      // KIN-632: what was cut or squeezed reads whole.
+      expect.soft(await cutTexts(page, s.name), "texts cut or squeezed").toEqual([]);
 
       if (s.name === "overview") {
         // KIN-433: compact density only where a mouse and keyboard are; touch emulation and the Mini App keep 44 px, and a

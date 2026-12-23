@@ -6,7 +6,7 @@ import type { Project, ProjectRepository } from "../../api/types";
 import { Badge, type Tone } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
-import { DataTable, DENSE_LIST_BELOW, type Column } from "../../ui/DataTable";
+import { DataTable, type Column } from "../../ui/DataTable";
 import { EmptyState, FormAlert } from "../../ui/feedback";
 import { FilterText } from "../../ui/FilterBar";
 import { Menu } from "../../ui/Menu";
@@ -46,6 +46,10 @@ function problemOf(t: TFunction, r: ProjectRepository): string | undefined {
 
 /** Failures that are mended at the App, not at the repository: the row's problem leads there. */
 const AT_THE_APP = ["unauthorized", "forbidden", "not_found", "not_installed", "suspended", "permission_missing", "bad_key", "not_configured"];
+
+// KIN-632: with a state badge, two controls and the details toggle the columns need some 700 px (RU); beside the chat
+// at 1440 px there are some 630, and the last column was cut. Below that the rows are a list, with every fact in view.
+const LIST_BELOW = 700;
 
 /** The project's repositories, readable from one to twenty and more (KIN-324): a line each, the rest behind its toggle. */
 export function RepositoryList({ project, repositories }: { project: Project; repositories: ProjectRepository[] }) {
@@ -213,7 +217,7 @@ export function RepositoryList({ project, repositories }: { project: Project; re
         columns={columns}
         rows={shown}
         rowKey={(r) => r.id}
-        listBelow={DENSE_LIST_BELOW}
+        listBelow={LIST_BELOW}
         details={{ label: t("ui.details"), name: (r) => r.fullName, render: (r) => <Facts repo={r} /> }}
         empty={
           q ? <p className="muted">{t("repositories.noMatch", { query })}</p> : <EmptyState title={t("integrations.noRepositories")} mood="none" level={3} />

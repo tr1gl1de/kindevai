@@ -227,6 +227,15 @@ tr:has(+ .details-row-line) > td {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* KIN-632: a time cut short says nothing ("7 h a…"). Where the leading one has no room beside the state, the facts go
+   under it, on a line of their own. */
+.data-list-line:has(> .data-list-facts > .data-list-fact:first-child time) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.data-list-facts:has(> .data-list-fact:first-child time) {
+  flex-basis: min-content;
+}
 /* One line of whole facts, the most telling first: what has no room wraps to a line that is not shown. */
 .data-list-facts {
   position: relative; /* holds the hidden labels inside the clipped line */

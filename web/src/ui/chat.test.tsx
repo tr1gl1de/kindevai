@@ -430,6 +430,40 @@ describe("MessageList", () => {
     expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
   });
 
+  it("stays at its end when the box gets lower again before the browser tells of the scroll it made while taller (KIN-632)", async () => {
+    const { again } = await list(talk);
+    const log = screen.getByRole("log", { name: "Chat" });
+    const box = { scrollHeight: 1000, clientHeight: 300 };
+    layout(log, box);
+    log.scrollTop = 700;
+    fireEvent.scroll(log);
+    box.clientHeight = 360; // the composer empties: the list gets taller, and places itself with the message
+    again([...talk]);
+    log.scrollTop = 640; // where the browser keeps the taller box: at its end, within the content
+    box.clientHeight = 300; // the phone's tab bar comes back before that scroll is told of
+    fireEvent.scroll(log);
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+    again([...talk]);
+    expect(log.scrollTop).toBe(1000);
+  });
+
+  it("takes the reader's first scroll after the box changed its height for theirs (KIN-632)", async () => {
+    const { again } = await list(talk);
+    const log = screen.getByRole("log", { name: "Chat" });
+    const box = { scrollHeight: 1000, clientHeight: 300 };
+    layout(log, box);
+    log.scrollTop = 700;
+    fireEvent.scroll(log);
+    box.clientHeight = 240;
+    again([...talk]); // the list has answered the lower box: at its end, 1000
+    log.scrollTop = 100;
+    fireEvent.scroll(log);
+    expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
+    box.clientHeight = 200;
+    again([...talk]);
+    expect(log.scrollTop).toBe(100);
+  });
+
   it("a message that waited and has now gone does not pull a reader back from above", async () => {
     const pending: ChatMessage = { id: "unsent", author: "user", text: "Mine", pending: true };
     const mine: ChatMessage = { id: "3", author: "user", text: "Mine" };

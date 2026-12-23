@@ -25,8 +25,9 @@ export function RepositoryField({ projectId, value, error, onChange }: { project
   if (!list || (list.length < 2 && !value)) return null;
   const start = (list.find((r) => r.main) ?? list[0])?.name ?? "";
   return (
-    <SelectField label={t("tasks.startRepository")} hint={t("tasks.startRepositoryHint")} error={error} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">{start ? t("tasks.startRepositoryDefault", { repository: start }) : t("tasks.startRepositoryNone")}</option>
+    <SelectField label={t("tasks.startRepository")} hint={value || start ? t("tasks.startRepositoryHintNamed", { repository: value || start }) : t("tasks.startRepositoryHint")} error={error} value={value} onChange={(e) => onChange(e.target.value)}>
+      {/* KIN-632: a closed list cuts a long name; the hint under it names the repository whole. */}
+      <option value="">{start ? t("tasks.startRepositoryDefault") : t("tasks.startRepositoryNone")}</option>
       {list.map((r) => (
         <option key={r.name} value={r.name}>
           {r.role ? `${r.name} · ${t(`repositories.role_${r.role}`)}` : r.name}

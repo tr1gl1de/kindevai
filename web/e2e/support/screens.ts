@@ -132,6 +132,28 @@ const plannerAsks: Screen["answer"] = {
   }),
 };
 
+/** KIN-422: a question asked while the agent works: it waits for a free machine, or is answered. */
+const askedDuringTheRun = (answered: boolean): Screen["answer"] => ({
+  path: /^\/api\/tasks\/[^/]+\/chat$/,
+  json: async () => {
+    const at = "2026-12-01T08:58:00Z";
+    const turn = { id: "demo-turn", state: answered ? "ANSWERED" : "QUEUED", number: 1, createdAt: at, updatedAt: at };
+    return {
+      canAsk: true, maxMessageChars: 4000, active: answered ? null : turn, wait: answered ? null : { code: "busy" },
+      messages: [
+        { id: "demo-q", role: "user", author: "u1", text: "Будет ли оплата работать в старых версиях Safari?", createdAt: at, turn },
+        ...(answered ? [{ id: "demo-a", role: "assistant", author: "agent/claude", agent: "claude", model: "sonnet", replyTo: "demo-q", createdAt: "2026-12-01T08:59:00Z", workMs: 21_000,
+          text: "Да. Кнопка появляется, только если браузер поддерживает Apple Pay. В остальных остаётся оплата картой, и этот путь **не меняется**." }] : []),
+      ],
+    };
+  },
+});
+/** KIN-422: chooses what the message is, by its place. */
+const chooseMode = (n: number) => async (page: Page) => {
+  await page.locator(".task-feed-modes label").nth(n).click({ force: true }); // a closed one is aria-disabled, which a plain click waits out
+  await page.mouse.move(0, 0);
+};
+
 /** KIN-435: a task that nobody has talked about and that has no plan yet. */
 const untalked: Screen["answer"] = {
   path: /^\/api\/tasks\/[^/]+$/,
@@ -877,6 +899,23 @@ export const screens: Screen[] = [
   { name: "talk-empty", path: (ids) => `/tasks/${ids.doneTask}/talk`, tabBar: true, answer: untalked },
   { name: "talk-question", path: (ids) => `/tasks/${ids.chatTask}/talk`, tabBar: true, answer: plannerAsks },
   { name: "talk-running", path: (ids) => `/tasks/${ids.runningTask}/talk`, tabBar: true, busy: ".message" },
+  // KIN-422: what a message is, chosen: a question, an interrupt with its confirmation, a mode that is closed; a question
+  // asked during the run, waiting and answered.
+  { name: "talk-mode-plan", path: (ids) => `/tasks/${ids.chatTask}/talk` },
+  { name: "talk-mode-ask", path: (ids) => `/tasks/${ids.runningTask}/talk`, busy: ".message", open: chooseMode(0) },
+  { name: "talk-mode-interrupt", path: (ids) => `/tasks/${ids.runningTask}/talk`, busy: ".message", open: chooseMode(2) },
+  {
+    name: "talk-interrupt-confirm", path: (ids) => `/tasks/${ids.runningTask}/talk`, busy: ".message",
+    open: async (page) => {
+      await chooseMode(2)(page);
+      await page.locator(".task-feed .composer textarea").fill("Остановись: сначала проверь сумму на сервере.");
+      await page.locator(".task-feed .composer-send").click();
+      await page.getByRole("alertdialog").waitFor();
+    },
+  },
+  { name: "talk-mode-closed", path: (ids) => `/tasks/${ids.blockedTask}/talk`, open: chooseMode(2) },
+  { name: "talk-asked", path: (ids) => `/tasks/${ids.runningTask}/talk`, busy: ".message", answer: askedDuringTheRun(false) },
+  { name: "talk-asked-answer", path: (ids) => `/tasks/${ids.runningTask}/talk`, busy: ".message", answer: askedDuringTheRun(true) },
   { name: "talk-merge", path: (ids) => `/tasks/${ids.mergeTask}/talk`, tabBar: true },
   { name: "talk-merge-refused", path: (ids) => `/tasks/${ids.blockedTask}/talk`, tabBar: true, answer: refusedMerge },
   // KIN-581: no network: the notice, a message that waits in the chat, and one that did not go by itself because the chat

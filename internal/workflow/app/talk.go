@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
@@ -23,12 +24,22 @@ var ErrRequestKeyUsed = errors.New("workflow: the request key stored a message o
 // TalkBudget is how much of a limit is used.
 type TalkBudget struct{ Used, Max int }
 
+// TalkMode is a kind p's next message could have (KIN-422), with its own limits.
+type TalkMode struct {
+	Kind            domain.TalkKind
+	Because         domain.TalkReason // "": it may be chosen; else why not
+	MaxMessageChars int
+	Messages        TalkBudget        // of the plan discussion (plan) or the notes (note, interrupt); zero for a question
+	Stops           []domain.TalkStop // interrupt: the attempts it would stop now
+}
+
 // Talk says what p's next message about a task does, and the limits it stands under.
 type Talk struct {
-	Kind            domain.TalkKind
+	Kind            domain.TalkKind // unless the person chooses another of Modes
 	Because         domain.TalkReason
+	Modes           []TalkMode
 	MaxMessageChars int
-	Messages        TalkBudget    // of the plan discussion (kind plan) or the notes (kind note); zero for a question
+	Messages        TalkBudget    // of the kind's mode
 	Hour            TalkBudget    // p's messages of every kind and task in the last hour
 	RetryAfter      time.Duration // the hour is used up: when the next message is taken
 }
@@ -103,20 +114,66 @@ func (s *Service) nextTalk(ctx context.Context, p auth.Principal, t domain.Task)
 			return Talk{}, err
 		}
 	}
-	stand.PlanLeft, stand.NotesLeft = plan.Max-plan.Used, notes.Max-notes.Used
+	var stops []domain.TalkStop
+	if stand.MayWork && t.State == domain.TaskRunning && s.Dispatcher != nil {
+		e, err := s.Repo.LatestExecution(ctx, t.ID)
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return Talk{}, err
+		}
+		if err == nil {
+			for _, st := range e.InterruptTargets() {
+				stops = append(stops, domain.TalkStop{StepID: st.ID, Title: st.Title, Fence: st.Fence})
+			}
+		}
+	}
+	stand.PlanLeft, stand.NotesLeft, stand.Stoppable = plan.Max-plan.Used, notes.Max-notes.Used, len(stops) > 0
+	// Not on in this process: the kind is not there at all, no limit was reached.
+	off := func(why domain.TalkReason) bool {
+		return why == domain.TalkPlanLimit && plan.Max == 0 || why == domain.TalkNoteLimit && notes.Max == 0
+	}
 	out := Talk{MaxMessageChars: lim.MaxMessageChars}
 	out.Kind, out.Because = domain.NextTalk(stand)
-	if out.Because == domain.TalkPlanLimit && plan.Max == 0 || out.Because == domain.TalkNoteLimit && notes.Max == 0 {
-		out.Because = "" // not on in this process: no limit was reached
+	if off(out.Because) {
+		out.Because = ""
 	}
-	switch out.Kind {
-	case domain.TalkPlan:
-		out.Messages = plan
-	case domain.TalkNote:
-		out.Messages = notes
-		out.MaxMessageChars = min(out.MaxMessageChars, domain.MaxAgentNoteChars)
+	for _, m := range domain.TalkModes(stand) {
+		if off(m.Because) {
+			continue
+		}
+		mode := TalkMode{Kind: m.Kind, Because: m.Because, MaxMessageChars: lim.MaxMessageChars}
+		if m.Because == "" {
+			switch m.Kind {
+			case domain.TalkPlan:
+				mode.Messages = plan
+			case domain.TalkNote, domain.TalkInterrupt:
+				mode.Messages = notes
+				mode.MaxMessageChars = min(mode.MaxMessageChars, domain.MaxAgentNoteChars)
+			}
+			if m.Kind == domain.TalkInterrupt {
+				mode.Stops = stops
+			}
+		}
+		if m.Kind == out.Kind {
+			out.Messages, out.MaxMessageChars = mode.Messages, mode.MaxMessageChars
+		}
+		out.Modes = append(out.Modes, mode)
 	}
 	return out, nil
+}
+
+// takes reports whether p's message may be of kind now.
+func (t Talk) takes(kind domain.TalkKind) bool {
+	return slices.ContainsFunc(t.Modes, func(m TalkMode) bool { return m.Kind == kind && m.Because == "" })
+}
+
+// stops are the attempts an interrupt would stop now.
+func (t Talk) stops() []domain.TalkStop {
+	for _, m := range t.Modes {
+		if m.Kind == domain.TalkInterrupt {
+			return m.Stops
+		}
+	}
+	return nil
 }
 
 // TalkSaid is a stored message: the one its Kind names is set.
@@ -125,14 +182,28 @@ type TalkSaid struct {
 	Question TaskChatPosted
 	Note     domain.AgentNote
 	Message  domain.DiscussionMessage
-	Replayed bool // the same request key brought the message sent before, whatever kind it was
+	// Interrupted is what an interrupt did; its message is the Note. A repeat of it comes back as the note it is stored as.
+	Interrupted Interrupted
+	Replayed    bool // the same request key brought the message sent before, whatever kind it was
 }
 
-// SayInTalk stores p's message as the kind the person was shown (as). If a message would be another kind by now, nothing
-// is stored: a *domain.TalkMoved says which. The request key counts over all kinds: a message whose answer was lost is
+// SayInTalk stores p's message as the kind the person was shown or chose (as). If it cannot be that by now, nothing is
+// stored: a *domain.TalkMoved says what it would be. The request key counts over all kinds: a message whose answer was lost is
 // given back, never stored a second time as something else.
+// An interrupt is InterruptInTalk: without what the person confirmed it is refused here.
 func (s *Service) SayInTalk(ctx context.Context, p auth.Principal, taskID string, as domain.TalkKind, text, requestKey string,
 	attachments ...string) (TalkSaid, error) {
+	return s.sayInTalk(ctx, p, taskID, as, text, requestKey, nil, attachments)
+}
+
+// InterruptInTalk is SayInTalk for an interrupt. confirmed are the attempts the person was told it stops: when it would
+// stop anything else by now, nothing is stored or stopped and a *domain.TalkMoved names what it would be.
+func (s *Service) InterruptInTalk(ctx context.Context, p auth.Principal, taskID, text, requestKey string, confirmed []domain.TalkStop) (TalkSaid, error) {
+	return s.sayInTalk(ctx, p, taskID, domain.TalkInterrupt, text, requestKey, confirmed, nil)
+}
+
+func (s *Service) sayInTalk(ctx context.Context, p auth.Principal, taskID string, as domain.TalkKind, text, requestKey string,
+	confirmed []domain.TalkStop, attachments []string) (TalkSaid, error) {
 	if err := s.taskChatOn(); err != nil {
 		return TalkSaid{}, err
 	}
@@ -162,8 +233,13 @@ func (s *Service) SayInTalk(ctx context.Context, p auth.Principal, taskID string
 			if err != nil {
 				return err
 			}
-			if now.Kind != as {
+			if !now.takes(as) {
 				return &domain.TalkMoved{Now: now.Kind, Because: now.Because}
+			}
+			if as == domain.TalkInterrupt {
+				if stops := now.stops(); !domain.SameStops(confirmed, stops) {
+					return &domain.TalkMoved{Now: domain.TalkInterrupt, Stops: stops}
+				}
 			}
 			if as != domain.TalkPlan && len(attachments) > 0 {
 				return ErrTalkFiles
@@ -175,6 +251,9 @@ func (s *Service) SayInTalk(ctx context.Context, p auth.Principal, taskID string
 			out.Message, out.Replayed, refused, err = s.storeMessage(ctx, p, t, text, requestKey, false, attachments)
 		case domain.TalkNote:
 			out.Note, out.Replayed, refused, err = s.storeAgentNote(ctx, p, t, text, requestKey)
+		case domain.TalkInterrupt:
+			out.Interrupted, refused, err = s.storeInterrupt(ctx, p, t, text, requestKey)
+			out.Note = out.Interrupted.Note
 		default:
 			out.Question, refused, err = s.storeQuestion(ctx, p, t, text, requestKey)
 			out.Replayed = out.Question.Replayed

@@ -32,18 +32,23 @@
   align-self: center;
 }
 .task-feed-effect {
-  display: flex;
-  gap: var(--space-8);
+  display: grid;
+  gap: var(--space-4);
 }
 .task-feed-effect p {
   margin: 0;
 }
-.task-feed-does {
-  color: var(--text);
+/* KIN-422: the choice of what a message is spans the composer's head, from its edge to the edge of Send. */
+.task-feed-modes {
+  margin: 0 calc(-1 * var(--space-8));
 }
-.task-feed-effect > svg {
-  flex: none;
-  height: 1lh; /* in the middle of the first line */
+/* The reason a closed mode was pressed for stands where the mode's line did: stronger, so the change is seen. */
+.task-feed-why {
+  font-weight: var(--weight-label);
+}
+.task-feed-stops {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .task-feed-changed {
   color: var(--warn-text);

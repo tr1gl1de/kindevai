@@ -146,6 +146,18 @@
   white-space: nowrap;
   transition: color var(--motion-fast) var(--ease-enter);
 }
+.segmented-fill .segments {
+  flex-wrap: wrap;
+  width: 100%;
+}
+.segmented-fill .segments label {
+  flex-shrink: 1; /* enlarged text: a place takes its own line, then its words do */
+  white-space: normal;
+  text-align: center;
+  padding: 0 var(--space-4);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
 .segments label::before {
   content: "";
   position: absolute;
@@ -171,7 +183,7 @@
 .segments label:hover {
   color: var(--text);
 }
-.segments label:hover:not(:has(:checked, :disabled))::before {
+.segments label:hover:not(:has(:checked, :disabled, [aria-disabled="true"]))::before {
   background: var(--state-hover);
 }
 .segments label:has(:checked)::before {
@@ -182,6 +194,10 @@
   color: var(--muted);
   opacity: var(--disabled-opacity);
   cursor: not-allowed;
+}
+.segments label:has([aria-disabled="true"]) {
+  color: var(--muted);
+  opacity: var(--disabled-opacity);
 }
 .segments label:has(:focus-visible) {
   outline: 3px solid var(--focus);

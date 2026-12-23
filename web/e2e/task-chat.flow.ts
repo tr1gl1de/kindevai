@@ -72,6 +72,89 @@ test("ask the agent about a task in the workbench: the answer streams in and is 
   await page.goto("/tasks?shell=classic"); // leave the browser on the classic shell for the other flows
 });
 
+// KIN-422: who may steer the agent can simply ask while it works: one tap, and the next message is an instruction again.
+test("ask while the agent works, on a phone 320 px wide: the answer comes, the work goes on", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 320, height: 700 }, hasTouch: true, isMobile: true, locale: "en-US" });
+  const page = await context.newPage();
+  await signIn(page);
+  await page.goto("/tasks?state=all&shell=ide");
+  await page.getByRole("link", { name: "Retry failed card captures with backoff" }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const task = `/api${new URL(page.url()).pathname}`;
+  await page.goto(`${new URL(page.url()).pathname}/talk`);
+  const chat = page.getByRole("region", { name: "Task chat" });
+  const work = async () => {
+    const d = (await (await page.request.get(task)).json()) as { task: { state: string; planRevision: number }; execution: { steps: { fence: number }[] } };
+    return [d.task.state, d.task.planRevision, ...d.execution.steps.map((s) => s.fence)];
+  };
+  const before = await work();
+  const modes = chat.getByRole("group", { name: "What the message is" });
+  await expect(modes.getByRole("radio", { name: "Instruct" })).toBeChecked();
+  const places = await modes.locator("label").all();
+  expect(places).toHaveLength(3);
+  const row = new Set<number>();
+  for (const place of places) {
+    const box = (await place.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(await place.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    row.add(Math.round(box.y));
+  }
+  expect(row.size).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await modes.getByRole("radio", { name: "Ask" }).tap();
+  const question = "Which errors are tried again?";
+  await chat.getByRole("textbox", { name: "Message about the task" }).fill(question);
+  await chat.getByRole("button", { name: "Ask", exact: true }).tap();
+  const log = chat.getByRole("log");
+  await expect(log.getByText(question)).toBeVisible();
+  await expect(modes.getByRole("radio", { name: "Instruct" })).toBeChecked();
+  await expect(log.getByText(/claude · claude-opus-4-5 · took/).last()).toBeVisible({ timeout: 90_000 });
+  expect(await work()).toEqual(before);
+  await context.close();
+});
+
+// KIN-422: with the text twice as large the row of modes takes a second line instead of the page's width.
+for (const lang of ["en", "ru"]) {
+  test(`every mode fits a phone 320 px wide with the text at 200 % (${lang})`, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, viewport: { width: 320, height: 900 }, hasTouch: true, isMobile: true, locale: "en-US" });
+    const page = await context.newPage();
+    await signIn(page);
+    await page.goto("/tasks?state=all&shell=ide");
+    await page.getByRole("link", { name: "Retry failed card captures with backoff" }).first().click();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    const path = new URL(page.url()).pathname;
+    await page.evaluate((l) => localStorage.setItem("kindevai.locale", l), lang);
+    const hour = { used: 0, max: 30 };
+    for (const [kind, kinds] of [["note", ["question", "note", "interrupt"]], ["plan", ["question", "plan"]]] as const) {
+      await page.route(`**/api${path}/talk`, (r) => r.fulfill({ json: { kind, maxMessageChars: 4000, hour, modes: kinds.map((k) => ({ kind: k, maxMessageChars: 4000 })) } }));
+      await page.goto(`${path}/talk`);
+      const labels = page.locator(".task-feed-modes label");
+      await expect(labels).toHaveCount(kinds.length);
+      // As a phone's text size setting does it: the text alone.
+      await page.evaluate(() => {
+        const sizes = [...document.querySelectorAll<HTMLElement>(".task-feed *")].map((el) => [el, getComputedStyle(el)] as const)
+          .map(([el, s]) => [el, parseFloat(s.fontSize), parseFloat(s.lineHeight)] as const);
+        for (const [el, size, line] of sizes) {
+          el.style.fontSize = `${size * 2}px`;
+          if (line) el.style.lineHeight = `${line * 2}px`;
+        }
+      });
+      if (kinds.length === 3) expect(new Set(await labels.evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().y)))).size).toBeGreaterThan(1);
+      for (const label of await labels.all()) {
+        const box = (await label.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(320);
+        expect(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      }
+      expect(await page.locator(".task-feed-modes .segments").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      await page.unroute(`**/api${path}/talk`);
+    }
+    await context.close();
+  });
+}
+
 for (const height of [900, 600]) {
   test(`beside a finished task its chat opens at its end with the field in view, the files under it (1440×${height})`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height });

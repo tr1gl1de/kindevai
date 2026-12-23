@@ -13,7 +13,7 @@ import { FIRST_READ_WAIT_MS } from "../../ui/useCappedWait";
 import { SETTLE_MS } from "../../ui/settle";
 import { BLOCKER_KINDS } from "../blockers/model";
 import { writeText } from "../request/textDrafts";
-import type { Talk } from "./api";
+import { openKinds, type Talk, type TalkMode } from "./api";
 import { mergeFeed } from "./feed";
 import type { AgentNote, AgentNotes } from "./notesApi";
 import { TaskFeed } from "./TaskFeed";
@@ -59,17 +59,206 @@ function serve({ talk = talkOf(), notes, plan, decisions }: { talk?: Talk; notes
     http.post("/api/tasks/t1/talk/messages", async ({ request }) => {
       const m = (await request.json()) as Post;
       net.posts.push(m);
-      if (m.as !== net.talk.kind) return HttpResponse.json({ error: "talk_moved", message: "x", now: net.talk.kind, because: "" }, { status: 409 });
+      if (!openKinds(net.talk).includes(m.as as TalkMode["kind"])) return HttpResponse.json({ error: "talk_moved", message: "x", now: net.talk.kind, because: "" }, { status: 409 });
       if (m.as === "plan") return json({ kind: "plan", plan: { ...said(m.requestKey, "user", m.text, "10:30"), status: "PENDING" } }, 202);
+      if (m.as === "question") {
+        const turn = { id: "c1", state: "ANSWERED", number: 1, createdAt: at("10:30"), updatedAt: at("10:30") };
+        return json({ kind: "question", question: { message: { id: m.requestKey, role: "user", author: "u1", text: m.text, createdAt: at("10:30"), turn }, wait: null } }, 202);
+      }
       const n = note({ id: m.requestKey, text: m.text, requestKey: m.requestKey });
       net.notes.notes.push(n);
-      return json({ kind: "note", note: n }, 202);
+      return json(m.as === "interrupt" ? { kind: "interrupt", note: n, interrupted: { status: "stopping", steps: ["api"] } } : { kind: "note", note: n }, 202);
     }),
   );
   if (plan) server.use(http.get("/api/tasks/t1/discussion", () => json(plan)));
   if (decisions) server.use(http.get("/api/tasks/t1/decisions", () => json({ canAnswer: true, decisions })));
   return net;
 }
+
+/** What the server offers while an agent works and while a plan waits (workflow/domain/talk.go, TalkModes). */
+const whileItWorks = (interrupt: Partial<TalkMode> = { stops: [{ stepId: "s1", fence: 1, title: "Billing API" }] }) => talkOf({ ...instruct, modes: [
+  { kind: "question", maxMessageChars: 4000 }, { kind: "note", maxMessageChars: 1000, messages: instruct.messages },
+  { kind: "interrupt", maxMessageChars: 1000, messages: instruct.messages, ...interrupt }] });
+const whileThePlanWaits = () => talkOf({ ...discuss, modes: [{ kind: "question", maxMessageChars: 4000 }, { kind: "plan", maxMessageChars: 4000, messages: discuss.messages }] });
+
+describe("what a message is, chosen by the person (KIN-422)", () => {
+  const mode = (name: string) => screen.getByRole("radio", { name });
+  const reload = (client: { invalidateQueries: (f: object) => Promise<void> }) => act(() => client.invalidateQueries({ queryKey: ["tasks", "t1", "talk"] }));
+
+  it.each([
+    ["an agent works", whileItWorks, "Instruct", () => running()],
+    ["a plan waits", whileThePlanWaits, "Discuss the plan", () => feedTask({ revision })],
+  ] as const)("asks while %s with one press; the choice goes with the message (AC 1, 2)", async (_, talk, usual, task) => {
+    const net = serve({ talk: talk(), plan: thread() });
+    const { container } = await renderFeed(task());
+    const user = userEvent.setup();
+    const box = await field();
+    expect(mode(usual)).toBeChecked();
+    await user.click(mode("Ask"));
+    expect(box).toHaveAccessibleDescription(expect.stringContaining("The agent will answer. The code and the plan stay as they are."));
+    await expectAccessible(container);
+    await fill(user, box, "Is it done?");
+    await user.click(screen.getByRole("button", { name: "Ask" }));
+    await waitFor(() => expect(net.posts).toMatchObject([{ as: "question", text: "Is it done?" }]));
+    await waitFor(() => expect(box).toHaveValue(""));
+    expect(mode(usual)).toBeChecked();
+  });
+
+  it("who never touches the choice sends what the server says", async () => {
+    const net = serve({ talk: whileItWorks() });
+    await renderFeed(running());
+    await fill(userEvent.setup(), await field(), "Mind the cents");
+    await userEvent.click(screen.getByRole("button", { name: "Instruct" }));
+    await waitFor(() => expect(net.posts).toMatchObject([{ as: "note" }]));
+  });
+
+  it("is chosen with the keyboard, for words that are typed already too, and the words stay over a reload (AC 6)", async () => {
+    const net = serve({ talk: whileItWorks() });
+    const first = await renderFeed(running());
+    const user = userEvent.setup();
+    await fill(user, await field(), "Is it done?");
+    await user.tab({ shift: true });
+    expect(mode("Instruct")).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
+    expect(mode("Ask")).toBeChecked();
+    expect(await field()).toHaveValue("Is it done?");
+    first.unmount();
+    await renderFeed(running());
+    expect(await field()).toHaveValue("Is it done?");
+    expect(mode("Ask")).toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await waitFor(() => expect(net.posts).toMatchObject([{ as: "question" }]));
+  });
+
+  it("another choice after a send whose outcome is not known is another message", async () => {
+    serve({ talk: whileItWorks() });
+    const lost: Post[] = [];
+    server.use(http.post("/api/tasks/t1/talk/messages", async ({ request }) => {
+      lost.push((await request.json()) as Post);
+      return apiError(500, "internal");
+    }));
+    await renderFeed(running());
+    const user = userEvent.setup();
+    await fill(user, await field(), "Use MySQL");
+    await user.click(screen.getByRole("button", { name: "Instruct" }));
+    await screen.findByRole("alert");
+    await user.click(mode("Ask"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Ask" }));
+    await waitFor(() => expect(lost.map((p) => p.as)).toEqual(["note", "question"]));
+    expect(lost[1]!.requestKey).not.toBe(lost[0]!.requestKey);
+  });
+
+  it("an interrupt asks first, names what stops, and goes once however often it is pressed (AC 3)", async () => {
+    const net = serve({ talk: whileItWorks({ stops: [{ stepId: "s1", fence: 1, title: "<b>Billing</b> API" }] }) });
+    const { container } = await renderFeed(running());
+    const user = userEvent.setup();
+    const box = await field();
+    await user.click(mode("Interrupt"));
+    await fill(user, box, "Use the bills table");
+    await user.click(screen.getByRole("button", { name: "Interrupt" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Interrupt the agent" });
+    expect(within(dialog).getByRole("listitem")).toHaveTextContent("<b>Billing</b> API");
+    expect(net.posts).toEqual([]);
+    await expectAccessible(container);
+    await user.click(within(dialog).getByRole("button", { name: "Do not interrupt" }));
+    expect(net.posts).toEqual([]);
+    expect(box).toHaveValue("Use the bills table");
+    await user.click(screen.getByRole("button", { name: "Interrupt" }));
+    await user.dblClick(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Interrupt and pass it on" }));
+    await waitFor(() => expect(net.posts).toMatchObject([{ as: "interrupt", text: "Use the bills table" }]));
+    await waitFor(() => expect(box).toHaveValue(""));
+    expect(mode("Instruct")).toBeChecked();
+    expect(net.posts).toHaveLength(1);
+  });
+
+  it("an attempt that ends under the question leaves nothing to interrupt: the words stay, nothing goes by itself (AC 4)", async () => {
+    const net = serve({ talk: whileItWorks() });
+    const { client } = await renderFeed(running());
+    const user = userEvent.setup();
+    await user.click((await field(), mode("Interrupt")));
+    await fill(user, await field(), "Use the bills table");
+    await user.click(screen.getByRole("button", { name: "Interrupt" }));
+    await screen.findByRole("alertdialog");
+    net.talk = whileItWorks({ because: "nothing" });
+    await reload(client);
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(await field()).toHaveValue("Use the bills table");
+    expect(screen.getByText("The task has changed while you were writing. Your message will now go as an instruction to the agent.")).toBeInTheDocument();
+    expect(net.posts).toEqual([]);
+  });
+
+  it("a mode that is closed says why when it is pressed, and stays unchosen (AC 4)", async () => {
+    serve({ talk: whileItWorks({ because: "nothing" }) });
+    const { container } = await renderFeed(running());
+    await field();
+    const why = "There is nothing to interrupt: no agent is changing code right now.";
+    expect(mode("Interrupt")).toHaveAttribute("aria-disabled", "true");
+    expect(mode("Interrupt")).toHaveAccessibleDescription(why);
+    await userEvent.click(mode("Interrupt"));
+    expect(mode("Instruct")).toBeChecked();
+    expect(await field()).toHaveAccessibleDescription(expect.stringContaining(why));
+    await expectAccessible(container);
+    await userEvent.click(mode("Ask"));
+    expect(await field()).toHaveAccessibleDescription(expect.stringContaining("The agent will answer."));
+  });
+
+  it("a choice made before writing is dropped when it is closed: it does not come back later by itself", async () => {
+    const net = serve({ talk: whileItWorks() });
+    const { client } = await renderFeed(running());
+    await field();
+    await userEvent.click(mode("Interrupt"));
+    net.talk = whileItWorks({ because: "nothing" });
+    await reload(client);
+    await waitFor(() => expect(mode("Instruct")).toBeChecked());
+    net.talk = whileItWorks();
+    await reload(client);
+    await waitFor(() => expect(mode("Interrupt")).not.toHaveAttribute("aria-disabled"));
+    expect(mode("Instruct")).toBeChecked();
+  });
+
+  it("words begun as a question stay one when an agent starts to work", async () => {
+    const net = serve({ talk: talkOf() });
+    const { client } = await renderFeed(running());
+    await fill(userEvent.setup(), await field(), "Is it done?");
+    net.talk = whileItWorks();
+    await reload(client);
+    await waitFor(() => expect(mode("Ask")).toBeChecked());
+    expect(screen.queryByText(/The task has changed/)).toBeNull();
+  });
+
+  it("without the right to steer there is nothing to choose, and it says why (AC 5)", async () => {
+    serve({ talk: talkOf({ modes: [{ kind: "question", maxMessageChars: 4000 }, { kind: "note", because: "no_right", maxMessageChars: 4000 },
+      { kind: "interrupt", because: "no_right", maxMessageChars: 4000 }] }) });
+    await renderFeed(running());
+    await field();
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.getAllByText("Only those who run the task can instruct the agent or change the plan.")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Ask" })).toBeEnabled();
+  });
+
+  it("an answer that is being written keeps only another question back", async () => {
+    const net = serve({ talk: whileItWorks() });
+    const q = { id: "q1", role: "user", author: "u1", text: "What is left?", createdAt: at("10:02"), turn: { id: "c1", state: "QUEUED", number: 1, createdAt: at("10:02"), updatedAt: at("10:02") } };
+    server.use(http.get("/api/tasks/t1/chat", () => json({ active: q.turn, wait: { code: "busy" }, canAsk: true, maxMessageChars: 4000, messages: [q] })));
+    await renderFeed(running());
+    const user = userEvent.setup();
+    expect(await screen.findByText(/every machine that could answer is busy/)).toBeInTheDocument();
+    await fill(user, await field(), "Mind the cents");
+    await user.click(screen.getByRole("button", { name: "Instruct" }));
+    await waitFor(() => expect(net.posts).toMatchObject([{ as: "note" }]));
+    await user.click(mode("Ask"));
+    expect(screen.queryByRole("button", { name: "Ask" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+  });
+
+  it("speaks Russian", async () => {
+    serve({ talk: whileItWorks() });
+    await renderFeed(running(), { locale: "ru" });
+    await screen.findByRole("textbox", { name: "Сообщение по задаче" });
+    expect(screen.getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual(["Спросить", "Дать указание", "Прервать"]);
+  });
+});
 
 describe("the one chat of a task (KIN-435)", () => {
   it("tells everything in one time order: plan talk, questions, instructions, steps; no code in what the planner says", async () => {
@@ -94,7 +283,7 @@ describe("the one chat of a task (KIN-435)", () => {
   it.each([
     ["question", talkOf(), "Ask", "The agent will answer. The code and the plan stay as they are."],
     ["note", instruct, "Instruct", "The agent reads this at the start of its next attempt."],
-    ["plan", discuss, "Discuss the plan", "The AI will answer and may change the plan. A new plan needs approval."],
+    ["plan", discuss, "Discuss the plan", "The AI may change the plan. A new plan needs approval."],
   ] as const)("says before it is sent what a message does and sends it as that: %s", async (kind, talk, button, words) => {
     const net = serve({ talk, plan: thread() });
     await renderFeed(feedTask({ revision }));

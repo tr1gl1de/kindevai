@@ -1,6 +1,9 @@
 package domain
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestNextTalk(t *testing.T) {
 	t.Parallel()
@@ -37,6 +40,49 @@ func TestNextTalk(t *testing.T) {
 			}
 			if kind, because := NextTalk(s); kind != c.kind || because != c.because {
 				t.Fatalf("got %q %q, want %q %q", kind, because, c.kind, c.because)
+			}
+		})
+	}
+}
+
+// KIN-422: what a person can choose from, with the reason for what they cannot; the default is one of what they can.
+func TestTalkModes(t *testing.T) {
+	t.Parallel()
+	member := func(s *TalkStand) { s.MayWork = false }
+	for name, c := range map[string]struct {
+		state  TaskState
+		plan   int
+		change func(*TalkStand)
+		want   []TalkMode
+	}{
+		"no plan yet":           {state: TaskAnalyzing, want: []TalkMode{{TalkQuestion, ""}, {TalkPlan, TalkNoPlan}}},
+		"a plan waits":          {state: TaskAwaitingApproval, plan: 1, want: []TalkMode{{TalkQuestion, ""}, {TalkPlan, ""}}},
+		"the plan talk is full": {state: TaskReady, plan: 1, change: func(s *TalkStand) { s.PlanLeft = 0 }, want: []TalkMode{{TalkQuestion, ""}, {TalkPlan, TalkPlanLimit}}},
+		"an agent works":        {state: TaskRunning, plan: 1, want: []TalkMode{{TalkQuestion, ""}, {TalkNote, ""}, {TalkInterrupt, ""}}},
+		"between attempts": {state: TaskRunning, plan: 1, change: func(s *TalkStand) { s.Stoppable = false },
+			want: []TalkMode{{TalkQuestion, ""}, {TalkNote, ""}, {TalkInterrupt, TalkNothing}}},
+		"the notes are full": {state: TaskRunning, plan: 1, change: func(s *TalkStand) { s.NotesLeft = 0 },
+			want: []TalkMode{{TalkQuestion, ""}, {TalkNote, TalkNoteLimit}, {TalkInterrupt, TalkNoteLimit}}},
+		"the merge waits": {state: TaskVerifying, plan: 1, change: func(s *TalkStand) { s.MergeWaits = true },
+			want: []TalkMode{{TalkQuestion, ""}, {TalkNote, TalkMergeWaits}, {TalkInterrupt, TalkMergeWaits}}},
+		"done":                     {state: TaskCompleted, plan: 1, want: []TalkMode{{TalkQuestion, ""}, {TalkNote, TalkOver}}},
+		"a member, a plan waits":   {state: TaskReady, plan: 1, change: member, want: []TalkMode{{TalkQuestion, ""}, {TalkPlan, TalkNoRight}}},
+		"a member, an agent works": {state: TaskRunning, plan: 1, change: member, want: []TalkMode{{TalkQuestion, ""}, {TalkNote, TalkNoRight}, {TalkInterrupt, TalkNoRight}}},
+		"a reader without a role":  {state: TaskRunning, plan: 1, change: func(s *TalkStand) { s.MayAsk = false }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := TalkStand{Task: Task{State: c.state, PlanRevision: c.plan}, MayAsk: true, MayWork: true, PlanLeft: 1, NotesLeft: 1, Stoppable: true}
+			if c.change != nil {
+				c.change(&s)
+			}
+			got := TalkModes(s)
+			if !slices.Equal(got, c.want) {
+				t.Fatalf("got %+v, want %+v", got, c.want)
+			}
+			kind, _ := NextTalk(s)
+			if kind == TalkInterrupt || kind != TalkNone && !slices.Contains(got, TalkMode{Kind: kind}) {
+				t.Fatalf("the default %q is not one the person may choose: %+v", kind, got)
 			}
 		})
 	}

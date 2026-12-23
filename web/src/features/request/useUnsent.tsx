@@ -11,7 +11,7 @@ import { Spinner } from "../../ui/Spinner";
 import { holdClosing } from "../telegram/webapp";
 import { looksSecret } from "./secret";
 import { takeLeft } from "./textDrafts";
-import { leftAt, OneAtATime, sendAnyway, sendOrWait, takeBack, unsentOf, watchUnsent, type Sending, type Unsent } from "./unsent";
+import { leftAt, NotKept, OneAtATime, sendAnyway, sendOrWait, takeBack, unsentOf, watchUnsent, type Sending, type Unsent } from "./unsent";
 import type { ChatDraft } from "./useDraft";
 import "./request.css";
 
@@ -39,29 +39,35 @@ export function useUnsent(place: string, draft: ChatDraft, box: RefObject<HTMLTe
   const waits = !!waiting;
   useEffect(() => (waits ? holdClosing() : undefined), [waits]);
 
+  // A message in the field after a try without an answer: the server may have it. Said until the field is empty or sends.
+  const [doubt, setDoubt] = useState("");
+  if (doubt && (doubt !== place || !draft.text.trim())) setDoubt("");
+
   /**
    * Sends `text` (`sent`: with what else makes it this message, its files). Resolves to true when the server has it, false
-   * when it waits, undefined when an earlier send is still out; rejects with what `say` words.
+   * when it waits, undefined when an earlier send is still out; rejects with what `say` words, or with NotKept (`onlyNow`):
+   * then the words stay in the field, with their key.
    */
-  const send = async (text: string, how: { post: (requestKey: string, signal: AbortSignal) => Promise<unknown>; mark?: Sending["mark"] }, { sent = text, files, as }: { sent?: string; files?: Unsent["files"]; as?: Unsent["as"] } = {}) => {
+  const send = async (text: string, how: { post: (requestKey: string, signal: AbortSignal) => Promise<unknown>; mark?: Sending["mark"]; onlyNow?: boolean }, { sent = text, files, as }: { sent?: string; files?: Unsent["files"]; as?: Unsent["as"] } = {}) => {
     if (busy.current) return undefined;
     busy.current = true;
     setOut(true);
+    setDoubt("");
     try {
       const requestKey = unsentOf(place) ? "" : draft.requestKey(sent);
-      const done = await sendOrWait(place, { text, sent, requestKey, files, as }, { post: (signal) => how.post(requestKey, signal), mark: how.mark });
+      const done = await sendOrWait(place, { text, sent, requestKey, files, as }, { post: (signal) => how.post(requestKey, signal), mark: how.mark, onlyNow: how.onlyNow });
       if (done) draft.delivered(text); // words typed meanwhile stay
       else draft.handOver(text);
       return done;
+    } catch (e) {
+      if (e instanceof NotKept && e.tried) setDoubt(place); // its words are still in the field
+      throw e;
     } finally {
       busy.current = false;
       setOut(false);
     }
   };
 
-  // A message taken back after a try without an answer: the server may have it. Said until the field is empty or sends.
-  const [doubt, setDoubt] = useState("");
-  if (doubt && (doubt !== place || !draft.text.trim())) setDoubt("");
   const cancel = () => {
     const m = takeBack(place);
     if (!m) return;
@@ -98,9 +104,9 @@ type Kind = NonNullable<Unsent["as"]>;
 
 /**
  * The message that waits, as a line of the list: for a screen whose list is drawn apart from its field, `onBack` takes it
- * back into the field. `now`: what a message of this chat is at the moment ("": the person may not write), where that changes.
+ * back into the field. `now`: what a message of this chat can be at the moment (nothing: the person may not write), where that changes.
  */
-export function useUnsentLine(place: string, say: (e: unknown) => string, onBack: () => void, box: RefObject<HTMLTextAreaElement | null>, now?: Kind | ""): ChatMessage | undefined {
+export function useUnsentLine(place: string, say: (e: unknown) => string, onBack: () => void, box: RefObject<HTMLTextAreaElement | null>, now?: readonly Kind[]): ChatMessage | undefined {
   const { t } = useTranslation();
   const m = useSyncExternalStore(watchUnsent, () => unsentOf(place));
   if (!m) return undefined;
@@ -115,19 +121,19 @@ export function useUnsentLine(place: string, say: (e: unknown) => string, onBack
     under: (
       <>
         {files && <p className="small muted">{files}</p>}
-        <UnsentState m={m} why={whyHeld(t, m, say, now)} over={isOver(m, now)} mute={now === ""} onCancel={onBack} onSend={() => void sendAnyway(place)} box={box} />
+        <UnsentState m={m} why={whyHeld(t, m, say, now)} over={isOver(m, now)} mute={now?.length === 0} onCancel={onBack} onSend={() => void sendAnyway(place)} box={box} />
       </>
     ),
   };
 }
 
 /** What it was written as is over: the server will refuse it however often it is sent (KIN-435). */
-const isOver = (m: Unsent, now?: Kind | "") => m.state === "held"
-  && ((typeof m.why === "object" && isApiError(m.why.error, "talk_moved")) || (!!m.as && now !== undefined && m.as !== now));
+const isOver = (m: Unsent, now?: readonly Kind[]) => m.state === "held"
+  && ((typeof m.why === "object" && isApiError(m.why.error, "talk_moved")) || (!!m.as && !!now && !now.includes(m.as)));
 
-function whyHeld(t: TFunction, m: Unsent | undefined, say: (e: unknown) => string, now?: Kind | ""): string {
+function whyHeld(t: TFunction, m: Unsent | undefined, say: (e: unknown) => string, now?: readonly Kind[]): string {
   if (!m?.why) return "";
-  if (now === "") return t("taskFeed.movedNone");
+  if (now?.length === 0) return t("taskFeed.movedNone");
   if (isOver(m, now)) return m.as ? t("request.unsentOver", { as: t(`taskFeed.becomes_${m.as}`) }) : t("request.unsent_moved");
   return typeof m.why === "object" ? t("request.unsentError", { error: say(m.why.error) }) : t(`request.unsent_${m.why}`);
 }

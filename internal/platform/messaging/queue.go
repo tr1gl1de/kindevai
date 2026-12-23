@@ -222,12 +222,20 @@ func candidates(ctx context.Context, conn db.Executor, query string, args ...any
 
 // finish records the outcome of an attempt: done, a retry after the backoff, or dead. It runs even if the
 // dispatcher is stopping, so a completed delivery is not repeated after a graceful shutdown. onDead (optional) runs
-// in the transaction that marks the message dead; its error rolls the mark back and leaves the message leased.
-func (q *queue) finish(ctx context.Context, r record, cause error, onDead func(ctx context.Context) error) (dead bool, err error) {
+// in the transaction that marks the message dead, onDone (optional) in the one that marks it done; their error rolls
+// the mark back and leaves the message leased.
+func (q *queue) finish(ctx context.Context, r record, cause error, onDead, onDone func(ctx context.Context) error) (dead bool, err error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	now := q.cfg.Now()
 	dead = cause != nil && (isPermanent(cause) || r.attempts >= q.cfg.MaxAttempts)
+	var hook func(ctx context.Context) error
+	switch {
+	case cause == nil:
+		hook = onDone
+	case dead:
+		hook = onDead
+	}
 	record := func(ctx context.Context) error {
 		conn := db.Conn(ctx, q.d)
 		var res sql.Result
@@ -248,12 +256,12 @@ func (q *queue) finish(ctx context.Context, r record, cause error, onDead func(c
 		} else if n == 0 {
 			return errStale
 		}
-		if dead && onDead != nil {
-			return onDead(ctx)
+		if hook != nil {
+			return hook(ctx)
 		}
 		return nil
 	}
-	if dead && onDead != nil {
+	if hook != nil {
 		err = db.Transactor{DB: q.d}.InTx(ctx, record)
 	} else {
 		err = record(ctx)

@@ -88,7 +88,7 @@ func (in *Inbox) process(ctx context.Context, r record) error {
 			if err := in.call(ctx, h, r); err != nil {
 				return handlerError{err}
 			}
-			_, err := in.q.finish(ctx, r, nil, nil) // joins the transaction via db.Conn
+			_, err := in.q.finish(ctx, r, nil, nil, nil) // joins the transaction via db.Conn
 			return err
 		})
 		var he handlerError
@@ -100,7 +100,7 @@ func (in *Inbox) process(ctx context.Context, r record) error {
 			return in.q.giveBack(ctx, r)
 		}
 	}
-	dead, err := in.q.finish(ctx, r, cause, nil)
+	dead, err := in.q.finish(ctx, r, cause, nil, nil)
 	if dead {
 		in.q.cfg.Logger.Warn("inbox event dead", "id", r.id, "source", r.endpoint, "topic", r.topic,
 			"attempts", r.attempts, "err", errorText(cause))

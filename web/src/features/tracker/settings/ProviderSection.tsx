@@ -190,7 +190,7 @@ function BlockedBy({ projectId, tasks, refused }: { projectId: string; tasks: Ta
               <Link to={`/tasks/${encodeURIComponent(x.id)}`} className="tap-link">
                 {x.title}
               </Link>
-              <TaskStateBadge state={x.state} />
+              <TaskStateBadge state={x.state} reason={x.blockReason} />
             </li>
           ))}
         </ul>

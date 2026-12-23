@@ -73,7 +73,8 @@ export const CORE_KEYS = [
   "telegramWeb.signIn",
   "telegramWeb.or",
   "users.role_",
-  "tasks.state_",
+  "tasks.owner_", // KIN-590: the badge of a task (tasks/ownerState.ts); the exact states load with the rest
+  "blockers.waits_",
   "runners.availability_",
   "approvals.scope_", // KIN-179: the recent activity feed names approval scopes
   "ghRunners.tile", // KIN-219: GitHub runners in the Overview's "Capacity" and the reasons it names

@@ -13,6 +13,7 @@ import { useNotify } from "../../../ui/notify";
 import { RelativeTime } from "../../../ui/RelativeTime";
 import { UnsavedChangesGuard } from "../../../ui/unsaved";
 import { CardAttachments } from "../../cardAttachments/CardAttachments";
+import { useIssueBlockers } from "../../blockers/api";
 import { TaskStateBadge } from "../../tasks/badges";
 import { ArchiveNotice } from "../ArchiveNotice";
 import { rememberBoard } from "../board/lastBoard";
@@ -102,6 +103,8 @@ function IssueHead({ issue }: { issue: IssueDetail }) {
   const navigate = useNavigate();
   const notify = useNotify();
   const del = useDeleteIssue(issue);
+  // The same read as the agent's panel: the two say one state.
+  const held = useIssueBlockers(issue.key, !isArchived(issue)).data?.blockers.filter((b) => b.taskId === issue.task?.id);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string>();
   return (
@@ -115,7 +118,7 @@ function IssueHead({ issue }: { issue: IssueDetail }) {
         }
         status={
           <>
-            {issue.task && <TaskStateBadge state={issue.task.state} />}
+            {issue.task && <TaskStateBadge state={issue.task.state} reason={issue.task.blockReason} holds={held} />}
             {!!issue.blockedBy?.length && issue.task?.state !== "BLOCKED" && <Badge tone="warning">{t("issue.blockedState")}</Badge>}
           </>
         }

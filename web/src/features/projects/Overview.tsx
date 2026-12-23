@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { Project, TaskListItem } from "../../api/types";
+import type { Blocker, Project, TaskListItem } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { Section } from "../../ui/Card";
 import { buttonClass } from "../../ui/Button";
@@ -17,8 +17,10 @@ import { useProjectAutonomy } from "../autonomy/api";
 import { levelLabel } from "../autonomy/result";
 import { useProjectIntegrations } from "../integrations/api";
 import { useRunners } from "../runners/queries";
-import { isTerminal, useTasks } from "../tasks/api";
+import { useTasks } from "../tasks/api";
 import { AgentTimeValue, TaskStateBadge } from "../tasks/badges";
+import { groupWord, ownerState, type OwnerState } from "../tasks/ownerState";
+import { useHolds } from "../tasks/useHolds";
 import { useMembers } from "./api";
 
 const RECENT = 5;
@@ -28,14 +30,19 @@ const RECENT_LIST_BELOW = 480;
 /** The first names of a list that may be long; the page behind the link has them all. */
 const short = (names: string[]) => names.slice(0, 4).join(", ") + (names.length > 4 ? ` +${names.length - 4}` : "");
 
+/** The groups with a figure of their own; a closed task is in the list only. */
+const COUNTED = ["waiting", "working", "preparing", "failed", "done"] as const;
+
 /** The project in one look (KIN-315): its tasks in numbers, what is set up with the way to change it, the latest tasks. */
 export function Overview({ project, owner, manages }: { project: Project; owner: boolean; manages: boolean }) {
   const { t } = useTranslation();
   const tasks = useTasks({ projectId: project.id, state: "" });
   const read = useShownData(tasks);
   const list = read?.tasks;
-  const n = (pred: (x: TaskListItem) => boolean) => {
-    const amount = list?.filter(pred).length;
+  const holds = useHolds();
+  const n = (state: OwnerState) => {
+    // Counted only once it is known what holds the tasks: a figure must not jump from one tile to another.
+    const amount = holds.loading ? undefined : list?.filter((x) => ownerState(x.state, { reason: x.blockReason, holds: holds.byTask.get(x.id) }).state === state).length;
     return { amount, value: amount ?? "—" };
   };
   return (
@@ -45,15 +52,12 @@ export function Overview({ project, owner, manages }: { project: Project; owner:
           {t("projectPage.glance")}
         </h2>
         <StatTiles>
-          <StatTile label={t("projectPage.inProgress")} {...n((x) => !isTerminal(x.state) && x.state !== "AWAITING_APPROVAL")} />
-          <StatTile label={t("tasks.state_AWAITING_APPROVAL")} {...n((x) => x.state === "AWAITING_APPROVAL")} />
-          <StatTile label={t("tasks.state_FAILED")} {...n((x) => x.state === "FAILED")} />
-          <StatTile label={t("projectPage.doneTasks")} {...n((x) => x.state === "COMPLETED")} />
+          {COUNTED.map((state) => <StatTile key={state} label={groupWord(t, state, owner)} {...n(state)} />)}
           <StatTile label={t("tasks.agentTime")} value={read ? <AgentTimeValue ms={read.total.ms} status={read.total.status} /> : "—"} />
         </StatTiles>
       </section>
       <SetUp project={project} owner={owner} manages={manages} />
-      <RecentTasks project={project} tasks={tasks} list={list} manages={manages} />
+      <RecentTasks project={project} tasks={tasks} list={list} holds={holds.byTask} manages={manages} />
     </div>
   );
 }
@@ -128,7 +132,7 @@ function SetUp({ project, owner, manages }: { project: Project; owner: boolean; 
   );
 }
 
-function RecentTasks({ project, tasks, list, manages }: { project: Project; tasks: ReturnType<typeof useTasks>; list: TaskListItem[] | undefined; manages: boolean }) {
+function RecentTasks({ project, tasks, list, holds, manages }: { holds: ReadonlyMap<string, Blocker[]>; project: Project; tasks: ReturnType<typeof useTasks>; list: TaskListItem[] | undefined; manages: boolean }) {
   const { t } = useTranslation();
   const recent = list && [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, RECENT);
   const columns: Column<TaskListItem>[] = [
@@ -139,7 +143,7 @@ function RecentTasks({ project, tasks, list, manages }: { project: Project; task
       render: (x) => x.youtrackIssue && <div className="muted">{x.youtrackIssue}</div>,
       className: "cell-main",
     },
-    { key: "state", inList: "status", header: t("tasks.colState"), render: (x) => <TaskStateBadge state={x.state} /> },
+    { key: "state", inList: "status", header: t("tasks.colState"), render: (x) => <TaskStateBadge state={x.state} reason={x.blockReason} holds={holds.get(x.id)} /> },
     { key: "updated", inList: "facts", header: t("projectPage.updated"), render: (x) => <RelativeTime iso={x.updatedAt} />, className: "cell-nowrap" },
   ];
   return (

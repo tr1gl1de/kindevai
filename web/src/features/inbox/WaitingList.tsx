@@ -90,7 +90,8 @@ function Item({ item, owner, level, tools, explained }: { item: WaitingItem; own
   const text = useAlertText();
   const Heading = `h${level}` as const;
   const task = taskOf(item);
-  const blocker = item.entries.find((e) => e.type === "blocker")?.blocker;
+  const holds = item.entries.flatMap((e) => (e.type === "blocker" ? [e.blocker] : []));
+  const blocker = holds[0];
   // A failure of no task is its own title.
   const lone = item.entries.find((e) => e.type === "alert")?.alert;
   return (
@@ -99,7 +100,7 @@ function Item({ item, owner, level, tools, explained }: { item: WaitingItem; own
         <ItemAbout itemKey={blocker?.issue?.key}>
           <span>{(task ? task.project : lone?.projectName) ?? t("alerts.platform")}</span>
           {!task && lone && <Severity a={lone} />}
-          {blocker?.taskState && <TaskStateBadge state={blocker.taskState} />}
+          {blocker?.taskState && <TaskStateBadge state={blocker.taskState} holds={holds} />}
         </ItemAbout>
         <Heading id={id} className="inbox-title touch-links">
           {task ? task.href ? <Link to={task.href}>{task.title}</Link> : task.title : lone && <NameText>{text(lone)}</NameText>}
@@ -176,7 +177,7 @@ function Failure({ a, titled, tools }: { a: Alert; titled: boolean; tools: Alert
   const { t } = useTranslation();
   const text = useAlertText()(a);
   // Under its task the alert need not name the task again.
-  const short = a.kind === "task_blocked" ? t("inbox.blockedAlert", { reason: codeLabel(t, "tasks.block_", a.details.reason) }) : text;
+  const short = a.kind === "task_blocked" ? codeLabel(t, "tasks.block_", a.details.reason) : text;
   return (
     <>
       <Row

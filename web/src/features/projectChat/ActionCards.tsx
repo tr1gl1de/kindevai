@@ -9,6 +9,7 @@ import { errorMessage } from "../../ui/errors";
 import { Icon } from "../../ui/Icon";
 import { doneIcon, warningIcon } from "../../ui/icons";
 import { TaskStateBadge } from "../tasks/badges";
+import { useHolds } from "../tasks/useHolds";
 import { useDecideAction, type Decision } from "./api";
 import { TaskLink } from "./TaskLink";
 import { clip, EXCERPT, own } from "./text";
@@ -86,11 +87,12 @@ export function destructive(a: OrchestratorAction): boolean {
 /** The server's tasks of an action: title as the link, live state. */
 function Tasks({ tasks, numbered }: { tasks: OrchestratorTaskRef[]; numbered?: boolean }) {
   const { t } = useTranslation();
+  const { byTask: holds } = useHolds();
   const List = numbered ? "ol" : "ul";
   const row = (x: OrchestratorTaskRef) => (
     <li key={x.id} className="row action-task">
       <span className="action-task-title"><TaskLink id={x.id} title={x.title} /></span>
-      <TaskStateBadge state={x.state} />
+      <TaskStateBadge state={x.state} holds={holds.get(x.id)} />
     </li>
   );
   const rest = tasks.slice(SHOWN_TASKS);
@@ -207,6 +209,7 @@ export function ActionCard({ action: a, projectId, primary = false, stale = fals
 }) {
   const { t, i18n } = useTranslation();
   const decide = useDecideAction(projectId ?? "");
+  const { byTask: holds } = useHolds();
   const card = useRef<HTMLLIElement>(null);
   const q = a.proposal;
   const type: Type | undefined = own(TYPE_KEY, a.type);
@@ -245,7 +248,7 @@ export function ActionCard({ action: a, projectId, primary = false, stale = fals
       <>
         <div className="row action-task">
           <span className="action-task-title"><TaskLink id={task.id} title={task.title} /></span>
-          <TaskStateBadge state={task.state} />
+          <TaskStateBadge state={task.state} holds={holds.get(task.id)} />
         </div>
         <p className="chat-plain-text muted small">{t("projectChat.actions.done_create_task")}</p>
         {result}

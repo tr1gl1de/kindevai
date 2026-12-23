@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { TaskList, TaskListItem, TaskState } from "../../api/types";
+import type { AgentTime, Blocker, TaskList, TaskListItem, WaitReason } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
 import { SelectField } from "../../ui/Field";
@@ -14,34 +14,48 @@ import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
 import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { useUrlParams } from "../../ui/useUrlParams";
+import { whatHolds } from "../blockers/who";
 import { useMe } from "../identity/api";
 import { useProjects } from "../projects/api";
 import { useRequestLimits } from "../request/api";
 import { RequestDialog } from "../request/RequestDialog";
 import { useTasks } from "./api";
 import { AgentTimeValue, CalendarValue, TaskStateBadge } from "./badges";
+import { groupFromAddress, groupWord, OWNER_STATES, ownerState, SERVER_STATES } from "./ownerState";
+import { useHolds } from "./useHolds";
 import "./tasks.css";
 import { RelativeTime } from "../../ui/RelativeTime";
 
-export const taskStates: TaskState[] = ["CREATED", "ANALYZING", "READY", "AWAITING_APPROVAL", "RUNNING", "VERIFYING",
-  "BLOCKED", "COMPLETED", "FAILED", "CANCELLED"];
-
 /** KIN-277: what is not over — a failed task waits for someone to retry or cancel it, so it stays in view. */
-const ACTIVE = taskStates.filter((s) => s !== "COMPLETED" && s !== "CANCELLED").join(",");
+const ACTIVE = [...new Set(OWNER_STATES.filter((s) => s !== "done" && s !== "closed").flatMap((s) => SERVER_STATES[s]))].join(",");
 const ALL = "all";
+/** The groups whose tasks the server's state alone does not tell: what holds a task decides (KIN-590). */
+const BY_HOLD: readonly string[] = ["preparing", "waiting", "working"];
+
+/** The agent time of the tasks shown, for a filter the server cannot add up. */
+function totalOf(tasks: TaskListItem[]): AgentTime {
+  const has = (s: AgentTime["status"]) => tasks.some((x) => x.time.agentStatus === s);
+  return {
+    ms: tasks.reduce((sum, x) => sum + x.time.agentMs, 0),
+    status: has("incomplete") ? "incomplete" : has("running") ? "running" : has("complete") ? "complete" : "none",
+  };
+}
 
 /**
  * Tasks & Executions: the visible projects' tasks, filtered by project and state (kept in the URL). Without a state in
- * the address the list shows the active ones.
+ * the address the list shows the active ones; a server state of an old address opens the group it belongs to.
  */
 export function TasksPage() {
   const { t } = useTranslation();
   const [params, changeParams] = useUrlParams();
   const projectId = params.get("projectId") ?? "";
   const rawState = params.get("state") ?? "";
-  const state = rawState === ALL || (taskStates as string[]).includes(rawState) ? (rawState as TaskState | typeof ALL) : "";
+  const state = rawState === ALL ? ALL : groupFromAddress(rawState);
   const projects = useProjects();
-  const list = useTasks({ projectId, state: state === ALL ? "" : state || ACTIVE });
+  const list = useTasks({ projectId, state: state === ALL ? "" : state ? SERVER_STATES[state].join(",") : ACTIVE });
+  const { byTask: holds, loading: holdsLoading } = useHolds();
+  const byHold = BY_HOLD.includes(state);
+  const shown = (list.data?.tasks ?? []).filter((x) => !byHold || ownerState(x.state, { reason: x.blockReason, holds: holds.get(x.id) }).state === state);
   const listFailed = useLoadFailed(list);
   // No active task: is this the very first one, or are the others finished?
   const noActive = state === "" && list.data?.tasks.length === 0;
@@ -110,21 +124,21 @@ export function TasksPage() {
         <SelectField label={t("tasks.filterState")} value={state} onChange={(e) => setFilter("state", e.target.value)}>
           <option value="">{t("tasks.activeStates")}</option>
           <option value={ALL}>{t("tasks.allStates")}</option>
-          {taskStates.map((s) => (
+          {OWNER_STATES.map((s) => (
             <option key={s} value={s}>
-              {t(`tasks.state_${s}`)}
+              {groupWord(t, s, owner)}
             </option>
           ))}
         </SelectField>
       </FilterBar>}
-      {list.isPending || (noActive && every.isLoading) ? (
+      {list.isPending || (byHold && holdsLoading) || (noActive && every.isLoading) ? (
         <Skeleton variant="table" columns={4} />
       ) : listFailed || !list.data ? (
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
       ) : (
         <>
-          {!empty && <AgentTimeSummary total={list.data.total} />}
-          {list.data.tasks.length === 0 ? (
+          {!empty && <AgentTimeSummary total={byHold ? totalOf(shown) : list.data.total} />}
+          {shown.length === 0 ? (
             finished ? (
               <EmptyState title={t("tasks.emptyActive")} action={<Button onClick={() => setFilter("state", ALL)}>{t("tasks.showAll")}</Button>}>
                 <p>{t("tasks.emptyActiveText")}</p>
@@ -142,7 +156,7 @@ export function TasksPage() {
               </EmptyState>
             )
           ) : (
-            <TaskTable items={list.data.tasks} names={names} />
+            <TaskTable items={shown} names={names} holds={holds} />
           )}
         </>
       )}
@@ -169,7 +183,7 @@ function AgentTimeSummary({ total }: { total: TaskList["total"] }) {
   );
 }
 
-function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string, string> }) {
+function TaskTable({ items, names, holds }: { items: TaskListItem[]; names: Map<string, string>; holds: ReadonlyMap<string, Blocker[]> }) {
   const { t } = useTranslation();
   const columns: Column<TaskListItem>[] = [
     {
@@ -194,11 +208,11 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
       header: t("tasks.colState"),
       render: (task) => (
         <>
-          <TaskStateBadge state={task.state} />
-          {task.blockReason && <div className="muted small">{t(`tasks.block_${task.blockReason}`)}</div>}
+          <TaskStateBadge state={task.state} reason={task.blockReason} holds={holds.get(task.id)} />
+          <WhyWaits reason={task.blockReason} holds={holds.get(task.id)} />
         </>
       ),
-      sortValue: (task) => taskStates.indexOf(task.state),
+      sortValue: (task) => OWNER_STATES.indexOf(ownerState(task.state, { reason: task.blockReason, holds: holds.get(task.id) }).state),
     },
     // KIN-182: beside the context panel (1440 px) and on a tablet the plan, created and calendar columns drop out first.
     { key: "revision", header: t("tasks.colRevision"), render: (task) => task.planRevision || "—", hideBelow: 1000, className: "cell-nowrap" },
@@ -232,6 +246,13 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
       />
     </div>
   );
+}
+
+/** What a task waits for, under its state: what holds it, or the reason alone. */
+function WhyWaits({ reason, holds }: { reason?: WaitReason; holds?: Blocker[] }) {
+  const { t } = useTranslation();
+  const what = whatHolds(t, holds).what || (reason && t(`tasks.block_${reason}`));
+  return what ? <div className="muted small">{what}</div> : null;
 }
 
 /** The empty task list's next steps (KIN-162): create a task here, connect YouTrack, or first create a project. */

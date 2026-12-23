@@ -30,7 +30,7 @@ export function IssueTable({ issues, href }: { issues: YouTrackIssue[]; href: (i
       render: (i) =>
         i.task ? (
           <>
-            <TaskStateBadge state={i.task.state} />
+            <TaskStateBadge state={i.task.state} reason={i.task.blockReason} holds={i.blockers} />
             {i.blockers && <div className="muted small">{cardBlockerLine(t, i.blockers)}</div>}
           </>
         ) : null,

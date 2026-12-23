@@ -55,7 +55,7 @@ export function YouTrackIssuePage() {
         }
         status={
           <>
-            {d.issue.task && <TaskStateBadge state={d.issue.task.state} />}
+            {d.issue.task && <TaskStateBadge state={d.issue.task.state} reason={d.issue.task.blockReason} holds={d.issue.blockers} />}
             {d.issue.restricted && <Badge tone="warning">{t("youtrackIssues.restrictedLong")}</Badge>}
           </>
         }

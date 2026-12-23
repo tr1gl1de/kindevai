@@ -116,7 +116,7 @@ function Running({ id }: { id: string }) {
   return (
     <>
       <output className="row setup-task">
-        <TaskStateBadge state={state} /> <span>{t(`setupGuide.sampleState_${says}`)}</span>
+        <TaskStateBadge state={state} reason={data!.task.blockReason} /> <span>{t(`setupGuide.sampleState_${says}`)}</span>
       </output>
       <div className="form-actions">
         {plan && (

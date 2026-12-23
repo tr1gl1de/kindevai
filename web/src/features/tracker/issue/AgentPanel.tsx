@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isApiError } from "../../../api/client";
-import type { Blocker, IssueDetail, IssueRun, TaskState, WaitReason } from "../../../api/types";
+import type { Blocker, IssueDetail, IssueRun, TaskState } from "../../../api/types";
 import { Button, buttonClass } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
@@ -18,6 +18,7 @@ import { blockerDetail, destination, detailLang } from "../../blockers/model";
 import { whoIs } from "../../blockers/who";
 import { blockerTodo } from "../../blockers/BlockerItem";
 import { TaskStateBadge } from "../../tasks/badges";
+import type { Held } from "../../tasks/ownerState";
 import { useIssueRuns, useRunAgent } from "./api";
 import { isArchived } from "./model";
 
@@ -98,7 +99,7 @@ export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: bo
   return (
     <Card title={t("issue.agentPanel")} className="issue-agent">
       {/* Always in place, so a change of the task's state is announced. */}
-      <output ref={stateRef} tabIndex={-1} className="row issue-task">{task && <TaskStateLine state={task.state} reason={task.blockReason} />}</output>
+      <output ref={stateRef} tabIndex={-1} className="row issue-task">{task && <TaskStateLine state={task.state} reason={task.blockReason} holds={held.filter((b) => b.taskId === task.id)} />}</output>
       {task && (
         <p>
           <Link className={buttonClass(active ? "primary" : "secondary")} to={`/tasks/${encodeURIComponent(task.id)}`}>
@@ -152,7 +153,7 @@ export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: bo
         </div>
       )}
       {(reason || !blocked) && <p id={whyId} className="muted small">{reason ?? t("issue.runHint")}</p>}
-      {previous.length > 0 && <PreviousRuns runs={previous} />}
+      {previous.length > 0 && <PreviousRuns runs={previous} held={held} />}
       {confirm && (
         <ConfirmDialog
           tone={force ? "danger" : "primary"}
@@ -214,17 +215,17 @@ export function HeldBy({ b, issueKey }: { b: Blocker; issueKey: string }) {
   );
 }
 
-export function TaskStateLine({ state, reason }: { state: TaskState; reason?: WaitReason }) {
+export function TaskStateLine({ state, reason, holds }: { state: TaskState } & Held) {
   const { t } = useTranslation();
   return (
     <>
-      <TaskStateBadge state={state} /> <span>{reason ? t(`tasks.block_${reason}`) : t(`taskPage.status_${state}`)}</span>
+      <TaskStateBadge state={state} reason={reason} holds={holds} /> <span>{reason ? t(`tasks.block_${reason}`) : t(`taskPage.status_${state}`)}</span>
     </>
   );
 }
 
 /** The tasks of earlier runs: a new run of a finished card leaves them without a card, so the card keeps the way back. */
-function PreviousRuns({ runs }: { runs: IssueRun[] }) {
+function PreviousRuns({ runs, held }: { runs: IssueRun[]; held: Blocker[] }) {
   const { t, i18n } = useTranslation();
   return (
     <div className="issue-runs">
@@ -232,7 +233,7 @@ function PreviousRuns({ runs }: { runs: IssueRun[] }) {
       <ul className="plain-list touch-links">
         {runs.map((r) => (
           <li key={r.taskId}>
-            <TaskStateBadge state={r.state} />{" "}
+            <TaskStateBadge state={r.state} holds={held.filter((b) => b.taskId === r.taskId)} />{" "}
             <Link
               to={`/tasks/${encodeURIComponent(r.taskId)}`}
               aria-label={r.startedAt && t("issue.openTaskOf", { date: formatDateTime(r.startedAt, i18n.language) })}

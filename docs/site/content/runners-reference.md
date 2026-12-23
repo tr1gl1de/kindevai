@@ -191,7 +191,7 @@ Keep runners on the Control Plane's release. **Machines** marks an older agent w
 
 === "From the panel"
 
-    **Update the program** on the server's page, or **Update outdated runners (n)** on the list (Owner, confirmation and
+    **Update the program** on the server's page, or **Update the Kindevai program on N machines** on the list (Owner, confirmation and
     step-up, audited). The runner downloads the Control Plane's release from GitHub, checks the SHA-256, swaps the
     binary and rolls back if the new agent does not reconnect within 2 minutes. Needs a runner installed or upgraded
     by `install.sh` on Linux with systemd — details in [Upgrading → Update agents](upgrading-reference.md#update-agent).

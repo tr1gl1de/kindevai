@@ -56,6 +56,10 @@ paths:
   listed route/action has no call or a call is not listed. Route: literal; scope: literal or `"action:" + expr`. Only
   statements of the test function or of a `t.Run` body count, never under if/for/switch, in helpers or in tests that skip.
 
+## Demo flow (KIN-183) — `make test-demo-flow`
+- `Demo flow` (`demo-flow.yml`) runs `web/e2e/*.flow.ts` after a merge into dev, by hand, and once when a PR gets the label
+  `visual`; never a merge condition. A newer push waits for the running run instead of cancelling it (KIN-615).
+
 ## Visual regression suite (KIN-155) — `make test-visual`
 - Playwright (`web/playwright.config.ts`, `web/e2e/`) starts the built binary with a fresh demo seed (`ai-platform demo
   --reset`, KIN-154) inside the pinned container and opens every screen of `web/e2e/support/screens.ts`

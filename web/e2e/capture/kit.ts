@@ -8,7 +8,7 @@ import type { Lang, Theme } from "../support/matrix";
 
 export type Text = Record<Lang, string>;
 
-/** The seeded task the timeline shot shows: completed, its pull request merged (cmd/ai-platform/demoseed.go). */
+/** The seeded task the task-steps shot shows: completed, its pull request merged (cmd/ai-platform/demoseed.go). */
 export const MERGED_TASK = "Save cards for returning customers";
 
 export interface CaptureIds extends Ids {
@@ -38,8 +38,8 @@ export const heroes: Hero[] = [
     key: "task-merged",
     path: (ids) => `/tasks/${ids.mergedTask}`,
     caption: {
-      en: "Every task in one timeline, from the plan to the merged pull request",
-      ru: "Каждая задача в одной ленте — от плана до слитого пул-реквеста",
+      en: "Every task step by step, from the plan to the merged pull request",
+      ru: "Каждая задача по шагам, от плана до слитого пул-реквеста",
     },
   },
   {

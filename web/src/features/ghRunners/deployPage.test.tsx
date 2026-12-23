@@ -661,3 +661,33 @@ describe("GitHub runner deploy form (KIN-588)", () => {
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
 });
+
+describe("Deploy form: accounts that give the GitHub App nothing (KIN-621)", () => {
+  const answer = (repositories: unknown[], installations: unknown[]) =>
+    server.use(http.get("/api/github/repositories", () => json({ repositories, installations })));
+
+  it("says which accounts are refused and why, not to install the App, when nothing can be read", async () => {
+    serve({ repos: [] });
+    answer([], [{ account: "acme", reason: "ip_allow_list" }, { account: "beta", reason: "suspended" }]);
+    const { container } = await renderApp("/github-runners/new?server=n1");
+    expect(await screen.findByText(/IP allow list of acme/)).toBeInTheDocument();
+    expect(screen.getByText(/adds this server's public IP address/)).toBeInTheDocument();
+    expect(screen.getByText(/beta has suspended the GitHub App/)).toBeInTheDocument();
+    expect(screen.queryByText("The GitHub App reaches no repositories yet.")).not.toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("marks a refused repository, which cannot be chosen, beside the ones that work", async () => {
+    serve();
+    answer([repo(7, "acme/payments"), { ...repo(8, "beta/web"), blocked: "forbidden" }], [{ account: "beta", reason: "forbidden" }]);
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new?server=n1");
+    expect(await screen.findByText(/GitHub refuses the App access to beta/)).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "Repository" }));
+    const refused = screen.getByRole("option", { name: /beta\/web/ });
+    expect(refused).toHaveTextContent("No GitHub access");
+    expect(refused).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("option", { name: /acme\/payments/ })).not.toHaveAttribute("aria-disabled", "true");
+  });
+});
+

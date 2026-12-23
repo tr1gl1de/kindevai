@@ -155,8 +155,8 @@ func (s *Service) Deploy(ctx context.Context, actor auth.Principal, in DeployInp
 		} else if err != nil {
 			return err
 		}
-		if s.Suspended(ctx, repo) {
-			return domain.ErrInstallationSuspended
+		if err := s.Blocked(ctx, repo); err != nil {
+			return err
 		}
 		now := s.Now()
 		for _, nodeID := range nodes {
@@ -372,8 +372,10 @@ func (s *Service) operateAs(ctx context.Context, actor auditapp.Actor, id, op st
 		return domain.Runner{}, err
 	}
 	// Reregistering drops the registration the runner has, and no new one can be made meanwhile.
-	if op == domain.OpReregister && s.Suspended(ctx, r.Repo) {
-		return domain.Runner{}, domain.ErrInstallationSuspended
+	if op == domain.OpReregister {
+		if err := s.Blocked(ctx, r.Repo); err != nil {
+			return domain.Runner{}, err
+		}
 	}
 	actionID := strings.ToLower(s.NewID())
 	changed, err := r.BeginConfirmed(op, actionID, s.Now(), confirmPublicDind)

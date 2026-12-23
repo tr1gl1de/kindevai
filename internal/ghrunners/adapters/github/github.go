@@ -50,8 +50,11 @@ func mapErr(err error) error {
 		return app.ErrGitHubNotSetUp
 	case errors.Is(err, idomain.ErrGitHubSuspended):
 		return fmt.Errorf("%w: %w", app.ErrGitHubSuspended, err)
-	case errors.Is(err, idomain.ErrGitHubPermissionMissing), errors.Is(err, idomain.ErrGitHubForbidden),
-		errors.Is(err, idomain.ErrGitHubUnauthorized):
+	case errors.Is(err, idomain.ErrGitHubPermissionMissing):
+		return fmt.Errorf("%w: %w", app.ErrGitHubPermission, err)
+	case errors.Is(err, idomain.ErrGitHubForbidden):
+		return fmt.Errorf("%w: %w", app.ErrGitHubRefused, err)
+	case errors.Is(err, idomain.ErrGitHubUnauthorized):
 		return fmt.Errorf("%w: %w", app.ErrGitHubPermission, err)
 	case errors.Is(err, idomain.ErrGitHubNotFound), errors.Is(err, idomain.ErrNotInstalled):
 		return fmt.Errorf("%w: %w", app.ErrGitHubNotFound, err)
@@ -80,9 +83,23 @@ func (a *Adapter) App(ctx context.Context) (int64, error) {
 	return creds.AppID, err
 }
 
-// Repositories implements app.GitHub: every installation's repositories. A suspended installation is returned apart
-// instead of failing the listing (KIN-619); any other failure fails it, and the suspensions found by then are returned
-// with it.
+// refusal is why GitHub lastingly refuses one installation, "" for any other failure. A rate limit is a 403 too, but
+// the client tells it apart before this.
+func refusal(err error) string {
+	switch {
+	case errors.Is(err, idomain.ErrGitHubIPAllowList):
+		return domain.RefusalIPAllowList
+	case errors.Is(err, idomain.ErrGitHubPermissionMissing):
+		return domain.RefusalPermission
+	case errors.Is(err, idomain.ErrGitHubForbidden):
+		return domain.RefusalForbidden
+	}
+	return ""
+}
+
+// Repositories implements app.GitHub: every installation's repositories. An installation that is suspended (KIN-619)
+// or that GitHub refuses (KIN-621) is returned apart instead of failing the listing; any other failure fails it, and
+// the installations found by then are returned with it.
 func (a *Adapter) Repositories(ctx context.Context) ([]domain.Repository, domain.Suspensions, error) {
 	creds, err := a.Credentials(ctx)
 	if err != nil {
@@ -94,14 +111,15 @@ func (a *Adapter) Repositories(ctx context.Context) ([]domain.Repository, domain
 	}
 	var out []domain.Repository
 	var suspended domain.Suspensions
-	suspend := func(i idomain.Installation) {
-		suspended = append(suspended, domain.Suspension{InstallationID: i.ID, Account: i.Account})
+	suspend := func(i idomain.Installation, why string) {
+		suspended = append(suspended, domain.Suspension{InstallationID: i.ID, Account: i.Account, Refusal: why})
 	}
 	for _, inst := range insts {
 		if inst.Suspended {
-			suspend(inst)
+			suspend(inst, "")
 		}
 	}
+	read, refused := 0, []string{}
 	for _, inst := range insts {
 		if inst.Suspended {
 			continue
@@ -109,16 +127,25 @@ func (a *Adapter) Repositories(ctx context.Context) ([]domain.Repository, domain
 		rs, err := a.API.InstallationRepositories(ctx, creds, inst.ID, "")
 		// Suspended since the installations were listed: GitHub says so in its refusal.
 		if errors.Is(err, idomain.ErrGitHubSuspended) {
-			suspend(inst)
+			suspend(inst, "")
+			continue
+		}
+		if why := refusal(err); why != "" {
+			suspend(inst, why)
+			refused = append(refused, inst.Account+" ("+why+")")
 			continue
 		}
 		if err != nil {
 			return nil, suspended, mapErr(err)
 		}
+		read++
 		for _, r := range rs {
 			out = append(out, domain.Repository{ID: r.ID, InstallationID: inst.ID, FullName: r.FullName,
 				Private: r.Private, Archived: r.Archived})
 		}
+	}
+	if read == 0 && len(refused) > 0 {
+		return out, suspended, fmt.Errorf("%w: %s", app.ErrGitHubNothingRead, strings.Join(refused, ", "))
 	}
 	return out, suspended, nil
 }

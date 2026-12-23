@@ -15,10 +15,11 @@ const answerLost = (e: unknown) => !isApiError(e) || e.status === 0 || e.status 
 
 /** A refusal in the form's words, at the field where it is fixed. */
 function refusal(e: unknown): NonNullable<Outcome["refused"]> {
-  const at = (field: DeployField | undefined, key: `ghDeploy.err_${"count" | "server" | "trusted" | "now_public" | "public_repository" | "validation" | "node_full"}` | `ghRunners.err_${"repo_unavailable" | "installation_suspended" | "workloads_unsupported"}`) => ({ field, message: (t: TFunction) => t(key) });
+  const at = (field: DeployField | undefined, key: `ghDeploy.err_${"count" | "server" | "trusted" | "now_public" | "public_repository" | "validation" | "node_full"}` | `ghRunners.err_${"repo_unavailable" | "installation_suspended" | "installation_ip_allow_list" | "installation_permission_missing" | "installation_forbidden" | "workloads_unsupported"}`) => ({ field, message: (t: TFunction) => t(key) });
   if (isApiError(e, "public_repository_dind")) return at("repository", "ghDeploy.err_now_public");
   if (isApiError(e, "repo_unavailable")) return at("repository", "ghRunners.err_repo_unavailable");
-  if (isApiError(e, "installation_suspended")) return at("repository", "ghRunners.err_installation_suspended");
+  for (const code of ["installation_suspended", "installation_ip_allow_list", "installation_permission_missing", "installation_forbidden"] as const)
+    if (isApiError(e, code)) return at("repository", `ghRunners.err_${code}`);
   if (isApiError(e, "public_repository")) return at("mode", "ghDeploy.err_public_repository");
   if (isApiError(e, "workloads_unsupported")) return at("mode", "ghRunners.err_workloads_unsupported");
   if (isApiError(e, "node_full")) return at("count", "ghDeploy.err_node_full");

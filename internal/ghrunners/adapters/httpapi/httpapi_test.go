@@ -108,13 +108,16 @@ func setupService(t *testing.T) (*httptest.Server, *stepUp, *app.Service) {
 	return srv, su, svc
 }
 
-// suspendingGitHub is an App whose only installation is suspended.
-type suspendingGitHub struct{ app.GitHub }
+// suspendingGitHub is an App whose only installation is suspended, or refused for a reason.
+type suspendingGitHub struct {
+	app.GitHub
+	refusal string
+}
 
 func (suspendingGitHub) App(context.Context) (int64, error) { return 1, nil }
 
-func (suspendingGitHub) Repositories(context.Context) ([]domain.Repository, domain.Suspensions, error) {
-	return nil, domain.Suspensions{{InstallationID: 2, Account: "acme"}}, nil
+func (g suspendingGitHub) Repositories(context.Context) ([]domain.Repository, domain.Suspensions, error) {
+	return nil, domain.Suspensions{{InstallationID: 2, Account: "acme", Refusal: g.refusal}}, nil
 }
 
 // KIN-619: deploy and reregister answer 409 installation_suspended, and the runner says why.
@@ -139,6 +142,31 @@ func TestSuspendedInstallationRefuses(t *testing.T) {
 	}
 	if code, out := do(t, srv, "GET", "/api/ghrunners/"+id, "", false); code != http.StatusOK || out["installationSuspended"] != true {
 		t.Fatalf("%d %v", code, out)
+	}
+}
+
+// KIN-621: a refused installation answers 409 with its reason, and the runner says why.
+func TestRefusedInstallationRefuses(t *testing.T) {
+	t.Parallel()
+	srv, _, svc := setupService(t)
+	deploy := `{"nodeIds":["nodea"],"count":1,"repositoryId":1,"cpuMillis":1000}`
+	_, out := do(t, srv, "POST", "/api/ghrunners", deploy, false)
+	id := out["runners"].([]any)[0].(map[string]any)["id"].(string)
+	svc.GitHub = suspendingGitHub{refusal: domain.RefusalIPAllowList}
+	if err := svc.HandleSync(t.Context(), messaging.Delivery{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range [][3]string{{"POST", "/api/ghrunners", deploy}, {"POST", "/api/ghrunners/" + id + "/reregister", ""}} {
+		if code, out := do(t, srv, c[0], c[1], c[2], false); code != http.StatusConflict || out["error"] != "installation_ip_allow_list" {
+			t.Fatalf("%s: %d %v", c[1], code, out)
+		}
+	}
+	_, one := do(t, srv, "GET", "/api/ghrunners/"+id, "", false)
+	_, all := do(t, srv, "GET", "/api/ghrunners", "", false)
+	for _, v := range []map[string]any{one, all["runners"].([]any)[0].(map[string]any)} {
+		if v["installationSuspended"] != false || v["installationRefusal"] != "ip_allow_list" {
+			t.Fatalf("%v", v)
+		}
 	}
 }
 

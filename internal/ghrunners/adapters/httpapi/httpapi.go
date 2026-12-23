@@ -113,6 +113,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrInstallationSuspended):
 		conflict("installation_suspended", "the repository's account has suspended the GitHub App; an owner of the "+
 			"account has to unsuspend it on GitHub")
+	case errors.Is(err, domain.ErrInstallationRefused):
+		conflict(refusedCode(err), "GitHub refuses the App access to the repository's account")
 	case errors.Is(err, domain.ErrInvalidState):
 		conflict("invalid_state", "not possible in the runner's state")
 	case errors.Is(err, domain.ErrNodeOffline):
@@ -140,6 +142,14 @@ type RepositoryView struct {
 	Private  bool      `json:"private"`
 	Archived bool      `json:"archived"`
 	SyncedAt time.Time `json:"syncedAt"`
+	// Blocked: its installation is suspended or refused ("suspended" or domain.Refusal…), so it takes no runner.
+	Blocked string `json:"blocked,omitempty"`
+}
+
+// InstallationView is an account that gives the App nothing, and why (KIN-621).
+type InstallationView struct {
+	Account string `json:"account"`
+	Reason  string `json:"reason"`
 }
 
 func (h *Handler) repositories(w http.ResponseWriter, r *http.Request) {
@@ -152,11 +162,20 @@ func (h *Handler) repositories(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
+	suspended := h.Service.Suspensions(r.Context())
 	out := make([]RepositoryView, 0, len(rs))
 	for _, x := range rs {
-		out = append(out, RepositoryView{ID: x.ID, FullName: x.FullName, Private: x.Private, Archived: x.Archived, SyncedAt: x.SyncedAt})
+		v := RepositoryView{ID: x.ID, FullName: x.FullName, Private: x.Private, Archived: x.Archived, SyncedAt: x.SyncedAt}
+		if i, ok := suspended.Find(x); ok {
+			v.Blocked = i.Reason()
+		}
+		out = append(out, v)
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"repositories": out})
+	installations := make([]InstallationView, 0, len(suspended))
+	for _, i := range suspended {
+		installations = append(installations, InstallationView{Account: i.Account, Reason: i.Reason()})
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"repositories": out, "installations": installations})
 }
 
 func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {
@@ -196,10 +215,12 @@ type RunnerView struct {
 	RepositoryGone bool   `json:"repositoryGone"`
 	// InstallationSuspended: the repository's account has suspended the GitHub App (KIN-619); until it lifts that,
 	// Kindevai cannot manage the runner on GitHub.
-	InstallationSuspended bool     `json:"installationSuspended"`
-	Labels                []string `json:"labels"`
-	Image                 string   `json:"image"`
-	DockerMode            string   `json:"dockerMode"`
+	InstallationSuspended bool `json:"installationSuspended"`
+	// InstallationRefusal: why GitHub refuses the App that installation for another reason (KIN-621, domain.Refusal…).
+	InstallationRefusal string   `json:"installationRefusal,omitempty"`
+	Labels              []string `json:"labels"`
+	Image               string   `json:"image"`
+	DockerMode          string   `json:"dockerMode"`
 	// TrustedHostSocket: the Owner's trusted opt-in (host-socket). ResourceGuarantee is false then: containers the
 	// job starts through the host socket are outside the runner's limits (the UI warns, KIN-217).
 	TrustedHostSocket bool            `json:"trustedHostSocket"`
@@ -246,8 +267,24 @@ func view(x domain.Runner, now time.Time) RunnerView {
 
 func (h *Handler) view(ctx context.Context, x domain.Runner) RunnerView {
 	v := view(x, h.Service.Now())
-	v.InstallationSuspended = h.Service.Suspended(ctx, x.Repo)
+	blocked(&v, x, h.Service.Suspensions(ctx))
 	return v
+}
+
+// blocked marks the runner of a suspended or refused installation.
+func blocked(v *RunnerView, x domain.Runner, installations domain.Suspensions) {
+	if i, ok := installations.Find(x.Repo); ok && !x.Repo.Gone {
+		v.InstallationSuspended, v.InstallationRefusal = i.Refusal == "", i.Refusal
+	}
+}
+
+// refusedCode is the 409 code of an ErrInstallationRefused: one per reason, so the UI can say which.
+func refusedCode(err error) string {
+	var r *domain.RefusedError
+	if errors.As(err, &r) {
+		return "installation_" + r.Refusal
+	}
+	return "installation_" + domain.RefusalForbidden
 }
 
 func (h *Handler) views(ctx context.Context, rs []domain.Runner) []RunnerView {
@@ -255,7 +292,7 @@ func (h *Handler) views(ctx context.Context, rs []domain.Runner) []RunnerView {
 	out := make([]RunnerView, 0, len(rs))
 	for _, x := range rs {
 		v := view(x, now)
-		v.InstallationSuspended = !x.Repo.Gone && suspended.Holds(x.Repo)
+		blocked(&v, x, suspended)
 		out = append(out, v)
 	}
 	return out
@@ -503,6 +540,8 @@ func bulkCode(err error) string {
 		return "repo_unavailable"
 	case errors.Is(err, domain.ErrInstallationSuspended):
 		return "installation_suspended"
+	case errors.Is(err, domain.ErrInstallationRefused):
+		return refusedCode(err)
 	}
 	return "failed"
 }

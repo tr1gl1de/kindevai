@@ -24,7 +24,7 @@ import { MissingRunnerRight } from "../integrations/RunnerRight";
 import { useRunners } from "../runners/queries";
 import { useGHRunners, useGHRunnersBulk } from "./api";
 import { ACTUAL_STATES, filterRunners, ONLINE_STATES, type Filters } from "./model";
-import { desiredLabel, opErrorMessage, ReasonLabel, reasonTexts, ResourcesCell, shownReason, StateBadge, suspendedAccount } from "./parts";
+import { desiredLabel, opErrorMessage, ReasonLabel, reasonTexts, ResourcesCell, shownReason, StateBadge, appBlock, blockTexts } from "./parts";
 import { useShownData } from "../../ui/errors";
 import { closeWhenRefused, isRefused } from "../../ui/refusal";
 import "./ghRunners.css";
@@ -253,6 +253,7 @@ function RunnerLink({ r }: { r: GHRunner }) {
  */
 function StateCell({ r }: { r: GHRunner }) {
   const { t, i18n } = useTranslation();
+  const blocked = blockTexts(t, r);
   const wanted = r.manualOff || r.desired !== "enabled" || !ONLINE_STATES.includes(r.actual);
   return (
     <>
@@ -263,9 +264,9 @@ function StateCell({ r }: { r: GHRunner }) {
           <Badge tone="danger">{t("ghRunners.registration_lost")}</Badge>
         </span>
       )}
-      {r.installationSuspended && (
+      {blocked && (
         <span className="gh-second-state">
-          <Badge tone="warning">{t("ghRunners.appSuspended")}</Badge>
+          <Badge tone="warning">{blocked.badge}</Badge>
         </span>
       )}
       {r.operation && (
@@ -288,11 +289,12 @@ function StateCell({ r }: { r: GHRunner }) {
 function RunnerDetails({ r }: { r: GHRunner }) {
   const { t, i18n } = useTranslation();
   const texts = reasonTexts(t, i18n.language, shownReason(r));
+  const blocked = blockTexts(t, r);
   return (
     <DescriptionList
       items={[
-        ...(r.installationSuspended
-          ? [{ key: "suspended", label: t("ghRunners.howToResume"), value: t("ghRunners.suspendedResume", { account: suspendedAccount(r) }) }]
+        ...(blocked
+          ? [{ key: "blocked", label: t("ghRunners.howToResume"), value: blocked.resume }]
           : []),
         ...(texts
           ? [
@@ -438,8 +440,10 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
           title={t(`ghRunners.bulk${keyOf(confirm)}Title`, { count: picked.length })}
           text={[
             t(`ghRunners.bulk${keyOf(confirm)}Text`),
-            // KIN-619: GitHub refuses the removal of a registration while the App is suspended.
-            ...(confirm === "remove" && picked.some((r) => r.installationSuspended) ? [t("ghRunners.bulkRemoveSuspendedNote")] : []),
+            // KIN-619, KIN-621: GitHub refuses the removal of a registration while it blocks the App.
+            ...(confirm === "remove" && picked.some(appBlock)
+              ? [t(picked.some((r) => r.installationRefusal) ? "ghRunners.bulkRemoveRefusedNote" : "ghRunners.bulkRemoveSuspendedNote")]
+              : []),
           ].join(" ")}
           confirmLabel={t(`ghRunners.bulk${keyOf(confirm)}`)}
           cancelLabel={t("ghRunners.cancel")}

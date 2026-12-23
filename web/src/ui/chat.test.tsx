@@ -12,6 +12,7 @@ import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
 import { MessageActions } from "./MessageActions";
 import { moveUpIcon } from "./icons";
+import { SETTLE_MS } from "./settle";
 import { ChatWelcome, MessageList, type ChatMessage } from "./MessageList";
 
 /** A composer that keeps its own text, as a screen would. */
@@ -191,6 +192,17 @@ describe("Composer", () => {
     } finally {
       restore();
     }
+  });
+
+  it("a press meant for Send does not stop the answer: Stop that has just taken its place waits a moment", async () => {
+    const onStop = vi.fn<() => void>();
+    const { rerender, i18n } = await renderWithI18n(<Composer label="Message" value="x" onChange={() => {}} onSend={() => {}} onStop={onStop} />);
+    rerender(<I18nextProvider i18n={i18n}><Composer label="Message" value="x" onChange={() => {}} onSend={() => {}} onStop={onStop} streaming /></I18nextProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onStop).not.toHaveBeenCalled();
+    await new Promise((done) => setTimeout(done, SETTLE_MS + 50));
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onStop).toHaveBeenCalledOnce();
   });
 
   it("offers Stop instead of Send while the answer streams, and keeps the draft", async () => {
@@ -384,6 +396,21 @@ describe("MessageList", () => {
     log.scrollTop = 0;
     fireEvent.scroll(log);
     again([...talk, { id: "3", author: "user", text: "Mine" }, { id: "4", author: "agent", text: "", streaming: true }]);
+    expect(log.scrollTop).toBe(900);
+  });
+
+  it("a message that waited and has now gone does not pull a reader back from above", async () => {
+    const pending: ChatMessage = { id: "unsent", author: "user", text: "Mine", pending: true };
+    const mine: ChatMessage = { id: "3", author: "user", text: "Mine" };
+    const { again } = await list([...talk, pending]);
+    const log = screen.getByRole("log", { name: "Chat" });
+    layout(log, { scrollHeight: 900, clientHeight: 300 });
+    log.scrollTop = 0;
+    fireEvent.scroll(log);
+    again([...talk, mine, pending]); // the server's copy is there a moment before the waiting one goes
+    again([...talk, mine]);
+    expect(log.scrollTop).toBe(0);
+    again([...talk, mine, { id: "4", author: "user", text: "Another" }]);
     expect(log.scrollTop).toBe(900);
   });
 

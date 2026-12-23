@@ -29,10 +29,11 @@ function useOldDrafts(userId: string, taskId: string, draft: ChatDraft) {
   });
   useEffect(() => {
     if (!userId) return;
-    for (const old of [`${userId}/chat/note/${taskId}`, `${userId}/chat/plan/${taskId}`]) {
+    for (const as of ["note", "plan"] as const) {
+      const old = `${userId}/chat/${as}/${taskId}`;
       for (const place of [old, leftAt(old)]) {
         const m = takeLeft(place, true);
-        if (m?.text) now.current.putBack({ ...m, sent: m.sent?.replace(/^\n/, "") }, true);
+        if (m?.text) now.current.putBack({ ...m, as, sent: m.sent?.replace(/^\n/, "") }, true);
       }
     }
   }, [userId, taskId]);
@@ -62,7 +63,7 @@ export function FeedField({ ref, box, place, d, userId, talk, plan, words, failu
 }) {
   const { t } = useTranslation();
   const taskId = d.task.id;
-  const draft = useDraft(place);
+  const draft = useDraft(place, talk?.kind || undefined);
   useOldDrafts(userId, taskId, draft);
   const [returned, setReturned] = useState<Unsent>();
   const unsent = useUnsent(place, draft, box, words, setReturned);

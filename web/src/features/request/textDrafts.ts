@@ -9,8 +9,13 @@ import { looksSecret } from "./secret";
 export const MAX_DRAFTS = 50;
 export const MAX_CHARS = 20_000;
 
-/** `requestKey` was made for `sent` (KIN-397): sending that again gives the first one back instead of a second. */
-export type TextDraft = { text: string; requestKey?: string; sent?: string };
+/** What a message does, where a chat takes several kinds (KIN-435). */
+export type WrittenAs = "question" | "note" | "plan";
+/**
+ * `requestKey` was made for `sent` (KIN-397): sending that again gives the first one back instead of a second. `as`: what the
+ * field said the words would be when they were begun.
+ */
+export type TextDraft = { text: string; as?: WrittenAs; requestKey?: string; sent?: string };
 /** `taken`: a copy of it is on the device under another tab, so an empty field does not come up with it again. */
 type Entry = { at: number; value: TextDraft; taken?: boolean };
 
@@ -118,7 +123,7 @@ export function writeText(place: string, value: TextDraft, from?: object) {
   markDrafts();
   // What the key was made for is under the same rules as the words (it is them, with the files' ids).
   const whole = value.sent === undefined || fits(value.sent, 2 * MAX_CHARS);
-  const disk: Entry = whole ? next : { at: next.at, value: { text: value.text } };
+  const disk: Entry = whole ? next : { at: next.at, value: { text: value.text, as: value.as } };
   const written =
     fits(value.text, MAX_CHARS) &&
     storage((s) => {
@@ -139,7 +144,7 @@ export function writeText(place: string, value: TextDraft, from?: object) {
 export function forgetText(place: string, words: string, from?: object, confirmed?: string) {
   const gone = words.trim();
   const own = readOwn(place);
-  if (own && own.text.trim() !== gone) writeText(place, { text: own.text }, from);
+  if (own && own.text.trim() !== gone) writeText(place, { text: own.text, as: own.as }, from);
   else {
     kept.delete(place);
     storage((s) => s.removeItem(ownKey(place)));
@@ -155,7 +160,7 @@ export function forgetCopies(place: string, gone: string, confirmed?: string) {
     if (gone && entry.value.text.trim() === gone) storage((s) => s.removeItem(key));
     // A used key must not stand for other words later.
     else if (confirmed && entry.value.requestKey === confirmed)
-      storage((s) => s.setItem(key, JSON.stringify({ ...entry, value: { text: entry.value.text } })));
+      storage((s) => s.setItem(key, JSON.stringify({ ...entry, value: { text: entry.value.text, as: entry.value.as } })));
   }
 }
 

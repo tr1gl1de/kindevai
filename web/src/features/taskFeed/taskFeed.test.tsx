@@ -10,7 +10,7 @@ import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, fill } from "../../test/render";
 import { feedTask, renderAlone, renderFeed, talkOf } from "../../test/taskFeed";
 import { FIRST_READ_WAIT_MS } from "../../ui/useCappedWait";
-import { SETTLE_MS } from "../approvals/settle";
+import { SETTLE_MS } from "../../ui/settle";
 import { BLOCKER_KINDS } from "../blockers/model";
 import { writeText } from "../request/textDrafts";
 import type { Talk } from "./api";
@@ -45,7 +45,7 @@ const discuss = talkOf({ kind: "plan", messages: { used: 3, max: 20 } });
 const field = () => screen.findByRole("textbox", { name: "Message about the task" });
 const history = () => screen.findByRole("log", { name: "Everything said and done about the task" });
 
-/** Longer than a press counts as the second one of a double press (approvals/settle.ts). */
+/** Longer than a press counts as the second one of a double press (ui/settle.ts). */
 const settle = () => act(() => new Promise((done) => setTimeout(done, SETTLE_MS + 50)));
 
 interface Post { as: string; text: string; requestKey: string; attachments?: string[] }
@@ -264,6 +264,49 @@ describe("the one chat of a task (KIN-435)", () => {
     expect(within(await last()).getByRole("link")).toHaveAttribute("href", kind === "runner_disabled" ? "/runners/r1" : "/tasks/t1#hold");
   });
 
+  it("a task that stops is told once, when what holds it was read after that; not while an older read says something else", async () => {
+    const pr = { repository: "acme/web", branch: "b", number: 7, base: "dev", state: "open", ci: "passed", merge: "failed", mergeCause: "behind", updatedAt: at("10:20") } as PullRequest;
+    serve({ talk: instruct, notes: notesOf(note()) });
+    let blockers: Blocker[] = [];
+    let answer: () => void = () => {};
+    const { client } = await renderFeed(running());
+    await field();
+    const d = stands("BLOCKED", [], { pullRequests: [pr] });
+    server.use(http.get("/api/tasks/t1", () => json(d)), http.get("/api/blockers", async () => {
+      await new Promise<void>((done) => (answer = done));
+      return json({ blockers, total: blockers.length });
+    }));
+    client.setQueryData(["blockers", "?taskId=t1"], { blockers: [holder({ kind: "ci_failing", action: "resume_ci" })], total: 1 }); // read before the stop
+    await act(() => client.invalidateQueries({ queryKey: ["tasks"] }));
+    await settle();
+    expect(screen.queryByRole("link", { name: "Open on the task page" })).toBeNull();
+    blockers = [holder({ kind: "merge_failed", action: "retry_merge" })];
+    await act(async () => answer());
+    const words = en.mergeRefusal.what_behind.replace("{{base}}", "dev");
+    await waitFor(async () => expect(await last()).toHaveTextContent(words));
+    await waitFor(() => expect(screen.getAllByText(words)).toHaveLength(2)); // the line, and the announcement
+  });
+
+  it("names who can move the task on to a reader who cannot", async () => {
+    serve();
+    await renderFeed({ ...stands("FAILED", []), canWork: false, canManage: false });
+    await waitFor(async () => expect(await last()).toHaveTextContent(`${en.blockers.who}: ${en.blockers.whoIs_task_worker}`));
+    expect(await last()).not.toHaveTextContent(en.failure.advise_failed);
+  });
+
+  it("the words remember what they were written as over a reload and another task", async () => {
+    const net = serve({ talk: talkOf() });
+    const first = await renderFeed(running());
+    await fill(userEvent.setup(), await field(), "Is it done?");
+    first.unmount();
+    net.talk = instruct;
+    await renderFeed(running());
+    expect(await field()).toHaveValue("Is it done?");
+    await userEvent.click(await screen.findByRole("button", { name: "Instruct" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not sent yet");
+    expect(net.posts).toEqual([]);
+  });
+
   it("a failed task without a known cause leads to its page too", async () => {
     serve();
     await renderFeed(stands("FAILED", []));
@@ -372,6 +415,7 @@ describe("the one chat of a task (KIN-435)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
     expect(await screen.findByText("The oldest")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Show earlier messages" })).toBeNull();
+    await waitFor(async () => expect(await history()).toHaveFocus());
     // A new message pushes one out of the newest page: it stays, between the older part and the page.
     newest = [newest[1]!, q("q3", "Brand new", "09:20")];
     await act(() => client.invalidateQueries({ queryKey: ["task-chat", "t1"] }));

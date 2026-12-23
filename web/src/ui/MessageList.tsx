@@ -98,7 +98,7 @@ export function MessageList({ label, messages, before: above }: { label: string;
   const seen = useRef<{ ids: Set<string>; live: Map<string, boolean | string> } | null>(null);
   const sayLater = useRef<number>(undefined);
   useEffect(() => () => window.clearTimeout(sayLater.current), []);
-  const known = useRef<Set<string> | null>(null);
+  const known = useRef<{ ids: Set<string>; pending: boolean } | null>(null);
 
   const toEnd = () => end(log.current);
 
@@ -137,9 +137,10 @@ export function MessageList({ label, messages, before: above }: { label: string;
   // list follows only a reader who is there.
   useLayoutEffect(() => {
     const before = known.current;
-    known.current = new Set(messages.map((m) => m.id));
-    // The person's message may come together with the start of the answer to it. Older ones loaded above are not new.
-    if (before && newLines(messages, before).some((m) => m.author === "user" && !m.other)) {
+    known.current = { ids: new Set(messages.map((m) => m.id)), pending: messages.some((m) => m.pending) };
+    // The person's message may come together with the start of the answer to it. Older ones loaded above are not new,
+    // nor is one that waited in the list and has now gone: the reader may be elsewhere by then.
+    if (before && !before.pending && newLines(messages, before.ids).some((m) => m.author === "user" && !m.other)) {
       following.current = true;
       setAway(false);
     }

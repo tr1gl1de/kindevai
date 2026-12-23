@@ -20,7 +20,7 @@ import { useTelegramMainButton } from "../telegram/buttons";
 import { RiskBadge } from "./badges";
 import { Markdown } from "../../ui/Markdown";
 import { Paths } from "./Paths";
-import { SETTLE_MS } from "./settle";
+import { SETTLE_MS } from "../../ui/settle";
 import { Resolution } from "./Resolution";
 import type { Review } from "./useApprovalReview";
 import { Disclosure } from "../../ui/Disclosure";

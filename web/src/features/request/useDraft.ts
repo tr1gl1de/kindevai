@@ -5,21 +5,23 @@ import { holdClosing } from "../telegram/webapp";
 import { live, session } from "./forget";
 import { newRequestKey } from "./requestKey";
 import { looksSecret } from "./secret";
-import { dropOwn, forgetText, MAX_CHARS, readOwn, readText, takeOver, watchText, writeText } from "./textDrafts";
+import { dropOwn, forgetText, MAX_CHARS, readOwn, readText, takeOver, watchText, writeText, type WrittenAs } from "./textDrafts";
 
-type State = { place: string; text: string; restored: boolean };
+type State = { place: string; text: string; as?: WrittenAs; restored: boolean };
 
 const initial = (place: string): State => {
-  const text = (place && readText(place)?.text) || "";
-  return { place, text, restored: text !== "" };
+  const kept = place ? readText(place) : undefined;
+  const text = kept?.text || "";
+  return { place, text, as: text ? kept?.as : undefined, restored: text !== "" };
 };
 
 /**
  * `place` is "<person>/chat/<kind>/<id>" ("" while it is not known who writes: then nothing is kept). The words on screen are
  * this tab's: no other tab fills, clears or rewrites them. `delivered` may be called after the field is gone, so a send that
- * ends later still clears what it sent, and only that.
+ * ends later still clears what it sent, and only that. `now`: what a message is here at the moment, kept with the words from
+ * the first letter on (`as`), so that a reload or another screen does not turn them into something else unsaid (KIN-435).
  */
-export function useDraft(place: string) {
+export function useDraft(place: string, now?: WrittenAs) {
   const [state, setState] = useState(() => initial(place));
   let shown = state;
   if (state.place !== place) {
@@ -46,16 +48,17 @@ export function useDraft(place: string) {
 
   const setText = (next: string) => {
     const was = latest.current.place === place ? latest.current.text : "";
-    show((s) => ({ text: next, restored: s.restored && next !== "" }));
+    const as = next === "" ? undefined : was.trim() ? latest.current.as : now;
+    show((s) => ({ text: next, as, restored: s.restored && next !== "" }));
     if (next === "") used.current = undefined;
     if (!place || !live(since)) return;
     if (next === "") forgetText(place, was, self.current);
-    else writeText(place, { ...readOwn(place), text: next }, self.current);
+    else writeText(place, { ...readOwn(place), text: next, as }, self.current);
   };
 
   /** `words` were taken by the server: they leave the field and the device; what was typed meanwhile stays. */
   const delivered = (words: string) => {
-    show((s) => (s.text.trim() === words ? { text: "", restored: false } : {}));
+    show((s) => (s.text.trim() === words ? { text: "", as: undefined, restored: false } : {}));
     const confirmed = used.current?.requestKey ?? (place ? readOwn(place)?.requestKey : undefined);
     used.current = undefined;
     if (place && live(since)) forgetText(place, words, self.current, confirmed);
@@ -65,17 +68,24 @@ export function useDraft(place: string) {
   const handOver = (words: string) => {
     if (latest.current.text.trim() !== words) return;
     used.current = undefined;
-    show(() => ({ text: "", restored: false }));
+    show(() => ({ text: "", as: undefined, restored: false }));
     if (place && live(since)) dropOwn(place, words, self.current);
   };
 
   /** A message that did not go comes back, before what was typed meanwhile; alone, with its request key. */
-  const putBack = (m: { text: string; requestKey?: string; sent?: string }, restored = false) => {
+  const putBack = (m: { text: string; as?: WrittenAs; requestKey?: string; sent?: string }, restored = false) => {
     const typed = latest.current.place === place ? latest.current.text : "";
-    if (typed.trim()) return setText(`${m.text}\n\n${typed}`);
+    const as = m.as ?? now;
+    if (typed.trim()) {
+      setText(`${m.text}\n\n${typed}`);
+      show(() => ({ as }));
+      const own = place && live(since) ? readOwn(place) : undefined;
+      if (own) writeText(place, { ...own, as }, self.current);
+      return;
+    }
     used.current = m.requestKey && m.sent !== undefined ? { requestKey: m.requestKey, sent: m.sent } : undefined;
-    show(() => ({ text: m.text, restored }));
-    if (place && live(since) && m.text) writeText(place, { text: m.text, requestKey: m.requestKey, sent: m.sent }, self.current);
+    show(() => ({ text: m.text, as, restored }));
+    if (place && live(since) && m.text) writeText(place, { text: m.text, as, requestKey: m.requestKey, sent: m.sent }, self.current);
   };
 
   useEffect(() => {
@@ -88,7 +98,7 @@ export function useDraft(place: string) {
       setState((s) => {
         if (s.place !== place || (text === undefined && s.text.trim() !== gone)) return s;
         if (!text) used.current = undefined; // sent or discarded in another field of this tab
-        return { ...s, text: text ?? "", restored: false };
+        return { ...s, text: text ?? "", as: text ? readOwn(place)?.as : undefined, restored: false };
       }),
     );
   }, [place, since]);
@@ -98,6 +108,8 @@ export function useDraft(place: string) {
 
   return {
     text: shown.text,
+    /** What they were begun as; unknown for words from before that was kept. */
+    as: shown.as,
     setText,
     delivered,
     handOver,
@@ -114,7 +126,7 @@ export function useDraft(place: string) {
       used.current = undefined;
       if (!place || !live(since)) return;
       const own = readOwn(place);
-      if (own?.requestKey) writeText(place, { text: own.text }, self.current);
+      if (own?.requestKey) writeText(place, { text: own.text, as: own.as }, self.current);
     },
     /**
      * One request key for these words (KIN-397), kept with the draft: sending them again, after a lost answer or a reload,
@@ -127,7 +139,7 @@ export function useDraft(place: string) {
       const requestKey = value?.requestKey && value.sent === sending ? value.requestKey : newRequestKey();
       used.current = { requestKey, sent: sending };
       if (value?.requestKey === requestKey) return requestKey;
-      if (place && live(since)) writeText(place, { text: latest.current.text, requestKey, sent: sending }, self.current);
+      if (place && live(since)) writeText(place, { text: latest.current.text, as: latest.current.as, requestKey, sent: sending }, self.current);
       return requestKey;
     },
   };

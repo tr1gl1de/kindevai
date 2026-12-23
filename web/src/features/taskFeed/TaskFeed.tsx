@@ -94,9 +94,37 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
   const stopped = d.task.state === "BLOCKED" || d.task.state === "FAILED";
   const blockersQ = useTaskBlockers(taskId, stopped);
   const blockers = useShownData(blockersQ)?.blockers;
+  // What holds the task is told only when it was read after the task had stopped: an older read names another cause.
+  const stand = stopped ? `${d.task.state} ${d.task.blockReason ?? ""}` : undefined;
+  const [holdRead, setHoldRead] = useState<string>();
+  if (holdRead !== undefined && holdRead !== stand) setHoldRead(undefined);
+  const { refetch: readBlockers } = blockersQ;
+  useEffect(() => {
+    if (stand === undefined) return;
+    let current = true;
+    void readBlockers().then(() => current && setHoldRead(stand)); // a read that failed counts: the task itself says enough
+    return () => {
+      current = false;
+    };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `updatedAt` is the trigger: the task changed, its reasons are read again
+  }, [stand, d.task.updatedAt, readBlockers]);
+  const holdKnown = stand !== undefined && holdRead === stand;
 
   // The field keeps its words to itself: a key pressed in it does not draw the history again.
   const box = useRef<HTMLTextAreaElement>(null);
+  // The button that reads earlier messages is off while it works and goes with the last page: the focus stays in the list.
+  const earlierIn = useRef<HTMLElement>(null);
+  const readingEarlier = readEarlier.isPending;
+  const earlierLeft = !!chatAll?.earlier || !!planAll?.earlier;
+  useEffect(() => {
+    const log = earlierIn.current;
+    if (readingEarlier || !log) return;
+    const button = log.querySelector<HTMLElement>(".task-feed-earlier");
+    const at = document.activeElement;
+    if (at && at !== document.body && at !== button) earlierIn.current = null; // the person has gone on
+    else (button ?? log).focus({ preventScroll: true });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `earlierLeft` is the trigger: the button goes with it
+  }, [readingEarlier, earlierLeft]);
   const field = useRef<FeedFieldHandle>(null);
   const [failure, setFailure] = useState<string>();
   const words = (e: unknown): string => {
@@ -219,12 +247,12 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
   }
   if (unsentLine) shown.push(unsentLine);
   // Last of all, what waits for the person: a decision, or a task that stands still.
-  const hold = stopped && !blockersQ.isPending ? holdMessage(t, d, blockers) : undefined;
+  const hold = holdKnown ? holdMessage(t, d, blockers, onPage) : undefined;
   for (const m of [...waiting.map(drawn), hold]) if (m) shown.push({ ...m, tail: true });
 
   // One placeholder for the first reads, so that nothing is put above what is already on screen; not for long, and once.
-  const reading = [chatQ, notesQ, talkQ, ...(d.revision ? [planQ] : []), ...(LIVE.includes(d.task.state) ? [decisionsQ] : []), ...(stopped ? [blockersQ] : [])]
-    .some((q) => q.isPending && q.errorUpdateCount === 0);
+  const reading = [chatQ, notesQ, talkQ, ...(d.revision ? [planQ] : []), ...(LIVE.includes(d.task.state) ? [decisionsQ] : [])]
+    .some((q) => q.isPending && q.errorUpdateCount === 0) || (stopped && !holdKnown);
   const holding = useCappedWait(reading);
   const [open, setOpen] = useState(false);
   if (!holding && !open) setOpen(true);
@@ -236,8 +264,9 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
         <MessageList label={t("taskFeed.history")} messages={shown}
           before={said > 0 && earlier.length > 0 ? (
             <Button className="task-feed-earlier" size="sm" variant="secondary" loading={readEarlier.isPending}
-              onClick={() => {
+              onClick={({ currentTarget }) => {
                 setFailure(undefined);
+                earlierIn.current = currentTarget.closest<HTMLElement>("[role=log]");
                 readEarlier.mutate(earlier, { onError: (e) => setFailure(words(e)) });
               }}>{t("taskFeed.earlier")}</Button>
           ) : undefined} />

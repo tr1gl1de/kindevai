@@ -1,6 +1,6 @@
 // KIN-542: the project chat — history restore, send, older pages, error and empty states; EN and RU, axe, phone width.
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { I18nextProvider } from "react-i18next";
@@ -25,7 +25,7 @@ async function show(locale: Locale = "en") {
   const client = createQueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const i18n = await createI18n({ lng: locale });
   await loadFullCatalogue(i18n);
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <I18nextProvider i18n={i18n}>
         <MemoryRouter>
@@ -34,6 +34,7 @@ async function show(locale: Locale = "en") {
       </I18nextProvider>
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 describe("project chat (KIN-542)", () => {
@@ -100,6 +101,22 @@ describe("project chat (KIN-542)", () => {
     await user.click(screen.getByRole("button", { name: /send/i }));
     expect(await screen.findByText("Write a message first.")).toBeInTheDocument();
     expect(posts).toBe(0);
+  });
+
+  it("a colleague's message comes in like an answer: said once, and the reader stays where they are", async () => {
+    let list = page([msg("m1", 1, "user", "Plan the release")]);
+    server.use(http.get(base, () => json(list)));
+    const { client } = await show();
+    await screen.findByText("Plan the release");
+    const log = screen.getByRole("log");
+    Object.defineProperties(log, { scrollHeight: { value: 900, configurable: true }, clientHeight: { value: 300, configurable: true } });
+    log.scrollTop = 0;
+    fireEvent.scroll(log);
+    list = page([msg("m2", 2, "user", "Ship it on Friday", { authorId: "u2" }), ...list.messages]);
+    await act(() => client.invalidateQueries({ queryKey: ["project-chat"] }));
+    await screen.findByText("Ship it on Friday");
+    expect(await screen.findAllByText(/: Ship it on Friday$/)).toHaveLength(1);
+    expect(log.scrollTop).toBe(0);
   });
 
   it("loads older messages with the cursor", async () => {

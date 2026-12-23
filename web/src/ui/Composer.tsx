@@ -4,6 +4,7 @@ import { Button, buttonClass, IconButton } from "./Button";
 import { Icon } from "./Icon";
 import { attachmentIcon, moveUpIcon, stopIcon } from "./icons";
 import { Input, TextArea } from "./Input";
+import { SETTLE_MS } from "./settle";
 import { useMediaQuery } from "./useMediaQuery";
 
 /** Sets a text field's height to its text's, borders included (the box is border-box, forms.css). */
@@ -150,6 +151,16 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
     };
   }, []);
 
+  // Stop takes the place of Send by itself: a press that was on its way to Send must not end the answer.
+  const stops = !!streaming && !!onStop;
+  const stopped = useRef({ shown: stops, at: Number.NEGATIVE_INFINITY });
+  useLayoutEffect(() => {
+    if (stops !== stopped.current.shown) stopped.current = { shown: stops, at: performance.now() };
+  }, [stops]);
+  const stop = () => {
+    if (performance.now() - stopped.current.at >= SETTLE_MS) onStop?.();
+  };
+
   const send = () => {
     if (streaming || sending) return;
     const text = value.trim();
@@ -262,7 +273,7 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
           <output className="visually-hidden">{overLimit ? t("chat.overLimit") : near ? t("chat.nearLimit") : ""}</output>
         )}
         {streaming && onStop ? (
-          <IconButton variant="secondary" className="composer-send" label={t("chat.stop")} icon={<Icon of={stopIcon} />} onClick={onStop} />
+          <IconButton variant="secondary" className="composer-send" label={t("chat.stop")} icon={<Icon of={stopIcon} />} onClick={stop} />
         ) : streaming ? null : sendLabel ? (
           <Button type="submit" variant={quiet ? "secondary" : "primary"} className="composer-send composer-send-words" loading={sending} loadingText={t("chat.sending")}>
             {sendLabel}

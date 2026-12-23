@@ -11,6 +11,7 @@ import { expectAccessible, fill } from "../../test/render";
 import { feedTask, renderFeed, talkOf } from "../../test/taskFeed";
 import { stubViewport } from "../../test/viewport";
 import { ApiError } from "../../api/client";
+import { SETTLE_MS } from "../../ui/settle";
 import { gather, LIVE_POLL_MS, liveDelay, MAX_LIVE_BACKOFF_MS } from "../taskChat/api";
 
 const base = "/api/tasks/t1/chat";
@@ -64,6 +65,7 @@ describe("task chat (KIN-421)", () => {
     expect(await screen.findByText(/no machine of this project is online/)).toBeInTheDocument();
     expect(box).toHaveValue("");
     await expectAccessible(container);
+    await new Promise((done) => setTimeout(done, SETTLE_MS + 50)); // not the second half of the press on Send
     await user.click(screen.getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(cancelled).toBe("m1"));
     expect(await screen.findByText("Stopped.")).toBeInTheDocument();

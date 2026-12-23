@@ -33,3 +33,10 @@ export function plainText(text: string, hidden: string): string {
   }
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
+
+const SHORT = 180;
+/** A text in one short line: untrusted, plain. */
+export function short(text: string, max = SHORT): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > max ? `${line.slice(0, max).trimEnd()}…` : line;
+}

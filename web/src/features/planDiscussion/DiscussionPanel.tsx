@@ -517,7 +517,7 @@ const chars = (s: string) => [...s].length;
 /** The words for the plan chat of a task not sent yet (KIN-580), by person. */
 export function usePlanDraft(taskId: string): ChatDraft {
   const me = useMe(true).data?.id;
-  return useDraft(taskPlace(me, taskId));
+  return useDraft(taskPlace(me, taskId), "plan");
 }
 
 /** One field for a task wherever it is written in (KIN-435): the words begun here go on in the task's feed. */

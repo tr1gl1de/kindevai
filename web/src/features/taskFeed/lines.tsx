@@ -21,11 +21,12 @@ import { whoIs } from "../blockers/who";
 import { optionLabel } from "../decisions/AgentDecisions";
 import { MessageAttachments } from "../planDiscussion/Attachments";
 import { ConflictNotice, noticeText, RetryButton } from "../planDiscussion/DiscussionPanel";
-import { plainText } from "../planDiscussion/plainText";
+import { plainText, short } from "../planDiscussion/plainText";
 import type { LiveAnswer } from "../taskChat/api";
 import { revisionPath } from "../tasks/api";
 import { failureOf } from "../tasks/failure";
 import { failureTodo, failureWords } from "../tasks/FailureBlock";
+import { canWork } from "../tasks/taskActivity";
 import { PLANNER_KEY, type FeedLine } from "./feed";
 import { askHash, decideHash, holdHash, stepHash } from "./places";
 
@@ -48,13 +49,6 @@ export interface LineContext {
   held: boolean;
   /** The plan message that may be sent again. */
   retryable?: string;
-}
-
-const SHORT = 180;
-/** A text in one short line: untrusted, plain. */
-export function short(text: string, max = SHORT): string {
-  const line = text.replace(/\s+/g, " ").trim();
-  return line.length > max ? `${line.slice(0, max).trimEnd()}…` : line;
 }
 
 /** A line of the feed as a message of the shared chat list. Undefined: nothing of it is left to show. */
@@ -129,21 +123,23 @@ export function lineMessage(l: FeedLine, c: LineContext): ChatMessage | undefine
 
 /**
  * Why the task stands still (KIN-583, KIN-528), under everything else: what happened, what to do or who does it, and the way
- * to where that is done. The button itself stays on the page. Words only from the server's codes: no text of a CLI or of GitHub.
+ * to where that is done. `silent`: the page beside the chat says it aloud. The button itself stays on the page. Words only from the server's codes: no text of a CLI or of GitHub.
  */
-export function holdMessage(t: TFunction, d: TaskDetail, blockers: Blocker[] | undefined): ChatMessage | undefined {
+export function holdMessage(t: TFunction, d: TaskDetail, blockers: Blocker[] | undefined, silent: boolean): ChatMessage | undefined {
   const failure = failureOf(d, blockers ?? []);
   if (!failure || failure.cause?.kind === "decision") return undefined; // the question has a line of its own
   const { cause } = failure;
   const { happened, words } = failureWords(t, d, failure, !!blockers);
   const todo = cause && !cause.actionable && cause.who.kind !== "system" ? `${t("blockers.who")}: ${whoIs(t, cause.who)}`
+    : !cause && !canWork(d) ? `${t("blockers.who")}: ${t("blockers.whoIs_task_worker")}`
     : words ? words.todo : cause ? failureTodo(t, cause)
     : t(d.task.state === "FAILED" ? "failure.advise_failed" : "failure.advise_blocked");
   const page = `/tasks/${encodeURIComponent(d.task.id)}`;
   // What is settled on the task's page is settled at its reason: that is where the button stands.
   const elsewhere = cause && !/^\/tasks\//.test(cause.where.href) ? cause : undefined;
-  return event(`hold-${d.task.state}-${cause?.id ?? d.task.blockReason ?? ""}`, cause?.since ?? d.task.updatedAt, warningIcon, happened, todo,
-    <Link className="tap-link" to={elsewhere ? elsewhere.where.href : page + holdHash}>{elsewhere ? blockerAction(t, elsewhere) : t("taskFeed.toHold")}</Link>, "warning");
+  // One line for one stop: its cause may become known better, and that is not another piece of news.
+  return event(`hold-${d.task.state}-${d.task.blockReason ?? ""}`, cause?.since ?? d.task.updatedAt, warningIcon, happened, todo,
+    <Link className="tap-link" to={elsewhere ? elsewhere.where.href : page + holdHash}>{elsewhere ? blockerAction(t, elsewhere) : t("taskFeed.toHold")}</Link>, "warning", silent);
 }
 
 function Meta({ name, iso, about }: { name: string; iso: string; about?: string }) {

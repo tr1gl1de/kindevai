@@ -7,7 +7,7 @@ import { Composer } from "../../ui/Composer";
 import { FormAlert } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
 import { editIcon, helpIcon, planIcon } from "../../ui/icons";
-import { SETTLE_MS } from "../approvals/settle";
+import { SETTLE_MS } from "../../ui/settle";
 import { readThread, threadKey } from "../planDiscussion/api";
 import { DraftFiles, filesHint, useDraftAttachments } from "../planDiscussion/Attachments";
 import { DraftNotice } from "../request/DraftNotice";
@@ -71,12 +71,10 @@ export function FeedComposer({ d, talk, plan, draft, unsent, box, failure, onFai
   }, [returned, back]);
 
   // The task may move on under the writer: said in words once, not only by the changed head. The words were written for what
-  // the field said when they were begun, or, for a message that was taken back, for what it was sent as.
+  // the field said when they were begun (kept with the draft), or, for a message that was taken back, for what it was sent as.
   const [writtenAs, setWrittenAs] = useState<TalkKind | "" | undefined>();
-  const [took, setTook] = useState(returned);
   const writing = text.trim() !== "";
-  const written = !writing ? undefined : took !== returned && returned?.as ? returned.as : (writtenAs ?? kind);
-  if (took !== returned) setTook(returned);
+  const written = !writing ? undefined : (draft.as ?? writtenAs ?? kind);
   if (written !== writtenAs) setWrittenAs(written);
   const changed = written !== undefined && written !== kind;
   // What the person was told the words would go as now: only a press after that sends them so.

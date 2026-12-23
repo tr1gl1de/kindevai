@@ -21,7 +21,7 @@ export function translate(lang: Lang): T {
   };
 }
 
-/** What the reader looks for in the text: the fixed start of a string with values in it ("Approve revision {{number}}"). */
+/** What the reader looks for in the text: the fixed start of a string with values in it ("Approve version {{number}}"). */
 export const visibleName = (s: string) => s.split("{{")[0]!.trim();
 
 export interface Mark {
@@ -46,7 +46,7 @@ export interface Shot {
 }
 
 const start = (t: string) => new RegExp(`^${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
-/** A button by its whole name; a name with a value in it ("Approve revision {{number}}") by its start. */
+/** A button by its whole name; a name with a value in it ("Approve version {{number}}") by its start. */
 const button = (key: string): Mark => ({
   key,
   find: (s, t) => (t(key).includes("{{") ? s.getByRole("button", { name: start(visibleName(t(key))) }) : s.getByRole("button", { name: t(key), exact: true })),

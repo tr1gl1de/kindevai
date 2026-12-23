@@ -48,7 +48,7 @@ const cameBack = () => writeVisit(owner.id, { at: Date.now() - 2 * HOUR, start: 
 const summary = () => screen.findByRole("region", { name: "Since your last visit" });
 const noSummary = () => expect(screen.queryByRole("region", { name: /since your last visit|last 30 days/i })).not.toBeInTheDocument();
 /** The page is up once its metrics are. */
-const loaded = () => screen.findByRole("article", { name: "Tasks completed" });
+const loaded = () => screen.findByRole("article", { name: "Tasks done" });
 
 beforeEach(() => {
   localStorage.clear();

@@ -110,7 +110,7 @@ const waits = () => screen.queryByText("Waiting for the network", { ignore: "out
 
 const chats: { name: string; label: string; send?: string; ui: (id?: string) => ReactElement; moves: boolean }[] = [
   { name: "task's chat, a question", label: "Message about the task", send: "Ask", ui: (id = "1") => <TaskFeed taskId={`t${id}`} userId="u1" as="screen" />, moves: false },
-  { name: "plan chat", label: "Message to the AI", ui: (id = "1") => <DiscussionPanel taskId={`t${id}`} currentRevision={1} />, moves: true },
+  { name: "plan chat", label: "Message to the agent", ui: (id = "1") => <DiscussionPanel taskId={`t${id}`} currentRevision={1} />, moves: true },
   { name: "project chat", label: "Message to the orchestrator", ui: (id = "1") => <ProjectChat projectId={`p${id}`} userId="u1" />, moves: true },
   { name: "task's chat, an instruction", label: "Message about the task", send: "Instruct", ui: (id = "1") => <TaskFeed taskId={`t${id}`} userId="u1" as="screen" />, moves: true },
 ];

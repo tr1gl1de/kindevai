@@ -283,7 +283,7 @@ describe("the one chat of a task (KIN-435)", () => {
   it.each([
     ["question", talkOf(), "Ask", "The agent will answer. The code and the plan stay as they are."],
     ["note", instruct, "Instruct", "The agent reads this at the start of its next attempt."],
-    ["plan", discuss, "Discuss the plan", "The AI may change the plan. A new plan needs approval."],
+    ["plan", discuss, "Discuss the plan", "The agent may change the plan. A new plan needs approval."],
   ] as const)("says before it is sent what a message does and sends it as that: %s", async (kind, talk, button, words) => {
     const net = serve({ talk, plan: thread() });
     await renderFeed(feedTask({ revision }));

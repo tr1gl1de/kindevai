@@ -18,10 +18,10 @@ test("blockers say who acts and where, and the queue says what starts next", asy
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
   // The Overview's count of blockers opens what waits for me.
-  await page.getByRole("link", { name: /^Blockers: \d+ of \d+$/ }).click();
+  await page.getByRole("link", { name: /^Blockers: \d+, waiting for you: \d+$/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Waiting for you" })).toBeVisible();
   await expect(page).toHaveURL(/mine=1/);
-  await expect(page.getByRole("heading", { level: 2, name: /^Waiting for you/ })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("heading", { level: 2, name: /^Waiting for you/ })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: /^Waiting for others/ })).toHaveCount(0);
 
   // A refused merge leads to the pull request on the task page, not to its top.
@@ -53,7 +53,7 @@ test("blockers say who acts and where, and the queue says what starts next", asy
   await expect(secure).toContainText("High");
   await expect(secure).toContainText("All suitable machines are busy");
   await expect(secure).toContainText(/Estimate: starts in about/);
-  await expect(page.getByRole("region", { name: /^On hold/ }).getByRole("article", { name: "Encrypt card fingerprints at rest" })).toBeVisible();
+  await expect(page.getByRole("region", { name: /^Waiting/ }).getByRole("article", { name: "Encrypt card fingerprints at rest" })).toBeVisible();
 
   await page.getByRole("radio", { name: "Machine" }).click();
   await expect(page.getByRole("region", { name: "win-ws-07" })).toContainText("The machine that holds this work is offline");

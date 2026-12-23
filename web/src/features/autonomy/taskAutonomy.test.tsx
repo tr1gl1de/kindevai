@@ -46,7 +46,7 @@ describe("agent autonomy on the task page", () => {
     const { container } = await renderApp("/tasks/t1");
     const done = await screen.findByRole("region", { name: "Done without your approval" });
     const [start, merge] = within(done).getAllByRole("listitem");
-    expect(start).toHaveTextContent(/Started plan revision 2.*allowed by the project's setting of max/);
+    expect(start).toHaveTextContent(/Started plan version 2.*allowed by the project's setting of max/);
     expect(merge).toHaveTextContent(/Merged into dev: acme\/web/);
     expect(within(done).getAllByRole("listitem")[3]).toHaveTextContent(
       /Merged without CI \(no CI checks configured\): acme\/docs.*CI is not required in this project/);

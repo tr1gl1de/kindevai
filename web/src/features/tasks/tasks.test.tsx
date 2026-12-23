@@ -101,12 +101,12 @@ describe("task list", () => {
     const total = screen.getByRole("region", { name: "Agent time for this filter" });
     expect(within(total).getByText("Accounting incomplete")).toBeInTheDocument();
     // KIN-277: what is over is left out until asked for.
-    const active = "CREATED,ANALYZING,READY,AWAITING_APPROVAL,RUNNING,VERIFYING,BLOCKED,FAILED";
+    const active = "CREATED,ANALYZING,READY,AWAITING_APPROVAL,BLOCKED,RUNNING,VERIFYING,FAILED";
     expect(screen.getByLabelText("State")).toHaveDisplayValue("Active");
     expect(asked).toContain(`projectId=p1&state=${encodeURIComponent(active)}`);
     await expectAccessible(container);
 
-    await user.selectOptions(screen.getByLabelText("State"), "FAILED");
+    await user.selectOptions(screen.getByLabelText("State"), "Failed");
     expect(await screen.findByRole("heading", { name: "No tasks match this filter" })).toBeInTheDocument();
     expect(asked.at(-1)).toBe("projectId=p1&state=FAILED");
     await user.selectOptions(screen.getByLabelText("State"), "All states");
@@ -263,7 +263,7 @@ describe("task list", () => {
     );
     const { container } = await renderApp("/tasks", "ru");
     expect(await screen.findByRole("heading", { level: 1, name: "Задачи" })).toBeInTheDocument();
-    expect(await screen.findByText("Ошибка")).toBeInTheDocument();
+    expect(await screen.findByText("Не получилось")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Создать задачу" })).not.toBeInTheDocument(); // members cannot create
     await expectAccessible(container);
   });
@@ -294,7 +294,7 @@ describe("task detail", () => {
     const user = userEvent.setup();
     expect(await screen.findByRole("heading", { level: 1, name: "Add login" })).toBeInTheDocument();
     expect(screen.getByText("Login API and page")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Revision details" })).toHaveAttribute("href", "/tasks/t1/plan/revisions/1");
+    expect(screen.getByRole("link", { name: "Version details" })).toHaveAttribute("href", "/tasks/t1/plan/revisions/1");
     await user.click(screen.getByRole("tab", { name: "Steps" }));
     expect(screen.getByRole("heading", { name: "Stage 1" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Stage 2" })).toBeInTheDocument();
@@ -319,7 +319,7 @@ describe("task detail", () => {
     expect(within(time).getByText("1 min 10 sec")).toBeInTheDocument();
     expect(within(time).getByText("5 min")).toBeInTheDocument();
     expect(within(time).getAllByText("Accounting incomplete").length).toBeGreaterThan(0);
-    expect(await screen.findByRole("link", { name: "Run the plan, revision 1" })).toHaveAttribute("href", "/approvals/a1");
+    expect(await screen.findByRole("link", { name: "Run the plan, version 1" })).toHaveAttribute("href", "/approvals/a1");
   });
 
   it("shows the AI CLI's usage, session and version per attempt and in total, and its events in the log", async () => {
@@ -348,7 +348,7 @@ describe("task detail", () => {
     await user.click(within(attempts).getByText("Attempt 1"));
     expect(within(attempts).getByText("2,000 tokens · $0.125 · 4 turns")).toHaveAttribute("title",
       "1,200 input, 300 output, 400 cache read, 100 cache write tokens");
-    expect(within(attempts).getByText("session sess-1 · CLI 2.1.0")).toBeInTheDocument();
+    expect(within(attempts).getByText("session sess-1 · version 2.1.0")).toBeInTheDocument();
     expect(screen.getAllByText("2,000 tokens · $0.125 · 4 turns")).toHaveLength(2); // the execution's total too
     const log = await screen.findByLabelText("Log of attempt 1");
     await waitFor(() => expect(log).toHaveTextContent("Agent: tool_use · Edit · <b>x</b>"));
@@ -387,7 +387,7 @@ describe("task detail", () => {
     const items = within(list).getAllByRole("listitem");
     expect(items[0]).toHaveTextContent("Repository · memory · CLAUDE.md");
     expect(within(items[0]!).getByText("CLAUDE.md")).toHaveAttribute("title", `SHA-256 ${sha}`);
-    expect(items[1]).toHaveTextContent("Runner machine · skill · ~/.claude/skills/review/SKILL.md");
+    expect(items[1]).toHaveTextContent("Machine · skill · ~/.claude/skills/review/SKILL.md");
     expect(items[2]).toHaveTextContent("Repository · rule · .claude/rules/aws.md · not applied: a link or not a plain file, never read");
     expect(items[3]).toHaveTextContent("Repository · subagent · .claude/agents/reviewer.md"); // KIN-449
     expect(items[4]).toHaveTextContent("Repository · subagent · .claude/agents/long.md · applied, its description cut to 1 KiB");
@@ -397,7 +397,7 @@ describe("task detail", () => {
     expect(status).toHaveClass("rule-status");
     expect(status).not.toHaveClass("field-error");
     expect(within(attempts).getByText("and 2 more")).toBeInTheDocument();
-    expect(within(attempts).getByText("and 1 of the runner machine, shown to the project's managers")).toBeInTheDocument();
+    expect(within(attempts).getByText("and 1 from the machine, shown to the project's managers")).toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -529,7 +529,7 @@ describe("task detail", () => {
     expect(within(prs).getByText("CI пройден")).toBeInTheDocument();
     expect(within(prs).getByText("Слияние отклонено")).toBeInTheDocument();
     expect(within(prs).getByText(/Раунд исправления CI 1 из 3/)).toBeInTheDocument();
-    expect(screen.getByText(/Ждёт владельца: CI или слияние в dev/)).toBeInTheDocument();
+    expect(screen.getByText(/Ждёт, пока человек решит с CI или слиянием в dev/)).toBeInTheDocument();
   });
 
   it("resumes a task blocked on CI and retries its refused merge (KIN-105)", async () => {
@@ -646,7 +646,7 @@ describe("task detail", () => {
     const { unmount } = await renderApp("/tasks/t1?tab=steps");
     let prs = await screen.findByRole("region", { name: "Pull requests" });
     expect(within(prs).getByText("No CI checks")).toBeInTheDocument();
-    expect(within(prs).getByText(/No check run on this commit yet\. If none appears within 3 minutes, it is merged like after a green CI once the merge is allowed\. If the project requires CI, the task waits for you after 30 minutes\./)).toBeInTheDocument();
+    expect(within(prs).getByText(/No check run on this commit yet\. If none appears within 3 minutes, it is merged like after a passed CI once the merge is allowed\. If the project requires CI, the task waits for you after 30 minutes\./)).toBeInTheDocument();
     unmount();
     await renderApp("/tasks/t1?tab=steps", "ru");
     prs = await screen.findByRole("region", { name: "Пул-реквесты" });
@@ -667,11 +667,11 @@ describe("task detail", () => {
     );
     const { unmount } = await renderApp("/tasks/t1?tab=steps");
     let prs = await screen.findByRole("region", { name: "Pull requests" });
-    expect(within(prs).getByText(/^No CI checks configured: this commit is merged like after a green CI\./)).toBeInTheDocument();
+    expect(within(prs).getByText(/^No CI checks configured: this commit is merged like after a passed CI\./)).toBeInTheDocument();
     unmount();
     await renderApp("/tasks/t1?tab=steps", "ru");
     prs = await screen.findByRole("region", { name: "Пул-реквесты" });
-    expect(within(prs).getByText(/^Проверки CI не настроены: коммит сливается, как после зелёного CI\./)).toBeInTheDocument();
+    expect(within(prs).getByText(/^Проверки CI не настроены: коммит сливается, как после пройденного CI\./)).toBeInTheDocument();
   });
 
   it("names the pull requests in Russian", async () => {
@@ -1038,10 +1038,10 @@ describe("attempt workspace", () => {
     const { container } = await renderApp("/tasks/t1", "ru");
     const user = userEvent.setup();
     await user.click(await screen.findByText("API · попытка 1"));
-    expect(await screen.findByText(/Раннер не сообщил о рабочем каталоге/)).toBeInTheDocument();
+    expect(await screen.findByText(/Машина не сообщила о рабочем каталоге/)).toBeInTheDocument();
     await user.click(screen.getByText("API · попытка 2"));
     expect(await screen.findByText("Файлы инструкций в репозитории не найдены.")).toBeInTheDocument();
-    expect(screen.getByText("Раннер не сообщил об изменённых файлах.")).toBeInTheDocument();
+    expect(screen.getByText("Машина не сообщила об изменённых файлах.")).toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -1064,7 +1064,7 @@ describe("attempt workspace", () => {
   });
 });
 
-describe("AI planner (KIN-34)", () => {
+describe("Planner (KIN-34)", () => {
   const run = (over: Partial<PlanningRun> = {}): PlanningRun => ({
     id: "R1", state: "QUEUED", stepId: "planner_R1", attempt: 1, used: 1, maxAttempts: 2, agent: "claude", model: "opus",
     runnerId: "r1", hasSession: true, notBefore: null, feedback: "invalid steps[0].repository: repository_not_in_project",
@@ -1101,16 +1101,16 @@ describe("AI planner (KIN-34)", () => {
     );
     const { container } = await renderApp("/tasks/t1");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Plan with AI" }));
-    await expectStatus("The AI planner is analysing the task.");
+    await user.click(await screen.findByRole("button", { name: "Make a plan" }));
+    await expectStatus("The planner is reading the task.");
     expect(posted).toBe(1);
     await user.click(screen.getByRole("tab", { name: "Plan" }));
-    const planner = await screen.findByRole("region", { name: "AI planner" });
+    const planner = await screen.findByRole("region", { name: "Planner" });
     expect(within(planner).getByText("Waiting for a machine")).toBeInTheDocument();
     expect(within(planner).getByText(/repository_not_in_project/)).toBeInTheDocument();
     expect(within(planner).getByText("issue text · articles KIN-A-15")).toBeInTheDocument();
     expect(within(planner).getByText("1 of 2")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Plan with AI" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Make a plan" })).not.toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -1152,7 +1152,7 @@ describe("AI planner (KIN-34)", () => {
     const steps = await screen.findByRole("list", { name: "Steps in order" });
     expect(await within(steps).findByText("Waiting for a machine: no machine of this project has go")).toBeInTheDocument();
     expect(within(steps).getByText("go: no machine has it").closest(".chip")).toHaveClass("chip-missing");
-    expect(within(steps).getByText("Pending")).toBeInTheDocument();
+    expect(within(steps).getByText("Not started")).toBeInTheDocument();
     // The install commands of the blockers page, for the machines without it, one fold away.
     await userEvent.setup().click(within(steps).getByText("How to install it"));
     expect(within(steps).getByRole("link", { name: "build-box" })).toHaveAttribute("href", "/runners/r7");
@@ -1260,10 +1260,10 @@ describe("AI planner (KIN-34)", () => {
     expect(within(steps).getByText("Nothing (review only)")).toBeInTheDocument();
     expect(screen.getByText("0026 sessions table")).toBeInTheDocument();
     expect(screen.getByText("Plan created")).toBeInTheDocument();
-    expect(screen.getByText("The planner's CLI session is kept: the plan discussion continues it.")).toBeInTheDocument();
+    expect(screen.getByText("The planner's session is kept: the plan discussion continues it.")).toBeInTheDocument();
     await expectAccessible(container);
     await userEvent.click(screen.getByRole("button", { name: "More actions" }));
-    expect(screen.getByRole("menuitem", { name: "Replan with AI" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Make a new plan" })).toBeInTheDocument();
   });
 
   it("is translated to Russian", async () => {
@@ -1274,11 +1274,11 @@ describe("AI planner (KIN-34)", () => {
       http.get("/api/tasks/t1", () => json(planned)),
     );
     const { container } = await renderApp("/tasks/t1?tab=plan", "ru");
-    expect(await screen.findByRole("region", { name: "ИИ-планировщик" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Планировщик" })).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Шаги по порядку" })).toBeInTheDocument();
     expect(screen.getByText("До 2 шагов одновременно")).toBeInTheDocument();
     await expectAccessible(container);
     await userEvent.click(screen.getByRole("button", { name: "Другие действия" }));
-    expect(screen.getByRole("menuitem", { name: "Перепланировать с ИИ" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Составить новый план" })).toBeInTheDocument();
   });
 });

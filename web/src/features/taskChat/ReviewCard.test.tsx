@@ -57,7 +57,7 @@ describe("review card (KIN-516)", () => {
     expect(screen.getByText(/1 file outside the plan: docs\/x\.md/)).toBeInTheDocument();
   });
 
-  it.each([["failed", "CI is red"], ["pending", "CI is still running"]] as const)("holds Merge with the reason while CI is %s, not Rework: the server takes it", async (ci, why) => {
+  it.each([["failed", "CI failed"], ["pending", "CI is still running"]] as const)("holds Merge with the reason while CI is %s, not Rework: the server takes it", async (ci, why) => {
     const { onMerge } = await show(card({ ci }));
     const merge = screen.getByRole("button", { name: "Merge into dev" });
     expect(merge).toHaveAttribute("aria-disabled", "true");
@@ -111,7 +111,7 @@ describe("review card (KIN-516)", () => {
     ["not_ready", "The task is not ready for this yet"],
     ["rework_exhausted", "No rework rounds are left"],
     ["forbidden", "Only the Owner can decide"],
-    ["internal", "Read the card again before trying"],
+    ["internal", "Reload the page before trying again"],
   ])("says in words what %s means and what to do", async (code, words) => {
     await show(card(), { error: new ApiError(409, code, "raw server text") });
     expect(screen.getByRole("alert")).toHaveTextContent(words);
@@ -175,7 +175,7 @@ describe("review card (KIN-516)", () => {
 
   it("speaks Russian", async () => {
     await show(card({ ci: "failed" }), {}, "ru");
-    expect(screen.getByRole("button", { name: "Слить в dev" })).toHaveAccessibleDescription(expect.stringContaining("CI красный"));
+    expect(screen.getByRole("button", { name: "Слить в dev" })).toHaveAccessibleDescription(expect.stringContaining("CI не прошёл"));
     expect(screen.getByText("Ревьюер одобряет")).toBeInTheDocument();
   });
 });

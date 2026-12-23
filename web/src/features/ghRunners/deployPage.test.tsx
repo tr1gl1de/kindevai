@@ -156,7 +156,7 @@ describe("GitHub runner deploy form (KIN-588)", () => {
     server.use(http.get("/api/integrations", () => json({ youtrack: null, github: { appId: 42, check: { status: "ok" }, installations: [{ account: "acme", suspended: false, missing: [], runners: false }] } })));
     const user = userEvent.setup();
     await renderApp("/github-runners/new");
-    expect(await screen.findByRole("region", { name: "GitHub does not let Kindevai register runners" })).toHaveTextContent(/in: acme/);
+    expect(await screen.findByRole("region", { name: "GitHub does not let Kindevai register GitHub runners" })).toHaveTextContent(/in: acme/);
     await chooseRepo(user); // the choice stays
   });
 

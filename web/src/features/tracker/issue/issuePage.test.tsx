@@ -409,8 +409,8 @@ describe("the head of the card (KIN-278)", () => {
     setup({ issue: { task: { id: "t3", state: "RUNNING" }, links: [blocker], blockedBy: ["DEMO-9"] } });
     await open();
     const head = within(document.querySelector<HTMLElement>(".issue-page .page-head")!);
-    expect(head.getByText("Running")).toBeInTheDocument();
-    expect(head.getByText("Blocked")).toBeInTheDocument();
+    expect(head.getByText("In progress")).toBeInTheDocument();
+    expect(head.getByText("Waiting for other cards")).toBeInTheDocument();
   });
 
   it("leaves the context panel closed: what it would show is beside the description already", async () => {
@@ -528,7 +528,7 @@ describe("Run with agent", () => {
     const { sent } = setup({ issue: { links: [blocker], blockedBy: ["DEMO-9"] } });
     await open();
     await user.click(within(await region("Agent")).getByRole("button", { name: "Run anyway" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Run DEMO-5 before its blockers are done?" });
+    const dialog = screen.getByRole("alertdialog", { name: "Run DEMO-5 before the cards it waits for are done?" });
     expect(dialog).toHaveAccessibleDescription(/DEMO-9 must be done first/);
     await user.click(within(dialog).getByRole("button", { name: "Run anyway" }));
     await waitFor(() => expect(sent.runs).toEqual([{ force: true, version: "rv1" }]));
@@ -539,7 +539,7 @@ describe("Run with agent", () => {
     [409, "task_active", /already working on this card/],
     [409, "not_local_tracker", /from YouTrack/],
     [503, "planner_unavailable", /no planner is set up/],
-    [403, "forbidden", /only the Owner can start a blocked card/],
+    [403, "forbidden", /only the Owner can start a card that waits for others/],
     [404, "not_found", /the card was deleted/],
     [409, "conflict", /changed at the same moment/],
     [409, "card_changed", /changed after you opened it. Look at it again/],

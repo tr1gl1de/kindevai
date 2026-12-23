@@ -86,7 +86,7 @@ describe("why a merge was refused (KIN-528)", () => {
 
   it.each([
     ["en", "An approving review is missing.", /Approve the pull request on GitHub/, "Open the pull request on GitHub", "Retry merge"],
-    ["ru", "Не хватает одобряющего ревью.", /Одобрите PR на GitHub/, "Открыть PR на GitHub", "Повторить слияние"],
+    ["ru", "Не хватает одобряющего ревью.", /Одобрите пул-реквест на GitHub/, "Открыть пул-реквест на GitHub", "Повторить слияние"],
   ] as const)("says it on the task page with the retry (%s)", async (lng, happened, todo, open, retry) => {
     serve(detail([pr()]));
     const { container } = await renderApp("/tasks/t1", lng);

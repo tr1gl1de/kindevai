@@ -109,7 +109,7 @@ describe("Waiting for you", () => {
     expect(within(task).getByRole("link", { name: "Review and decide (Run the plan: Add billing tables)" })).toHaveAttribute("href", "/approvals/a1");
     expect(within(task).getByRole("link", { name: "Open (Merge into dev: Add billing tables)" })).toHaveAttribute("href", "/approvals/a2");
     expect(within(task).getByText("You can decide after CI and the review have passed.")).toBeInTheDocument();
-    expect(within(task).getAllByText(/plan revision 2/)).toHaveLength(2);
+    expect(within(task).getAllByText(/plan version 2/)).toHaveLength(2);
     expect(within(task).getAllByText("L2")).toHaveLength(2);
   });
 
@@ -226,8 +226,8 @@ describe("deciding stays on the request's page", () => {
     const user = userEvent.setup();
     await renderApp("/inbox");
     await user.dblClick(await screen.findByRole("link", { name: /^Review and decide \(Run the plan/ }));
-    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
-    const request = within(screen.getByRole("region", { name: "Run plan revision 2" }));
+    const approve = await screen.findByRole("button", { name: "Approve version 2" });
+    const request = within(screen.getByRole("region", { name: "Run plan version 2" }));
     expect(request.getByText("Files the plan may change")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Details" })).getByText(HASH)).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Add billing tables" })).toBeInTheDocument();
@@ -269,10 +269,10 @@ describe("deciding stays on the request's page", () => {
       }),
     );
     await renderApp("/approvals/a1");
-    await screen.findByRole("button", { name: "Approve revision 2" });
+    await screen.findByRole("button", { name: "Approve version 2" });
     expect(await within(menu()).findByRole("link", { name: "Waiting 1 item" })).toBeInTheDocument();
     lookAtThePage();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Approve revision 2" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Approve version 2" }));
     expect(await within(menu()).findByRole("link", { name: "Waiting" })).toBeInTheDocument();
   });
 });

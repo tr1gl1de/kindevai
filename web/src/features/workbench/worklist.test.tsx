@@ -59,7 +59,7 @@ describe("work list (KIN-392)", () => {
     serve();
     const { container } = await renderApp("/");
     const p = await panel();
-    const needs = await within(p).findByRole("region", { name: /Needs you/ });
+    const needs = await within(p).findByRole("region", { name: /Waiting for you/ });
     const decision = await within(needs).findByRole("link", { name: /Decision.*Add billing tables.*Alpha/ });
     expect(decision).toHaveAttribute("href", "/tasks/t1");
     const working = within(p).getByRole("region", { name: /Agents at work/ });
@@ -82,10 +82,10 @@ describe("work list (KIN-392)", () => {
     const p = await panel();
     await waitFor(() => expect(p.querySelector(".wb-worklist [aria-busy=true]")).not.toBeNull());
     await new Promise((r) => setTimeout(r, 100)); // the other answers are in by now
-    expect(within(p).queryByRole("region", { name: /Needs you/ })).toBeNull();
+    expect(within(p).queryByRole("region", { name: /Waiting for you/ })).toBeNull();
     expect(within(p).queryByRole("combobox", { name: "Project" })).toBeNull();
     answer();
-    expect(await within(p).findByRole("region", { name: /Needs you/ })).toHaveTextContent("Add billing tables");
+    expect(await within(p).findByRole("region", { name: /Waiting for you/ })).toHaveTextContent("Add billing tables");
     expect(within(p).getByRole("region", { name: /Agents at work/ })).toHaveTextContent("Apple Pay");
     expect(within(p).getByRole("combobox", { name: "Project" })).toBeInTheDocument();
   });
@@ -95,7 +95,7 @@ describe("work list (KIN-392)", () => {
     serve();
     server.use(http.get("/api/agent-queues", () => new Promise<never>(() => {})));
     await renderApp("/");
-    const needs = await within(await panel()).findByRole("region", { name: /Needs you/ }, { timeout: FIRST_READ_WAIT_MS * 4 });
+    const needs = await within(await panel()).findByRole("region", { name: /Waiting for you/ }, { timeout: FIRST_READ_WAIT_MS * 4 });
     expect(needs).toHaveTextContent("Add billing tables");
     const working = within(await panel()).getByRole("region", { name: /Agents at work/ });
     expect(working.querySelector(".skeleton")).not.toBeNull();
@@ -107,8 +107,8 @@ describe("work list (KIN-392)", () => {
       item({ id: "q3", taskId: "t3", taskTitle: "Retry captures", position: 1 })] }));
     await renderApp("/");
     const p = await panel();
-    const needs = await within(p).findByRole("region", { name: /Needs you/ });
-    const row = await within(needs).findByRole("link", { name: /Decision.*Move invoices.*Waits for your decision/ });
+    const needs = await within(p).findByRole("region", { name: /Waiting for you/ });
+    const row = await within(needs).findByRole("link", { name: /Decision.*Move invoices.*Waiting for your answer/ });
     expect(row).toHaveAttribute("href", "/tasks/t4");
     expect(within(p).getByRole("region", { name: /Next in the queue/ })).not.toHaveTextContent("Move invoices");
   });
@@ -123,14 +123,14 @@ describe("work list (KIN-392)", () => {
         detail: "Which database?", impact: 1, actionable: true, mine: true }] })));
     await renderApp("/");
     const p = await panel();
-    const needs = await within(p).findByRole("region", { name: /Needs you/ });
-    const row = await within(needs).findByRole("link", { name: /Decision.*Move invoices.*Waits for your decision.*Beta/ });
+    const needs = await within(p).findByRole("region", { name: /Waiting for you/ });
+    const row = await within(needs).findByRole("link", { name: /Decision.*Move invoices.*Waiting for your answer.*Beta/ });
     expect(row).toHaveAttribute("href", "/tasks/t4");
     expect(within(needs).getAllByRole("link", { name: /Move invoices/ })).toHaveLength(1);
     expect(needs).not.toHaveTextContent(/Blocked|machine/);
   });
 
-  // KIN-591: the queue carries every question of the projects one sees; "Needs you" takes only those one may answer.
+  // KIN-591: the queue carries every question of the projects one sees; "Waiting for you" takes only those one may answer.
   const question = item({ id: "q4", taskId: "t4", taskTitle: "Move invoices", status: "waiting", waitReason: "decision" });
   const blocker = { id: "decision/t4", kind: "decision", projectId: "p2", projectName: "Beta", title: "Move invoices", taskId: "t4",
     since: "2026-12-15T10:00:00Z", who: { kind: "task_worker" }, action: "answer_decision", where: { href: "/tasks/t4" },
@@ -149,13 +149,13 @@ describe("work list (KIN-392)", () => {
     );
     await renderApp("/");
     const p = await panel();
-    const needs = await within(p).findByRole("region", { name: /Needs you/ });
+    const needs = await within(p).findByRole("region", { name: /Waiting for you/ });
     const next = within(p).getByRole("region", { name: /Next in the queue/ });
     const [there, elsewhere] = may ? [needs, next] : [next, needs];
     await within(there).findByRole("link", { name: /Move invoices/ });
     expect(within(there).getAllByRole("link", { name: /Move invoices/ })).toHaveLength(1);
     expect(within(elsewhere).queryByRole("link", { name: /Move invoices/ })).toBeNull();
-    expect(needs.textContent.includes("Waits for your decision")).toBe(may);
+    expect(needs.textContent.includes("Waiting for your answer")).toBe(may);
   });
 
   it("keeps a question one may answer under Needs you while the blockers cannot be read (KIN-591)", async () => {
@@ -163,8 +163,8 @@ describe("work list (KIN-392)", () => {
     serve(queues({ queue: [{ ...question, canWork: true }] }));
     server.use(http.get("/api/blockers", () => apiError(500, "internal")));
     await renderApp("/");
-    const needs = await within(await panel()).findByRole("region", { name: /Needs you/ });
-    expect(await within(needs).findByRole("link", { name: /Move invoices.*Waits for your decision/ })).toBeInTheDocument();
+    const needs = await within(await panel()).findByRole("region", { name: /Waiting for you/ });
+    expect(await within(needs).findByRole("link", { name: /Move invoices.*Waiting for your answer/ })).toBeInTheDocument();
   });
 
   it("filters by project and remembers it", async () => {

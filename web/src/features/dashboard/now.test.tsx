@@ -66,7 +66,7 @@ describe("waiting for you", () => {
     expect(within(card).getAllByRole("link").filter((a) => a.classList.contains("button")).map((a) => a.className)).toEqual(Array(3).fill(first.className));
     // The lists behind it, with what waits in each (one task with two requests is one decision).
     expect(within(card).getByRole("link", { name: "Decisions: 1" })).toHaveAttribute("href", "/approvals");
-    expect(within(card).getByRole("link", { name: "Blockers: 1 of 4" })).toHaveAttribute("href", "/blockers?mine=1");
+    expect(within(card).getByRole("link", { name: "Blockers: 4, waiting for you: 1" })).toHaveAttribute("href", "/blockers?mine=1");
     expect(within(card).getByRole("link", { name: "Alerts: 1" })).toHaveAttribute("href", "/alerts");
     await expectAccessible(container);
   });
@@ -76,7 +76,7 @@ describe("waiting for you", () => {
     await renderApp("/", "ru");
     const card = await region("Ждут вас · 3");
     expect(within(card).getByRole("link", { name: "Проверить план: Add login" })).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "Блокеры: 1 из 4" })).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Задержки: 4, из них ждут вас: 1" })).toBeInTheDocument();
     await waitFor(() => expect(card).toHaveTextContent(/Машина build-01 недоступна/));
   });
 
@@ -99,7 +99,7 @@ describe("waiting for you", () => {
     await renderApp("/");
     const card = await region("Waiting for you");
     expect(await within(card).findByText("Nothing is waiting for you.")).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "Blockers: 0 of 2" })).toHaveAttribute("href", "/blockers");
+    expect(within(card).getByRole("link", { name: "Blockers: 2, waiting for you: 0" })).toHaveAttribute("href", "/blockers");
   });
 
   it("never says that nothing waits when a list did not load, and shows the others", async () => {
@@ -207,7 +207,7 @@ describe("working now", () => {
     expect(within(card).getByRole("listitem")).toHaveTextContent("Add loginClaude Code · build-01 · 33 minCoding");
     expect(within(card).getByRole("link", { name: "Add login" })).toHaveAttribute("href", "/tasks/t1");
     expect(within(card).getByText(/Up next: 1/)).toHaveTextContent("Up next: 1");
-    expect(card).toHaveTextContent("Up next: 1 · On hold: 1");
+    expect(card).toHaveTextContent("Up next: 1 · Waiting: 1");
     expect(within(card).getByRole("link", { name: "Agent queue" })).toHaveAttribute("href", "/queues");
   });
 

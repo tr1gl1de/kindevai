@@ -67,7 +67,7 @@ describe("project chat beside a task (KIN-579)", () => {
     expect(reads).toEqual([]); // the project's chat is not read before it is asked for
     await user.click(await side("Project"));
     expect(await projectField()).toBeVisible();
-    expect(group).toHaveAccessibleDescription("Talking with the orchestrator of the project “Web”");
+    expect(group).toHaveAccessibleDescription("Project chat of “Web”");
     expect(within(right).queryByRole("textbox", { name: "Message about the task" })).toBeNull(); // hidden
     await expectAccessible(container);
   });

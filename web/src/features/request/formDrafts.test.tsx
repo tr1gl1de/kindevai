@@ -447,11 +447,11 @@ describe("the comment of an approval (KIN-609)", () => {
     await renderApp("/approvals/a2");
     const box = await screen.findByLabelText("Comment");
     wait();
-    await user.click(screen.getByRole("button", { name: "Approve revision 2" }));
+    await user.click(screen.getByRole("button", { name: "Approve version 2" }));
     expect(writes).toEqual([]);
     expect(box).toHaveFocus();
     wait();
-    await user.click(screen.getByRole("button", { name: "Approve revision 2" }));
+    await user.click(screen.getByRole("button", { name: "Approve version 2" }));
     await waitFor(() => expect(writes).toHaveLength(1));
   });
 

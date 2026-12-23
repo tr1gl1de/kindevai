@@ -176,12 +176,12 @@ const action = (props: MainButtonOptions, tg: TelegramLaunch | null = launch) =>
 describe("Telegram Main button", () => {
   it("carries the page's primary action and runs it when pressed", () => {
     const onClick = vi.fn<() => void>();
-    action({ text: "Approve revision 2", onClick });
+    action({ text: "Approve version 2", onClick });
     expect(sent("web_app_setup_main_button").at(-1)).toEqual({
       is_visible: true,
       is_active: true,
       is_progress_visible: false,
-      text: "Approve revision 2",
+      text: "Approve version 2",
     });
     receive("main_button_pressed");
     expect(onClick).toHaveBeenCalledTimes(1);

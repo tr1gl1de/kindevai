@@ -25,7 +25,7 @@ const lists: Case[] = [
 const details: Case[] = [
   { route: "/projects/p1", heading: "Project", back: { name: "Projects", href: "/projects" } },
   { route: "/tasks/t1", heading: "Task", back: { name: "Tasks", href: "/tasks" } },
-  { route: "/tasks/t1/plan/revisions/2", heading: "Plan revision 2", back: { name: "Back to the task", href: "/tasks/t1" } },
+  { route: "/tasks/t1/plan/revisions/2", heading: "Plan version 2", back: { name: "Back to the task", href: "/tasks/t1" } },
   { route: "/approvals/a1", heading: "Approval", back: { name: "Decisions", href: "/approvals" } },
   { route: "/machines/r1", heading: "Machine", back: { name: "Machines", href: "/machines" } },
 ];

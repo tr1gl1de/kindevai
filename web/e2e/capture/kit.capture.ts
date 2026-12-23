@@ -276,12 +276,12 @@ test("the core flow, recorded: task, plan, approval, merge, Telegram message, Mi
     const taskUrl = page.url();
     const header = heading.locator("xpath=ancestor::header[1]");
 
-    // Plan with AI: the demo plans, implements, reviews, opens the pull request and merges.
-    await press(page, header.getByRole("button", { name: "Plan with AI" }));
+    // Make a plan: the demo plans, implements, reviews, opens the pull request and merges.
+    await press(page, header.getByRole("button", { name: "Make a plan" }));
     const confirm = page.getByRole("alertdialog");
     // The confirmation shows only on some installations: wait for it briefly instead of a one-off check.
     if (await confirm.waitFor({ timeout: 2_000 }).then(() => true, () => false)) {
-      await press(page, confirm.getByRole("button", { name: "Plan with AI" }));
+      await press(page, confirm.getByRole("button", { name: "Make a plan" }));
     }
     await page.waitForTimeout(4000);
 
@@ -292,14 +292,14 @@ test("the core flow, recorded: task, plan, approval, merge, Telegram message, Mi
     await press(page, page.getByRole("link", { name: "Review and decide (Run the plan: Drop the legacy CSV exporter)" }));
     await settle(page);
     await page.waitForTimeout(1500);
-    await press(page, page.getByRole("button", { name: /^Approve revision/ }));
+    await press(page, page.getByRole("button", { name: /^Approve version/ }));
     await expect(toast(page, "Approved.")).toBeVisible();
     await page.waitForTimeout(1500);
 
     // Back to the new task: it runs to the merged pull request.
     await page.goto(taskUrl);
     await settle(page);
-    await expect(header.getByText("Completed", { exact: true })).toBeVisible({ timeout: 120_000 });
+    await expect(header.getByText("Done", { exact: true })).toBeVisible({ timeout: 120_000 });
     await expect(header.getByText("Merged", { exact: true })).toBeVisible();
     await page.waitForTimeout(3000);
 

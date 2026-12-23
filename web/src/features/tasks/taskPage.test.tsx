@@ -96,7 +96,7 @@ describe("task header (KIN-159)", () => {
     it("says that nothing is merged before all are green, in Russian too", async () => {
       page(task([api, web]));
       const { container } = await renderApp("/tasks/t1#ci", "ru");
-      expect(await screen.findByText(/первый — только когда CI зелёный на всех/)).toBeInTheDocument();
+      expect(await screen.findByText(/первый — только когда CI прошёл на всех/)).toBeInTheDocument();
       expect(screen.getByText(/Слияние ждёт остальные пул-реквесты задачи/)).toBeInTheDocument();
       expect(container).not.toHaveTextContent("CI has not finished"); // the server's English reason
     });
@@ -145,10 +145,10 @@ describe("task header (KIN-159)", () => {
     page(base());
     const { container } = await renderApp("/tasks/t1");
     const h = await header();
-    expect(within(h).getByText("Created")).toBeInTheDocument(); // state badge
+    expect(within(h).getByText("Preparing")).toBeInTheDocument(); // state badge
     expect(await within(h).findByText("Alpha")).toBeInTheDocument();
     expect(within(h).getByText("KIN-7")).toBeInTheDocument();
-    const primary = within(h).getByRole("button", { name: "Plan with AI" });
+    const primary = within(h).getByRole("button", { name: "Make a plan" });
     expect(primary).toHaveClass("primary");
     expect(h.querySelectorAll(".button.primary")).toHaveLength(1);
     // The developer-only mock planner never shows in a production build outside demo mode.
@@ -169,7 +169,7 @@ describe("task header (KIN-159)", () => {
     const h = await header();
     const demo = await within(h).findByRole("button", { name: "Demo" });
     expect(demo).not.toHaveClass("primary");
-    expect(within(h).getByRole("button", { name: "Plan with AI" })).toHaveClass("primary");
+    expect(within(h).getByRole("button", { name: "Make a plan" })).toHaveClass("primary");
     await user.click(demo);
     const dialog = await screen.findByRole("alertdialog", { name: "Simulated run" });
     await user.selectOptions(within(dialog).getByLabelText("How the run goes"), "Flaky step, then a retry");
@@ -227,7 +227,7 @@ describe("task header (KIN-159)", () => {
     expect(approve).toHaveAttribute("href", "/approvals/ap1");
     expect(approve).toHaveClass("primary");
     await user.click(within(h).getByRole("button", { name: "More actions" }));
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Replan with AI"]);
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Make a new plan"]);
     await user.keyboard("{Escape}");
     await user.click(within(h).getByRole("button", { name: "Cancel task" })); // KIN-351: the way out is always in view
     const dialog = await screen.findByRole("alertdialog", { name: "Cancel “Add login”?" });
@@ -287,8 +287,8 @@ describe("task header (KIN-159)", () => {
 
   // KIN-277: blocked and waiting states say what happened, who acts and what to do, beside the button that does it.
   it.each([
-    ["en", "CI checks fail on the pull request", /^Fix the failing checks/, "Who acts: You", "Open CI status", "Resume"],
-    ["ru", "В PR не проходят проверки CI", /^Исправьте проверки/, "Кто действует: Вы", "Открыть статус CI", "Продолжить"],
+    ["en", "CI failed on the pull request", /^Fix the failing checks/, "Who acts: You", "Open CI status", "Resume"],
+    ["ru", "CI не прошёл на пул-реквесте", /^Исправьте проверки/, "Кто действует: Вы", "Открыть статус CI", "Продолжить"],
   ] as const)("explains red CI that waits for the person (%s)", async (lng, what, todo, who, link, button) => {
     page(base({ task: { ...base().task, state: "BLOCKED", blockReason: "ci", planRevision: 1, reason: "raw reason" }, revision,
       pullRequests: [pr({ merge: undefined, mergeError: undefined, ciRound: 3, ciMaxRounds: 3 })] }));
@@ -321,7 +321,7 @@ describe("task header (KIN-159)", () => {
   it("keeps the approvals on the page when a refresh of them fails (KIN-608)", async () => {
     page(awaiting(), { approvals: [approval] });
     const { client } = await renderApp("/tasks/t1?tab=details");
-    const row = { name: /, revision \d/ };
+    const row = { name: /, version \d/ };
     const list = await screen.findByRole("region", { name: "Approvals" });
     expect(await within(list).findByRole("link", row)).toBeInTheDocument();
     server.use(http.get("/api/approvals", () => apiError(500, "internal")));
@@ -394,7 +394,7 @@ describe("task header (KIN-159)", () => {
     const h = await header();
     expect(await within(h).findByText(/the project has no repository yet/)).toBeInTheDocument();
     expect(within(h).getByRole("link", { name: "Add a repository" })).toHaveAttribute("href", "/projects/p1/repositories");
-    expect(within(h).queryByRole("button", { name: "Plan with AI" })).not.toBeInTheDocument();
+    expect(within(h).queryByRole("button", { name: "Make a plan" })).not.toBeInTheDocument();
   });
 
   it("sends a project admin without a repository to the Owner, who alone may add one (KIN-351)", async () => {
@@ -403,7 +403,7 @@ describe("task header (KIN-159)", () => {
     const h = await header();
     expect(await within(h).findByText(/no repository yet\. Ask the Owner/)).toBeInTheDocument();
     expect(within(h).queryByRole("link", { name: "Add a repository" })).not.toBeInTheDocument();
-    expect(within(h).queryByRole("button", { name: "Plan with AI" })).not.toBeInTheDocument();
+    expect(within(h).queryByRole("button", { name: "Make a plan" })).not.toBeInTheDocument();
   });
 
   it("folds the scheduler's own words away, and keeps an answer the next step speaks of (KIN-351)", async () => {
@@ -508,7 +508,7 @@ describe("task timeline (KIN-159)", () => {
     expect(time.title).toMatch(/2026/);
     // KIN-186: under its day header an item shows the clock time only, never the date again.
     expect(time.textContent).toBe(formatTime("2026-11-24T10:00:00Z", "en"));
-    expect(within(log).getByRole("link", { name: "Plan revision 1" })).toHaveAttribute("href", "/tasks/t1/plan/revisions/1");
+    expect(within(log).getByRole("link", { name: "Plan version 1" })).toHaveAttribute("href", "/tasks/t1/plan/revisions/1");
     expect(within(log).getByText("Approved by max")).toBeInTheDocument();
 
     // The attempt shows its live state; its log is collapsed until opened, then shown as monospace text.
@@ -540,7 +540,7 @@ describe("task timeline (KIN-159)", () => {
     expect(within(prItem).getByText("Merged")).toBeInTheDocument();
 
     // The composer follows the timeline.
-    expect(screen.getByLabelText("Message to the AI")).toBeInTheDocument();
+    expect(screen.getByLabelText("Message to the agent")).toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -645,8 +645,8 @@ describe("timeline labels (KIN-202)", () => {
   const policyApproval: Approval = { ...approval, state: "approved", approver: "policy", decidedAt: "2026-11-25T08:30:00Z" };
 
   it.each([
-    ["en", "Approved by the risk policy", "AI planner (Claude Code)", "Claude Code", /attempt 3 · publisher$/],
-    ["ru", "Одобрено политикой риска", "ИИ-планировщик (Claude Code)", "Claude Code", /попытка 3 · публикация$/],
+    ["en", "Approved by the risk policy", "Planner (Claude Code)", "Claude Code", /attempt 3 · publisher$/],
+    ["ru", "Одобрено политикой риска", "Планировщик (Claude Code)", "Claude Code", /попытка 3 · публикация$/],
   ] as const)("reads as words in %s", async (lng, approved, author, cli, attempt) => {
     page(published(), { approvals: [policyApproval] });
     await renderApp("/tasks/t1", lng);

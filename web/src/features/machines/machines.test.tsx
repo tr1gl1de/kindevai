@@ -56,7 +56,7 @@ function serve(runners: Runner[], checks: RunnerCheck[] = [passed]) {
 }
 const main = () => within(screen.getByRole("main"));
 const tab = (name: string | RegExp) => screen.findByRole("tab", { name });
-const setup = () => screen.findByRole("region", { name: /gets no AI work yet/ });
+const setup = () => screen.findByRole("region", { name: /gets no tasks yet/ });
 
 describe("addresses from before the machines (bookmarks, Telegram, docs)", () => {
   it.each([
@@ -111,7 +111,7 @@ describe("the list of machines", () => {
     expect(r.querySelectorAll("td .badge, th .badge")).toHaveLength(1);
     expect(within(r).getByText("Online")).toBeInTheDocument();
     expect(within(r).queryByRole("link", { name: /Set up/ })).not.toBeInTheDocument();
-    expect(await within(await row("fresh")).findByText("AI CLI")).toBeInTheDocument();
+    expect(await within(await row("fresh")).findByText("AI program")).toBeInTheDocument();
     expect(within(await row("fresh")).getByRole("link", { name: "Set up fresh" })).toHaveAttribute("href", "/machines/r2");
     expect(within(await row("waits")).getByText("Waiting for approval")).toBeInTheDocument();
     expect(within(await row("waits")).getByText("Approval")).toBeInTheDocument(); // first things first
@@ -181,9 +181,9 @@ describe("what a machine still needs, on its first tab", () => {
     expect(within(now).getByRole("link", { name: "ci-1" })).toHaveAttribute("href", "/github-runners/g1");
     expect(within(now).queryByText("ci-2")).not.toBeInTheDocument();
     expect(within(now).getByText("1 task waits for this machine")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "AI CLIs" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: /gets no AI work yet/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Public IPv4 for AI" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "AI programs" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /gets no tasks yet/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Public IPv4 for AI programs" })).not.toBeInTheDocument();
     expect(screen.getByText(/linux\/amd64 · v1\.5\.0 · 16 CPUs · /)).toBeInTheDocument();
     expect(container.querySelectorAll(".page-head .badge")).toHaveLength(1);
     expect(primaryOverflow(container)).toEqual([]);
@@ -193,11 +193,11 @@ describe("what a machine still needs, on its first tab", () => {
   it("asks nothing about the IPv4 while the check is off (KIN-571)", async () => {
     serve([ready], [undecided]);
     await renderApp("/machines/r1");
-    await screen.findByRole("region", { name: "AI CLIs" });
-    expect(screen.queryByRole("region", { name: /gets no AI work yet/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Public IPv4 for AI" })).not.toBeInTheDocument();
+    await screen.findByRole("region", { name: "AI programs" });
+    expect(screen.queryByRole("region", { name: /gets no tasks yet/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Public IPv4 for AI programs" })).not.toBeInTheDocument();
     await userEvent.setup().click(await tab("Access and details"));
-    expect(await screen.findByRole("region", { name: "Public IPv4 for AI" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Public IPv4 for AI programs" })).toBeInTheDocument();
   });
 
   it.each([
@@ -221,9 +221,9 @@ describe("what a machine still needs, on its first tab", () => {
     }));
     const { container } = await renderApp("/machines/r1");
     const todo = await setup();
-    expect(todo).toHaveAccessibleName("This machine gets no AI work yet: 1 step left");
+    expect(todo).toHaveAccessibleName("This machine gets no tasks yet: 1 step left");
     expect(within(todo).getAllByRole("listitem").map((li) => li.dataset.state)).toEqual(["done", "done", "todo", "done"]);
-    const card = screen.getByRole("region", { name: "Public IPv4 for AI" });
+    const card = screen.getByRole("region", { name: "Public IPv4 for AI programs" });
     await expectAccessible(container);
     const user = userEvent.setup();
     await user.click(within(todo).getByRole("button", { name: "Confirm or skip" }));
@@ -235,21 +235,21 @@ describe("what a machine still needs, on its first tab", () => {
     expect(screen.getByRole("heading", { level: 1, name: "build-01" })).toHaveFocus(); // the pressed button is gone
     // It stays within reach, to change or to skip later.
     await user.click(await tab("Access and details"));
-    expect(await screen.findByRole("region", { name: "Public IPv4 for AI" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Public IPv4 for AI programs" })).toBeInTheDocument();
   });
 
   it("keeps what is typed when the address turns right by itself", async () => {
     const now = serve([ready], [{ ...passed, state: "failed", code: "egress_ip_mismatch" }]);
     await renderApp("/machines/r1");
-    expect(within(await setup()).getByText(/AI is paused on it/)).toBeInTheDocument();
-    const card = screen.getByRole("region", { name: "Public IPv4 for AI" });
+    expect(within(await setup()).getByText(/agents are paused on it/)).toBeInTheDocument();
+    const card = screen.getByRole("region", { name: "Public IPv4 for AI programs" });
     const user = userEvent.setup();
     await user.click(within(card).getByText("Enter addresses"));
     const field = within(card).getByRole("textbox", { name: /IPv4/ });
     await user.clear(field);
     await fill(user, field, "198.51.100.0/28");
     now.checks = [passed];
-    await waitFor(() => expect(screen.queryByRole("region", { name: /gets no AI work yet/ })).not.toBeInTheDocument(), { timeout: 10_000 });
+    await waitFor(() => expect(screen.queryByRole("region", { name: /gets no tasks yet/ })).not.toBeInTheDocument(), { timeout: 10_000 });
     expect(field).toBeInTheDocument();
     expect(field).toHaveValue("198.51.100.0/28");
   });
@@ -267,19 +267,19 @@ describe("what a machine still needs, on its first tab", () => {
     await renderApp("/machines/r1");
     const user = userEvent.setup();
     await user.click(within(await setup()).getByRole("button", { name: "Install or sign in" }));
-    const clis = screen.getByRole("region", { name: "AI CLIs" });
+    const clis = screen.getByRole("region", { name: "AI programs" });
     expect(clis).toHaveFocus();
     expect(within(clis).getByRole("button", { name: "Install Claude Code" })).toBeEnabled();
     expect(within(clis).getByText("codex login").closest("details")).toBeNull();
     now.runners = [{ ...now.runners[0]!, clis: [cli("claude"), cli("codex", { login: "signed_out", signIn })] }];
-    await waitFor(() => expect(screen.queryByRole("region", { name: /gets no AI work yet/ })).not.toBeInTheDocument(), { timeout: 15_000 });
+    await waitFor(() => expect(screen.queryByRole("region", { name: /gets no tasks yet/ })).not.toBeInTheDocument(), { timeout: 15_000 });
     expect(within(clis).getByText("codex login").closest("details")).not.toBeNull();
   }, 30_000);
 
   it("shows a pending machine its approval and the steps after it, in Russian", async () => {
     serve([{ ...ready, status: "pending", availability: "never_connected", projects: [], clis: [cli("claude", { installed: null, login: "unknown" })] }], []); // no check before the approval
     const { container } = await renderApp("/machines/r1", "ru");
-    const todo = await screen.findByRole("region", { name: "Машина пока не получает работу для ИИ: осталось 2 шага" });
+    const todo = await screen.findByRole("region", { name: "Машина пока не получает задачи: осталось 2 шага" });
     expect(within(todo).getByRole("button", { name: "Сравнить и одобрить" })).toBeInTheDocument();
     expect(within(todo).queryByText("Внешний IPv4")).not.toBeInTheDocument();
     expect(within(todo).queryByRole("button", { name: "Подтвердить или пропустить" })).not.toBeInTheDocument(); // its card comes with the approval
@@ -316,20 +316,20 @@ describe("what a machine still needs, on its first tab", () => {
 
 /** Every action of the former server and runner pages, and the tab it is on now. */
 const ACTIONS: [string, string, "button" | "link" | "checkbox" | "spinbutton" | "slider" | "radio", string | RegExp][] = [
-  ["overview", "AI CLIs", "button", "Install Codex"],
-  ["overview", "Runner", "button", "Update runner"],
+  ["overview", "AI programs", "button", "Install Codex"],
+  ["overview", "Kindevai program", "button", "Update the program"],
   ["work", "Work", "link", "Open the whole queue"],
   ["github", "GitHub runners", "link", "Manage GitHub runners"],
   ["github", "GitHub runners", "link", "Deploy runners"],
-  ["limits", "CLI limits", "button", "Refresh"],
+  ["limits", "Limits of AI programs", "button", "Refresh"],
   ["limits", "Parallel steps", "slider", "Owner's limit"],
   ["limits", "Parallel steps", "radio", "4"],
   ["limits", "Resource policy", "link", "Edit policy, budget and schedule"],
   ["storage", "Repository mirrors", "button", /unused mirrors/],
   ["access", "Projects this machine may work on", "button", "Save projects"],
-  ["access", "Public IPv4 for AI", "button", "Check now"],
-  ["access", "Public IPv4 for AI", "checkbox", /Skip the IPv4 check/],
-  ["access", "Public IPv4 for AI", "button", "Save addresses"],
+  ["access", "Public IPv4 for AI programs", "button", "Check now"],
+  ["access", "Public IPv4 for AI programs", "checkbox", /Skip the IPv4 check/],
+  ["access", "Public IPv4 for AI programs", "button", "Save addresses"],
   ["access", "Machine terminal", "button", "Open terminal"],
   ["access", "Terminal sessions", "button", "End session"],
   ["access", "Terminal sessions", "link", /Session of/],

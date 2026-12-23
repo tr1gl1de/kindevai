@@ -31,7 +31,7 @@ function serve(github: GitHubApp | null, me: Me = owner) {
   );
   return checks;
 }
-const title = "GitHub does not let Kindevai register runners";
+const title = "GitHub does not let Kindevai register GitHub runners";
 
 describe("the permission of GitHub runners (KIN-589)", () => {
   it("says on the runners page where it is missing, that the rest works, and the steps on GitHub", async () => {
@@ -64,7 +64,7 @@ describe("the permission of GitHub runners (KIN-589)", () => {
   it("speaks Russian", async () => {
     serve(app(on("acme")));
     await renderApp("/github-runners", "ru");
-    expect(await screen.findByRole("region", { name: "GitHub не разрешает Kindevai регистрировать раннеры" })).toHaveTextContent(/всё остальное работает/);
+    expect(await screen.findByRole("region", { name: "GitHub не разрешает Kindevai регистрировать раннеры GitHub" })).toHaveTextContent(/всё остальное работает/);
   });
 
   it("knows the App's page on GitHub only when one account has it", () => {

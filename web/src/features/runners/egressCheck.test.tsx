@@ -44,7 +44,7 @@ function serve(first: RunnerCheck) {
   );
   return puts;
 }
-const card = () => screen.findByRole("region", { name: "Public IPv4 for AI" });
+const card = () => screen.findByRole("region", { name: "Public IPv4 for AI programs" });
 
 describe("public IPv4 check of a runner (KIN-289)", () => {
   it("offers the check as optional while it is off (KIN-571)", async () => {
@@ -52,7 +52,7 @@ describe("public IPv4 check of a runner (KIN-289)", () => {
     const { container } = await renderApp("/machines/r1?tab=access");
     const c = await card();
     expect(await within(c).findByText("Off")).toBeInTheDocument();
-    expect(within(c).getByText(/Turn it on if the AI CLIs may go out only from addresses you confirm/)).toBeInTheDocument();
+    expect(within(c).getByText(/Turn it on if the AI programs may go out only from addresses you confirm/)).toBeInTheDocument();
     expect(within(c).getByRole("button", { name: "Turn on for 203.0.113.7" })).toBeEnabled();
     expect(within(c).queryByText(/start on this machine only while/)).not.toBeInTheDocument();
     expect(within(c).queryByRole("checkbox")).not.toBeInTheDocument(); // nothing to skip: the check is off
@@ -64,7 +64,7 @@ describe("public IPv4 check of a runner (KIN-289)", () => {
     serve({ ...undecided, supported: false, routes: [], checkedAt: null });
     await renderApp("/machines/r1?tab=access");
     const c = await card();
-    expect(await within(c).findByText(/To turn the check on, update the runner/)).toBeInTheDocument();
+    expect(await within(c).findByText(/To turn the check on, update it/)).toBeInTheDocument();
     expect(within(c).queryByRole("button", { name: /Turn on|Check now/ })).not.toBeInTheDocument();
   });
 
@@ -75,7 +75,7 @@ describe("public IPv4 check of a runner (KIN-289)", () => {
     expect(await within(c).findByText(/also confirms IPv6 2001:db8:1:2::\/64/)).toBeInTheDocument();
     await expectAccessible(container);
     await userEvent.click(within(c).getByRole("button", { name: "Turn on for 203.0.113.7" }));
-    expect(await within(c).findByText("AI traffic leaves from a confirmed address.")).toBeInTheDocument();
+    expect(await within(c).findByText("AI programs go out from a confirmed address.")).toBeInTheDocument();
     expect(puts).toEqual([{ mode: "check", ipv4: "203.0.113.7", ipv6: "2001:db8:1:2::/64" }]);
   });
 
@@ -91,7 +91,7 @@ describe("public IPv4 check of a runner (KIN-289)", () => {
     expect(stepUp).toHaveAccessibleDescription(/Skipping the public address check/);
     await fill(user, screen.getByLabelText("Your password"), "correct horse battery");
     await user.click(screen.getByRole("button", { name: "Confirm with password" }));
-    expect(await within(await card()).findByText("AI CLIs start from any address.")).toBeInTheDocument();
+    expect(await within(await card()).findByText("AI programs start from any address.")).toBeInTheDocument();
     expect(box).toBeChecked();
     expect(puts).toHaveLength(2);
   });
@@ -109,7 +109,7 @@ describe("public IPv4 check of a runner (KIN-289)", () => {
     serve({ ...undecided, mode: "legacy", supported: false, routes: [], checkedAt: null });
     await renderApp("/machines/r1?tab=access");
     const c = await card();
-    expect(await within(c).findByText(/runner on this machine is too old/)).toBeInTheDocument();
+    expect(await within(c).findByText(/program on this machine is too old/)).toBeInTheDocument();
     expect(within(c).queryByRole("button", { name: /Confirm|Check now/ })).not.toBeInTheDocument();
   });
 
@@ -117,8 +117,8 @@ describe("public IPv4 check of a runner (KIN-289)", () => {
     serve({ ...undecided, mode: "skip", supported: false, routes: [], checkedAt: null });
     await renderApp("/machines/r1?tab=access");
     const c = await card();
-    expect(await within(c).findByText("AI CLIs start from any address.")).toBeInTheDocument();
-    expect(within(c).queryByText(/runner on this machine is too old/)).not.toBeInTheDocument();
+    expect(await within(c).findByText("AI programs start from any address.")).toBeInTheDocument();
+    expect(within(c).queryByText(/program on this machine is too old/)).not.toBeInTheDocument();
   });
 
   it("asks on the Network page to choose for a runner from before the check (RU)", async () => {

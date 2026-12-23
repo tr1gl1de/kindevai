@@ -406,7 +406,7 @@ describe("the board settings (KIN-248)", () => {
     await open();
     const user = userEvent.setup();
     await columnsForm();
-    const verifying = screen.getByLabelText("Verifying");
+    const verifying = screen.getByLabelText("The changes are checked and merged");
     expect(verifying).toHaveDisplayValue("Review → QA");
     expect(screen.getByLabelText("Cancelled")).toHaveDisplayValue("Leave the card where it is");
     await user.selectOptions(verifying, "in_progress");
@@ -415,7 +415,7 @@ describe("the board settings (KIN-248)", () => {
     await waitFor(() => expect(puts[0]?.stateMap).toEqual({ VERIFYING: "in_progress", CANCELLED: "backlog" }));
     // Back to the default: the override is dropped, not stored.
     await expectStatus("Board settings saved.");
-    await user.selectOptions(screen.getByLabelText("Verifying"), "review");
+    await user.selectOptions(screen.getByLabelText("The changes are checked and merged"), "review");
     await user.click(save());
     await waitFor(() => expect(puts[1]?.stateMap).toEqual({ CANCELLED: "backlog" }));
   });

@@ -284,7 +284,7 @@ describe("agent decision requests (KIN-481)", () => {
     await within(talk).findByRole("button", { name: "Alter in place" });
     list.decisions = [decision({ id: "d2", stepId: "s1", question: "Which currency first?", createdAt: "2026-12-15T10:07:00Z" }),
       decision({ state: "answered", answer: "alter", answeredBy: "u9", closedAt: "2026-12-15T10:06:00Z" })];
-    await waitFor(() => expect(told()).toContain("The agent asks for your decision: Which currency first?"), { timeout: DECISIONS_POLL_MS * 2 });
+    await waitFor(() => expect(told()).toContain("The agent waits for your answer: Which currency first?"), { timeout: DECISIONS_POLL_MS * 2 });
     expect(told()).toContain("Answered: Alter in place.");
   });
 

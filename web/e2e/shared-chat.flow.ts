@@ -32,7 +32,7 @@ async function oneColumn(page: Page, chat: Locator, log: Locator) {
 
 /** The shared chat's behaviour on the seeded thread: Copy, Edit puts the question back, Shift+Enter, Enter on nothing. */
 interface Names { log: string; box: string; answer: RegExp; empty: string }
-const PLAN: Names = { log: "Messages", box: "Message to the AI", answer: /^AI/, empty: "Write a message or attach a file first." };
+const PLAN: Names = { log: "Messages", box: "Message to the agent", answer: /^Agent/, empty: "Write a message or attach a file first." };
 const FEED: Names = { log: "Everything said and done about the task", box: "Message about the task", answer: /^Agent/, empty: "Write the message." };
 
 async function behaves(page: Page, chat: Locator, names = PLAN) {
@@ -229,7 +229,7 @@ test("on a phone the discussion opens at its end and the file row is whole when 
     // Opens at the end: the newest answer's bottom is in view.
     await expect.poll(() => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2);
     const list = (await log.boundingBox())!;
-    const answer = (await log.getByRole("article", { name: /^AI/ }).boundingBox())!;
+    const answer = (await log.getByRole("article", { name: /^Agent/ }).boundingBox())!;
     expect(answer.y + answer.height).toBeLessThanOrEqual(list.y + list.height + 1);
     expect(answer.y + answer.height).toBeGreaterThan(list.y);
 

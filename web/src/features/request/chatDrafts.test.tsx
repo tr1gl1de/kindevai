@@ -53,7 +53,7 @@ function held() {
 const made = (text: string) => ({ id: "m9", role: "user", author: "u1", text, createdAt: at, status: "PENDING", cursor: 9 });
 
 const chats: { name: string; label: string; send?: string; post: string; ui: () => ReactElement; ok: object }[] = [
-  { name: "plan chat", label: "Message to the AI", post: "/api/tasks/t1/discussion/messages", ui: () => <DiscussionPanel taskId="t1" currentRevision={1} />,
+  { name: "plan chat", label: "Message to the agent", post: "/api/tasks/t1/discussion/messages", ui: () => <DiscussionPanel taskId="t1" currentRevision={1} />,
     ok: made("x") },
   { name: "project chat", label: "Message to the orchestrator", post: "/api/projects/p1/orchestrator/messages", ui: () => <ProjectChat projectId="p1" userId="u1" />,
     ok: made("x") },
@@ -156,12 +156,12 @@ describe("a key pasted on a line of its own into the plan chat (KIN-580)", () =>
     const user = userEvent.setup();
     await mount(<DiscussionPanel taskId="t1" currentRevision={1} />);
     const token = `ghp_${"a".repeat(36)}`;
-    await fill(user, await screen.findByRole("textbox", { name: "Message to the AI" }), `look:\n${token}`);
+    await fill(user, await screen.findByRole("textbox", { name: "Message to the agent" }), `look:\n${token}`);
     await user.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(gate.keys).toHaveLength(1));
     await act(async () => gate.answer(apiError(500, "internal")));
     // The key is taken out of the words; what the request key was made for still has it, and they are written again.
-    fireEvent.change(screen.getByRole("textbox", { name: "Message to the AI" }), { target: { value: "look" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Message to the agent" }), { target: { value: "look" } });
     expect(JSON.stringify(localStorage)).toContain("look");
     expect(JSON.stringify(localStorage)).not.toContain(token);
   });

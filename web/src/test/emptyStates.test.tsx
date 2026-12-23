@@ -80,7 +80,7 @@ describe("page-level empty states", () => {
     );
     const { container } = await renderApp("/machines");
     const region = await emptyState("No machines yet");
-    expect(within(region).getByText(/machine is where the AI CLIs run/)).toBeInTheDocument();
+    expect(within(region).getByText(/machine is where agents work/)).toBeInTheDocument();
     // KIN-188: one term for adding a runner; with no runner it is offered once, in the empty state.
     expect(screen.getAllByRole("button", { name: "Add machine" })).toHaveLength(1);
     expect(primaryOverflow(container)).toEqual([]);

@@ -95,9 +95,9 @@ describe("project page (KIN-160)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Web" })).toBeInTheDocument();
     expect(screen.getByText("web")).toBeInTheDocument();
     await waitFor(() => expect(stat("In progress")).toBe("1"));
-    expect(stat("Awaiting approval")).toBe("1");
+    expect(stat("Waiting for you")).toBe("1");
     expect(stat("Failed")).toBe("1");
-    expect(stat("Completed")).toBe("1");
+    expect(stat("Done")).toBe("1");
     expect(container.querySelectorAll(".project-kpis, .project-stats")).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: "Overview" })).not.toBeInTheDocument();
     expect(api.queried()).toContain("projectId=p1");
@@ -135,7 +135,7 @@ describe("project page (KIN-160)", () => {
     expect(within(card).getByRole("link", { name: "acme/web" })).toHaveAttribute("href", "/projects/p1/repositories");
     expect(within(card).getByRole("link", { name: "build-01" })).toHaveAttribute("href", "/machines/r1?tab=access");
     expect(within(card).queryByText(/build-0[23]/)).not.toBeInTheDocument(); // another project's, and a revoked one
-    expect(within(card).getByRole("link", { name: "Full (no release PR)" })).toHaveAttribute("href", "/projects/p1/autonomy");
+    expect(within(card).getByRole("link", { name: "Full (no release pull request)" })).toHaveAttribute("href", "/projects/p1/autonomy");
     expect(within(card).getByText("Paused")).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "bob, alice" })).toHaveAttribute("href", "/projects/p1/members");
   });
@@ -151,7 +151,7 @@ describe("project page (KIN-160)", () => {
     setup();
     const first = await renderApp("/projects/p1");
     expect(await screen.findByRole("tablist", { name: "Project sections" })).toBeInTheDocument();
-    expect(tabNames()).toEqual(["Overview", "Members", "Repositories", "Tracker", "Autonomy", "Risk policy", "AI agents"]);
+    expect(tabNames()).toEqual(["Overview", "Members", "Repositories", "Tracker", "Autonomy", "Risk policy", "Agents"]);
     expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
     first.unmount();
 
@@ -194,7 +194,7 @@ describe("project page (KIN-160)", () => {
     const { container } = await renderApp("/projects/p1");
     const overview = await screen.findByRole("tabpanel", { name: "Overview" });
     expect(await within(overview).findByRole("link", { name: "Fix VAT rounding" })).toHaveAttribute("href", "/tasks/t1");
-    expect(within(overview).getByRole("article", { name: "Awaiting approval" })).toBeInTheDocument();
+    expect(within(overview).getByRole("article", { name: "Waiting for you" })).toBeInTheDocument();
     expect(within(overview).getByRole("article", { name: "Failed" })).toBeInTheDocument();
     expect(within(overview).getByText("1 hr 30 min")).toBeInTheDocument();
     expect(within(overview).getByRole("link", { name: "All tasks of this project" })).toHaveAttribute("href", "/tasks?projectId=p1&state=all");
@@ -343,7 +343,7 @@ describe("project page (KIN-160)", () => {
     setup();
     const { container } = await renderApp("/projects/p1", "ru");
     expect(await screen.findByRole("tablist", { name: "Разделы проекта" })).toBeInTheDocument();
-    expect(tabNames()).toEqual(["Обзор", "Участники", "Репозитории", "Трекер", "Самостоятельность", "Политика риска", "ИИ-агенты"]);
+    expect(tabNames()).toEqual(["Обзор", "Участники", "Репозитории", "Трекер", "Самостоятельность", "Политика риска", "Агенты"]);
     await waitFor(() => expect(stat("В работе", "Проект кратко")).toBe("1"));
     expect(await screen.findByRole("link", { name: "Все задачи проекта" })).toBeInTheDocument();
     await expectAccessible(container);

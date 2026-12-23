@@ -160,7 +160,7 @@ describe("the tab title", () => {
       ),
     );
     await renderApp("/tasks/t1/plan/revisions/2");
-    await waitFor(() => expect(document.title).toBe("Plan revision 2 · Add login · Tasks · Kindevai"));
+    await waitFor(() => expect(document.title).toBe("Plan version 2 · Add login · Tasks · Kindevai"));
   });
 
   it("names the task once its data arrives", async () => {

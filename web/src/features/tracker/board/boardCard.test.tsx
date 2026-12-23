@@ -53,10 +53,10 @@ describe("a board card", () => {
       full("c3", { task: { id: "t3", state: "BLOCKED", blockReason: "cli_limit" }, blockers: [hold("cli_limit", "system")] }),
     ]);
     expect(waits).toHaveAttribute("data-waits", "true");
-    expect(waits).toHaveTextContent("Waits for the Owner · The plan waits for approval");
+    expect(waits).toHaveTextContent("Waiting for the Owner · The plan waits for approval");
     expect(runs).not.toHaveAttribute("data-waits");
     expect(held).not.toHaveAttribute("data-waits");
-    expect(held).toHaveTextContent("The AI CLI cannot run: usage limit or sign-in");
+    expect(held).toHaveTextContent("The AI program cannot run: usage limit or sign-in");
   });
 
   it("says what a person must settle before a card it waits for", async () => {
@@ -71,9 +71,11 @@ describe("a board card", () => {
       full("c1", {}),
       full("c2", { task: { id: "t2", state: "RUNNING" }, blockers: [hold("decision", "task_worker")] }),
     ]);
-    expect(c).not.toHaveTextContent("Awaiting approval");
+    expect(c!.querySelector(".badge")).toBeNull();
     expect(c).not.toHaveTextContent("Waiting for approval");
-    expect(running).toHaveTextContent("Running");
+    // The server still says RUNNING; what the person has to do is said once (KIN-590).
+    expect(running!.querySelector(".badge")).toBeNull();
+    expect(running).toHaveTextContent("Waiting for an admin or the author · The agent asked a question");
   });
 
   it("says who it waits for in short words: you when the server says so, else the role", async () => {
@@ -82,9 +84,9 @@ describe("a board card", () => {
       [worker("c1"), worker("c2"), full("c3", { blockers: [{ ...hold("manual", "user"), who: { kind: "user", label: "anna.k" } }] })],
       [{ key: "DEMO-1", kind: "decision" }],
     );
-    expect(mine).toHaveTextContent("Waits for you · The agent asked a question");
-    expect(theirs).toHaveTextContent("Waits for an admin or the author · The agent asked a question");
-    expect(user).toHaveTextContent("Waits for anna.k");
+    expect(mine).toHaveTextContent("Waiting for you · The agent asked a question");
+    expect(theirs).toHaveTextContent("Waiting for an admin or the author · The agent asked a question");
+    expect(user).toHaveTextContent("Waiting for anna.k");
     expect(theirs).not.toHaveTextContent("allowed to start agents");
   });
 
@@ -93,8 +95,8 @@ describe("a board card", () => {
     ["a note", hold("manual", "user")],
   ])("keeps the task's block reason beside a line about %s", async (_, lead) => {
     const [c] = await renderCards([full("c1", { task: { id: "t1", state: "BLOCKED", blockReason: "cli_limit" }, blockers: [lead, hold("cli_limit", "system")] })]);
-    expect(c).toHaveTextContent("Waiting for a CLI limit");
-    expect(c).toHaveTextContent("Blocked");
+    expect(c).toHaveTextContent("Waiting for an AI program's limit to reset");
+    expect(c).toHaveTextContent("In progress"); // it ends by itself
   });
 
   it("has no more elements than it had before KIN-586", async () => {

@@ -57,8 +57,8 @@ describe("actor and CLI labels (KIN-202)", () => {
     expect(agentLabel(en, "publish")).toBe("Built-in publisher");
     expect(agentLabel(ru, "publish")).toBe("Встроенная публикация");
     expect(agentLabel(en, "mock")).toBe("Simulated agent");
-    expect(authorLabel(en, "planner/claude")).toBe("AI planner (Claude Code)");
-    expect(authorLabel(ru, "planner/codex")).toBe("ИИ-планировщик (Codex)");
+    expect(authorLabel(en, "planner/claude")).toBe("Planner (Claude Code)");
+    expect(authorLabel(ru, "planner/codex")).toBe("Планировщик (Codex)");
     expect(authorLabel(en, "mock-planner")).toBe("Simulated planner");
     expect(authorLabel(en, "alice")).toBe("alice");
     expect(approverLabel(en, "policy")).toBe("the risk policy");

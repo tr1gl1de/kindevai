@@ -40,12 +40,19 @@ func failureCode(err error) string {
 	return protocol.TokenCodeGitHubUnavailable
 }
 
-// githubFailed audits a failed GitHub call for a runner (KIN-A-30 §16: GitHub API errors); cause (nil: none) names a
-// suspended installation.
+// githubFailed audits a failed GitHub call for a runner (KIN-A-30 §16: GitHub API errors); a refusal (cause, nil:
+// none) of a suspended or refused installation says so.
 func (s *Service) githubFailed(ctx context.Context, r domain.Runner, call, code string, cause error) error {
 	details := map[string]string{"call": call, "code": code, "name": r.Name, "repository": r.Repo.FullName}
-	if errors.Is(cause, ErrGitHubSuspended) {
-		details["reason"] = "installation_suspended"
+	if errors.Is(cause, ErrGitHubPermission) {
+		switch x, held := s.Suspensions(ctx).Find(r.Repo); {
+		case errors.Is(cause, ErrGitHubSuspended):
+			details["reason"] = "installation_suspended"
+		case held:
+			details["reason"] = "installation_" + x.Reason()
+		case errors.Is(cause, ErrGitHubRefused):
+			details["reason"] = "installation_" + domain.RefusalForbidden
+		}
 	}
 	return s.Tx.InTx(ctx, func(ctx context.Context) error {
 		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindGitHubCallFailed, Subject: subject(r.ID),
@@ -205,6 +212,11 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 	if errors.Is(err, ErrGitHubNotSetUp) {
 		return nil
 	}
+	// Nothing to read is a complete listing all the same: it is stored, then reported (KIN-621).
+	var nothing error
+	if errors.Is(err, ErrGitHubNothingRead) {
+		nothing, err = err, nil
+	}
 	if err != nil {
 		// A restarted Control Plane learns of suspensions even while the listing fails.
 		if len(suspended) > 0 {
@@ -267,7 +279,11 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 	if err := s.Repo.PurgeDecisions(ctx, s.Now().Add(-DecisionRetention)); err != nil {
 		return err
 	}
-	return retry
+	if retry != nil {
+		return retry
+	}
+	// The person sees it as a dead message; GitHub answered, so the circuit of the other calls stays closed.
+	return messaging.Permanent(nothing)
 }
 
 // syncRepositories stores what the App appID listed. stale: another App took over meanwhile (KIN-613), so the listing says

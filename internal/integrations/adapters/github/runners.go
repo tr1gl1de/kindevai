@@ -115,7 +115,7 @@ func (c *Client) InstallationRepositories(ctx context.Context, creds app.AppCred
 		now := c.now()
 		var err error
 		if repos, err = c.listInstallationRepositories(ctx, creds, installationID); err != nil {
-			return nil, ipRefused(err)
+			return nil, refusedInstallation(err)
 		}
 		c.mu.Lock()
 		if c.repos == nil || len(c.repos) >= maxCachedLists {
@@ -141,10 +141,16 @@ func (c *Client) ForgetRepositories() {
 	clear(c.repos)
 }
 
-// ipRefused names a refusal for the organisation's IP allow list, which only GitHub's message tells apart (KIN-621).
-func ipRefused(err error) error {
+// refusedInstallation reads GitHub's message of a 403, which alone tells an organisation's IP allow list from other
+// refusals, and a refusal from an answer that is not GitHub's (a proxy, a firewall): that is an outage (KIN-621).
+func refusedInstallation(err error) error {
 	var m *messagedFailure
-	if errors.As(err, &m) && strings.Contains(m.message, "IP allow list") {
+	switch {
+	case !errors.As(err, &m) || m.code != "forbidden":
+		return err
+	case m.message == "":
+		return &failure{"unavailable", "HTTP 403 without an answer from GitHub"}
+	case strings.Contains(m.message, "IP allow list"):
 		return fmt.Errorf("%w: %w", domain.ErrGitHubIPAllowList, err)
 	}
 	return err

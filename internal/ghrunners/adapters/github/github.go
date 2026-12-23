@@ -50,8 +50,11 @@ func mapErr(err error) error {
 		return app.ErrGitHubNotSetUp
 	case errors.Is(err, idomain.ErrGitHubSuspended):
 		return fmt.Errorf("%w: %w", app.ErrGitHubSuspended, err)
-	case errors.Is(err, idomain.ErrGitHubPermissionMissing), errors.Is(err, idomain.ErrGitHubForbidden),
-		errors.Is(err, idomain.ErrGitHubUnauthorized):
+	case errors.Is(err, idomain.ErrGitHubPermissionMissing):
+		return fmt.Errorf("%w: %w", app.ErrGitHubPermission, err)
+	case errors.Is(err, idomain.ErrGitHubForbidden):
+		return fmt.Errorf("%w: %w", app.ErrGitHubRefused, err)
+	case errors.Is(err, idomain.ErrGitHubUnauthorized):
 		return fmt.Errorf("%w: %w", app.ErrGitHubPermission, err)
 	case errors.Is(err, idomain.ErrGitHubNotFound), errors.Is(err, idomain.ErrNotInstalled):
 		return fmt.Errorf("%w: %w", app.ErrGitHubNotFound, err)
@@ -116,6 +119,7 @@ func (a *Adapter) Repositories(ctx context.Context) ([]domain.Repository, domain
 			suspend(inst, "")
 		}
 	}
+	read, refused := 0, []string{}
 	for _, inst := range insts {
 		if inst.Suspended {
 			continue
@@ -128,15 +132,20 @@ func (a *Adapter) Repositories(ctx context.Context) ([]domain.Repository, domain
 		}
 		if why := refusal(err); why != "" {
 			suspend(inst, why)
+			refused = append(refused, inst.Account+" ("+why+")")
 			continue
 		}
 		if err != nil {
 			return nil, suspended, mapErr(err)
 		}
+		read++
 		for _, r := range rs {
 			out = append(out, domain.Repository{ID: r.ID, InstallationID: inst.ID, FullName: r.FullName,
 				Private: r.Private, Archived: r.Archived})
 		}
+	}
+	if read == 0 && len(refused) > 0 {
+		return out, suspended, fmt.Errorf("%w: %s", app.ErrGitHubNothingRead, strings.Join(refused, ", "))
 	}
 	return out, suspended, nil
 }

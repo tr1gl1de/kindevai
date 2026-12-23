@@ -4,7 +4,7 @@ import type {
   DockerModes,
   GHBulkResults,
   GHDeployRequest,
-  GHRepository,
+  GHBlockedAccount, GHRepository,
   GHRunner,
   GHRunnerLogs,
   GHRunnerOp,
@@ -108,13 +108,12 @@ export function useResourcePolicy(nodeId: string, enabled = true) {
 
 /** The repositories the GitHub App reaches, from the last sync (the server filters by name). */
 export function useRepositories(query: string) {
-  const q = useQuery<GHRepository[]>({
-    queryKey: ["github", "repositories", query],
+  const q = useQuery<{ repositories: GHRepository[]; installations?: GHBlockedAccount[] }>({
+    // Its own key: the integrations page keeps the bare list under ["github", "repositories", ""].
+    queryKey: ["github", "repositories", "picker", query],
     meta: { scope: "github repositories" },
     placeholderData: (prev) => prev,
-    queryFn: async ({ signal }) =>
-      (await api<{ repositories: GHRepository[] }>("GET", `/api/github/repositories?query=${encodeURIComponent(query)}`, undefined, signal))
-        .repositories,
+    queryFn: ({ signal }) => api("GET", `/api/github/repositories?query=${encodeURIComponent(query)}`, undefined, signal),
   });
   return useLastShown(q, "", query, true);
 }

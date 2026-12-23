@@ -4099,6 +4099,7 @@ export const en = {
     dismiss: "Dismiss",
   },
   ghDeploy: {
+    accountSuspended: "{{account}} has suspended the GitHub App.",
     intro: "Choose a machine and a private repository, and how much of the machine goes to builds. Everything else has safe defaults.",
     progressTitle: "Deployment",
     noMatch: "No repository matches.",

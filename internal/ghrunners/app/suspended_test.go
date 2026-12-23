@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/ghrunners/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
@@ -77,6 +78,41 @@ func TestSuspendedInstallation(t *testing.T) {
 	}
 	if _, err := f.svc.Operate(t.Context(), owner, registered.ID, "reregister"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// KIN-621: a delete refused for the installation is kept like one refused for a suspension, with the reason, also
+// before a sync has noticed the refusal.
+func TestADeleteRefusedForAnInstallationIsKept(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		listed domain.Suspensions
+		err    error
+		reason string
+	}{
+		"listed":     {domain.Suspensions{{InstallationID: 9, Account: "acme", Refusal: domain.RefusalIPAllowList}}, ErrGitHubPermission, "installation_ip_allow_list"},
+		"not listed": {nil, ErrGitHubRefused, "installation_forbidden"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			r := f.deploy(t, 1, 1, "nodea")[0]
+			if f.gh.suspended = c.listed; c.listed != nil {
+				if err := f.svc.HandleSync(t.Context(), messaging.Delivery{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.gh.err = c.err
+			err := f.svc.HandleDeleteRunner(t.Context(), messaging.Delivery{Topic: TopicDeleteRunner,
+				Payload: []byte(`{"runnerId":"` + r.ID + `","name":"` + r.Name + `","repoId":1,"githubRunnerId":11}`)})
+			if !messaging.IsPermanent(err) {
+				t.Fatalf("the delete is not kept: %v", err)
+			}
+			i := slices.IndexFunc(f.audit.entries, func(e auditapp.Entry) bool { return e.Kind == KindGitHubCallFailed })
+			if i < 0 || f.audit.entries[i].Details["reason"] != c.reason {
+				t.Fatalf("audit %+v", f.audit.entries)
+			}
+		})
 	}
 }
 

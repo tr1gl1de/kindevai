@@ -142,6 +142,14 @@ type RepositoryView struct {
 	Private  bool      `json:"private"`
 	Archived bool      `json:"archived"`
 	SyncedAt time.Time `json:"syncedAt"`
+	// Blocked: its installation is suspended or refused ("suspended" or domain.Refusal…), so it takes no runner.
+	Blocked string `json:"blocked,omitempty"`
+}
+
+// InstallationView is an account that gives the App nothing, and why (KIN-621).
+type InstallationView struct {
+	Account string `json:"account"`
+	Reason  string `json:"reason"`
 }
 
 func (h *Handler) repositories(w http.ResponseWriter, r *http.Request) {
@@ -154,11 +162,20 @@ func (h *Handler) repositories(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
+	suspended := h.Service.Suspensions(r.Context())
 	out := make([]RepositoryView, 0, len(rs))
 	for _, x := range rs {
-		out = append(out, RepositoryView{ID: x.ID, FullName: x.FullName, Private: x.Private, Archived: x.Archived, SyncedAt: x.SyncedAt})
+		v := RepositoryView{ID: x.ID, FullName: x.FullName, Private: x.Private, Archived: x.Archived, SyncedAt: x.SyncedAt}
+		if i, ok := suspended.Find(x); ok {
+			v.Blocked = i.Reason()
+		}
+		out = append(out, v)
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"repositories": out})
+	installations := make([]InstallationView, 0, len(suspended))
+	for _, i := range suspended {
+		installations = append(installations, InstallationView{Account: i.Account, Reason: i.Reason()})
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"repositories": out, "installations": installations})
 }
 
 func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {

@@ -28,6 +28,14 @@ type Suspension struct {
 	Refusal        string // "": suspended
 }
 
+// Reason is why the installation gives nothing: "suspended" or the refusal.
+func (x Suspension) Reason() string {
+	if x.Refusal == "" {
+		return "suspended"
+	}
+	return x.Refusal
+}
+
 // Err is why nothing can be done with the installation's repositories.
 func (x Suspension) Err() error {
 	if x.Refusal == "" {

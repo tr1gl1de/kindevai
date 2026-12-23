@@ -79,6 +79,11 @@ var (
 	ErrGitHubNotSetUp    = errors.New("github: the app is not configured")
 	// ErrGitHubSuspended: the repository's account has suspended the App (KIN-619): refused until the account lifts it.
 	ErrGitHubSuspended = fmt.Errorf("installation suspended: %w", ErrGitHubPermission)
+	// ErrGitHubRefused: GitHub refuses the call for a reason that is not a missing permission (KIN-621).
+	ErrGitHubRefused = fmt.Errorf("refused: %w", ErrGitHubPermission)
+	// ErrGitHubNothingRead: no installation could be read and at least one is refused (KIN-621). Unlike other errors of
+	// Repositories it comes with the whole list of them.
+	ErrGitHubNothingRead = fmt.Errorf("no installation of the GitHub App can be read: %w", ErrGitHubPermission)
 	// ErrGitHubAnswerTooLarge: GitHub answered with more than Kindevai reads (KIN-347): no outage, and no use retrying.
 	ErrGitHubAnswerTooLarge = errors.New("github: answer too large for Kindevai")
 )

@@ -41,6 +41,8 @@ type ghRefusal struct {
 	status     int
 	message    string
 	retryAfter string
+	everyone   bool // beta's installation is refused the same way
+	bare       bool // no JSON answer: something between the server and GitHub
 }
 
 func (g *twoAccounts) set(f func(*twoAccounts)) {
@@ -58,12 +60,17 @@ func (g *twoAccounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"message":"This installation has been suspended"}`))
 	}
 	bearer := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if x := g.refusal; x != nil && (x.atToken && r.URL.Path == "/app/installations/7/access_tokens" ||
-		!x.atToken && r.URL.Path == "/installation/repositories" && bearer == "ghs_7") {
+	if x := g.refusal; x != nil && (x.atToken && (r.URL.Path == "/app/installations/7/access_tokens" ||
+		x.everyone && r.URL.Path == "/app/installations/8/access_tokens") ||
+		!x.atToken && r.URL.Path == "/installation/repositories" && (bearer == "ghs_7" || x.everyone)) {
 		if x.retryAfter != "" {
 			w.Header().Set("Retry-After", x.retryAfter)
 		}
 		w.WriteHeader(x.status)
+		if x.bare {
+			_, _ = w.Write([]byte("<html>Forbidden</html>"))
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"message": x.message})
 		return
 	}
@@ -113,6 +120,20 @@ type twoAccountsSync struct {
 	deliver   func() int
 	shown     func() shownInstallation
 	unchanged func()
+	picker    func() pickerView
+	dead      func() []messaging.DeadMessage
+}
+
+// pickerView is what the deploy form is given.
+type pickerView struct {
+	Repositories []struct {
+		ID      int64  `json:"id"`
+		Blocked string `json:"blocked"`
+	} `json:"repositories"`
+	Installations []struct {
+		Account string `json:"account"`
+		Reason  string `json:"reason"`
+	} `json:"installations"`
 }
 
 func newTwoAccountsSync(t *testing.T, gh *twoAccounts) twoAccountsSync {
@@ -200,7 +221,26 @@ func newTwoAccountsSync(t *testing.T, gh *twoAccounts) twoAccountsSync {
 			t.Fatalf("its runner: %+v %v", r, err)
 		}
 	}
-	return twoAccountsSync{store: store, sync: sync, deliver: deliver, shown: shown, unchanged: unchanged}
+	picker := func() pickerView {
+		t.Helper()
+		req := httptest.NewRequestWithContext(auth.WithPrincipal(ctx, ownerP), http.MethodGet, "/api/github/repositories", nil)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		var v pickerView
+		if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("%d %s %v", rec.Code, rec.Body, err)
+		}
+		return v
+	}
+	dead := func() []messaging.DeadMessage {
+		t.Helper()
+		out, err := msg.Outbox.Dead(ctx, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	return twoAccountsSync{store: store, sync: sync, deliver: deliver, shown: shown, unchanged: unchanged, picker: picker, dead: dead}
 }
 
 // KIN-621: an installation GitHub refuses with a lasting 403 is left out like a suspended one, and the person is told
@@ -249,6 +289,57 @@ func TestSyncPastARefusedInstallation(t *testing.T) {
 			h.unchanged()
 			if shown := h.shown(); shown != (shownInstallation{}) {
 				t.Fatalf("still shown as %+v", shown)
+			}
+		})
+	}
+
+	t.Run("nothing can be read", func(t *testing.T) {
+		t.Parallel()
+		gh := &twoAccounts{betaName: "beta/app", ttl: time.Second}
+		h := newTwoAccountsSync(t, gh)
+		gh.set(func(g *twoAccounts) {
+			g.refusal = &ghRefusal{atToken: true, everyone: true, status: http.StatusForbidden, message: "This account is blocked"}
+		})
+		err := h.sync()
+		if !errors.Is(err, ghrunnersapp.ErrGitHubNothingRead) || !messaging.IsPermanent(err) || !strings.Contains(err.Error(), "Acme (forbidden)") {
+			t.Fatalf("a sync that read nothing: %v", err)
+		}
+		h.unchanged()
+		v := h.picker()
+		if fmt.Sprint(v.Installations) != "[{Acme forbidden} {beta forbidden}]" || fmt.Sprint(v.Repositories) != "[{5 forbidden} {6 forbidden}]" {
+			t.Fatalf("the deploy form is told %+v", v)
+		}
+		if failures := h.deliver(); failures != 0 || len(h.dead()) != 1 {
+			t.Fatalf("%d failures towards the circuit, dead %+v", failures, h.dead())
+		}
+		gh.set(func(g *twoAccounts) { g.refusal = nil })
+		if err := h.sync(); err != nil {
+			t.Fatal(err)
+		}
+		if v := h.picker(); len(v.Installations) != 0 || fmt.Sprint(v.Repositories) != "[{5 } {6 }]" {
+			t.Fatalf("after the refusal: %+v", v)
+		}
+	})
+
+	for name, refusal := range map[string]ghRefusal{
+		"a 403 not from GitHub": {status: http.StatusForbidden, bare: true},
+		"abuse detection":       {atToken: true, status: http.StatusForbidden, message: "You have triggered an abuse detection mechanism."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			gh := &twoAccounts{betaName: "beta/app", ttl: time.Second}
+			h := newTwoAccountsSync(t, gh)
+			gh.set(func(g *twoAccounts) { g.refusal = &refusal })
+			want := ghrunnersapp.ErrGitHubUnavailable
+			if !refusal.bare {
+				want = ghrunnersapp.ErrGitHubRateLimited
+			}
+			if err := h.sync(); !errors.Is(err, want) {
+				t.Fatalf("%v", err)
+			}
+			h.unchanged()
+			if shown := h.shown(); shown != (shownInstallation{}) || h.deliver() == 0 {
+				t.Fatalf("shown as %+v, or not counted for the circuit", shown)
 			}
 		})
 	}

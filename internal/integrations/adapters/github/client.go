@@ -431,7 +431,8 @@ func (c *Client) rateLimited(code int, h http.Header, msg string) (time.Duration
 	if primary {
 		return c.resetWait(h), true, true
 	}
-	if code == http.StatusTooManyRequests || strings.Contains(strings.ToLower(msg), "rate limit") {
+	if code == http.StatusTooManyRequests || strings.Contains(strings.ToLower(msg), "rate limit") ||
+		strings.Contains(strings.ToLower(msg), "abuse detection") {
 		return secondaryWait, false, true
 	}
 	return 0, false, false

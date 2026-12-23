@@ -23,7 +23,7 @@ Choose one way:
 
 In the panel open **Settings → Integrations** and click **Connect GitHub** on the **GitHub** card.
 
-![The connection form: 1 who owns the repositories, 2 the permission for runners, 3 the Connect GitHub button](shot:github-connect)
+![The connection form: 1 who owns the repositories, 2 the permission for GitHub runners, 3 the Connect GitHub button](shot:github-connect)
 
 1. **Who owns the repositories?** Choose your account or an organisation. For an organisation type its name as in
    `github.com/<name>`.
@@ -143,14 +143,14 @@ access and the reason. You have 24 hours to choose:
 
 - **Open the App on GitHub**, install it on these repositories or accept its permissions. It takes over by itself:
   Kindevai checks when you come back to the page, and every hour.
-- **Use it anyway**: Kindevai tests the App once more and switches. Agents and runners then stop in the named repositories
+- **Use it anyway**: Kindevai tests the App once more and switches. Agents and GitHub runners then stop in the named repositories
   until you fix the access. If the test finds that more would be lost, nothing changes and the card marks what is new.
 - **Discard the new App**: everything stays as it was.
 
 Another App has its own webhook secret: enter it with the key. A new webhook secret alone works at once, so change it on
 GitHub at the same time.
 
-## Add the runners' permission later { #administration }
+## Add the permission for GitHub runners later { #administration }
 
 GitHub Actions runners need **Administration**; everything else works without it. The page **GitHub runners** says when it is
 missing and links to the right pages on GitHub. To add it to an App you already have:
@@ -160,7 +160,7 @@ missing and links to the right pages on GitHub. To add it to an App you already 
 3. Approve the change: **Settings → Applications → Installed GitHub Apps** → your App → **Review request**. In an
    organisation: its **Settings → GitHub Apps**.
 
-Skip step 3, and runners fail with `permission_missing`.
+Skip step 3, and GitHub runners fail with `permission_missing`.
 
 ## For administrators
 
@@ -191,4 +191,4 @@ Skip step 3, and runners fail with `permission_missing`.
       Deliveries for repositories that are not registered are dropped.
     - Without reachable webhooks (a local trial) CI status still arrives through a reconciliation every minute.
     - **GitHub Enterprise Server**: `--github-api-url https://<host>/api/v3` on the Control Plane and
-      `--git-base-url https://<host>` on runners.
+      `--git-base-url https://<host>` on every machine.

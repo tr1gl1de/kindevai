@@ -7,8 +7,8 @@ to run the panel (the **Control Plane** in logs and flags) and every installer o
 
 | Component | Needs |
 |---|---|
-| **Control Plane host** | Linux VPS, **1 vCPU / 1 GB RAM** is enough. Docker with Compose v2 (or the installer), a DNS name pointing to it, ports 80/443 open for the ACME certificate. Do not run runners or AI CLIs here. |
-| **Runner host** | Linux x86_64/aarch64, WSL2 with systemd, or macOS arm64/x86_64. `git`, the AI CLIs (`claude`, `codex`) on the `PATH`, at least 2 GiB free per workspace. Strict egress sandbox: Linux/WSL2, kernel 5.12+, `nft`, unprivileged user namespaces. |
+| **Control Plane host** | Linux VPS, **1 vCPU / 1 GB RAM** is enough. Docker with Compose v2 (or the installer), a DNS name pointing to it, ports 80/443 open for the ACME certificate. Do not run runners or AI programs here. |
+| **Runner host** | Linux x86_64/aarch64, WSL2 with systemd, or macOS arm64/x86_64. `git`, the AI programs (`claude`, `codex`) on the `PATH`, at least 2 GiB free per workspace. Strict egress sandbox: Linux/WSL2, kernel 5.12+, `nft`, unprivileged user namespaces. |
 | **GitHub** | A GitHub App you create (minimal permissions), a `dev` branch, CI reporting check runs on pull requests. |
 | **YouTrack** *(optional)* | A dedicated user with a permanent token. |
 | **Telegram** *(optional)* | A bot from @BotFather; HTTPS is required. |

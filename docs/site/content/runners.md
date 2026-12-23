@@ -3,7 +3,7 @@ icon: kindevai/machines
 ---
 # Add a machine
 
-A **runner** is a computer where the agents work: your laptop, a workstation or a server. It connects to the panel by
+A **machine** is a computer where the agents work: your laptop, a workstation or a server. It runs the Kindevai program, which connects to the panel by
 itself, so you open no ports on it. One machine is enough to start.
 
 ## Before you start

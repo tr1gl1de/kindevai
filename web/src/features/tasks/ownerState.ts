@@ -75,6 +75,12 @@ export function ownerState(state: TaskState, { reason, holds }: Held = {}): Show
   return who ? { state: "waiting", who } : { state: "working" };
 }
 
+/**
+ * The state shown beside a group the server gave the task (KIN-627): the server read every hold, so its group stands.
+ * Who has to act is told only by the holds read here; where they disagree, nobody is named.
+ */
+export const inGroup = (shown: Shown, group?: OwnerState): Shown => (!group || group === shown.state ? shown : { state: group });
+
 /** The word of a state. `owner`: the reader is the Owner, who may lift whatever a role may. */
 export function stateWord(t: TFunction, x: Shown, owner: boolean): string {
   if (x.state !== "waiting") return t(`tasks.owner_${x.state}`);

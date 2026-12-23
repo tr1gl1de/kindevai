@@ -587,6 +587,8 @@ func pullRequestViews(arts []domain.GitArtifact, e *domain.Execution, agent map[
 type ListItemView struct {
 	TaskView
 	Time TimeView `json:"time"`
+	// Group is the task's group of the owner's states, told with group= and counts=1 (KIN-627).
+	Group string `json:"group,omitempty"`
 }
 
 // ListView is GET /api/tasks: a page of at most app.MaxTaskList tasks, newest first, and the agent time of every task
@@ -862,7 +864,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, it := range l.Tasks {
-		out.Tasks = append(out.Tasks, ListItemView{TaskView: taskView(it.Task), Time: timeView(it.Time)})
+		out.Tasks = append(out.Tasks, ListItemView{TaskView: taskView(it.Task), Time: timeView(it.Time), Group: string(it.Group)})
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

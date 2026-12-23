@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Blocker, TaskList, TaskListItem, WaitReason } from "../../api/types";
@@ -19,9 +19,9 @@ import { useMe } from "../identity/api";
 import { useProjects } from "../projects/api";
 import { useRequestLimits } from "../request/api";
 import { RequestDialog } from "../request/RequestDialog";
-import { useTaskPages, useTasks } from "./api";
+import { BY_HOLD, useTaskPages, useTasks } from "./api";
 import { AgentTimeValue, CalendarValue, TaskStateBadge } from "./badges";
-import { groupFromAddress, groupWord, OWNER_STATES, ownerState } from "./ownerState";
+import { groupFromAddress, groupWord, inGroup, OWNER_STATES, ownerState } from "./ownerState";
 import { useHolds } from "./useHolds";
 import "./tasks.css";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -29,8 +29,6 @@ import { RelativeTime } from "../../ui/RelativeTime";
 /** KIN-277: what is not over — a failed task waits for someone to retry or cancel it, so it stays in view. */
 const ACTIVE = "CREATED,ANALYZING,READY,AWAITING_APPROVAL,BLOCKED,RUNNING,VERIFYING,FAILED";
 const ALL = "all";
-/** The groups what holds a task decides (KIN-590): their badges wait for the blockers, so that they do not jump. */
-const BY_HOLD: readonly string[] = ["preparing", "waiting", "working"];
 
 /**
  * Tasks & Executions: the visible projects' tasks, filtered by project and state (kept in the URL). Without a state in
@@ -46,9 +44,11 @@ export function TasksPage() {
   // KIN-627: a group is picked by the server from every task, with what holds it.
   const list = useTaskPages(state && state !== ALL ? { projectId, state: "", group: state } : { projectId, state: state === ALL ? "" : ACTIVE });
   const { byTask: holds, loading: holdsLoading, known } = useHolds();
-  const byHold = BY_HOLD.includes(state);
+  const byHold = BY_HOLD.includes(state); // their badges wait for the blockers, so that they do not jump
   const shown = list.data?.tasks ?? [];
-  const listFailed = useLoadFailed(list);
+  // The next page's failure is said beside its button, not as a list that may be out of date.
+  const listFailed = useLoadFailed({ ...list, notApplied: list.isFetchNextPageError });
+  const older = useOlderPages(list, `${projectId} ${state}`);
   // No active task: is this the very first one, or are the others finished?
   const noActive = state === "" && list.data?.tasks.length === 0;
   const every = useTasks({ projectId, state: "" }, false, noActive);
@@ -149,14 +149,19 @@ export function TasksPage() {
               </EmptyState>
             )
           ) : (
-            <TaskTable items={shown} names={names} holds={holds} />
+            <div ref={older.listRef}>
+              <TaskTable items={shown} names={names} holds={holds} />
+            </div>
           )}
+          <output className="visually-hidden">
+            {older.added > 0 ? t("tasks.added", { count: older.added }) : ""}
+          </output>
           {list.hasNextPage && (
             <div className="section stack">
               <p className="muted">{t("tasks.truncated", { count: shown.length })}</p>
-              {list.isFetchNextPageError && <ErrorState message={errorMessage(t, list.error)} />}
+              {older.error !== null && <ErrorState message={errorMessage(t, older.error)} />}
               <div>
-                <Button loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+                <Button loading={list.isFetchingNextPage} onClick={() => void older.more()}>
                   {t("tasks.showMore")}
                 </Button>
               </div>
@@ -166,6 +171,36 @@ export function TasksPage() {
       )}
     </>
   );
+}
+
+/**
+ * "Show older tasks" (KIN-627): the focus goes on to the first task it brought, the button may be gone; how many came
+ * is said. A failure stays until a retry succeeds or the filter changes: a poll of the first page does not put it away.
+ */
+function useOlderPages(list: ReturnType<typeof useTaskPages>, filter: string) {
+  const [last, setLast] = useState<{ filter: string; added: string[]; error: unknown }>({ filter, added: [], error: null });
+  const listRef = useRef<HTMLDivElement>(null);
+  const focusOn = useRef<string | null>(null);
+  const here = last.filter === filter;
+  useLayoutEffect(() => {
+    if (!focusOn.current) return;
+    const link = listRef.current?.querySelector<HTMLElement>(`a[href$="/tasks/${encodeURIComponent(focusOn.current)}"]`);
+    if (!link) return; // not drawn yet
+    focusOn.current = null;
+    link.focus();
+  });
+  const more = async () => {
+    const before = new Set(list.data?.tasks.map((x) => x.id));
+    const r = await list.fetchNextPage();
+    if (r.isError) {
+      setLast({ filter, added: [], error: r.error });
+      return;
+    }
+    const added = (r.data?.tasks ?? []).map((x) => x.id).filter((id) => !before.has(id));
+    focusOn.current = added[0] ?? null;
+    setLast({ filter, added, error: null });
+  };
+  return { listRef, more, added: here ? last.added.length : 0, error: here ? last.error : null };
 }
 
 /** KIN-182: the filter's agent time as a compact summary line above the list (it was a card that pushed the list down). */
@@ -212,11 +247,11 @@ function TaskTable({ items, names, holds }: { items: TaskListItem[]; names: Map<
       header: t("tasks.colState"),
       render: (task) => (
         <>
-          <TaskStateBadge state={task.state} reason={task.blockReason} holds={holds.get(task.id)} />
+          <TaskStateBadge state={task.state} reason={task.blockReason} holds={holds.get(task.id)} group={task.group} />
           <WhyWaits reason={task.blockReason} holds={holds.get(task.id)} />
         </>
       ),
-      sortValue: (task) => OWNER_STATES.indexOf(ownerState(task.state, { reason: task.blockReason, holds: holds.get(task.id) }).state),
+      sortValue: (task) => OWNER_STATES.indexOf(inGroup(ownerState(task.state, { reason: task.blockReason, holds: holds.get(task.id) }), task.group).state),
     },
     // KIN-182: beside the context panel (1440 px) and on a tablet the plan, created and calendar columns drop out first.
     { key: "revision", header: t("tasks.colRevision"), render: (task) => task.planRevision || "—", hideBelow: 1000, className: "cell-nowrap" },

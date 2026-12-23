@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
@@ -14,8 +15,11 @@ import (
 // the list's order.
 func TestTaskListReads(t *testing.T) {
 	t.Parallel()
-	d, _ := testDB(t)
+	d, counter := dbtest.OpenCounted(t)
 	ctx := t.Context()
+	if _, err := d.ExecContext(ctx, "INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'alpha', 'Alpha', 'x')"); err != nil {
+		t.Fatal(err)
+	}
 	// 4000 tasks of p1, three in four over, two at each instant.
 	if _, err := d.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 3999)
 		INSERT INTO tasks(id, project_id, title, state, block_reason, blocked_from, created_at, updated_at, version)
@@ -49,31 +53,65 @@ func TestTaskListReads(t *testing.T) {
 	if err != nil || first[2].ID != "t3997" || next[0].ID != "t3996" {
 		t.Fatalf("pages %v %v %v", first, next, err)
 	}
-	for name, q := range map[string]string{
-		"standings": "SELECT t.id, t.state, t.block_reason, t.created_at FROM tasks t WHERE t.project_id IN ('p1') AND t.state IN ('BLOCKED', 'READY')",
-		"counts":    "SELECT t.state, count(*) FROM tasks t WHERE t.project_id IN ('p1') AND t.state IN ('COMPLETED') GROUP BY t.state",
-		"page":      "SELECT * FROM tasks t WHERE t.project_id IN ('p1') AND (t.created_at, t.id) < ('x', 'y') ORDER BY created_at DESC, id DESC LIMIT 201",
-		"page by ids": `SELECT * FROM tasks t WHERE t.project_id IN ('p1') AND t.id IN (SELECT value FROM json_each('["a"]'))
-			ORDER BY created_at DESC, id DESC LIMIT 201`,
+
+	// The plans of the statements the repository really issues: a part of them runs, so AgentTimes reads attempts too.
+	if _, err := d.ExecContext(ctx, `INSERT INTO task_agent_time(task_id, settled_ns, settled_status, running)
+		SELECT id, 1, 'complete', CASE WHEN id = 't3992' THEN 1 ELSE 0 END FROM tasks`); err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{"t3992", "t3993"}
+	projects := app.TaskFilter{ProjectIDs: []string{"p1"}}
+	for name, read := range map[string]func() error{
+		"standings": func() error { _, err := repo.TaskStandings(ctx, []string{"p1"}, open); return err },
+		"counts":    func() error { _, err := repo.TaskCounts(ctx, []string{"p1"}, open); return err },
+		"page":      func() error { _, err := repo.ListTasks(ctx, f, 201); return err },
+		"page by ids": func() error {
+			_, err := repo.ListTasks(ctx, app.TaskFilter{ProjectIDs: []string{"p1"}, TaskIDs: ids}, 201)
+			return err
+		},
+		"agent times of a filter": func() error { _, _, err := repo.AgentTimes(ctx, projects, ids, t0); return err },
+		"agent times of ids": func() error {
+			_, _, err := repo.AgentTimes(ctx, app.TaskFilter{ProjectIDs: []string{"p1"}, TaskIDs: ids}, ids, t0)
+			return err
+		},
+		"spans": func() error { _, err := repo.ExecutionSpans(ctx, ids); return err },
 	} {
-		plan := explain(t, d, q)
-		if !strings.Contains(plan, "SEARCH t USING") {
-			t.Errorf("%s does not use an index:\n%s", name, plan)
+		var err error
+		statements := counter.Record(func() { err = read() })
+		if err != nil || len(statements) == 0 {
+			t.Fatalf("%s: %d statements, %v", name, len(statements), err)
+		}
+		for _, s := range statements {
+			plan := explain(t, d, s)
+			// A scan of json_each is the list of ids itself; any other SCAN reads a whole table or index.
+			for line := range strings.Lines(plan) {
+				if strings.HasPrefix(line, "SCAN ") && !strings.Contains(line, "json_each") {
+					t.Errorf("%s reads everything: %s\n%s", name, s.SQL, plan)
+				}
+			}
 		}
 	}
 }
 
-func explain(t *testing.T, d *sql.DB, q string) string {
+func explain(t *testing.T, d *sql.DB, s dbtest.Statement) string {
 	t.Helper()
+	rows, err := d.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+s.SQL, s.Args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
 	var plan strings.Builder
-	query(t, d, "EXPLAIN QUERY PLAN "+q, func(rows *sql.Rows) {
+	for rows.Next() {
 		var id, parent, unused int
 		var detail string
 		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
 			t.Fatal(err)
 		}
 		plan.WriteString(detail + "\n")
-	})
-	t.Log(q, "\n", plan.String())
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	t.Log(s.SQL, "\n", plan.String())
 	return plan.String()
 }

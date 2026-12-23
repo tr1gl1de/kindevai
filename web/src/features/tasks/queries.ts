@@ -61,6 +61,19 @@ export function listPath(f: TaskFilter, cursor = "") {
 /** A list with work going on in it is read again. */
 export const moves = (l: TaskList | undefined) => !!l?.tasks.some((t) => !isTerminal(t.state) || t.time.running);
 
+/** How often what takes the server's read of every hold is asked again (KIN-627): a group, the figures. */
+export const DERIVED_REFRESH_MS = 15_000;
+
+/** The project's figures and its tasks' groups: their own read, made now and then (KIN-627). */
+export function useTaskCounts(projectId: string) {
+  const f = { projectId, state: "", counts: true };
+  return useQuery({
+    queryKey: keys.list(f),
+    queryFn: ({ signal }) => api<TaskList>("GET", listPath(f), undefined, signal),
+    refetchInterval: DERIVED_REFRESH_MS,
+  });
+}
+
 /** poll = false: no polling (the sidebar tree, KIN-136); the list still refreshes when it is opened again. */
 export function useTasks(f: TaskFilter, poll = true, enabled = true) {
   return useQuery({

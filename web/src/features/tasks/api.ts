@@ -2,9 +2,12 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { api } from "../../api/client";
 import type { Approval, MockScenario, RevisionDiff, TaskDetail, TaskList, TaskState } from "../../api/types";
 
-import { keys, listPath, live, LIVE_REFRESH_MS, moves, path, type TaskFilter } from "./queries";
+import { DERIVED_REFRESH_MS, keys, listPath, live, LIVE_REFRESH_MS, moves, path, type TaskFilter } from "./queries";
 
-export { isTerminal, LIVE_REFRESH_MS, path, useTask, useTasks, type TaskFilter } from "./queries";
+export { isTerminal, LIVE_REFRESH_MS, path, useTask, useTaskCounts, useTasks, type TaskFilter } from "./queries";
+
+/** The groups what holds a task decides (KIN-590): a task may join one while nothing in it moves. */
+export const BY_HOLD: readonly string[] = ["preparing", "waiting", "working"];
 
 /** The task list page by page (KIN-627): the tasks read so far; the time is the whole filter's, as last read. */
 export function useTaskPages(f: TaskFilter) {
@@ -14,7 +17,14 @@ export function useTaskPages(f: TaskFilter) {
     queryFn: ({ pageParam, signal }) => api<TaskList>("GET", listPath(f, pageParam), undefined, signal),
     getNextPageParam: (last) => last.next || undefined,
     select: (d): TaskList => ({ total: d.pages[0]!.total, truncated: d.pages.at(-1)!.truncated, tasks: d.pages.flatMap((p) => p.tasks) }),
-    refetchInterval: (q) => (q.state.data?.pages.some(moves) ? LIVE_REFRESH_MS : false),
+    // An empty group is read too, or nothing would ever join it. Every page is read again each time, a group's with the
+    // server's read of every hold: more than one page is read less often.
+    refetchInterval: (q) => {
+      const pages = q.state.data?.pages;
+      if (!pages) return false;
+      const every = pages.some(moves) ? LIVE_REFRESH_MS : BY_HOLD.includes(f.group ?? "") ? DERIVED_REFRESH_MS : false;
+      return every && pages.length > 1 ? DERIVED_REFRESH_MS : every;
+    },
   });
 }
 

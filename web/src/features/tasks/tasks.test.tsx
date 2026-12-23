@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { describe, expect, it } from "vitest";
+import { act } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TelegramLaunch } from "../telegram/webapp";
 import type { Approval, AttemptWorkspace, Blocker, Me, PlanningRun, Project, Step, TaskDetail, TaskList, TaskListItem } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
@@ -144,13 +145,95 @@ describe("task list", () => {
     await user.click(screen.getByRole("button", { name: "Show older tasks" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Add login" })).toBeInTheDocument();
+    expect(screen.queryByText("This may be out of date")).toBeNull();
     failing = false;
     await user.click(screen.getByRole("button", { name: "Show older tasks" }));
     expect(await screen.findByRole("link", { name: "Old one" })).toBeInTheDocument();
+    // The button is gone with the last page: the focus goes on to what it brought, and the number is said.
+    await waitFor(() => expect(screen.getByRole("link", { name: "Old one" })).toHaveFocus());
+    expect(screen.getByText("1 older task added").tagName).toBe("OUTPUT"); // a polite status
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("link", { name: "Add login" })).toBeInTheDocument();
     expect(asked.at(-1)).toBe(`group=waiting&cursor=${encodeURIComponent("2026-12-01T10:00:00Z_t1")}`);
     expect(screen.queryByRole("button", { name: "Show older tasks" })).toBeNull();
     expect(screen.queryByText(/Only the newest tasks/)).toBeNull();
+  });
+
+  describe("polling", () => {
+    afterEach(() => vi.useRealTimers());
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const base = () => [http.get("/api/auth/me", () => json(owner)), http.get("/api/projects", () => json([alpha]))];
+    const list = (tasks: TaskListItem[], more: Partial<TaskList> = {}) => json<TaskList>({ tasks, total: { ms: 0, status: "none" }, ...more });
+
+    it.each(["preparing", "waiting", "working"])("an empty %s group gains a task without focus or a remount", async (group) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let tasks: TaskListItem[] = [];
+      server.use(...base(), http.get("/api/tasks", () => list(tasks)));
+      await renderApp(`/tasks?state=${group}`);
+      await screen.findByRole("heading", { name: "No tasks match this filter" });
+      tasks = [listItem({ state: "BLOCKED", blockReason: "approval" })];
+      await pass(15_100);
+      expect(await screen.findByRole("link", { name: "Add login" })).toBeInTheDocument();
+    });
+
+    it("reads slower once more than one page is loaded, and keeps the next page's error until a retry succeeds", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let failing = true;
+      let first = 0;
+      server.use(...base(), http.get("/api/tasks", ({ request }) => {
+        if (!new URL(request.url).searchParams.get("cursor")) {
+          first++;
+          return list([listItem({})], { truncated: true, next: "c" });
+        }
+        return failing ? apiError(500, "internal") : list([listItem({ id: "t2", title: "Old one" })]);
+      }));
+      await renderApp("/tasks?state=working");
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(await screen.findByRole("button", { name: "Show older tasks" }));
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      let seen = first;
+      await pass(3_100);
+      await waitFor(() => expect(first).toBeGreaterThan(seen)); // one page: as often as before
+      expect(screen.getByRole("alert")).toBeInTheDocument(); // a read of the first page is no retry
+      failing = false;
+      await user.click(screen.getByRole("button", { name: "Show older tasks" }));
+      await screen.findByRole("link", { name: "Old one" });
+      expect(screen.queryByRole("alert")).toBeNull();
+      seen = first;
+      await pass(9_000);
+      expect(first).toBe(seen);
+      await pass(7_000);
+      await waitFor(() => expect(first).toBeGreaterThan(seen));
+    });
+  });
+
+  it("forgets the next page's error when the filter changes", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/tasks", ({ request }) =>
+        new URL(request.url).searchParams.get("cursor") ? apiError(500, "internal") : json<TaskList>({ tasks: [listItem({})], total: { ms: 0, status: "none" }, truncated: true, next: "c" })),
+    );
+    await renderApp("/tasks?state=working");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Show older tasks" }));
+    await screen.findByRole("alert");
+    await user.selectOptions(screen.getByLabelText("State"), "All states");
+    await screen.findByRole("button", { name: "Show older tasks" });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows the group the server gave a task where the holds read here do not tell it", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/blockers", () => apiError(500, "internal")),
+      http.get("/api/tasks", () => json<TaskList>({ tasks: [listItem({ state: "BLOCKED", blockReason: "runner", group: "waiting" })], total: { ms: 0, status: "none" } })),
+    );
+    await renderApp("/tasks?state=waiting");
+    const row = (await screen.findByRole("link", { name: "Add login" })).closest("tr") as HTMLElement;
+    expect(within(row).getByText("Waiting")).toBeInTheDocument();
+    expect(within(row).queryByText("Waiting for you")).toBeNull();
   });
 
   it("says that a filter by who waits may miss tasks while the blockers cannot be read", async () => {

@@ -87,6 +87,20 @@ func TestTaskGroupsCoverEveryTask(t *testing.T) {
 	if got := ids(v); !slices.Equal(got, []string{"old-approval", "old-held"}) || v.Truncated || v.Next != "" {
 		t.Fatalf("waiting: %v %v %q", got, v.Truncated, v.Next)
 	}
+	// Each listed task comes with its group, so that its badge and the filter cannot disagree.
+	if v.Tasks[0].Group != "waiting" || v.Tasks[1].Group != "waiting" {
+		t.Fatalf("groups of the listed: %+v", v.Tasks)
+	}
+	byID := map[string]string{}
+	for _, x := range e.tasks(t, true, "counts=1&state=BLOCKED,AWAITING_APPROVAL,COMPLETED").Tasks {
+		byID[x.ID] = x.Group
+	}
+	if fmt.Sprint(byID) != "map[done:done old-approval:waiting old-held:waiting]" {
+		t.Fatalf("groups beside the counts: %v", byID)
+	}
+	if plain := e.tasks(t, true, "state=BLOCKED"); plain.Tasks[0].Group != "" { // the blockers are not derived for it
+		t.Fatalf("group of the plain list: %+v", plain.Tasks[0])
+	}
 	if v.Total.Ms != 2*time.Minute.Milliseconds() {
 		t.Fatalf("the group's time: %d", v.Total.Ms)
 	}

@@ -1374,6 +1374,8 @@ export interface AgentTime {
 
 export interface TaskListItem extends Task {
   time: TaskTime;
+  /** The task's group as the server's filter and figures have it (KIN-627). */
+  group?: "preparing" | "waiting" | "working" | "done" | "failed" | "closed";
 }
 
 /** GET /api/tasks?projectId=&state=A,B — at most 200 tasks; total covers every task the filter selects. */

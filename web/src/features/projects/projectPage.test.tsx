@@ -1,13 +1,13 @@
 // KIN-160: the project page as a header with counters and tabs (Overview, Members, Repositories, Risk
 // policy, AI agents) with deep links, one Save per form that turns primary only with unsaved changes, and a guard
 // that asks before unsaved changes are thrown away.
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Me, Member, Project, RiskPolicy, TaskList, TaskListItem } from "../../api/types";
 import { primaryOverflow } from "../../test/hierarchy";
-import { json, owner, server } from "../../test/msw";
+import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, fill, renderApp } from "../../test/render";
 import { baseCss } from "../../test/baseCss";
 
@@ -81,6 +81,38 @@ function stat(label: string, group = "Project at a glance"): string {
 const tabNames = () => screen.getAllByRole("tab").map((x) => x.textContent);
 
 describe("project page (KIN-160)", () => {
+  // KIN-627: the figures and the badges come from one read of the server's, made now and then; the list moves as before.
+  it("reads the figures apart from the list, and shows each recent task in the group the server counted it in", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    setup();
+    let listed = 0;
+    let counted = 0;
+    const stopped = task("t9", "Sync orders", "BLOCKED", "2026-12-06T10:00:00Z");
+    stopped.blockReason = "runner";
+    server.use(
+      http.get("/api/blockers", () => apiError(500, "internal")),
+      http.get("/api/tasks", ({ request }) => {
+        const counts = new URL(request.url).searchParams.has("counts");
+        if (counts) counted++;
+        else listed++;
+        const rows = [stopped, task("t1", "Fix VAT rounding", "RUNNING", "2026-12-05T10:00:00Z")];
+        return json<TaskList>({ total: { ms: 0, status: "none" }, tasks: counts ? rows.map((x) => ({ ...x, group: x.id === "t9" ? "waiting" : "working" })) : rows,
+          counts: counts ? { waiting: 1, working: 1 } : undefined });
+      }),
+    );
+    await renderApp("/projects/p1");
+    await waitFor(() => expect(stat("Waiting for you")).toBe("1"));
+    const row = screen.getByRole("link", { name: "Sync orders" }).closest("tr") as HTMLElement;
+    await waitFor(() => expect(within(row).getByText("Waiting")).toBeInTheDocument());
+    const seen = { listed, counted };
+    await act(() => vi.advanceTimersByTimeAsync(9_500));
+    expect(listed).toBeGreaterThanOrEqual(seen.listed + 2);
+    expect(counted).toBe(seen.counted);
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    await waitFor(() => expect(counted).toBeGreaterThan(seen.counted));
+  });
+
   // KIN-486: sections under a line, not cards; an empty list says what to do next.
   it("draws its overview without cards and offers the first task of an empty project", async () => {
     setup();

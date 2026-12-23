@@ -17,7 +17,7 @@ import { useProjectAutonomy } from "../autonomy/api";
 import { levelLabel } from "../autonomy/result";
 import { useProjectIntegrations } from "../integrations/api";
 import { useRunners } from "../runners/queries";
-import { useTasks } from "../tasks/api";
+import { useTaskCounts, useTasks } from "../tasks/api";
 import { AgentTimeValue, TaskStateBadge } from "../tasks/badges";
 import { groupWord, type OwnerState } from "../tasks/ownerState";
 import { useHolds } from "../tasks/useHolds";
@@ -36,13 +36,14 @@ const COUNTED = ["waiting", "working", "preparing", "failed", "done"] as const;
 /** The project in one look (KIN-315): its tasks in numbers, what is set up with the way to change it, the latest tasks. */
 export function Overview({ project, owner, manages }: { project: Project; owner: boolean; manages: boolean }) {
   const { t } = useTranslation();
-  const tasks = useTasks({ projectId: project.id, state: "", counts: true });
+  const tasks = useTasks({ projectId: project.id, state: "" });
+  const counted = useShownData(useTaskCounts(project.id));
   const read = useShownData(tasks);
   const list = read?.tasks;
   const holds = useHolds();
   // KIN-627: the server counts every task of the project, with what holds it.
   const n = (state: OwnerState) => {
-    const amount = read && (read.counts?.[state] ?? 0);
+    const amount = counted && (counted.counts?.[state] ?? 0);
     return { amount, value: amount ?? "—" };
   };
   return (
@@ -57,7 +58,7 @@ export function Overview({ project, owner, manages }: { project: Project; owner:
         </StatTiles>
       </section>
       <SetUp project={project} owner={owner} manages={manages} />
-      <RecentTasks project={project} tasks={tasks} list={list} holds={holds.byTask} manages={manages} />
+      <RecentTasks project={project} tasks={tasks} list={list} counted={counted?.tasks} holds={holds.byTask} manages={manages} />
     </div>
   );
 }
@@ -132,8 +133,10 @@ function SetUp({ project, owner, manages }: { project: Project; owner: boolean; 
   );
 }
 
-function RecentTasks({ project, tasks, list, holds, manages }: { holds: ReadonlyMap<string, Blocker[]>; project: Project; tasks: ReturnType<typeof useTasks>; list: TaskListItem[] | undefined; manages: boolean }) {
+function RecentTasks({ project, tasks, list, counted, holds, manages }: { counted: TaskListItem[] | undefined; holds: ReadonlyMap<string, Blocker[]>; project: Project; tasks: ReturnType<typeof useTasks>; list: TaskListItem[] | undefined; manages: boolean }) {
   const { t } = useTranslation();
+  // The group the figures counted the task in, unless it has moved on since they were read.
+  const group = (x: TaskListItem) => counted?.find((c) => c.id === x.id && c.state === x.state && c.blockReason === x.blockReason)?.group;
   const recent = list && [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, RECENT);
   const columns: Column<TaskListItem>[] = [
     {
@@ -143,7 +146,7 @@ function RecentTasks({ project, tasks, list, holds, manages }: { holds: Readonly
       render: (x) => x.youtrackIssue && <div className="muted">{x.youtrackIssue}</div>,
       className: "cell-main",
     },
-    { key: "state", inList: "status", header: t("tasks.colState"), render: (x) => <TaskStateBadge state={x.state} reason={x.blockReason} holds={holds.get(x.id)} /> },
+    { key: "state", inList: "status", header: t("tasks.colState"), render: (x) => <TaskStateBadge state={x.state} reason={x.blockReason} holds={holds.get(x.id)} group={group(x)} /> },
     { key: "updated", inList: "facts", header: t("projectPage.updated"), render: (x) => <RelativeTime iso={x.updatedAt} />, className: "cell-nowrap" },
   ];
   return (

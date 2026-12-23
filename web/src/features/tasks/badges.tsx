@@ -5,7 +5,7 @@ import { formatDuration } from "../../ui/format";
 import type { IconNode } from "../../ui/Icon";
 import { ciCancelledIcon, errorIcon, inboxIcon, issueBacklogIcon, issueInProgressIcon, successIcon } from "../../ui/icons";
 import { useMe } from "../identity/api";
-import { ownerState, stateWord, type Held, type OwnerState } from "./ownerState";
+import { inGroup, ownerState, stateWord, type Held, type OwnerState } from "./ownerState";
 
 // Brand System components.md: a wait for a person → warning, work → info, done → success, failed → danger. One sign per state.
 const TASK_LOOK: Record<OwnerState, { tone: Tone; icon: IconNode }> = {
@@ -38,10 +38,10 @@ const ATTEMPT_TONE: Record<AttemptState, Tone> = {
  * A task's state in the owner's words (KIN-590, ownerState.ts). Always text, never colour alone. A place that knows why the
  * task waits passes it: without the holds, a merge that waits for a person reads as work.
  */
-export function TaskStateBadge({ state, reason, holds }: { state: TaskState } & Held) {
+export function TaskStateBadge({ state, reason, holds, group }: { state: TaskState; group?: OwnerState } & Held) {
   const { t } = useTranslation();
   const owner = useMe(false).data?.role === "owner"; // the signed-in user App already loaded
-  const shown = ownerState(state, { reason, holds });
+  const shown = inGroup(ownerState(state, { reason, holds }), group);
   return <Badge {...TASK_LOOK[shown.state]}>{stateWord(t, shown, owner)}</Badge>;
 }
 

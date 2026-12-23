@@ -67,6 +67,9 @@ type TaskQuery struct {
 type TaskListItem struct {
 	Task domain.Task
 	Time TaskTime
+	// Group is the task's group of the owner's states, told when the query derived the groups (a group or Counts):
+	// the badge then says what the filter and the figures say. "" otherwise.
+	Group domain.OwnerState
 }
 
 // TaskList is a page of the task list: at most MaxTaskList tasks, newest first, and the agent time of every task the
@@ -174,8 +177,19 @@ func (s *Service) ListTasks(ctx context.Context, p auth.Principal, q TaskQuery) 
 	if err != nil {
 		return TaskList{}, err
 	}
+	groups := make(map[string]domain.OwnerState, len(open))
+	for _, t := range open {
+		groups[t.ID] = t.group
+	}
 	for _, t := range ts {
-		out.Tasks = append(out.Tasks, TaskListItem{Task: t, Time: times[t.ID]})
+		it := TaskListItem{Task: t, Time: times[t.ID], Group: q.Group}
+		if it.Group == "" && q.Counts {
+			var ok bool
+			if it.Group, ok = groups[t.ID]; !ok { // over, or it moved on between the reads
+				it.Group = domain.OwnerStateOf(t.State, t.BlockReason, domain.HoldNone)
+			}
+		}
+		out.Tasks = append(out.Tasks, it)
 	}
 	out.Total = total
 	return out, nil

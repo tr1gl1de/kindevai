@@ -66,7 +66,7 @@ The agent watches the whole server (CPU, available memory, PSI, free disk) every
 policy, **without the Control Plane**:
 
 - sustained load over the thresholds **suspends** managed runners one at a time — idle before busy, lower priority
-  first; a busy one finishes its job first (force-stopped only in a critical memory state if the policy allows);
+  first; a busy one gets **Wait on stop** to finish its job (force-stopped only in a critical memory state if the policy allows);
 - after the recovery window, suspended runners start again one at a time, `startupIntervalSec` apart;
 - a runner stopped by hand is never started by the governor; other applications are never touched;
 - every decision is logged to `<data dir>/workloads/governor-decisions.jsonl` and shown on the runner page.
@@ -89,7 +89,7 @@ lists the stored ones that differ from the standard values and can restore them;
 | Action | Effect |
 |---|---|
 | **Start / Stop** | Stop gives the running job up to **Wait on stop** to finish, then ends it; the runner stays registered and stays stopped across reboots. |
-| **Drain** | takes no new jobs; the running one finishes. The runner keeps running until Start or Stop |
+| **Drain** | takes no new jobs; the running one gets **Wait on stop** (60 minutes by default) to finish, then is ended. The runner then stays on and takes nothing; **Restart** puts it back to work |
 | **Restart**, **Update image**, **Re-register** | Update drains, pulls the pinned image and recreates the containers, keeping the registration |
 | **Force stop** *(step-up)* | kills a running job |
 | **Remove** *(step-up)* | drains, unregisters from GitHub, deletes containers, volumes, network and slice |

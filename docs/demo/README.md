@@ -16,7 +16,7 @@ Every screen is captured in light and dark, English and Russian: `<screen>-<them
 | Screen | Files | What it shows |
 |---|---|---|
 | Overview | `overview-*.png` | Tasks completed, PRs merged, agent hours, lead time, the capacity of your machines and what waits for you |
-| Task timeline | `task-merged-*.png` | A task from its plan to two merged pull requests, with the files the agent returned |
+| Task steps | `task-merged-*.png` | A task from its plan to two merged pull requests, with the files the agent returned |
 | Machine and AI limits | `runner-limits-*.png` | A machine's Claude Code and Codex subscription limits, with their reset times |
 | Waiting for you: decisions | `approvals-*.png` | Plans and merges that wait for the Owner, as the risk policy asks |
 | Telegram Mini App | `miniapp-*.png` | The Overview and a task inside Telegram, in phone frames |

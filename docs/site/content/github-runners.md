@@ -39,8 +39,8 @@ Open **Machines** → your server → **Limits and policy** → **Edit policy, b
 
 Click **Save changes** at the bottom of the window: the button stays in view until you save.
 
-**Pause under load** on the same page is on by default: while the server is busy it pauses checks one by one, letting a running one finish, and
-brings them back afterwards. There is nothing else to tune: [the values it goes by](github-runners-reference.md#governor) are listed under
+**Pause under load** on the same page is on by default: while the server is busy it pauses checks one by one, giving a running one the time of **Wait on stop**,
+and brings them back afterwards. There is nothing else to tune: [the values it goes by](github-runners-reference.md#governor) are listed under
 **Advanced**, with a button that restores the standard ones if they were changed.
 
 ## 2. Deploy a runner
@@ -76,7 +76,7 @@ left, what appears on the machine and on GitHub. If the runners do not fit, it s
 ![What will happen: the resources taken and left, the machine, GitHub; 1 copy the line for the workflow](shot:deploy-review)
 
 1. Click **Copy runs-on**. You need this line in part 3.
-2. Click **Deploy** under the form.
+2. Click **Deploy N runners** under the form.
 
 If the connection drops right then, the page checks what was created before it offers to try again.
 
@@ -113,7 +113,7 @@ is right under the budget.
    **Until**. `22:00`–`06:00` runs over midnight.
 2. Click **Save changes**.
 
-A check that runs at the end of the window is allowed to finish.
+A check that runs at the end of the window gets the time of **Wait on stop**, then is ended.
 
 ## Stop, pause, remove
 
@@ -122,7 +122,7 @@ Open **GitHub runners** and click a runner. The buttons at the top fit its state
 | You want to | Click |
 |---|---|
 | Stop it | **Stop**. The running check gets the time of **Wait on stop** to finish, then is ended. It stays off until you press **Start** |
-| Take no new checks, let the current one finish | **More actions** → **Drain** |
+| Take no new checks; the current one gets the time of **Wait on stop**, then is ended | **More actions** → **Drain**. The runner then stays on and takes nothing; **Restart** puts it back to work |
 | Remove it here and on GitHub | **More actions** → **Remove** |
 
 Limits, priority, **Wait on stop** and the schedule of one runner are changed on the same page, each line saved by itself.

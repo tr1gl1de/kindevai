@@ -99,7 +99,7 @@ The task moves by itself:
 2. Your tests run. If they fail, the agent fixes its work.
 3. A second agent reviews the change.
 4. A pull request into `dev` opens on GitHub, and your automatic checks run.
-5. The change is merged into `dev`: by you (**With review**, the usual setting) or by itself (**Full**).
+5. The change is merged into `dev`: by you (**With review**, the usual setting) or by itself (**Full**, low-risk tasks only).
 
 The **Steps** tab of the task fills in as it goes. When a merge waits for you, the task's page shows **Pull request ready
 for your review** with **Merge into dev** and **Rework**.
@@ -117,10 +117,12 @@ it will do. Only what fits the task's stage can be chosen.
 | **Instruct** | The agent works on the task | The agent reads it at the start of its next attempt |
 | **Interrupt** | An agent is changing code right now | It names the steps that will stop; confirm with **Interrupt and pass it on**. The agent goes on with your message |
 
-Only the Owner, project admins and the member who started the task can use the last three.
+While a merge waits for your decision, ask for changes with **Rework**. Only the Owner, project admins and the task's
+author, if the Owner lets members start agents, can use the last three.
 
 - **Drafts.** Words you have not sent stay on this device for a day. Text that looks like a password or a key is not stored.
-- **No network.** A message shows **Waiting for the network**, with **Cancel**, and goes once when the connection returns. If
+- **No network.** A message shows **Waiting for the network**, with **Cancel**, and goes once when the connection returns, as long as the page stays open. After
+  a reload or closing the app the words are back in the field: send them again. If
   the plan or the work changed meanwhile, it asks you first. **Interrupt**, approvals, merges and cancelling do not wait:
   do them again when you are back.
 
@@ -146,7 +148,7 @@ Every screen shows one of these states. The exact server state is under **About 
 | **Waiting for you** | Decide, answer a question or remove what holds the task. The page says which. "Waiting for the Owner" or another name means somebody else has to |
 | **In progress** | Nothing. You may ask, instruct or interrupt. If it waits for a machine, the network or a usage limit, the reason stands beside it and it goes on by itself |
 | **Done** | Nothing. The change is in `dev`; releasing it to `main` is your decision |
-| **Failed** | Read why, then **Retry task** on its page (**Retry with agent** on the card), or cancel it |
+| **Failed** | Read why, then **Retry task** on its page (**Retry with agent** on the card). If it failed before there was a plan, click **Make a plan** |
 | **Closed** | Nothing: the task was cancelled |
 
 ## If the task stops

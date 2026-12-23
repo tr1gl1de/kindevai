@@ -151,6 +151,8 @@ Click **Start the example task**. The agent gets a small real task: add a short 
 
 1. After a few minutes the plan is ready. On the last step click **Read the plan**, then **Approve version 1**.
 2. The agent works and opens a pull request: a proposal to change the code, into the branch `dev`.
+3. The merge is your decision: once the checks have passed, open **Waiting for you → Decisions**, click
+   **Review and decide**, then **Approve version 1**.
 
 !!! tip "It is safe"
     This task always asks you: before the work begins and before anything is merged, whatever the project's settings say.

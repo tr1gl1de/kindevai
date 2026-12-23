@@ -115,17 +115,17 @@ then enter it in the Dashboard wizard together with the Owner login, password (1
 The token expires after an hour and is renewed automatically; after setup it is deleted and setup can never be
 run again, including after a restart.
 
-Right after the Owner is created, the **setup guide** (`/setup`, Owner only) leads to the first finished task in six
+Right after the Owner is created, the **step-by-step setup** (`/setup`, Owner only) leads to the first finished task in six
 steps: the Owner, the GitHub App (one click, or by hand), a repository from the App's list with a project named after it,
 a machine (the `install.sh runner` command and approval), the sign-in of Claude Code or Codex there, and a
-sample task. Each step is done when the real state says so, and "Not working?" lists the usual causes. The guide checks
+sample task. Each step is done when the real state says so, and "Not working?" lists the usual causes. The setup checks
 that the integration branch exists on GitHub. If it does not, the Owner creates it with one button
 (`POST /api/projects/{id}/repositories/{repo}/branch`, KIN-308) or by hand: the platform makes it through the outbox from
 the head of the default branch, only once per press and only if it is not there (an existing branch is never moved,
 `main`/`master` are refused), and audits the request and its outcome. The sample task adds a short overview to the
 README; `POST /api/setup/sample-task` creates it with "Ask me about this task" on, so it neither starts nor merges without
-the Owner, whatever the risk level or the project's autonomy. The guide is finished once any task has a pull request.
-Until then the menu shows "Setup: N of 6" and the Overview a checklist; "Hide setup guide" removes both, and the guide
+the Owner, whatever the risk level or the project's autonomy. The setup is finished once any task has a pull request.
+Until then the menu shows "Setup: N of 6" and the Overview a checklist; "Hide the step-by-step setup" removes both, and the setup
 stays in Settings. Telegram, YouTrack and invitations are optional and linked from there.
 
 ### Signing in
@@ -335,7 +335,7 @@ agent did not advertise (an older agent would silently ignore it): the action fa
 instead. Runners from before this release implement the commands that existed then.
 
 **Update the program** (KIN-232). On **Machines**, an outdated agent that can update itself gets an **Update the program** action on
-its page, and the list offers **Update outdated runners (n)**. Owner only, after a confirmation and a step-up;
+its page, and the list offers **Update the Kindevai program on N machines**. Owner only, after a confirmation and a step-up;
 `runners.agent_update_requested` and `runners.agent_update_result` are audited. The Control Plane sends only its own
 release version (`agent.update`), never a URL or a checksum. The runner opts in with `ai-runner run --self-update=system`
 (or `user`; `install.sh` sets it, Linux with systemd only; `--self-update=` turns it off) and then may only start `kindevai-runner-update.service`
@@ -510,8 +510,8 @@ registration; AI agents never get it. On the server, a CI-enabled runner service
 root-equivalent there.
 
 **Manual control.** GitHub runners → a runner: **Start**, **Stop** (gives the running job up to the wait on stop to finish, then ends it and stops; the runner
-stays registered and stays stopped across reboots until started by hand), **Drain** (takes no new jobs, keeps running
-until Start or Stop; the drain timeout still applies to the current job), **Restart**, **Update image**, **Re-register**, **Force stop** (kills a running job) and
+stays registered and stays stopped across reboots until started by hand), **Drain** (takes no new jobs; the current one gets
+the wait on stop, then is ended; the runner stays on and takes nothing, and **Restart** puts it back to work), **Restart**, **Update image**, **Re-register**, **Force stop** (kills a running job) and
 **Remove**. One operation runs per runner at a time (`409 operation_in_progress` otherwise; the lock is released by
 the agent's answer or after 15 minutes). The list has bulk Start/Stop and, with a step-up, bulk Force stop/Remove.
 **Fetch latest log** asks the server for the last 500 lines of the runner's log (the server must be online). A
@@ -1881,7 +1881,7 @@ worktree's port), where passkeys work (WebAuthn refuses an IP address) — and t
 - The dataset covers the 30 days before the moment `make demo` starts, so it always reads as recent; IDs are fixed.
   `make demo DEMO_NOW=2026-12-01T09:00:00Z` pins the clock instead (the visual suite does, so its screenshots are
   stable).
-- It looks set up: the setup guide is done, the Overview lists the integrations as **Demo** (the demo answers for
+- It looks set up: the step-by-step setup is done, the Overview lists the integrations as **Demo** (the demo answers for
   them itself), recent completed tasks carry sample files, the online runners report their repository mirrors, and
   `build-01` offers the runner terminal — a simulated shell inside the Control Plane that starts no process and reads
   no file (the Owner's step-up still applies).

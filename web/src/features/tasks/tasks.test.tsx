@@ -221,6 +221,9 @@ describe("task list", () => {
     await user.selectOptions(screen.getByLabelText("State"), "All states");
     await screen.findByRole("button", { name: "Show older tasks" });
     expect(screen.queryByRole("alert")).toBeNull();
+    await user.selectOptions(screen.getByLabelText("State"), "In progress"); // and back: it does not return
+    await screen.findByRole("button", { name: "Show older tasks" });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows the group the server gave a task where the holds read here do not tell it", async () => {

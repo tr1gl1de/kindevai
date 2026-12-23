@@ -181,7 +181,7 @@ function useOlderPages(list: ReturnType<typeof useTaskPages>, filter: string) {
   const [last, setLast] = useState<{ filter: string; added: string[]; error: unknown }>({ filter, added: [], error: null });
   const listRef = useRef<HTMLDivElement>(null);
   const focusOn = useRef<string | null>(null);
-  const here = last.filter === filter;
+  if (last.filter !== filter) setLast({ filter, added: [], error: null }); // another filter: nothing of the old one is said
   useLayoutEffect(() => {
     if (!focusOn.current) return;
     const link = listRef.current?.querySelector<HTMLElement>(`a[href$="/tasks/${encodeURIComponent(focusOn.current)}"]`);
@@ -200,7 +200,7 @@ function useOlderPages(list: ReturnType<typeof useTaskPages>, filter: string) {
     focusOn.current = added[0] ?? null;
     setLast({ filter, added, error: null });
   };
-  return { listRef, more, added: here ? last.added.length : 0, error: here ? last.error : null };
+  return { listRef, more, added: last.added.length, error: last.error };
 }
 
 /** KIN-182: the filter's agent time as a compact summary line above the list (it was a card that pushed the list down). */

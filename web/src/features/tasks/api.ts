@@ -9,7 +9,7 @@ export { isTerminal, LIVE_REFRESH_MS, path, useTask, useTasks, type TaskFilter }
 /** The task list page by page (KIN-627): the tasks read so far; the time is the whole filter's, as last read. */
 export function useTaskPages(f: TaskFilter) {
   return useInfiniteQuery({
-    queryKey: [...keys.all, "pages", f.projectId, f.state, f.group ?? ""] as const,
+    queryKey: keys.pages(f),
     initialPageParam: "",
     queryFn: ({ pageParam, signal }) => api<TaskList>("GET", listPath(f, pageParam), undefined, signal),
     getNextPageParam: (last) => last.next || undefined,

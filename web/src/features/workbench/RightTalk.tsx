@@ -1,25 +1,16 @@
 import { useId, useLayoutEffect, useRef, useState, type RefObject, type UIEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useMatch } from "react-router";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type { TaskDetail, TaskList } from "../../api/types";
+import { useQueryClient } from "@tanstack/react-query";
+import type { TaskDetail } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { Segmented } from "../../ui/Segmented";
 import { useTaskDecisions } from "../decisions/api";
 import { useProject, useProjects } from "../projects/api";
 import { canChat } from "../projectChat/panel";
-import { keys } from "../tasks/queries";
+import { listedProject } from "../tasks/queries";
 import { taskChatHash } from "../telegram/webapp";
 import { useKept } from "./useKept";
-
-/** The project of a task as a list of tasks read before has it. */
-function listedProject(client: QueryClient, taskId: string): string | null {
-  for (const [, list] of client.getQueriesData<TaskList>({ queryKey: keys.list({ projectId: "", state: "" }).slice(0, 2) })) {
-    const found = list?.tasks.find((x) => x.id === taskId);
-    if (found) return found.projectId;
-  }
-  return null;
-}
 
 /** Which conversation the right panel shows beside a task. */
 export type TalkSide = "project" | "task";

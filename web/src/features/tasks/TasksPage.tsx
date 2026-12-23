@@ -152,7 +152,7 @@ export function TasksPage() {
             <TaskTable items={shown} names={names} holds={holds} />
           )}
           {list.hasNextPage && (
-            <div className="stack">
+            <div className="section stack">
               <p className="muted">{t("tasks.truncated", { count: shown.length })}</p>
               {list.isFetchNextPageError && <ErrorState message={errorMessage(t, list.error)} />}
               <div>

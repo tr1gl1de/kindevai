@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { TaskDetail, TaskList, TaskState } from "../../api/types";
 
@@ -14,10 +14,24 @@ export interface TaskFilter {
 export const keys = {
   all: ["tasks"] as const,
   list: (f: TaskFilter) => ["tasks", "list", f.projectId, f.state, f.group ?? "", !!f.counts] as const,
+  pages: (f: TaskFilter) => ["tasks", "pages", f.projectId, f.state, f.group ?? ""] as const,
   one: (id: string) => ["tasks", "one", id] as const,
   approvals: (id: string) => ["approvals", "task", id] as const,
   revision: (id: string, n: number, base: number) => ["tasks", "revision", id, n, base] as const,
 };
+
+/** The project of a task as a list of tasks read before has it (KIN-579). */
+export function listedProject(client: QueryClient, taskId: string): string | null {
+  const read = [
+    ...client.getQueriesData<TaskList>({ queryKey: [...keys.all, "list"] }).map(([, l]) => l),
+    ...client.getQueriesData<InfiniteData<TaskList>>({ queryKey: [...keys.all, "pages"] }).flatMap(([, d]) => d?.pages ?? []),
+  ];
+  for (const list of read) {
+    const found = list?.tasks.find((x) => x.id === taskId);
+    if (found) return found.projectId;
+  }
+  return null;
+}
 
 export const path = (id: string) => `/api/tasks/${encodeURIComponent(id)}`;
 

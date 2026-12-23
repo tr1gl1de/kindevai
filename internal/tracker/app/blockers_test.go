@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -428,5 +429,22 @@ func TestDecisionBlockerIsActionableForWhoMayAnswer(t *testing.T) {
 				t.Errorf("who %+v actionable %t, want %t", x.Who, x.Actionable, tc.may)
 			}
 		})
+	}
+}
+
+// KIN-627: what the task list learns: a task is held, and whether a person lifts it, by the rules of the list above.
+func TestHeldTasks(t *testing.T) {
+	t.Parallel()
+	work := func(task, kind, project string, needsOwner bool) WorkBlocker {
+		return WorkBlocker{ID: kind + "/" + task, Kind: BlockerKind(kind), ProjectID: project, TaskID: task, NeedsOwner: needsOwner}
+	}
+	b := newBlockers(&fakeBlockerRepo{}, work("busy", "runners_at_limit", "p1", false), work("limit", "cli_limit", "p1", false),
+		work("login", "cli_limit", "p1", true), work("asks", "decision", "p1", false),
+		work("both", "network", "p1", false), work("both", "runner_offline", "p1", false), work("both", "planning_queued", "p1", false),
+		work("elsewhere", "failed", "yt", false))
+	got, err := b.HeldTasks(t.Context(), []string{"p1"})
+	want := map[string]bool{"busy": false, "limit": false, "login": true, "asks": true, "both": true}
+	if err != nil || !maps.Equal(got, want) {
+		t.Fatalf("held %v %v", got, err)
 	}
 }

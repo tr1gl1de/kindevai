@@ -66,18 +66,19 @@ or Codex), then sees the code of **all** repositories of the project, including 
 repository of its step. The card shows what each of your machines enforces and which ones must be updated first. Details:
 [Reading a project's other repositories](security.md#read-access).
 
-A problem that stops the work, such as a missing integration branch, stands above the table. **Find a repository** appears
+A problem that stops the work, such as a missing integration branch, stands above the repositories. **Find a repository** appears
 once there are more than eight.
 
 ## 3. Say how to run the tests
 
 After each change the machine runs your tests. If they fail, the agent has to fix its work.
 
-![The repository table: 1 Edit, 2 Details](shot:repository-list)
+![The repositories: 1 Edit, 2 Details](shot:repository-list)
 
 1. In the repository's row click **Edit**. It opens the role, the description, the branch and the test command.
 2. When the command is saved, open **…** and choose **Refresh**. The panel reads the repository from GitHub.
-   **Details** shows the command and what GitHub said.
+   **Details**, the arrow at the end of the row, shows the command and what GitHub said. In a wide window the repositories
+   are a table, and **Details** is written beside the arrow.
 
 ![The form of one repository: 1 the test command, 2 Save](shot:repository-command)
 
@@ -91,7 +92,7 @@ After each change the machine runs your tests. If they fail, the agent has to fi
 | If you see | What to do |
 |---|---|
 | "main not protected" | [Protect the main branch](installation.md#protect-main) |
-| "GitHub does not offer branch rules…" above the table | A private repository on a free plan. Nothing to repair; the text says what it means |
+| "GitHub does not offer branch rules…" above the repositories | A private repository on a free plan. Nothing to repair; the text says what it means |
 | "No branch dev" | Create the branch on GitHub, then **Refresh** |
 | "Cannot be read" | The text above the table names the reason, most often that the App is not installed on it |
 

@@ -1,14 +1,16 @@
 import { useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
-import type { OrchestratorAction, OrchestratorProposal, OrchestratorStep, OrchestratorTaskRef, TaskState } from "../../api/types";
+import type { OrchestratorAction, OrchestratorProposal, OrchestratorStep, OrchestratorTaskRef } from "../../api/types";
 import { Badge, type Tone } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { Disclosure } from "../../ui/Disclosure";
 import { errorMessage } from "../../ui/errors";
 import { Icon } from "../../ui/Icon";
 import { doneIcon, warningIcon } from "../../ui/icons";
+import { useMe } from "../identity/api";
 import { TaskStateBadge } from "../tasks/badges";
+import { isTaskState, ownerState, stateWord } from "../tasks/ownerState";
 import { useHolds } from "../tasks/useHolds";
 import { useDecideAction, type Decision } from "./api";
 import { TaskLink } from "./TaskLink";
@@ -207,9 +209,10 @@ export function ActionCard({ action: a, projectId, primary = false, stale = fals
   /** What a tap came to, said once by the chat. */
   onSaid?: (words: string) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const decide = useDecideAction(projectId ?? "");
   const { byTask: holds } = useHolds();
+  const owner = useMe(false).data?.role === "owner";
   const card = useRef<HTMLLIElement>(null);
   const q = a.proposal;
   const type: Type | undefined = own(TYPE_KEY, a.type);
@@ -223,7 +226,7 @@ export function ActionCard({ action: a, projectId, primary = false, stale = fals
   const wrongState = a.reason === "wrong_state";
   const why = (x: OrchestratorAction) => {
     const code = own(REASON_KEY, x.reason);
-    const state = x.result === "PAUSED" ? t("projectChat.actions.state_paused") : x.result && i18n.exists(`tasks.state_${x.result}`) ? t(`tasks.state_${x.result as TaskState}`) : (x.result ?? "");
+    const state = x.result === "PAUSED" ? t("projectChat.actions.state_paused") : isTaskState(x.result) ? stateWord(t, ownerState(x.result, { holds: holds.get(x.tasks[0]?.id ?? "") }), owner) : (x.result ?? "");
     return t("projectChat.actions.why", { reason: code ? t(REASON_KEY[code], { state }) : t("projectChat.actions.reason_unknown") });
   };
   const result = a.result && !wrongState && <p className="chat-plain-text muted small" role="note">{t("projectChat.actions.result", { result: a.result })}</p>;

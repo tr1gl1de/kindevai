@@ -5,8 +5,10 @@ import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentQueues, Alert, Approval, Project, QueueItem } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
-import { expectAccessible, renderApp } from "../../test/render";
+import { expectAccessible, renderApp, renderWithI18n } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
+import { Icon } from "../../ui/Icon";
+import { inboxIcon } from "../../ui/icons";
 import { FIRST_READ_WAIT_MS } from "../../ui/useCappedWait";
 
 vi.mock("../demo/build", () => ({ devBuild: vi.fn<() => boolean>(() => true) }));
@@ -128,6 +130,24 @@ describe("work list (KIN-392)", () => {
     expect(row).toHaveAttribute("href", "/tasks/t4");
     expect(within(needs).getAllByRole("link", { name: /Move invoices/ })).toHaveLength(1);
     expect(needs).not.toHaveTextContent(/Blocked|machine/);
+  });
+
+  it("marks a tab like the task's badge: what the person can lift waits for them, the rest only waits (KIN-590)", async () => {
+    restore = stubViewport(1440);
+    localStorage.setItem(`kindevai.workbench.tabs.${owner.id}`, JSON.stringify([{ id: "t4", title: "Mine to lift" }, { id: "t5", title: "Theirs" }]));
+    serve();
+    const holds = (id: string, actionable: boolean) => ({ id, kind: "runner_offline", projectId: "p2", projectName: "Beta", title: id, taskId: id, taskState: "BLOCKED",
+      since: "2026-12-15T10:00:00Z", who: { kind: "owner" }, action: "open_runner", where: { href: `/tasks/${id}` }, impact: 1, actionable, mine: true });
+    server.use(http.get("/api/blockers", () => json({ generatedAt: "2026-12-15T10:00:00Z", truncated: false,
+      summary: { total: 2, mine: 2, byKind: {}, byWho: {} }, blockers: [holds("t4", true), holds("t5", false)] })));
+    await renderApp("/");
+    const tabs = await screen.findByRole("navigation", { name: "Open tasks" });
+    const mine = await within(tabs).findByRole("link", { name: /^waiting for you\W+Mine to lift$/ });
+    const theirs = within(tabs).getByRole("link", { name: /^waiting\W+Theirs$/ });
+    const { container } = await renderWithI18n(<Icon of={inboxIcon} size={14} />);
+    const sign = container.querySelector("svg")!.innerHTML;
+    expect(mine.querySelector(".wb-tab-mark")!.innerHTML).toBe(sign);
+    expect(theirs.querySelector(".wb-tab-mark")!.innerHTML).not.toBe(sign);
   });
 
   // KIN-591: the queue carries every question of the projects one sees; "Waiting for you" takes only those one may answer.

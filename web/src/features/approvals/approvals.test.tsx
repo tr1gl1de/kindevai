@@ -705,7 +705,7 @@ describe("project risk policy", () => {
     const section = await screen.findByRole("region", { name: "Risk policy" });
     const list = await within(section).findByRole("list", { name: "Before a merge into dev" });
     expect(within(list).getAllByRole("listitem").map((x) => x.textContent)).toEqual([
-      "PathsDoes not wait", "MigrationsDoes not wait", "Sign-in and securityWaiting for you", "Database schemaWaiting for you",
+      "PathsDoes not wait", "MigrationsDoes not wait", "Sign-in and securityWaits for you", "Database schemaWaits for you",
     ]);
     expect(within(section).getByText(withReview)).toBeInTheDocument();
     expect(section.textContent).not.toMatch(/\bL[0-3]\b/);
@@ -799,7 +799,7 @@ describe("project risk policy", () => {
       expect(goneOf(ask)).toEqual(["PathsNo longer watched:billing/**"]);
       expect(itemsOf(ask, "What else changes")).toEqual([
         "PathsAdded:ops/*.yml",
-        "MigrationsDoes not wait → Waiting for you",
+        "MigrationsDoes not wait → Waits for you",
         "Sign-in and securityApproving a change here will need its own identity confirmation every time.",
       ]);
       expect(ask).toHaveTextContent("Waiting requests stay for you to decide.");
@@ -1098,7 +1098,7 @@ describe("project risk policy", () => {
     const { container } = await renderApp("/projects/p1/risk-policy");
     const list = await screen.findByRole("list", { name: "Before a merge into dev" });
     const items = within(list).getAllByRole("listitem");
-    [doubt, doubt, "Waiting for you", "Does not wait"].forEach((state, i) => expect(within(items[i]!).getByText(state)).toBeInTheDocument());
+    [doubt, doubt, "Waits for you", "Does not wait"].forEach((state, i) => expect(within(items[i]!).getByText(state)).toBeInTheDocument());
     expect(items[0]).toHaveTextContent(/\{a,b\}\/\*\* This path does not work as written\. Braces .*put \? or \* in its place\./);
     expect(items[1]).toHaveTextContent("docs/**.md This path does not work as written. ** works only as a whole folder name");
     expect(items[2]).toHaveTextContent("!x/** This path does not work as written.");

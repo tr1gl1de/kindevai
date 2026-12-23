@@ -210,6 +210,16 @@ describe("switching the provider (KIN-248)", () => {
     await expectAccessible(container);
   });
 
+  it("says that a task whose machine is off waits for a person (KIN-590)", async () => {
+    tasks = [{ ...task("t1", "Fix VAT rounding", "BLOCKED"), blockReason: "runner" }];
+    server.use(http.get("/api/blockers", () => json({ generatedAt: "2026-12-15T10:00:00Z", truncated: false, summary: { total: 1, mine: 1, byKind: {}, byWho: {} },
+      blockers: [{ id: "b1", kind: "runner_offline", projectId: "p1", projectName: "Web", taskId: "t1", taskState: "BLOCKED", title: "x", who: { kind: "owner" }, action: "open_runner", where: { href: "/tasks/t1" }, impact: 1, actionable: true, since: "2026-12-15T09:00:00Z" }] })));
+    await open();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Switch to YouTrack" }));
+    const blocked = await screen.findByRole("region", { name: "1 active task prevents the switch" });
+    expect(await within(blocked).findByText("Waiting for you")).toBeInTheDocument();
+  });
+
   it("shows the tasks when one started between the question and the confirmation (409)", async () => {
     await open();
     server.use(http.put("/api/projects/p1/tracker", () => apiError(409, "active_tasks")));

@@ -1380,6 +1380,8 @@ export interface TaskListItem extends Task {
 export interface TaskList {
   tasks: TaskListItem[];
   total: AgentTime;
+  /** The filter selects more tasks than are listed (the newest 200). */
+  truncated?: boolean;
 }
 
 export interface Attempt {

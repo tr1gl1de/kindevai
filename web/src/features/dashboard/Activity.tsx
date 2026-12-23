@@ -24,19 +24,21 @@ type Props = { o: Overview; quiet?: boolean };
  */
 export function TasksByState({ o, quiet }: Props) {
   const { t, i18n } = useTranslation();
-  const { blockers, loading } = useHolds();
+  const { blockers, loading, known } = useHolds();
   const owner = useMe(false).data?.role === "owner";
-  const groups = countGroups(o.tasksByState, blockers);
-  const max = Math.max(1, ...groups.map((s) => s.count));
+  const { groups, unknown } = countGroups(o.tasksByState, blockers, known);
+  const rows = groups.map((s) => ({ key: s.state as string, name: groupWord(t, s.state, owner), count: s.count }));
+  if (unknown > 0) rows.push({ key: "unknown", name: t("overview.stateUnknown"), count: unknown });
+  const max = Math.max(1, ...rows.map((s) => s.count));
   return (
     <Section title={t("overview.tasksByState")} actions={<Link to="/tasks?state=all">{t("overview.openTasks")}</Link>}>
-      {loading ? <Skeleton lines={4} /> : groups.length === 0 ? (
+      {loading ? <Skeleton lines={4} /> : rows.length === 0 ? (
         !quiet && <p className="muted">{t("overview.noTasks")}</p>
       ) : (
         <ul className="plain-list state-bars" aria-label={t("overview.tasksByState")}>
-          {groups.map((s) => (
-            <li key={s.state}>
-              <span className="state-name">{groupWord(t, s.state, owner)}</span>
+          {rows.map((s) => (
+            <li key={s.key}>
+              <span className="state-name">{s.name}</span>
               <span className="state-track" aria-hidden="true">
                 <span className="state-bar" style={{ width: `${(100 * s.count) / max}%` }} />
               </span>
@@ -45,6 +47,7 @@ export function TasksByState({ o, quiet }: Props) {
           ))}
         </ul>
       )}
+      {!loading && !known && rows.length > 0 && <p className="muted small">{t("tasks.holdsUnknown")}</p>}
     </Section>
   );
 }

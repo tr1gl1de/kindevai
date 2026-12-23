@@ -140,11 +140,19 @@ describe("filters and counters", () => {
       b("c", "RUNNING", hold("decision", owner)),
     ];
     const counts = [{ state: "BLOCKED", count: 2 }, { state: "RUNNING", count: 2 }, { state: "READY", count: 1 }, { state: "COMPLETED", count: 4 }] as const;
-    const got = Object.fromEntries(countGroups([...counts], blockers).map((x) => [x.state, x.count]));
+    const got = Object.fromEntries(countGroups([...counts], blockers, true).groups.map((x) => [x.state, x.count]));
     expect(got).toEqual({ preparing: 1, waiting: 2, working: 2, done: 4 });
     const byTask = holdsByTask(blockers);
     expect(ownerState("BLOCKED", { holds: byTask.get("a") }).state).toBe("waiting");
     expect(ownerState("BLOCKED", { holds: byTask.get("b") }).state).toBe("working");
+  });
+
+  it("counts a stopped task apart while it is not known what holds it", () => {
+    const counts = [{ state: "BLOCKED", count: 3 }, { state: "AWAITING_APPROVAL", count: 1 }, { state: "FAILED", count: 1 }] as const;
+    expect(countGroups([...counts], undefined, false)).toEqual({ groups: [{ state: "waiting", count: 1 }, { state: "failed", count: 1 }], unknown: 3 });
+    // A cut list still tells what it holds.
+    const some = [{ ...hold("decision", owner), taskId: "a", taskState: "BLOCKED" }] as Blocker[];
+    expect(countGroups([...counts], some, false)).toEqual({ groups: [{ state: "waiting", count: 2 }, { state: "failed", count: 1 }], unknown: 2 });
   });
 
   it("does not promise a member that a group waits for them", () => {

@@ -160,7 +160,7 @@ describe("task cards (KIN-582)", () => {
   });
 
   it.each([
-    ["wrong_state", "COMPLETED", /Why: the task cannot do this now: it is “Completed”\./],
+    ["wrong_state", "COMPLETED", /Why: the task cannot do this now: it is “Done”\./],
     ["wrong_state", "PAUSED", /it is “Paused”/],
   ])("says what state the task is in when a confirmed step was refused (%s %s), never that it was done", async (reason, result, words) => {
     await show({ actions: [act("a1", { type: "resume_task", status: "pending_confirmation", tasks: [task("t1", "Old")], proposal: {} })] });

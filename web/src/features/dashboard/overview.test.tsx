@@ -118,6 +118,18 @@ describe("overview dashboard", () => {
     expect(screen.queryByText(/Nothing happened in the last 7 days yet/)).not.toBeInTheDocument();
   });
 
+  it.each([["failed", () => apiError(500, "internal")], ["were cut", () => json({ generatedAt: "2026-12-07T12:00:00Z", blockers: [], truncated: true, summary: { total: 501, mine: 0, byKind: {}, byWho: {} } })]] as const)(
+    "does not count stopped tasks as waiting for a person when the blockers %s (KIN-590)", async (_, blockers) => {
+      signedIn();
+      serve({ ...busy, tasksByState: [{ state: "BLOCKED", count: 4 }, { state: "COMPLETED", count: 2 }] });
+      server.use(http.get("/api/blockers", blockers));
+      await renderApp("/");
+      const states = await screen.findByRole("list", { name: "Tasks by state" });
+      expect(within(states).queryByText("Waiting for you")).toBeNull();
+      expect(within(states).getByText("Stopped, reason not read").closest("li")).toHaveTextContent("4");
+      expect(screen.getByText(/Not everything that holds the tasks is known/)).toBeInTheDocument();
+    });
+
   it("shows tasks by state, agent hours per day with a data table, and recent activity with links", async () => {
     signedIn();
     serve();

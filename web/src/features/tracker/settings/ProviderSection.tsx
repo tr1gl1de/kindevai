@@ -13,6 +13,7 @@ import { useNotify } from "../../../ui/notify";
 import { useProjectYouTrack } from "../../integrations/intakeApi";
 import { TaskStateBadge } from "../../tasks/badges";
 import { isTerminal, useTasks } from "../../tasks/api";
+import { useHolds } from "../../tasks/useHolds";
 import { useSaveTrackerSettings, useStoreTrackerSettings, useTrackerSettings } from "./api";
 import { useCategoryName } from "./useCategoryName";
 import { toDraft, toRequest } from "./model";
@@ -167,6 +168,7 @@ export function ProviderSection({ project, settings, canManage, unsaved }: {
 /** The active tasks that prevent the switch; the list follows the tasks, so it empties as they finish. */
 function BlockedBy({ projectId, tasks, refused }: { projectId: string; tasks: TaskListItem[]; refused: boolean }) {
   const { t } = useTranslation();
+  const { byTask: holds } = useHolds();
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   // Refused by the server with nothing in our list (it holds the newest tasks only): say so instead of "none left".
@@ -190,7 +192,7 @@ function BlockedBy({ projectId, tasks, refused }: { projectId: string; tasks: Ta
               <Link to={`/tasks/${encodeURIComponent(x.id)}`} className="tap-link">
                 {x.title}
               </Link>
-              <TaskStateBadge state={x.state} reason={x.blockReason} />
+              <TaskStateBadge state={x.state} reason={x.blockReason} holds={holds.get(x.id)} />
             </li>
           ))}
         </ul>

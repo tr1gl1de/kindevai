@@ -399,7 +399,7 @@ func settingsPrompt(action, t, a, b, login string, lang int) string {
 	case "youtrack_trigger":
 		return pick("change the YouTrack tag that starts agents in project "+t, "изменить тег YouTrack, который запускает агентов в проекте "+t)
 	case "youtrack_autoplan":
-		return pick("let YouTrack issues of project "+t+" go to the AI planner at once", "сразу отправлять задачи YouTrack проекта "+t+" ИИ-планировщику")
+		return pick("let YouTrack issues of project "+t+" go to the planner at once", "сразу отправлять задачи YouTrack проекта "+t+" планировщику")
 	case "youtrack_states":
 		return pick("change which YouTrack states project "+t+" sets", "изменить, какие состояния YouTrack ставит проект "+t)
 	case "youtrack_user_link":

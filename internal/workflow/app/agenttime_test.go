@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -128,6 +129,28 @@ func TestListTasksFiltersByStateAndSumsAgentTime(t *testing.T) {
 	}
 	if l, err := e.svc.ListTasks(ctx, member, TaskQuery{ProjectID: "p2"}); err != nil || len(l.Tasks) != 0 {
 		t.Fatalf("member on a project they cannot see: %+v, %v", l, err)
+	}
+}
+
+// KIN-590: a list that was cut says so, and its total still counts every task.
+func TestListTasksSaysWhenItIsCut(t *testing.T) {
+	t.Parallel()
+	e := accessEnv()
+	ctx := t.Context()
+	add := func(n int) {
+		for i := range n {
+			if _, err := e.svc.CreateTaskAs(ctx, admin, ManualTask{ProjectID: "p1", Title: fmt.Sprintf("Task %d", i)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	add(MaxTaskList)
+	if l, err := e.svc.ListTasks(ctx, member, TaskQuery{}); err != nil || len(l.Tasks) != MaxTaskList || l.Truncated {
+		t.Fatalf("a full list: %d tasks, truncated %v, %v", len(l.Tasks), l.Truncated, err)
+	}
+	add(1)
+	if l, err := e.svc.ListTasks(ctx, member, TaskQuery{}); err != nil || len(l.Tasks) != MaxTaskList || !l.Truncated {
+		t.Fatalf("one more: %d tasks, truncated %v, %v", len(l.Tasks), l.Truncated, err)
 	}
 }
 

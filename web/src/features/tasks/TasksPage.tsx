@@ -53,7 +53,7 @@ export function TasksPage() {
   const state = rawState === ALL ? ALL : groupFromAddress(rawState);
   const projects = useProjects();
   const list = useTasks({ projectId, state: state === ALL ? "" : state ? SERVER_STATES[state].join(",") : ACTIVE });
-  const { byTask: holds, loading: holdsLoading } = useHolds();
+  const { byTask: holds, loading: holdsLoading, known } = useHolds();
   const byHold = BY_HOLD.includes(state);
   const shown = (list.data?.tasks ?? []).filter((x) => !byHold || ownerState(x.state, { reason: x.blockReason, holds: holds.get(x.id) }).state === state);
   const listFailed = useLoadFailed(list);
@@ -137,7 +137,15 @@ export function TasksPage() {
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
       ) : (
         <>
-          {!empty && <AgentTimeSummary total={byHold ? totalOf(shown) : list.data.total} />}
+          {!empty && <AgentTimeSummary total={byHold ? totalOf(shown) : list.data.total} partial={byHold && (list.data.truncated || !known)} />}
+          {/* The group is picked from what the server listed: what that leaves out is said, never silently missing. */}
+          {list.data.truncated && (
+            <p className="muted">
+              {t(byHold ? "tasks.truncatedGroup" : "tasks.truncated", { count: list.data.tasks.length })}{" "}
+              {state === "waiting" && <Link to="/inbox" className="tap-link">{t("nav.inbox")}</Link>}
+            </p>
+          )}
+          {byHold && !known && <p className="muted">{t("tasks.holdsUnknown")}</p>}
           {shown.length === 0 ? (
             finished ? (
               <EmptyState title={t("tasks.emptyActive")} action={<Button onClick={() => setFilter("state", ALL)}>{t("tasks.showAll")}</Button>}>
@@ -164,15 +172,16 @@ export function TasksPage() {
   );
 }
 
+/** `partial`: the list may miss tasks of the filter, so the time is of those shown only. */
 /** KIN-182: the filter's agent time as a compact summary line above the list (it was a card that pushed the list down). */
-function AgentTimeSummary({ total }: { total: TaskList["total"] }) {
+function AgentTimeSummary({ total, partial }: { total: TaskList["total"]; partial?: boolean }) {
   const { t } = useTranslation();
   const id = useId();
   return (
     <section className="task-total" aria-labelledby={id}>
       <p className="task-total-line">
         <span id={id} className="task-total-label">
-          {t("tasks.totalTitle")}
+          {t(partial ? "tasks.totalShown" : "tasks.totalTitle")}
         </span>{" "}
         <span className="task-total-value">
           <AgentTimeValue ms={total.ms} status={total.status} />

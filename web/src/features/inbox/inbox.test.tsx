@@ -82,7 +82,7 @@ describe("Waiting for you", () => {
     // The blocker and the alert of one task are under it.
     const stuck = await entry("Settle payouts");
     expect(within(stuck).getByRole("link", { name: /^Open CI status/ })).toHaveAttribute("href", "/tasks/t5#ci");
-    expect(within(stuck).getByRole("button", { name: /^Acknowledge/ })).toBeInTheDocument();
+    expect(within(stuck).getByRole("button", { name: /^Got it/ })).toBeInTheDocument();
     expect(within(menu()).getByRole("link", { name: "Waiting 3 items" })).toHaveAttribute("href", "/inbox");
     const filters = screen.getByRole("navigation", { name: "Show what waits" });
     expect(within(filters).getAllByRole("link").map((a) => a.textContent)).toEqual([
@@ -121,8 +121,8 @@ describe("Waiting for you", () => {
     await user.click(within(row).getByRole("button", { name: /^More actions/ }));
     expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Resolve", "Dismiss"]);
     await user.keyboard("{Escape}");
-    await user.click(within(row).getByRole("button", { name: /^Acknowledge/ }));
-    await expectStatus("Alert acknowledged.");
+    await user.click(within(row).getByRole("button", { name: /^Got it/ }));
+    await expectStatus("Alert marked as seen.");
     expect(writes).toEqual(["/api/alerts/A1/acknowledge"]);
     expect(screen.queryByRole("article", { name: /Machine r1/ })).not.toBeInTheDocument();
     await waitFor(() => expect((document.activeElement as HTMLElement).textContent).toMatch(/^Platform.*Machine r2/));
@@ -137,7 +137,7 @@ describe("Waiting for you", () => {
     serve({ approvals: [], holds: [], alerts: [offline] });
     server.use(http.post("/api/alerts/A1/acknowledge", () => apiError(403, "forbidden")));
     await renderApp("/inbox");
-    await userEvent.setup().click(await screen.findByRole("button", { name: /^Acknowledge/ }));
+    await userEvent.setup().click(await screen.findByRole("button", { name: /^Got it/ }));
     expect(within(await entry(/Machine r1/)).getByRole("alert")).toHaveTextContent(/permission/i);
     const row = await entry(/Machine r1/);
     expect(row.closest("li")).not.toHaveAttribute("data-fresh"); // it is back, not new (KIN-341)

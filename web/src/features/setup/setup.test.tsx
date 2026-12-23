@@ -474,6 +474,23 @@ describe("the guide to the first task (KIN-282)", () => {
     expect(screen.queryByRole("button", { name: "Start the example task" })).not.toBeInTheDocument();
   });
 
+  // KIN-590: the reason "runner" alone sounds like it ends by itself; a machine that is off waits for a person.
+  it.each([["runner", "runner_offline"], ["cli_limit", "cli_auth"]])("says a stopped sample task waits for the Owner when only they can lift it: %s, %s", async (blockReason, kind) => {
+    panel({ ...ready, guide: { repository, sampleTaskId: "t9" } });
+    const stopped = task("BLOCKED");
+    server.use(
+      http.get("/api/tasks/t9", () => json({ ...stopped, task: { ...stopped.task, blockReason } })),
+      http.get("/api/blockers", ({ request }) => new URL(request.url).searchParams.get("taskId") !== "t9" ? apiError(500, "internal") : json({
+        generatedAt: at, truncated: false, summary: { total: 1, mine: 1, byKind: {}, byWho: {} },
+        blockers: [{ id: "b1", kind, projectId: "p1", projectName: "Web", taskId: "t9", taskState: "BLOCKED", title: "x", who: { kind: "owner" }, action: "open_runner", where: { href: "/tasks/t9" }, impact: 1, actionable: true, since: at }],
+      })),
+    );
+    await renderApp("/setup");
+    const line = (await screen.findByText("The task is waiting. Open it to see what for.")).closest("output")!;
+    expect(await within(line as HTMLElement).findByText("Waiting for you")).toBeInTheDocument();
+    expect(line).not.toHaveTextContent("In progress");
+  });
+
   // KIN-608: the task page read the empty list just before the plan was ready, and the guide kept that answer.
   it.each([["en", "Read the plan"], ["ru", "Прочитать план"]] as const)("leads to the plan that was ready after the task page was read: %s", async (lang, name) => {
     onTestFinished(stubViewport(1280));

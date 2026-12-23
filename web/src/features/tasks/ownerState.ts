@@ -49,6 +49,9 @@ const BY_REASON: Record<WaitReason, BlockerWho | null> = {
   cli_limit: null,
 };
 
+/** Whether a text of the API names a task state. */
+export const isTaskState = (x: string | undefined): x is TaskState => !!x && Object.hasOwn(BY_STATE, x);
+
 const OVER: readonly OwnerState[] = ["done", "failed", "closed"];
 
 /** A hold a person lifts. A link to another card and a note are about the card, not about the task's work. */
@@ -118,9 +121,10 @@ export function holdsByTask(blockers: readonly Blocker[] | undefined): Map<strin
 
 /**
  * The server's counts per state as the owner's groups. A count does not say what holds its tasks; the blockers do, so
- * each held task moves to the group its badge shows.
+ * each held task moves to the group its badge shows. `known`: the blockers were read, all of them. If not, who lifts a
+ * BLOCKED task is unknown: it is counted apart, never as waiting for a person.
  */
-export function countGroups(counts: readonly { state: TaskState; count: number }[], blockers: readonly Blocker[] | undefined): { state: OwnerState; count: number }[] {
+export function countGroups(counts: readonly { state: TaskState; count: number }[], blockers: readonly Blocker[] | undefined, known: boolean): { groups: { state: OwnerState; count: number }[]; unknown: number } {
   const left = new Map(counts.map((c) => [c.state, c.count]));
   const n = new Map<OwnerState, number>();
   const add = (s: OwnerState, by: number) => n.set(s, (n.get(s) ?? 0) + by);
@@ -131,6 +135,10 @@ export function countGroups(counts: readonly { state: TaskState; count: number }
     left.set(state, rest - 1);
     add(ownerState(state, { holds }).state, 1);
   }
-  for (const [state, count] of left) add(ownerState(state).state, count);
-  return OWNER_STATES.map((state) => ({ state, count: n.get(state) ?? 0 })).filter((x) => x.count > 0);
+  let unknown = 0;
+  for (const [state, count] of left) {
+    if (state === "BLOCKED" && !known) unknown += count;
+    else add(ownerState(state).state, count);
+  }
+  return { groups: OWNER_STATES.map((state) => ({ state, count: n.get(state) ?? 0 })).filter((x) => x.count > 0), unknown };
 }

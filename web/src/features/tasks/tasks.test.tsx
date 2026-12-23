@@ -114,6 +114,40 @@ describe("task list", () => {
     expect(asked).toContain("projectId=p1");
   });
 
+  // KIN-590: the server lists the newest 200, and what waits for a person is picked from those.
+  it("says that older tasks are missing when the list was cut, and does not call its time the filter's", async () => {
+    let truncated = true;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/blockers", () => json({ generatedAt: "2026-12-15T10:00:00Z", blockers: [], truncated: false, summary: { total: 0, mine: 0, byKind: {}, byWho: {} } })),
+      http.get("/api/tasks", () => json<TaskList>({ tasks: [listItem({ state: "AWAITING_APPROVAL" }), listItem({ id: "t2", title: "Runs", state: "RUNNING" })], total: { ms: 9_000_000, status: "none" }, truncated })),
+    );
+    const { unmount } = await renderApp("/tasks?state=waiting");
+    expect(await screen.findByText(/Only the newest tasks were checked: 2\. Older ones may match too/)).toBeInTheDocument();
+    const main = within(screen.getByRole("main"));
+    expect(main.getByRole("link", { name: "Waiting for you" })).toHaveAttribute("href", "/inbox");
+    expect(main.queryByRole("link", { name: "Runs" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Agent time of the tasks shown" })).toBeInTheDocument();
+    unmount();
+
+    truncated = false;
+    await renderApp("/tasks?state=waiting");
+    expect(await screen.findByRole("region", { name: "Agent time for this filter" })).toBeInTheDocument();
+    expect(screen.queryByText(/Only the newest tasks/)).toBeNull();
+  });
+
+  it("says that a filter by who waits may miss tasks while the blockers cannot be read", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/blockers", () => apiError(500, "internal")),
+      http.get("/api/tasks", () => json<TaskList>({ tasks: [listItem({ state: "AWAITING_APPROVAL" })], total: { ms: 0, status: "none" } })),
+    );
+    await renderApp("/tasks?state=waiting");
+    expect(await screen.findByText(/Not everything that holds the tasks is known/)).toBeInTheDocument();
+  });
+
   it("tells finished work from no work at all (KIN-277)", async () => {
     const done = listItem({ title: "Old one", state: "COMPLETED" });
     server.use(
@@ -529,7 +563,7 @@ describe("task detail", () => {
     expect(within(prs).getByText("CI пройден")).toBeInTheDocument();
     expect(within(prs).getByText("Слияние отклонено")).toBeInTheDocument();
     expect(within(prs).getByText(/Раунд исправления CI 1 из 3/)).toBeInTheDocument();
-    expect(screen.getByText(/Ждёт, пока человек решит с CI или слиянием в dev/)).toBeInTheDocument();
+    expect(screen.getByText(/Нужно решение по CI или слиянию в dev/)).toBeInTheDocument();
   });
 
   it("resumes a task blocked on CI and retries its refused merge (KIN-105)", async () => {

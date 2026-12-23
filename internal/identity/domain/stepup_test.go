@@ -284,7 +284,7 @@ func TestNewStepUpPromptGuardedEndpoints(t *testing.T) {
 		"agent_binding:p1.reviewer":     {"change which AI program and model the reviewer role uses in project p1", "изменить программу ИИ и модель роли reviewer в проекте p1"},
 		"youtrack_bind:p1":              {"link project p1 to a YouTrack project", "связать проект p1 с проектом YouTrack"},
 		"youtrack_trigger:p1":           {"change the YouTrack tag that starts agents in project p1", "изменить тег YouTrack, который запускает агентов в проекте p1"},
-		"youtrack_autoplan:p1":          {"let YouTrack issues of project p1 go to the AI planner at once", "сразу отправлять задачи YouTrack проекта p1 ИИ-планировщику"},
+		"youtrack_autoplan:p1":          {"let YouTrack issues of project p1 go to the planner at once", "сразу отправлять задачи YouTrack проекта p1 планировщику"},
 		"youtrack_states:p1":            {"change which YouTrack states project p1 sets", "изменить, какие состояния YouTrack ставит проект p1"},
 		"youtrack_user_link:u1":         {"link a YouTrack login to account u1: its issues run with that account's permissions", "связать логин YouTrack с учётной записью u1: её задачи будут выполняться с правами этой записи"},
 		"youtrack_user_unlink:u1":       {"unlink the YouTrack login of account u1", "отвязать логин YouTrack от учётной записи u1"},

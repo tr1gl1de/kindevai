@@ -403,7 +403,7 @@ describe("a new filter or search that fails (KIN-600)", () => {
   });
 
   const actions = [
-    { name: "AlertsPage", route: "/alerts", path: "/api/alerts", paths: cases[2]!.paths, button: /^Acknowledge/,
+    { name: "AlertsPage", route: "/alerts", path: "/api/alerts", paths: cases[2]!.paths, button: /^Got it/,
       change: async () => userEvent.click(await screen.findByRole("radio", { name: "All" })) },
     { name: "ReviewPage", route: "/audit/review", path: "/api/audit/review", paths: { "/api/audit/review": { since: at, items: [reviewItem], changes: [], truncated: false } }, button: /^Revoke/,
       change: async () => userEvent.click(await screen.findByRole("button", { name: "Show changes" })) },

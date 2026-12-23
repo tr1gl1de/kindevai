@@ -55,6 +55,8 @@ export function Overview({ project, owner, manages }: { project: Project; owner:
           {COUNTED.map((state) => <StatTile key={state} label={groupWord(t, state, owner)} {...n(state)} />)}
           <StatTile label={t("tasks.agentTime")} value={read ? <AgentTimeValue ms={read.total.ms} status={read.total.status} /> : "—"} />
         </StatTiles>
+        {!holds.loading && !holds.known && <p className="muted small">{t("tasks.holdsUnknown")}</p>}
+        {read?.truncated && <p className="muted small">{t("tasks.truncatedGroup", { count: read.tasks.length })}</p>}
       </section>
       <SetUp project={project} owner={owner} manages={manages} />
       <RecentTasks project={project} tasks={tasks} list={list} holds={holds.byTask} manages={manages} />

@@ -67,10 +67,11 @@ type TaskListItem struct {
 }
 
 // TaskList is the task list: at most MaxTaskList tasks, newest first, and the agent time of every task the query
-// selects (also beyond the limit).
+// selects (also beyond the limit). Truncated: the query selects more tasks than are listed.
 type TaskList struct {
-	Tasks []TaskListItem
-	Total domain.AgentTime
+	Tasks     []TaskListItem
+	Total     domain.AgentTime
+	Truncated bool
 }
 
 // ListTasks returns the tasks p may see, newest first, with their agent time and the total for the query.
@@ -95,9 +96,12 @@ func (s *Service) ListTasks(ctx context.Context, p auth.Principal, q TaskQuery) 
 		return out, nil
 	}
 	slices.Sort(f.ProjectIDs)
-	ts, err := s.Repo.ListTasks(ctx, f, MaxTaskList)
+	ts, err := s.Repo.ListTasks(ctx, f, MaxTaskList+1)
 	if err != nil {
 		return TaskList{}, err
+	}
+	if len(ts) > MaxTaskList {
+		ts, out.Truncated = ts[:MaxTaskList], true
 	}
 	ids := make([]string, 0, len(ts))
 	for _, t := range ts {

@@ -70,9 +70,9 @@ describe("machines list (owner)", () => {
 
     const tokenRow = (await screen.findByRole("cell", { name: "Waiting" })).closest("tr")!;
     await user.click(within(tokenRow).getByRole("button", { name: "Revoke" }));
-    const confirm = screen.getByRole("alertdialog", { name: "Revoke this enrollment token?" });
+    const confirm = screen.getByRole("alertdialog", { name: "Revoke this connection token?" });
     await user.click(within(confirm).getByRole("button", { name: "Revoke" }));
-    await expectStatus("The enrollment token is revoked.");
+    await expectStatus("The connection token is revoked.");
   });
 
   it("explains why a token can no longer be revoked", async () => {

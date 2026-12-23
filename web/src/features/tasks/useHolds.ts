@@ -8,7 +8,7 @@ const HOLDS_POLL_MS = 15_000;
 
 /**
  * What holds the visible tasks (KIN-590), for lists whose API gives only the state: the same read as the Blockers page.
- * Without an answer (`loading`, or a failure) a state is told by its own reason.
+ * Without an answer (`loading`, or a failure) a state is told by its own reason. `known`: the answer came and is whole.
  */
 export function useHolds(enabled = true) {
   const q = useQuery({
@@ -21,5 +21,5 @@ export function useHolds(enabled = true) {
   });
   const blockers = q.data?.blockers;
   const byTask = useMemo(() => holdsByTask(blockers), [blockers]);
-  return { byTask, blockers, loading: enabled && q.isPending && q.errorUpdateCount === 0 };
+  return { byTask, blockers, loading: enabled && q.isPending && q.errorUpdateCount === 0, known: !!q.data && !q.data.truncated };
 }

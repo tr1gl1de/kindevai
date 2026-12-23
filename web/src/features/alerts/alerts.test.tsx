@@ -94,13 +94,13 @@ describe("alert center", () => {
     // KIN-186: the hostname breaks after its "/" only, never at its hyphen.
     expect(Array.from(diskText.querySelectorAll(".name-part"), (p) => p.textContent)).toEqual(["anna-macbook/", "workspaces"]);
     // KIN-186: the reason is a label, never its code.
-    expect(screen.getByText("Task “Fix login”: waiting for a person to settle CI or the merge into dev")).toBeInTheDocument();
+    expect(screen.getByText("Task “Fix login”: needs a decision on CI or the merge into dev")).toBeInTheDocument();
     expect(screen.getByText(fullText(/^Claude Code on machine build-01: Logged out/))).toBeInTheDocument();
     expect(screen.getByText("Machine r9 is unreachable (no heartbeats)")).toBeInTheDocument();
     unmount();
     await renderApp("/alerts", "ru");
     expect(await screen.findByText(fullText("Машина build-01 недоступна (нет сигналов связи)"))).toBeInTheDocument();
-    expect(screen.getByText("Задача «Fix login»: ждёт, пока человек решит с CI или слиянием в dev")).toBeInTheDocument();
+    expect(screen.getByText("Задача «Fix login»: нужно решение по CI или слиянию в dev")).toBeInTheDocument();
   });
 
   it("lists active alerts with severity and acknowledges one", async () => {
@@ -129,17 +129,17 @@ describe("alert center", () => {
 
     // KIN-186: one visible action (the next step of the alert's lifecycle), the rest in its "…" menu.
     expect(within(row).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
-      "Acknowledge: Machine r1 is unreachable (no heartbeats)",
+      "Got it: Machine r1 is unreachable (no heartbeats)",
       "More actions: Machine r1 is unreachable (no heartbeats)",
     ]);
     await user.click(within(row).getByRole("button", { name: /^More actions/ }));
     expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Resolve", "Dismiss"]);
     await user.keyboard("{Escape}");
-    await user.click(within(row).getByRole("button", { name: "Acknowledge: Machine r1 is unreachable (no heartbeats)" }));
-    await expectStatus("Alert acknowledged.");
+    await user.click(within(row).getByRole("button", { name: "Got it: Machine r1 is unreachable (no heartbeats)" }));
+    await expectStatus("Alert marked as seen.");
     expect(action).toBe("A1/acknowledge");
-    await waitFor(() => expect(within(row).queryByRole("button", { name: /^Acknowledge/ })).not.toBeInTheDocument());
-    expect(within(row).getByText("Acknowledged")).toBeInTheDocument();
+    await waitFor(() => expect(within(row).queryByRole("button", { name: /^Got it/ })).not.toBeInTheDocument());
+    expect(within(row).getByText("Seen")).toBeInTheDocument();
   });
 
   it("shows project alerts read-only to a member and explains errors", async () => {

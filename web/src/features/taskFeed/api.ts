@@ -3,22 +3,36 @@ import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient 
 import { api, ApiError } from "../../api/client";
 import type { DiscussionMessage, DiscussionThread, TaskChat, TaskChatPosted, TaskDetail } from "../../api/types";
 import { threadKey } from "../planDiscussion/api";
+import type { InterruptResult } from "../tasks/api";
 import { chatKey, posted } from "../taskChat/api";
 import { usePaused, useReadOnResume } from "../thinking/paused";
 import { notesKey, type AgentNote, type AgentNotes } from "./notesApi";
 
 /** What a message about a task does: the server decides it (KIN-435, workflow/domain/talk.go). */
-export type TalkKind = "question" | "note" | "plan";
-export type TalkReason = "plan_limit" | "note_limit" | "merge_waits";
+export type TalkKind = "question" | "note" | "plan" | "interrupt";
+export type TalkReason = "plan_limit" | "note_limit" | "merge_waits" | "no_right" | "no_plan" | "over" | "nothing";
 interface Budget {
   used: number;
   max: number;
 }
 
+/** A kind the person can choose for the next message (KIN-422). */
+export interface TalkMode {
+  kind: TalkKind;
+  /** Why it cannot be chosen now; absent when it can. */
+  because?: TalkReason;
+  maxMessageChars: number;
+  messages?: Budget;
+  /** An interrupt: the titles of the steps it would stop now. Untrusted: render as text. */
+  stops?: string[];
+}
+
 /** GET /api/tasks/{id}/talk. */
 export interface Talk {
-  /** "": the reader may not write. */
+  /** What the next message is unless the person chooses another of `modes`. "": the reader may not write. */
   kind: TalkKind | "";
+  /** Absent: `kind` alone. */
+  modes?: TalkMode[];
   because?: TalkReason;
   maxMessageChars: number;
   /** The messages of the plan discussion or the notes; absent for a question. */
@@ -34,7 +48,19 @@ export interface Said {
   question?: TaskChatPosted;
   note?: AgentNote;
   plan?: DiscussionMessage;
+  /** What an interrupt did; its message is the note. */
+  interrupted?: { status: InterruptResult["status"]; steps: string[] };
 }
+
+export const modesOf = (talk: Talk): TalkMode[] =>
+  talk.modes ?? (talk.kind ? [{ kind: talk.kind, maxMessageChars: talk.maxMessageChars, messages: talk.messages }] : []);
+
+/** What the next message can be. */
+export const openKinds = (talk: Talk): TalkKind[] => modesOf(talk).flatMap((m) => (m.because ? [] : m.kind));
+
+/** What the field sends: the kind that was chosen or begun with while that is allowed, else the server's default. */
+export const kindNow = (talk: Talk, wanted?: TalkKind): TalkKind | undefined =>
+  (wanted && openKinds(talk).includes(wanted) ? wanted : talk.kind) || undefined;
 
 const key = (taskId: string) => ["tasks", taskId, "talk"] as const;
 const path = (taskId: string) => `/api/tasks/${encodeURIComponent(taskId)}/talk`;
@@ -53,7 +79,8 @@ export function useTalk(d: TaskDetail) {
     refetchIntervalInBackground: false,
   });
   useReadOnResume(paused, () => q.refetch({ cancelRefetch: false }));
-  const stand = JSON.stringify([d.task.state, d.task.planRevision, d.canWork, d.canManage, (d.pullRequests ?? []).map((p) => [p.ci, p.merge])]);
+  const stand = JSON.stringify([d.task.state, d.task.planRevision, d.canWork, d.canManage, (d.pullRequests ?? []).map((p) => [p.ci, p.merge]),
+    (d.execution?.steps ?? []).map((s) => [s.state, s.attempts.at(-1)?.fence, s.attempts.at(-1)?.state])]);
   const was = useRef(stand);
   useEffect(() => {
     if (was.current === stand) return;

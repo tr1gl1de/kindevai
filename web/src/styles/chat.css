@@ -494,6 +494,12 @@
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
 }
+/* KIN-422: what the message will do, beside the key that sends it. */
+.composer-does {
+  color: var(--text);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
 /* KIN-435: how Enter behaves is read with the field; it is in sight where there is room for it, while it helps: with the
    focus in the field, or before anything is typed. */
 .composer-keys {
@@ -510,6 +516,11 @@
   .composer-actions + .composer-hint {
     order: -1;
     flex-basis: 100%;
+  }
+  /* KIN-422: what the message will do is read beside the key that sends it; the actions are one icon there. */
+  .composer-actions + .composer-does {
+    order: 0;
+    flex-basis: 8rem;
   }
 }
 /* KIN-577: brought to the edge of the screen (a browser does so to the focused field), the composer keeps a gap, so its

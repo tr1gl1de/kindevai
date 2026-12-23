@@ -121,6 +121,13 @@ export function useDraft(place: string, now?: WrittenAs) {
     /** Longer than a draft may be: kept while the page is open only. */
     tooLong: shown.text.length > MAX_CHARS,
     discard: () => setText(""),
+    /** KIN-422: the person chose what the words shall be: another message, with a key of its own. */
+    choose: (as: WrittenAs) => {
+      used.current = undefined;
+      show(() => ({ as }));
+      const own = place && live(since) ? readOwn(place) : undefined;
+      if (own) writeText(place, { text: own.text, as }, self.current);
+    },
     /** The person changed what makes it this message beside its words (its files): it is another one, with a key of its own. */
     renew: () => {
       used.current = undefined;

@@ -72,6 +72,48 @@ test("ask the agent about a task in the workbench: the answer streams in and is 
   await page.goto("/tasks?shell=classic"); // leave the browser on the classic shell for the other flows
 });
 
+// KIN-422: who may steer the agent can simply ask while it works: one tap, and the next message is an instruction again.
+test("ask while the agent works, on a phone 320 px wide: the answer comes, the work goes on", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 320, height: 700 }, hasTouch: true, isMobile: true, locale: "en-US" });
+  const page = await context.newPage();
+  await signIn(page);
+  await page.goto("/tasks?state=all&shell=ide");
+  await page.getByRole("link", { name: "Retry failed card captures with backoff" }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const task = `/api${new URL(page.url()).pathname}`;
+  await page.goto(`${new URL(page.url()).pathname}/talk`);
+  const chat = page.getByRole("region", { name: "Task chat" });
+  const work = async () => {
+    const d = (await (await page.request.get(task)).json()) as { task: { state: string; planRevision: number }; execution: { steps: { fence: number }[] } };
+    return [d.task.state, d.task.planRevision, ...d.execution.steps.map((s) => s.fence)];
+  };
+  const before = await work();
+  const modes = chat.getByRole("group", { name: "What the message is" });
+  await expect(modes.getByRole("radio", { name: "Instruct" })).toBeChecked();
+  const places = await modes.locator("label").all();
+  expect(places).toHaveLength(3);
+  const row = new Set<number>();
+  for (const place of places) {
+    const box = (await place.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(await place.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    row.add(Math.round(box.y));
+  }
+  expect(row.size).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await modes.getByRole("radio", { name: "Ask" }).tap();
+  const question = "Which errors are tried again?";
+  await chat.getByRole("textbox", { name: "Message about the task" }).fill(question);
+  await chat.getByRole("button", { name: "Ask", exact: true }).tap();
+  const log = chat.getByRole("log");
+  await expect(log.getByText(question)).toBeVisible();
+  await expect(modes.getByRole("radio", { name: "Instruct" })).toBeChecked();
+  await expect(log.getByText(/claude · claude-opus-4-5 · took/).last()).toBeVisible({ timeout: 90_000 });
+  expect(await work()).toEqual(before);
+  await context.close();
+});
+
 for (const height of [900, 600]) {
   test(`beside a finished task its chat opens at its end with the field in view, the files under it (1440×${height})`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height });

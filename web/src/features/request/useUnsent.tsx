@@ -98,9 +98,9 @@ type Kind = NonNullable<Unsent["as"]>;
 
 /**
  * The message that waits, as a line of the list: for a screen whose list is drawn apart from its field, `onBack` takes it
- * back into the field. `now`: what a message of this chat is at the moment ("": the person may not write), where that changes.
+ * back into the field. `now`: what a message of this chat can be at the moment (nothing: the person may not write), where that changes.
  */
-export function useUnsentLine(place: string, say: (e: unknown) => string, onBack: () => void, box: RefObject<HTMLTextAreaElement | null>, now?: Kind | ""): ChatMessage | undefined {
+export function useUnsentLine(place: string, say: (e: unknown) => string, onBack: () => void, box: RefObject<HTMLTextAreaElement | null>, now?: readonly Kind[]): ChatMessage | undefined {
   const { t } = useTranslation();
   const m = useSyncExternalStore(watchUnsent, () => unsentOf(place));
   if (!m) return undefined;
@@ -115,19 +115,19 @@ export function useUnsentLine(place: string, say: (e: unknown) => string, onBack
     under: (
       <>
         {files && <p className="small muted">{files}</p>}
-        <UnsentState m={m} why={whyHeld(t, m, say, now)} over={isOver(m, now)} mute={now === ""} onCancel={onBack} onSend={() => void sendAnyway(place)} box={box} />
+        <UnsentState m={m} why={whyHeld(t, m, say, now)} over={isOver(m, now)} mute={now?.length === 0} onCancel={onBack} onSend={() => void sendAnyway(place)} box={box} />
       </>
     ),
   };
 }
 
 /** What it was written as is over: the server will refuse it however often it is sent (KIN-435). */
-const isOver = (m: Unsent, now?: Kind | "") => m.state === "held"
-  && ((typeof m.why === "object" && isApiError(m.why.error, "talk_moved")) || (!!m.as && now !== undefined && m.as !== now));
+const isOver = (m: Unsent, now?: readonly Kind[]) => m.state === "held"
+  && ((typeof m.why === "object" && isApiError(m.why.error, "talk_moved")) || (!!m.as && !!now && !now.includes(m.as)));
 
-function whyHeld(t: TFunction, m: Unsent | undefined, say: (e: unknown) => string, now?: Kind | ""): string {
+function whyHeld(t: TFunction, m: Unsent | undefined, say: (e: unknown) => string, now?: readonly Kind[]): string {
   if (!m?.why) return "";
-  if (now === "") return t("taskFeed.movedNone");
+  if (now?.length === 0) return t("taskFeed.movedNone");
   if (isOver(m, now)) return m.as ? t("request.unsentOver", { as: t(`taskFeed.becomes_${m.as}`) }) : t("request.unsent_moved");
   return typeof m.why === "object" ? t("request.unsentError", { error: say(m.why.error) }) : t(`request.unsent_${m.why}`);
 }

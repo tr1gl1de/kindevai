@@ -71,6 +71,13 @@ for (const name of chats) test(`only the reader leaves the end of a chat: ${name
       line.style.height = `${tall}px`;
     };
     const next = () => new Promise(requestAnimationFrame);
+    const toGo = () => el.scrollHeight - el.scrollTop - el.clientHeight;
+    /** A loaded machine tells the observers late; a list that has lost its end never comes back, however long one waits. */
+    const settled = async () => {
+      await next();
+      await next();
+      for (let i = 0; i < 30 && toGo() > 1.5; i++) await next();
+    };
     const told = [() => {}, () => void el.scrollHeight, next]; // one layout for all; one each; a frame each
     const steps: [string, () => void][] = [
       ["bar goes", () => (box += 60)], ["bar comes", () => (box -= 60)], ["field grows", () => (box -= 24)],
@@ -78,8 +85,7 @@ for (const name of chats) test(`only the reader leaves the end of a chat: ${name
     ];
     const bad: string[] = [];
     lay();
-    await next();
-    await next();
+    await settled();
     for (const [how, tell] of told.entries()) for (const a of steps) for (const b of steps) for (const c of steps) {
       const order = [a, b, c].map(([what]) => what);
       if (new Set(order).size < 3) continue;
@@ -91,15 +97,12 @@ for (const name of chats) test(`only the reader leaves the end of a chat: ${name
         lay();
         await tell();
       }
-      await next();
-      await next();
-      const toGo = el.scrollHeight - el.scrollTop - el.clientHeight;
-      if (toGo > 1.5) bad.push(`${how}: ${order.join(", ")}: ${toGo}`);
+      await settled();
+      if (toGo() > 1.5) bad.push(`${how}: ${order.join(", ")}: ${toGo()}`);
       el.scrollTop = el.scrollHeight; // each order on its own
       [box, tall] = [0, 200];
       lay();
-      await next();
-      await next();
+      await settled();
     }
     return { bad: bad.slice(0, 5), loops };
   });

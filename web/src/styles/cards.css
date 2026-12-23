@@ -147,11 +147,13 @@
   transition: color var(--motion-fast) var(--ease-enter);
 }
 .segmented-fill .segments {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   width: 100%;
 }
 .segmented-fill .segments label {
-  flex-shrink: 1;
+  flex-shrink: 1; /* enlarged text: a place takes its own line, then its words do */
+  white-space: normal;
+  text-align: center;
   padding: 0 var(--space-4);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);

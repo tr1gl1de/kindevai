@@ -888,7 +888,9 @@ ai-runner fingerprint                                    # compare with the runn
   stores it as that kind, or refuses it with 409 `talk_moved` when the task has moved on. The person may choose another
   kind for one message (KIN-422): `modes` lists what is open now, with `because` for what is not. So whoever steers the
   task can simply ask while a plan waits or an agent works; `interrupt` stops the running attempts at a safe point (`stops`
-  names them) and hands the message over. A question never continues a CLI session the work is in, and waits while every
+  names them: the step and its attempt) and hands the message over. The confirmed `stops` go with it: when it would stop
+  anything else by then, nothing is stopped and the answer is `talk_moved` with the new ones. Without a network an
+  interrupt does not wait in the queue: the text stays in the field. A question never continues a CLI session the work is in, and waits while every
   machine is busy. No message approves, merges or starts anything. The histories stay where they were; `?before=<message id>` reads the page before.
 - Plan discussion API (KIN-43; the chat UI is KIN-44): the Owner, project admins and the member who created the task write about the current plan
   revision of a task awaiting approval or ready (`POST /api/tasks/{id}/discussion/messages`, 202; members and viewers

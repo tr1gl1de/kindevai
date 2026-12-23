@@ -33,6 +33,8 @@ export interface Sending {
    * still so. `tried`: an earlier try may have arrived, its answer lost; `requestKey`: the draft's. Left out: the words mean the same whenever they come.
    */
   mark?: () => Still;
+  /** KIN-422: it is for this very moment and never waits: without an answer it is rejected with NotKept, and nothing of it is left here. */
+  onlyNow?: boolean;
 }
 export type Still = (tried: boolean, requestKey: string) => Promise<boolean>;
 
@@ -87,6 +89,13 @@ function holdTaken(place: string, m: Unsent) {
 
 export class OneAtATime extends Error {}
 
+/** An `onlyNow` message that got no answer. `tried`: it was under way, so the server may have it. */
+export class NotKept extends Error {
+  constructor(readonly tried: boolean) {
+    super("not kept");
+  }
+}
+
 /** One try. A connection that dies under it ends it: the same key makes sending it again safe. */
 async function attempt(post: Sending["post"]) {
   const give = new AbortController();
@@ -116,6 +125,7 @@ export async function sendOrWait(place: string, m: Message, how: Sending): Promi
     put(place, { ...m, ...how, still, at: Date.now(), since, tried, state: "waiting" });
   };
   if (isOffline()) {
+    if (how.onlyNow) throw new NotKept(false);
     wait(false);
     return false;
   }
@@ -123,6 +133,11 @@ export async function sendOrWait(place: string, m: Message, how: Sending): Promi
     await attempt(how.post);
     return true;
   } catch (e) {
+    if (how.onlyNow) {
+      if (!isApiError(e, "network") && !notNow(e)) throw e;
+      await checkConnection();
+      throw new NotKept(true);
+    }
     if (!(isApiError(e, "network") || notNow(e)) || (!isOffline() && (await checkConnection()))) throw e;
     wait(true);
     return false;

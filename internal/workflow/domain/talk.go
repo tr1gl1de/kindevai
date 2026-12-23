@@ -1,6 +1,9 @@
 package domain
 
-import "fmt"
+import (
+	"fmt"
+	"maps"
+)
 
 // The talk about a task (KIN-435): a person writes in one place, and what a message does depends on where the task
 // stands. The server decides it, says it before the message is sent, and refuses a message written for something else.
@@ -117,9 +120,35 @@ func NextTalk(s TalkStand) (TalkKind, TalkReason) {
 }
 
 // TalkMoved refuses a message written for a kind it cannot have now: nothing of it was stored. Now is what it would be.
+// An interrupt whose confirmed attempts are not the ones it would stop now has Now = TalkInterrupt and those in Stops.
 type TalkMoved struct {
 	Now     TalkKind
 	Because TalkReason
+	Stops   []TalkStop
+}
+
+// TalkStop is a step whose attempt an interrupt stops; the fence tells the attempt.
+type TalkStop struct {
+	StepID string
+	Title  string // untrusted
+	Fence  int64
+}
+
+// SameStops reports whether what a person confirmed is what would stop now: the same attempts, in any order (their
+// titles do not count).
+func SameStops(confirmed, now []TalkStop) bool {
+	type attempt struct {
+		step  string
+		fence int64
+	}
+	set := func(stops []TalkStop) map[attempt]bool {
+		out := map[attempt]bool{}
+		for _, s := range stops {
+			out[attempt{s.StepID, s.Fence}] = true
+		}
+		return out
+	}
+	return maps.Equal(set(confirmed), set(now))
 }
 
 func (e *TalkMoved) Error() string {

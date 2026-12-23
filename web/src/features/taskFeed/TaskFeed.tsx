@@ -274,7 +274,7 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
           ) : undefined} />
       )}
       {shown.length === 0 && reading && <Skeleton />}
-      <FeedField ref={field} box={box} place={place} d={d} userId={userId} talk={talk} plan={plan} words={words}
+      <FeedField ref={field} box={box} place={place} d={d} userId={userId} talk={talk} plan={plan} notes={notes?.notes} words={words}
         failure={failure} onFailure={setFailure} empty={shown.length === 0 && !reading}
         onKind={setKind} answering={{ question: active && { stop: stopChat }, plan: plan?.inFlight ? { stop: stopPlan } : undefined }}>
         {talk ? undefined : talkQ.isError ? (

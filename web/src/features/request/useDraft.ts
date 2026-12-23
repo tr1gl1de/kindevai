@@ -121,6 +121,11 @@ export function useDraft(place: string, now?: WrittenAs) {
     /** Longer than a draft may be: kept while the page is open only. */
     tooLong: shown.text.length > MAX_CHARS,
     discard: () => setText(""),
+    /** KIN-422: the request key these very words were sent under, if they were. */
+    keySent: (): string | undefined => {
+      const words = latest.current.text.trim();
+      return words && used.current?.sent === words ? used.current.requestKey : undefined;
+    },
     /** KIN-422: the person chose what the words shall be: another message, with a key of its own. */
     choose: (as: WrittenAs) => {
       used.current = undefined;

@@ -10,6 +10,7 @@ import { useDraft, type ChatDraft } from "../request/useDraft";
 import { useUnsent } from "../request/useUnsent";
 import { kindNow, openKinds, useSay, type Talk, type TalkKind } from "./api";
 import { FeedComposer } from "./FeedComposer";
+import type { AgentNote } from "./notesApi";
 
 /** What the history asks of the field. */
 export interface FeedFieldHandle {
@@ -47,7 +48,7 @@ function useOldDrafts(userId: string, taskId: string, draft: ChatDraft) {
  * that a key pressed here draws this field alone. `children` stands in the field's place while it is not known what a
  * message does.
  */
-export function FeedField({ ref, box, place, d, userId, talk, plan, words, failure, onFailure, empty, answering, onKind, children }: {
+export function FeedField({ ref, box, place, d, userId, talk, plan, notes, words, failure, onFailure, empty, answering, onKind, children }: {
   ref: Ref<FeedFieldHandle>;
   box: RefObject<HTMLTextAreaElement | null>;
   place: string;
@@ -55,6 +56,7 @@ export function FeedField({ ref, box, place, d, userId, talk, plan, words, failu
   userId: string;
   talk?: Talk;
   plan?: DiscussionThread;
+  notes?: AgentNote[];
   words: (e: unknown) => string;
   failure?: string;
   onFailure: (words: string | undefined) => void;
@@ -78,6 +80,17 @@ export function FeedField({ ref, box, place, d, userId, talk, plan, words, failu
   useOldDrafts(userId, taskId, draft);
   const [returned, setReturned] = useState<Unsent>();
   const unsent = useUnsent(place, draft, box, words, setReturned);
+
+  // An interrupt whose answer was lost, here or before a reload, had arrived when its own key is among the stored notes. That
+  // alone tells it: anything else leaves the words here, and sending them asks again.
+  useEffect(() => {
+    const key = draft.as === "interrupt" && !unsent.sending ? draft.keySent() : undefined;
+    if (!key || !notes?.some((n) => n.requestKey === key)) return;
+    draft.delivered(draft.text.trim());
+    // oxlint-disable-next-line react/set-state-in-effect -- the server's list answers for a send that got no answer
+    setPicked(undefined);
+    onFailure(undefined);
+  }, [draft, notes, unsent.sending, onFailure]);
 
   const post = useSay(taskId);
   const askKey = useRef<{ text: string; key: string }>(undefined);

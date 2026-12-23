@@ -25,7 +25,22 @@ type TalkModeView struct {
 	Because         string          `json:"because,omitempty"`
 	MaxMessageChars int             `json:"maxMessageChars"`
 	Messages        *TalkBudgetView `json:"messages,omitempty"`
-	Stops           []string        `json:"stops,omitempty"` // interrupt: titles of the steps it would stop (untrusted text)
+	Stops           []TalkStopView  `json:"stops,omitempty"` // interrupt: the attempts it would stop now
+}
+
+// TalkStopView is an attempt an interrupt stops: fence tells which one of the step, title is untrusted text.
+type TalkStopView struct {
+	StepID string `json:"stepId"`
+	Fence  int64  `json:"fence"`
+	Title  string `json:"title,omitempty"`
+}
+
+func stopViews(stops []domain.TalkStop) []TalkStopView {
+	out := make([]TalkStopView, 0, len(stops))
+	for _, s := range stops {
+		out = append(out, TalkStopView{StepID: s.StepID, Fence: s.Fence, Title: s.Title})
+	}
+	return out
 }
 
 // TalkInterruptedView is what an interrupt did (InterruptView without the note).
@@ -57,6 +72,9 @@ type SayRequest struct {
 	Text        string   `json:"text"`
 	RequestKey  string   `json:"requestKey,omitempty"`
 	Attachments []string `json:"attachments,omitempty"`
+	// Stops: an interrupt's attempts as the person confirmed them (TalkModeView.Stops); when it would stop others by now,
+	// nothing is stored or stopped (409 talk_moved, now "interrupt", stops the new ones).
+	Stops []TalkStopView `json:"stops,omitempty"`
 }
 
 // SaidView answers it: the stored message under the name of its kind (202), or the one the same request key stored (200).
@@ -71,10 +89,11 @@ type SaidView struct {
 
 // TalkMovedBody is the 409: what a message would be now.
 type TalkMovedBody struct {
-	Error   string `json:"error"` // talk_moved
-	Message string `json:"message"`
-	Now     string `json:"now"`
-	Because string `json:"because,omitempty"`
+	Error   string         `json:"error"` // talk_moved
+	Message string         `json:"message"`
+	Now     string         `json:"now"`
+	Because string         `json:"because,omitempty"`
+	Stops   []TalkStopView `json:"stops,omitempty"` // now "interrupt": what it would stop
 }
 
 func (h *Handler) registerTalk(mux httpx.Router) {
@@ -103,7 +122,7 @@ func (h *Handler) talk(w http.ResponseWriter, r *http.Request) {
 		RetryAfterSec: int64(t.RetryAfter / time.Second), Messages: budget(t.Messages), Modes: make([]TalkModeView, 0, len(t.Modes))}
 	for _, m := range t.Modes {
 		out.Modes = append(out.Modes, TalkModeView{Kind: string(m.Kind), Because: string(m.Because), MaxMessageChars: m.MaxMessageChars,
-			Messages: budget(m.Messages), Stops: m.Stops})
+			Messages: budget(m.Messages), Stops: stopViews(m.Stops)})
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
@@ -122,7 +141,17 @@ func (h *Handler) say(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "invalid_kind", "as is question, note, plan or interrupt")
 		return
 	}
-	got, err := h.Service.SayInTalk(r.Context(), p, r.PathValue("id"), as, req.Text, req.RequestKey, req.Attachments...)
+	var got app.TalkSaid
+	var err error
+	if as == domain.TalkInterrupt {
+		confirmed := make([]domain.TalkStop, 0, len(req.Stops))
+		for _, s := range req.Stops {
+			confirmed = append(confirmed, domain.TalkStop{StepID: s.StepID, Fence: s.Fence})
+		}
+		got, err = h.Service.InterruptInTalk(r.Context(), p, r.PathValue("id"), req.Text, req.RequestKey, confirmed)
+	} else {
+		got, err = h.Service.SayInTalk(r.Context(), p, r.PathValue("id"), as, req.Text, req.RequestKey, req.Attachments...)
+	}
 	if err != nil {
 		h.sayFail(w, err)
 		return
@@ -163,7 +192,7 @@ func (h *Handler) sayFail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &moved):
 		httpx.WriteJSON(w, http.StatusConflict, TalkMovedBody{Error: "talk_moved", Message: err.Error(), Now: string(moved.Now),
-			Because: string(moved.Because)})
+			Because: string(moved.Because), Stops: stopViews(moved.Stops)})
 	case errors.Is(err, app.ErrTalkFiles):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "files_with_plan_only", "only a message about the plan carries files")
 	case errors.Is(err, app.ErrAttachmentsUnavailable), errors.As(err, new(*domain.AttachmentError)):

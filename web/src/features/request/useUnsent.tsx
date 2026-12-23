@@ -11,7 +11,7 @@ import { Spinner } from "../../ui/Spinner";
 import { holdClosing } from "../telegram/webapp";
 import { looksSecret } from "./secret";
 import { takeLeft } from "./textDrafts";
-import { leftAt, OneAtATime, sendAnyway, sendOrWait, takeBack, unsentOf, watchUnsent, type Sending, type Unsent } from "./unsent";
+import { leftAt, NotKept, OneAtATime, sendAnyway, sendOrWait, takeBack, unsentOf, watchUnsent, type Sending, type Unsent } from "./unsent";
 import type { ChatDraft } from "./useDraft";
 import "./request.css";
 
@@ -39,29 +39,35 @@ export function useUnsent(place: string, draft: ChatDraft, box: RefObject<HTMLTe
   const waits = !!waiting;
   useEffect(() => (waits ? holdClosing() : undefined), [waits]);
 
+  // A message in the field after a try without an answer: the server may have it. Said until the field is empty or sends.
+  const [doubt, setDoubt] = useState("");
+  if (doubt && (doubt !== place || !draft.text.trim())) setDoubt("");
+
   /**
    * Sends `text` (`sent`: with what else makes it this message, its files). Resolves to true when the server has it, false
-   * when it waits, undefined when an earlier send is still out; rejects with what `say` words.
+   * when it waits, undefined when an earlier send is still out; rejects with what `say` words, or with NotKept (`onlyNow`):
+   * then the words stay in the field, with their key.
    */
-  const send = async (text: string, how: { post: (requestKey: string, signal: AbortSignal) => Promise<unknown>; mark?: Sending["mark"] }, { sent = text, files, as }: { sent?: string; files?: Unsent["files"]; as?: Unsent["as"] } = {}) => {
+  const send = async (text: string, how: { post: (requestKey: string, signal: AbortSignal) => Promise<unknown>; mark?: Sending["mark"]; onlyNow?: boolean }, { sent = text, files, as }: { sent?: string; files?: Unsent["files"]; as?: Unsent["as"] } = {}) => {
     if (busy.current) return undefined;
     busy.current = true;
     setOut(true);
+    setDoubt("");
     try {
       const requestKey = unsentOf(place) ? "" : draft.requestKey(sent);
-      const done = await sendOrWait(place, { text, sent, requestKey, files, as }, { post: (signal) => how.post(requestKey, signal), mark: how.mark });
+      const done = await sendOrWait(place, { text, sent, requestKey, files, as }, { post: (signal) => how.post(requestKey, signal), mark: how.mark, onlyNow: how.onlyNow });
       if (done) draft.delivered(text); // words typed meanwhile stay
       else draft.handOver(text);
       return done;
+    } catch (e) {
+      if (e instanceof NotKept && e.tried) setDoubt(place); // its words are still in the field
+      throw e;
     } finally {
       busy.current = false;
       setOut(false);
     }
   };
 
-  // A message taken back after a try without an answer: the server may have it. Said until the field is empty or sends.
-  const [doubt, setDoubt] = useState("");
-  if (doubt && (doubt !== place || !draft.text.trim())) setDoubt("");
   const cancel = () => {
     const m = takeBack(place);
     if (!m) return;

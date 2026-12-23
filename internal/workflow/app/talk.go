@@ -29,8 +29,8 @@ type TalkMode struct {
 	Kind            domain.TalkKind
 	Because         domain.TalkReason // "": it may be chosen; else why not
 	MaxMessageChars int
-	Messages        TalkBudget // of the plan discussion (plan) or the notes (note, interrupt); zero for a question
-	Stops           []string   // interrupt: the titles of the steps whose work it would stop now
+	Messages        TalkBudget        // of the plan discussion (plan) or the notes (note, interrupt); zero for a question
+	Stops           []domain.TalkStop // interrupt: the attempts it would stop now
 }
 
 // Talk says what p's next message about a task does, and the limits it stands under.
@@ -114,7 +114,7 @@ func (s *Service) nextTalk(ctx context.Context, p auth.Principal, t domain.Task)
 			return Talk{}, err
 		}
 	}
-	var stops []string
+	var stops []domain.TalkStop
 	if stand.MayWork && t.State == domain.TaskRunning && s.Dispatcher != nil {
 		e, err := s.Repo.LatestExecution(ctx, t.ID)
 		if err != nil && !errors.Is(err, domain.ErrNotFound) {
@@ -122,7 +122,7 @@ func (s *Service) nextTalk(ctx context.Context, p auth.Principal, t domain.Task)
 		}
 		if err == nil {
 			for _, st := range e.InterruptTargets() {
-				stops = append(stops, st.Title)
+				stops = append(stops, domain.TalkStop{StepID: st.ID, Title: st.Title, Fence: st.Fence})
 			}
 		}
 	}
@@ -166,6 +166,16 @@ func (t Talk) takes(kind domain.TalkKind) bool {
 	return slices.ContainsFunc(t.Modes, func(m TalkMode) bool { return m.Kind == kind && m.Because == "" })
 }
 
+// stops are the attempts an interrupt would stop now.
+func (t Talk) stops() []domain.TalkStop {
+	for _, m := range t.Modes {
+		if m.Kind == domain.TalkInterrupt {
+			return m.Stops
+		}
+	}
+	return nil
+}
+
 // TalkSaid is a stored message: the one its Kind names is set.
 type TalkSaid struct {
 	Kind     domain.TalkKind
@@ -180,8 +190,20 @@ type TalkSaid struct {
 // SayInTalk stores p's message as the kind the person was shown or chose (as). If it cannot be that by now, nothing is
 // stored: a *domain.TalkMoved says what it would be. The request key counts over all kinds: a message whose answer was lost is
 // given back, never stored a second time as something else.
+// An interrupt is InterruptInTalk: without what the person confirmed it is refused here.
 func (s *Service) SayInTalk(ctx context.Context, p auth.Principal, taskID string, as domain.TalkKind, text, requestKey string,
 	attachments ...string) (TalkSaid, error) {
+	return s.sayInTalk(ctx, p, taskID, as, text, requestKey, nil, attachments)
+}
+
+// InterruptInTalk is SayInTalk for an interrupt. confirmed are the attempts the person was told it stops: when it would
+// stop anything else by now, nothing is stored or stopped and a *domain.TalkMoved names what it would be.
+func (s *Service) InterruptInTalk(ctx context.Context, p auth.Principal, taskID, text, requestKey string, confirmed []domain.TalkStop) (TalkSaid, error) {
+	return s.sayInTalk(ctx, p, taskID, domain.TalkInterrupt, text, requestKey, confirmed, nil)
+}
+
+func (s *Service) sayInTalk(ctx context.Context, p auth.Principal, taskID string, as domain.TalkKind, text, requestKey string,
+	confirmed []domain.TalkStop, attachments []string) (TalkSaid, error) {
 	if err := s.taskChatOn(); err != nil {
 		return TalkSaid{}, err
 	}
@@ -213,6 +235,11 @@ func (s *Service) SayInTalk(ctx context.Context, p auth.Principal, taskID string
 			}
 			if !now.takes(as) {
 				return &domain.TalkMoved{Now: now.Kind, Because: now.Because}
+			}
+			if as == domain.TalkInterrupt {
+				if stops := now.stops(); !domain.SameStops(confirmed, stops) {
+					return &domain.TalkMoved{Now: domain.TalkInterrupt, Stops: stops}
+				}
 			}
 			if as != domain.TalkPlan && len(attachments) > 0 {
 				return ErrTalkFiles

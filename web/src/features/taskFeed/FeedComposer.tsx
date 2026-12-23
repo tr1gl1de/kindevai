@@ -2,7 +2,9 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type RefObject } 
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
+import { isOffline } from "../../api/connection";
 import type { DiscussionThread, TaskDetail } from "../../api/types";
+import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { Composer } from "../../ui/Composer";
 import { FormAlert } from "../../ui/feedback";
 import { useNotify } from "../../ui/notify";
@@ -11,16 +13,24 @@ import { SETTLE_MS } from "../../ui/settle";
 import { readThread, threadKey } from "../planDiscussion/api";
 import { DraftFiles, filesHint, useDraftAttachments } from "../planDiscussion/Attachments";
 import { DraftNotice } from "../request/DraftNotice";
-import { noNews, type Sending, type Unsent } from "../request/unsent";
+import { NotKept, noNews, type Sending, type Unsent } from "../request/unsent";
 import type { ChatDraft } from "../request/useDraft";
 import type { useUnsent } from "../request/useUnsent";
 import { keys as taskKeys, path as taskPath } from "../tasks/queries";
 import { usePaused } from "../thinking/paused";
-import { modesOf, movedTo, useSay, useSaying, type Said, type Talk, type TalkKind } from "./api";
+import { modesOf, movedTo, useSay, useSaying, type Said, type Talk, type TalkKind, type TalkStop } from "./api";
 import type { Answering } from "./FeedField";
-import { readNotes } from "./notesApi";
+import { notesKey, readNotes } from "./notesApi";
 
-const InterruptConfirm = lazy(() => import("./InterruptConfirm").then((m) => ({ default: m.InterruptConfirm })));
+const loadConfirm = () => import("./InterruptConfirm").then((m) => ({ default: m.InterruptConfirm }));
+/** Fetched once an interrupt is chosen, so that it is there when Send is pressed; a failure is told then. */
+function usePreload(wanted: boolean) {
+  useEffect(() => {
+    if (wanted) loadConfirm().catch(() => {});
+  }, [wanted]);
+}
+/** Anew after a failure: React keeps the failed one for good. */
+const newConfirm = () => lazy(loadConfirm);
 
 /** The length of a message is told from this share of its limit on; the messages that may still be sent, when so few are left. */
 const NEAR = 0.8;
@@ -28,6 +38,10 @@ const FEW = 5;
 const few = (b?: { used: number; max: number }) => !!b && b.max > 0 && b.max - b.used <= FEW;
 /** Whether another attempt comes, which would read an instruction, is not known then. */
 const STANDS = ["BLOCKED", "VERIFYING"];
+
+const moment = () => performance.now();
+/** Too soon to have been read: the second press of a double one, or a key held down. */
+const justAfter = (at: number) => moment() - at < SETTLE_MS;
 
 /** What works on the task now, which an instruction to the agent is written for: the plan, the run and its attempts. */
 const runOf = (d: TaskDetail | undefined) =>
@@ -68,8 +82,12 @@ export function FeedComposer({ d, talk, kind, onChoose, onSent, plan, draft, uns
   const modes = modesOf(talk);
   const mode = modes.find((m) => m.kind === kind);
   const answer = kind && answering[kind];
-  // The words an interrupt is asked about; gone when there is nothing left to interrupt.
-  const [asking, setAsking] = useState<string>();
+  // The words an interrupt is asked about, and the attempts the question names: these are sent, whatever runs by then. Gone
+  // when there is nothing left to interrupt. `again`: it is asked anew, about other attempts.
+  const [asking, setAsking] = useState<{ words: string; stops: TalkStop[]; again?: boolean }>();
+  const askedAgain = useRef(Number.NEGATIVE_INFINITY);
+  const [InterruptConfirm, setConfirm] = useState(newConfirm);
+  usePreload(kind === "interrupt");
   if (asking !== undefined && kind !== "interrupt") setAsking(undefined);
   // The closed mode that was pressed: its reason stands where the mode's line does, until something else is done.
   const [closed, setClosed] = useState<TalkKind>();
@@ -99,14 +117,13 @@ export function FeedComposer({ d, talk, kind, onChoose, onSent, plan, draft, uns
   /** Says it at the first press, and sends nothing. A press right after it was a double one, or a key held down. */
   const mustRead = () => {
     if (!changed) return false;
-    const now = performance.now();
-    const read = !!told.current && told.current.kind === kind && now - told.current.at >= SETTLE_MS;
-    if (!read) told.current = { kind, at: now };
+    const read = !!told.current && told.current.kind === kind && !justAfter(told.current.at);
+    if (!read) told.current = { kind, at: moment() };
     return !read;
   };
 
   const mark = (as: TalkKind): Sending["mark"] => {
-    if (as === "question") return undefined; // it means the same whenever it is asked
+    if (as === "question" || as === "interrupt") return undefined; // the same whenever it is asked; an interrupt never waits
     if (as === "plan") {
       // Written about the plan and the answers on screen: not for others that came meanwhile.
       return () => {
@@ -143,20 +160,22 @@ export function FeedComposer({ d, talk, kind, onChoose, onSent, plan, draft, uns
       box.current?.focus();
       return;
     }
-    if (kind === "interrupt") setAsking(value);
+    if (kind === "interrupt" && isOffline()) onFailure(t("taskFeed.interruptOffline"));
+    else if (kind === "interrupt") setAsking({ words: value, stops: mode?.stops ?? [] });
     else go(value, kind);
   };
   const interrupted = (r: Said) => {
     if (r.interrupted) notify(t(`tasks.interruptDone_${r.interrupted.status}`));
   };
-  const go = (value: string, as: TalkKind) => {
+  const go = (value: string, as: TalkKind, stops?: TalkStop[]) => {
     const carried = as === "plan" ? files.ids : [];
     const list = as === "plan" ? files.items.flatMap((i) => i.attachment ?? []) : undefined;
     // The promise, not the callbacks of mutate(): those are dropped when the feed is taken down while the words are out.
     // The key is of the words, not of the kind or of the files the server took: tried again, it gives the first one back.
     unsent.send(value, {
-      post: (requestKey, signal) => post.mutateAsync({ taskId, as, text: value, requestKey, attachments: carried, signal }).then(interrupted),
+      post: (requestKey, signal) => post.mutateAsync({ taskId, as, text: value, requestKey, attachments: carried, stops, signal }).then(interrupted),
       mark: mark(as),
+      onlyNow: as === "interrupt", // what it would stop later is not what the person sees now
     }, { files: list, as }).then(
       (done) => {
         if (done === undefined) return;
@@ -164,8 +183,19 @@ export function FeedComposer({ d, talk, kind, onChoose, onSent, plan, draft, uns
         if (carried.length) files.sent(carried); // gone, or waiting with their message
       },
       (e: unknown) => {
-        const now = movedTo(e)?.now;
-        if (now) told.current = { kind: now, at: performance.now() }; // the refusal says it
+        if (e instanceof NotKept) { // tried: the line under the field says that it may have arrived
+          if (e.tried) void qc.invalidateQueries({ queryKey: notesKey(taskId) }); // FeedField looks for it there
+          else onFailure(t("taskFeed.interruptOffline"));
+          return;
+        }
+        const moved = movedTo(e);
+        if (as === "interrupt" && moved?.now === "interrupt" && moved.stops?.length) {
+          askedAgain.current = moment();
+          setAsking({ words: value, stops: moved.stops, again: true });
+          return;
+        }
+        const now = moved?.now;
+        if (now) told.current = { kind: now, at: moment() }; // the refusal says it
         onFailure(unsent.say(e));
       },
     );
@@ -225,13 +255,21 @@ export function FeedComposer({ d, talk, kind, onChoose, onSent, plan, draft, uns
           }} disabled={unsent.sending} />,
         } : undefined} />
       <output className="visually-hidden">{why ? t(`taskFeed.because_${why}`) : ""}</output>
-      {asking !== undefined && (
-        <Suspense fallback={null}>
-          <InterruptConfirm stops={mode.stops ?? []} onCancel={() => setAsking(undefined)} onConfirm={() => {
-            setAsking(undefined);
-            go(asking, "interrupt");
-          }} />
-        </Suspense>
+      {asking && (
+        <ChunkErrorBoundary quiet onFail={() => {
+          setAsking(undefined);
+          setConfirm(newConfirm);
+          onFailure(t("taskFeed.interruptUnasked"));
+        }}>
+          <Suspense fallback={null}>
+            <InterruptConfirm stops={asking.stops} again={asking.again} onCancel={() => setAsking(undefined)} onConfirm={() => {
+              // The second press of a double one, on a question that has just changed under it.
+              if (justAfter(askedAgain.current)) return;
+              setAsking(undefined);
+              go(asking.words, "interrupt", asking.stops);
+            }} />
+          </Suspense>
+        </ChunkErrorBoundary>
       )}
     </>
   );

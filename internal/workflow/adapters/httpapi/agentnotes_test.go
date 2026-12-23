@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
@@ -124,6 +126,63 @@ func TestInterruptAPI(t *testing.T) {
 	var seen AgentNotesView
 	if code := call(t, srv, "owner", http.MethodGet, "/api/tasks/"+task.ID+"/notes", "", &seen); code != http.StatusOK || len(seen.Notes) != 1 {
 		t.Fatalf("only the accepted interrupt left a note: %d %+v", code, seen)
+	}
+}
+
+// KIN-422: an interrupt in the task's chat carries the attempts the person confirmed; others are named in the 409.
+func TestInterruptInTalkNamesItsAttempts(t *testing.T) {
+	t.Parallel()
+	srv, svc := newServer(t)
+	repo := svc.Repo.(*sqlite.Repository)
+	svc.Planning, svc.Discussion, svc.AgentNotes, svc.Chats = repo, repo, repo, repo
+	svc.Access = access{"owner": {"p1": app.RoleOwner}}
+	ctx := t.Context()
+	task, err := svc.CreateTask(ctx, "p1", "Interrupt", "", "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := domain.Plan{Summary: "S", Risk: domain.RiskL1, MaxParallel: 1, Steps: []domain.PlanStep{{Key: "a", Title: "A", Repository: "acme/app"}}}
+	if _, err := svc.StartAnalysis(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SubmitPlan(ctx, task.ID, plan, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	e, err := svc.StartExecution(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := e.Steps[0].ID
+	l, err := svc.Claim(ctx, step, "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.StartStep(ctx, step, "r1", l.Fence); err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/tasks/" + task.ID + "/talk"
+	runs := TalkStopView{StepID: step, Fence: l.Fence, Title: "A"}
+	var talk TalkView
+	if c := call(t, srv, "owner", "GET", base, "", &talk); c != http.StatusOK || len(talk.Modes) != 3 || !slices.Equal(talk.Modes[2].Stops, []TalkStopView{runs}) {
+		t.Fatalf("what it would stop %d %+v", c, talk)
+	}
+	body := func(fence int64) string {
+		return fmt.Sprintf(`{"as":"interrupt","text":"stop","requestKey":"draft-0001","stops":[{"stepId":%q,"fence":%d}]}`, step, fence)
+	}
+	for what, b := range map[string]string{"nothing confirmed": `{"as":"interrupt","text":"stop"}`, "another attempt": body(l.Fence + 1)} {
+		var moved TalkMovedBody
+		if c := call(t, srv, "owner", "POST", base+"/messages", b, &moved); c != http.StatusConflict || moved.Error != "talk_moved" || moved.Now != "interrupt" ||
+			!slices.Equal(moved.Stops, []TalkStopView{runs}) {
+			t.Fatalf("%s: %d %+v", what, c, moved)
+		}
+	}
+	var said SaidView
+	if c := call(t, srv, "owner", "POST", base+"/messages", body(l.Fence), &said); c != http.StatusAccepted || said.Interrupted == nil || said.Interrupted.Status != "stopping" {
+		t.Fatalf("confirmed: %d %+v", c, said)
+	}
+	var seen AgentNotesView
+	if c := call(t, srv, "owner", "GET", "/api/tasks/"+task.ID+"/notes", "", &seen); c != http.StatusOK || len(seen.Notes) != 1 {
+		t.Fatalf("only the confirmed one is stored: %d %+v", c, seen)
 	}
 }
 

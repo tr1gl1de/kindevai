@@ -23,8 +23,15 @@ export interface TalkMode {
   because?: TalkReason;
   maxMessageChars: number;
   messages?: Budget;
-  /** An interrupt: the titles of the steps it would stop now. Untrusted: render as text. */
-  stops?: string[];
+  /** An interrupt: what it would stop now. */
+  stops?: TalkStop[];
+}
+
+/** An attempt that an interrupt stops: the step and its fence. `title` is untrusted: render as text. */
+export interface TalkStop {
+  stepId: string;
+  fence: number;
+  title?: string;
 }
 
 /** GET /api/tasks/{id}/talk. */
@@ -90,10 +97,13 @@ export function useTalk(d: TaskDetail) {
   return q;
 }
 
-/** The refusal of a message written for something else than it would be now: nothing of it was stored. */
-export function movedTo(e: unknown): { now: TalkKind | ""; because?: TalkReason } | undefined {
+/**
+ * The refusal of a message written for something else than it would be now: nothing of it was stored. An interrupt that is
+ * still possible and would stop other attempts than the confirmed ones (`stops`: those) is refused the same way.
+ */
+export function movedTo(e: unknown): { now: TalkKind | ""; because?: TalkReason; stops?: TalkStop[] } | undefined {
   if (!(e instanceof ApiError) || e.code !== "talk_moved") return undefined;
-  return { now: (e.body?.now as TalkKind | undefined) ?? "", because: e.body?.because as TalkReason | undefined };
+  return { now: (e.body?.now as TalkKind | undefined) ?? "", because: e.body?.because as TalkReason | undefined, stops: e.body?.stops as TalkStop[] | undefined };
 }
 
 export interface Saying {
@@ -102,6 +112,8 @@ export interface Saying {
   text: string;
   requestKey: string;
   attachments?: string[];
+  /** An interrupt: the attempts the person confirmed; it stops these or nothing. */
+  stops?: TalkStop[];
   signal?: AbortSignal;
 }
 
@@ -130,8 +142,10 @@ export function useSay(chat: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationKey: sayKey(chat),
-    mutationFn: ({ taskId, signal, attachments, ...m }: Saying) =>
-      api<Said>("POST", `${path(taskId)}/messages`, attachments?.length ? { ...m, attachments } : m, signal),
+    mutationFn: ({ taskId, signal, attachments, stops, ...m }: Saying) =>
+      api<Said>("POST", `${path(taskId)}/messages`, {
+        ...m, ...(attachments?.length ? { attachments } : {}), ...(stops ? { stops: stops.map(({ stepId, fence }) => ({ stepId, fence })) } : {}),
+      }, signal),
     onSuccess: async (r, { taskId }) => {
       // A read that started before must not take the message away again.
       await Promise.all([chatKey(taskId), notesKey(taskId), threadKey(taskId)].map((queryKey) => qc.cancelQueries({ queryKey })));

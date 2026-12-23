@@ -76,7 +76,7 @@ function serve({ talk = talkOf(), notes, plan, decisions }: { talk?: Talk; notes
 }
 
 /** What the server offers while an agent works and while a plan waits (workflow/domain/talk.go, TalkModes). */
-const whileItWorks = (interrupt: Partial<TalkMode> = { stops: ["Billing API"] }) => talkOf({ ...instruct, modes: [
+const whileItWorks = (interrupt: Partial<TalkMode> = { stops: [{ stepId: "s1", fence: 1, title: "Billing API" }] }) => talkOf({ ...instruct, modes: [
   { kind: "question", maxMessageChars: 4000 }, { kind: "note", maxMessageChars: 1000, messages: instruct.messages },
   { kind: "interrupt", maxMessageChars: 1000, messages: instruct.messages, ...interrupt }] });
 const whileThePlanWaits = () => talkOf({ ...discuss, modes: [{ kind: "question", maxMessageChars: 4000 }, { kind: "plan", maxMessageChars: 4000, messages: discuss.messages }] });
@@ -150,7 +150,7 @@ describe("what a message is, chosen by the person (KIN-422)", () => {
   });
 
   it("an interrupt asks first, names what stops, and goes once however often it is pressed (AC 3)", async () => {
-    const net = serve({ talk: whileItWorks({ stops: ["<b>Billing</b> API"] }) });
+    const net = serve({ talk: whileItWorks({ stops: [{ stepId: "s1", fence: 1, title: "<b>Billing</b> API" }] }) });
     const { container } = await renderFeed(running());
     const user = userEvent.setup();
     const box = await field();

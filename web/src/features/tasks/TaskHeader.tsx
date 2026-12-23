@@ -28,6 +28,7 @@ import { failureOf, refusalSaid } from "./failure";
 import { retryMergeWords } from "./mergeRefusal";
 import { useRepositoryChoices } from "./RepositoryField";
 import { canStop, canWork, decidable, taskActions, taskControls, type TaskActionId } from "./taskActivity";
+import { isTerminal } from "./api";
 import { PrBadges, VerdictBadge } from "./workBadges";
 import { useMe } from "../identity/api";
 import { LeftDrafts } from "../request/LeftDrafts";
@@ -443,7 +444,7 @@ function useTaskActions({ d, primary, more, approval, decides, isOwner, variant 
   );
   const dialogs = (
     <>
-      {!controls.interrupt && !interrupting && <LeftDrafts under={me ? `${me}/interrupt/${task.id}` : ""} />}
+      {isTerminal(d.task.state) && !interrupting && <LeftDrafts under={me ? `${me}/interrupt/${task.id}` : ""} />}
       {interrupting && (
         <Suspense fallback={null}>
           <InterruptDialog taskId={task.id} onClose={() => setInterrupting(false)} />

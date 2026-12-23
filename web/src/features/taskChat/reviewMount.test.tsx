@@ -14,6 +14,7 @@ import { kept, TAIL } from "../request/forget";
 import { keys } from "../tasks/queries";
 import { useTaskChat } from "./api";
 import { MergeReview } from "./MergeReview";
+import { ReviewLeftover } from "./ReviewLeftover";
 
 const card = (fingerprint: string, over: Partial<ReviewCardData> = {}): ReviewCardData => ({
   approvalId: "ap1", fingerprint, planRevision: 1, planHash: "h".repeat(64), risk: "L2", canDecide: true, ci: "passed",
@@ -24,13 +25,16 @@ const card = (fingerprint: string, over: Partial<ReviewCardData> = {}): ReviewCa
 const chat = (review: ReviewCardData | null): Chat => ({ review, messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 });
 
 /** The card where the task's page has it, from the chat read that carries it. */
-function Card() {
+function Card({ leftover }: { leftover?: boolean }) {
   const q = useTaskChat("t1");
   if (!q.data) return null;
-  return q.data.review ? <MergeReview taskId="t1" card={q.data.review} level={2} /> : <p>none</p>;
+  if (q.data.review) return <MergeReview taskId="t1" card={q.data.review} level={2} />;
+  return leftover ? <ReviewLeftover taskId="t1" level={2} /> : <p>none</p>;
 }
 
-async function show() {
+const showLeftover = () => show(true);
+
+async function show(leftover = false) {
   server.use(http.get("/api/auth/me", () => json(owner)));
   const client = createQueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const i18n = await createI18n({ lng: "en" });
@@ -39,7 +43,7 @@ async function show() {
     <QueryClientProvider client={client}>
       <I18nextProvider i18n={i18n}>
         <MemoryRouter>
-          <Card />
+          <Card leftover={leftover} />
         </MemoryRouter>
       </I18nextProvider>
     </QueryClientProvider>,
@@ -179,5 +183,37 @@ describe("the merge's review card (KIN-516)", () => {
     expect(await screen.findByRole("region", { name: "Unsent text" })).toHaveTextContent("rename it");
     await userEvent.click(screen.getByRole("button", { name: "Rework" }));
     expect(screen.getByRole("textbox", { name: "What should change?" })).toHaveValue("");
+  });
+
+  it("never calls a rework text unsent: it may have arrived, and can be copied or deleted (KIN-609)", async () => {
+    let waiting = true;
+    server.use(http.get("/api/tasks/t1/chat", () => json(chat(waiting ? card("fp1") : null))), http.get("/api/approvals", () => json([])));
+    await show();
+    await writeRework("rename it");
+    cleanup();
+    kept.clear();
+    waiting = false;
+    await showLeftover();
+    const left = await screen.findByRole("region", { name: "Unsent text" });
+    expect(left).toHaveTextContent("not confirmed as sent");
+    expect(left).not.toHaveTextContent("it was not sent");
+    expect(within(left).getByRole("button", { name: "Copy" })).toBeInTheDocument();
+    await userEvent.click(within(left).getByRole("button", { name: "Delete draft" }));
+    expect(screen.queryByText("rename it")).not.toBeInTheDocument();
+  });
+
+  it("says that the changes under review changed since the words were written (KIN-609)", async () => {
+    let fp = "fp1";
+    server.use(http.get("/api/tasks/t1/chat", () => json(chat(card(fp)))));
+    await show();
+    await writeRework("rename it");
+    const changed = "The changes under review are not the ones you wrote this about.";
+    expect(screen.queryByText(changed)).not.toBeInTheDocument();
+    cleanup();
+    kept.clear();
+    fp = "fp2";
+    await show();
+    expect(await screen.findByRole("textbox", { name: "What should change?" })).toHaveValue("rename it");
+    expect(screen.getByText(changed)).toBeInTheDocument();
   });
 });

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isApiError } from "../../../api/client";
@@ -49,7 +49,7 @@ export function Comments({ issue, me }: { issue: IssueDetail; me: Me }) {
           {t("issue.moreComments")}
         </Button>
       )}
-      <CommentForm me={me.id} issueKey={issue.key} archived={isArchived(issue)} />
+      <CommentForm me={me.id} issueKey={issue.key} archived={isArchived(issue)} comments={all} />
     </Card>
   );
 }
@@ -60,7 +60,11 @@ function Comment({ c, issue, me }: { c: IssueComment; issue: IssueDetail; me: Me
   const change = useChangeComment(issue.key);
   const own = c.authorKind === "user" && c.authorId === me.id && !isArchived(issue);
   // KIN-609: an edit that was not saved is open again after a reload.
-  const [mode, setMode] = useState<"edit" | "delete" | undefined>(() => (own && !c.deleted && readText(commentPlace(me.id, issue.key, c.id)) ? "edit" : undefined));
+  const [mode, setMode] = useState<"edit" | "delete" | undefined>(() => {
+    const kept = readText(commentPlace(me.id, issue.key, c.id))?.text;
+    // An edit the server already has (its answer was lost) is not one any more.
+    return own && !c.deleted && kept && kept.trim() !== c.body.trim() ? "edit" : undefined;
+  });
   const [error, setError] = useState<string>();
   const item = useRef<HTMLLIElement>(null);
   const name = c.authorKind === "agent" ? t("issue.agent") : c.authorKind === "system" ? t("issue.system") : c.authorName || t("issue.someone");
@@ -86,7 +90,7 @@ function Comment({ c, issue, me }: { c: IssueComment; issue: IssueDetail; me: Me
       </div>
       {c.deleted ? (
         <p className="muted">{t("issue.commentDeleted")}</p>
-      ) : mode === "edit" ? (
+      ) : mode === "edit" && own ? (
         <CommentForm
           me={me.id}
           issueKey={issue.key}
@@ -138,14 +142,17 @@ const commentPlace = (me: string, issueKey: string, id?: string) => `${me}/comme
  * Adds a comment, or edits the given one; what was typed stays until the server has it, over a reload too (KIN-609). A card
  * archived meanwhile takes no new comment, but a text already typed is not thrown away.
  */
-function CommentForm({ me, issueKey, comment, archived, onClose }: { me: string; issueKey: string; comment?: IssueComment; archived?: boolean; onClose?: () => void }) {
+function CommentForm({ me, issueKey, comment, archived, comments, onClose }: {
+  me: string; issueKey: string; comment?: IssueComment; archived?: boolean; comments?: IssueComment[]; onClose?: () => void;
+}) {
   const { t } = useTranslation();
   const notify = useNotify();
   const change = useChangeComment(issueKey);
   const place = commentPlace(me, issueKey, comment?.id);
   // What the edit was begun over: a newer text from elsewhere is shown before it is replaced.
   const [opened] = useState(() => (comment ? digest(comment.body) : undefined));
-  const draft = useDraft(place, undefined, opened);
+  // A new comment keeps when it was begun: an own one with its words that came later is it (the answer was lost).
+  const draft = useDraft(place, undefined, comment ? opened : () => String(Date.now()));
   const [edited, setEdited] = useState(() => draft.text || comment?.body || "");
   const [restored] = useState(() => draft.text !== "");
   const text = comment ? edited : draft.text;
@@ -155,6 +162,16 @@ function CommentForm({ me, issueKey, comment, archived, onClose }: { me: string;
   };
   const stale = !!comment && draft.text !== "" && draft.text !== comment.body && !change.isPending && !change.isSuccess
     && (readText(place)?.base ?? opened) !== digest(comment.body);
+  const words = draft.text.trim();
+  const since = comment ? 0 : Number(readText(place)?.base);
+  // The server's time is in whole seconds or finer; a second of slack covers the former.
+  const arrived = !!words && !!comments?.some((c) => comment === undefined && c.authorKind === "user" && c.authorId === me
+    && !c.deleted && c.body.trim() === words && Date.parse(c.createdAt) + 1000 >= since);
+  const settled = arrived || (!!comment && words !== "" && words === comment.body.trim() && edited === draft.text && restored);
+  // Discarding empties the words, so it is settled no more: once.
+  useEffect(() => {
+    if (settled) draft.discard();
+  });
   const [error, setError] = useState<string>();
   const input = useRef<HTMLTextAreaElement>(null);
   const editing = comment !== undefined;
@@ -162,7 +179,7 @@ function CommentForm({ me, issueKey, comment, archived, onClose }: { me: string;
     if (editing && !restored) input.current?.focus();
   }, [editing, restored]);
   // Leaving the page loses nothing that is kept; what is not (a secret, too long) is asked about as before.
-  useUnsavedChanges(draft.secret || draft.tooLong);
+  useUnsavedChanges(comment ? text !== comment.body && (draft.text === "" || draft.unsaved) : draft.unsaved);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const refuse = (message: string) => {
@@ -196,7 +213,7 @@ function CommentForm({ me, issueKey, comment, archived, onClose }: { me: string;
           <p className="issue-theirs">{comment.body}</p>
         </div>
       )}
-      <DraftNotice draft={{ restored: draft.restored, secret: draft.secret, tooLong: draft.tooLong, discard: () => setText(comment?.body ?? "") }}
+      <DraftNotice draft={{ restored: draft.restored, secret: draft.secret, tooLong: draft.tooLong, unsaved: draft.unsaved, discard: () => setText(comment?.body ?? "") }}
         onDiscard={() => input.current?.focus()} />
       <TextAreaField
         ref={input}

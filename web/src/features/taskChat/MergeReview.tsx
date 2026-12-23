@@ -21,7 +21,10 @@ export function MergeReview({ taskId, card, level }: { taskId: string; card: Rev
     <>
     <ReviewCard card={card} level={level} busy={actions.busy} error={actions.error}
       draft={actions.draft.text} onDraft={actions.draft.setText}
-      notice={<DraftNotice draft={actions.draft} />}
+      notice={<>
+        <DraftNotice draft={actions.draft} />
+        {actions.moved && <p className="muted small">{t("reviewCard.changedSince")}</p>}
+      </>}
       onMerge={() => actions.merge().then((r) => {
         notify(t("reviewCard.merged"));
         return r;
@@ -31,7 +34,7 @@ export function MergeReview({ taskId, card, level }: { taskId: string; card: Rev
         return r;
       })} />
     {/* KIN-609: what was written for an earlier request is never put into this one. */}
-    <LeftDrafts under={under} except={actions.place} />
+    <LeftDrafts under={under} except={actions.place} why={t("reviewCard.unsent")} />
     </>
   );
 }

@@ -291,6 +291,10 @@ function DecisionForm({ review, stale, onStale }: { review: Review; stale: boole
   const me = useMe(true).data?.id;
   const draft = useDraft(me ? `${me}/approval/${a.id}/${a.planHash}` : "");
   const comment = draft.text;
+  // KIN-609: restored words go with the approval, and Telegram's Main button is pressed wherever the page is scrolled to:
+  // until the field was visited or changed, the first press only shows them.
+  const [seen, setSeen] = useState(false);
+  const [check, setCheck] = useState(false);
   const [fieldError, setFieldError] = useState<string>();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState<Answer>();
@@ -329,6 +333,15 @@ function DecisionForm({ review, stale, onStale }: { review: Review; stale: boole
     onStale(false);
     if (answer !== "approve" && comment.trim() === "") return wrong(t(answer === "ask" ? "approvals.askRequired" : "validation.comment_required"));
     setFieldError(undefined);
+    if (answer === "approve" && draft.restored && !seen) {
+      setSeen(true);
+      setCheck(true);
+      shownAt.current = performance.now(); // the second half of a double press approves nothing
+      ref.current?.scrollIntoView?.({ block: "center" });
+      ref.current?.focus();
+      return;
+    }
+    setCheck(false);
     sending.current = true;
     setPending(answer);
     try {
@@ -364,6 +377,7 @@ function DecisionForm({ review, stale, onStale }: { review: Review; stale: boole
       <h3 id={`${id}-title`} className="visually-hidden">{t("approvals.decideTitle")}</h3>
       {stale ? <StaleRevision d={d} /> : <FormAlert message={error} />}
       <div ref={status} tabIndex={-1} aria-live="polite" className="approval-status">
+        {check && <p className="warning">{t("approvals.checkRestored")}</p>}
         {answering && (
           <p className="warning line">
             <Spinner size="sm" /> {t("approvals.answering")}
@@ -380,7 +394,9 @@ function DecisionForm({ review, stale, onStale }: { review: Review; stale: boole
         rows={2}
         maxLength={2000}
         value={comment}
+        onFocus={() => setSeen(true)}
         onChange={(e) => {
+          setCheck(false);
           draft.setText(e.target.value);
           if (fieldError && e.target.value.trim()) setFieldError(undefined);
         }}

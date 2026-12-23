@@ -12,6 +12,7 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { useMe } from "../identity/api";
 import { DraftNotice } from "../request/DraftNotice";
+import { LeftDrafts } from "../request/LeftDrafts";
 import { useDraft } from "../request/useDraft";
 import { useLeftDrafts } from "../request/useLeftDrafts";
 import { PLANNER_KEY } from "../taskFeed/feed";
@@ -67,7 +68,9 @@ function useOpenCards(d: TaskDetail, userId: string): { cards: { id: string; bod
     // The reader's own answer takes the card away; a read may bring it before the answer to the request itself does.
     const own = card.sent || (card.sending !== undefined && x.answeredBy === userId);
     const words = written.get(wordsPlace(userId, x.id));
-    return (seenOpen.has(x.id) || (!!words && words !== x.answerText)) && !(x.state === "answered" && own);
+    // Words that did not go keep the card, after one's own choice of an option too.
+    const unsent = !!words && words !== x.answerText;
+    return unsent || (seenOpen.has(x.id) && !(x.state === "answered" && own));
   };
   const steps = new Map((d.execution?.steps ?? []).map((s) => [s.id, s.title]));
   const cards = list.filter(stays).map((x) => ({
@@ -147,10 +150,7 @@ function Decision({ taskId, d, step, canAnswer, userId, onClosed }: {
   const cards = useCardStore();
   const key = cardKey(userId, d.id);
   const draft = useDraft(wordsPlace(userId, d.id));
-  const answer = useAnswerDecision(taskId, () => {
-    cards.patch(key, { sent: true });
-    draft.delivered(draft.text.trim());
-  });
+  const answer = useAnswerDecision(taskId, () => cards.patch(key, { sent: true }));
   const card = useSyncExternalStore(cards.subscribe, () => cards.get(key));
   const send = (option: string, text?: string) => {
     // Read at once, not from the drawn card: a second press in the same moment, here or in the other place, sends nothing.
@@ -158,7 +158,11 @@ function Decision({ taskId, d, step, canAnswer, userId, onClosed }: {
     cards.patch(key, { sending: text !== undefined ? WORDS : option, failed: undefined });
     // The promise, not the callbacks of mutate(): those are dropped when this card goes while the answer is on its way.
     answer.mutateAsync(text !== undefined ? { decision: d.id, text } : { decision: d.id, option }).then(
-      () => cards.patch(key, { sending: undefined }),
+      () => {
+        // Only words that were the answer are done with; a chosen option leaves what was written.
+        if (text !== undefined) draft.delivered(text);
+        cards.patch(key, { sending: undefined });
+      },
       (e: unknown) => {
         // The step-up prompt said that nothing changed.
         const closed = isApiError(e, "decision_closed");
@@ -168,6 +172,7 @@ function Decision({ taskId, d, step, canAnswer, userId, onClosed }: {
       },
     );
   };
+  const pickable = d.state === "open" && canAnswer;
   const until = formatDateTime(d.expiresAt, i18n.language);
   // KIN-569: a question of the plan discussion holds no step: without an answer nothing fails.
   const planner = d.stepKey === PLANNER_KEY;
@@ -209,9 +214,9 @@ function Decision({ taskId, d, step, canAnswer, userId, onClosed }: {
       answer={d.answer}
       canAnswer={canAnswer}
       sending={card.sending}
-      words={draft.text}
+      words={pickable ? draft.text : ""}
       onWordsChange={draft.setText}
-      wordsNotice={<DraftNotice draft={draft} />}
+      wordsNotice={pickable ? <DraftNotice draft={draft} /> : <LeftDrafts under={wordsPlace(userId, d.id)} sent={d.answerText} />}
       onAnswer={send}
       onAnswerText={d.kind === "choice" ? (text) => send("", text) : undefined}
       answerText={d.answerText}

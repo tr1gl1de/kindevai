@@ -30,7 +30,8 @@ export function IssueText({ issue, me }: { issue: IssueDetail; me: string }) {
   const { t } = useTranslation();
   const under = `${me}/card/${issue.key}`;
   // KIN-609: an edit that was not saved is open again after a reload, and leaves the focus where it is.
-  const [restored, setRestored] = useState(() => !isArchived(issue) && !!(readText(`${under}/title`) || readText(`${under}/description`)));
+  const [restored, setRestored] = useState(() => !isArchived(issue)
+    && !!(readText(`${under}/title`) || readText(`${under}/description`) || readText(emptiedPlace(me, issue.key))));
   const [editing, setEditing] = useState(restored);
   const opener = useRef<HTMLButtonElement>(null);
   const back = useRef(false);
@@ -56,8 +57,9 @@ export function IssueText({ issue, me }: { issue: IssueDetail; me: string }) {
         )
       }
     >
-      {editing ? (
-        <Editor issue={issue} under={under} restored={restored} onClose={close} />
+      {/* Archived under the editor: it goes, and what was typed is offered below, once. */}
+      {editing && !isArchived(issue) ? (
+        <Editor issue={issue} under={under} emptied={emptiedPlace(me, issue.key)} restored={restored} onClose={close} />
       ) : issue.description.trim() ? (
         <Markdown breaks text={issue.description} />
       ) : (
@@ -68,6 +70,9 @@ export function IssueText({ issue, me }: { issue: IssueDetail; me: string }) {
   );
 }
 
+/** An emptied description has no words to keep: this says that it was emptied. Apart from `card/`, so it is never shown. */
+const emptiedPlace = (me: string, key: string) => `${me}/card-emptied/${key}`;
+
 /** Whether words kept for a field were written over another text than the card has now (and would replace it unseen). */
 const writtenOverOther = (place: string, current: string) => {
   const kept = readText(place);
@@ -76,7 +81,7 @@ const writtenOverOther = (place: string, current: string) => {
 
 type Conflict = { theirs: IssueDetail; title: boolean; description: boolean };
 
-function Editor({ issue, under, restored, onClose }: { issue: IssueDetail; under: string; restored: boolean; onClose: () => void }) {
+function Editor({ issue, under, emptied, restored, onClose }: { issue: IssueDetail; under: string; emptied: string; restored: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const save = useSaveIssue(issue);
@@ -84,19 +89,22 @@ function Editor({ issue, under, restored, onClose }: { issue: IssueDetail; under
   const [base, setBase] = useState(issue);
   const titleDraft = useDraft(`${under}/title`, undefined, digest(base.title));
   const textDraft = useDraft(`${under}/description`, undefined, digest(base.description));
+  const emptiedDraft = useDraft(emptied, undefined, digest(base.description));
   const [title, setTitle] = useState(() => titleDraft.text || issue.title);
-  const [text, setText] = useState(() => textDraft.text || issue.description);
+  const [text, setText] = useState(() => (emptiedDraft.text ? "" : textDraft.text || issue.description));
   const changeTitle = (next: string) => {
     setTitle(next);
     titleDraft.setText(next === base.title ? "" : next);
   };
   const changeText = (next: string) => {
     setText(next);
+    emptiedDraft.setText(next === "" && base.description !== "" ? "emptied" : "");
     textDraft.setText(next === base.description ? "" : next);
   };
   const forget = () => {
     titleDraft.discard();
     textDraft.discard();
+    emptiedDraft.discard();
   };
   const close = () => {
     forget();
@@ -105,14 +113,16 @@ function Editor({ issue, under, restored, onClose }: { issue: IssueDetail; under
   const [preview, setPreview] = useState(false);
   const [errors, setErrors] = useState<{ title?: string; text?: string; form?: string }>({});
   const [conflict, setConflict] = useState<Conflict | undefined>(() => {
-    const atStart = { theirs: issue, title: writtenOverOther(`${under}/title`, issue.title), description: writtenOverOther(`${under}/description`, issue.description) };
+    const atStart = { theirs: issue, title: writtenOverOther(`${under}/title`, issue.title), description: writtenOverOther(`${under}/description`, issue.description) || (!!issue.description && writtenOverOther(emptied, issue.description)) };
     return atStart.title || atStart.description ? atStart : undefined;
   });
   const titleRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const conflictRef = useRef<HTMLDivElement>(null);
   // Leaving the page loses nothing that is kept; what is not (a secret, too long) is asked about as before.
-  useUnsavedChanges(titleDraft.secret || textDraft.secret || textDraft.tooLong);
+  const titleUnkept = title !== base.title && (title === "" || titleDraft.unsaved);
+  const textUnkept = text !== base.description && (text === "" ? !emptiedDraft.text || emptiedDraft.unsaved : textDraft.unsaved);
+  useUnsavedChanges(titleUnkept || textUnkept);
   useLayoutEffect(() => {
     if (!restored) titleRef.current?.focus();
   }, [restored]);
@@ -151,6 +161,8 @@ function Editor({ issue, under, restored, onClose }: { issue: IssueDetail; under
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    // Enter in the title submits too: while the other text is shown, only the two buttons under it decide.
+    if (conflict) return conflictRef.current?.focus();
     send(base);
   };
 
@@ -195,9 +207,10 @@ function Editor({ issue, under, restored, onClose }: { issue: IssueDetail; under
       <FormAlert message={errors.form} />
       <DraftNotice
         draft={{
-          restored: titleDraft.restored || textDraft.restored,
+          restored: titleDraft.restored || textDraft.restored || emptiedDraft.restored,
           secret: titleDraft.secret || textDraft.secret,
           tooLong: textDraft.tooLong,
+          unsaved: titleDraft.unsaved || textDraft.unsaved || emptiedDraft.unsaved,
           discard: () => {
             forget();
             setTitle(issue.title);

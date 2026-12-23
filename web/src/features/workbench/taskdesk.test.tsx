@@ -445,8 +445,9 @@ describe("decision cards kept and shared (KIN-569)", () => {
     now.decisions = [asked({ state: "expired", closedAt: "2026-12-18T10:05:00Z" })];
     await waitFor(() => expect(within(c).getByText("Expired")).toBeInTheDocument(), { timeout: DECISIONS_POLL_MS * 3 });
     expect(c).toBeInTheDocument();
-    expect(within(c).getByText("Your text, not sent")).toBeInTheDocument();
-    expect(within(c).getByText("Keep both")).toBeInTheDocument();
+    const left = within(c).getByRole("region", { name: "Unsent text" });
+    expect(within(left).getByText("Keep both")).toBeInTheDocument();
+    expect(within(left).getByRole("button", { name: "Copy" })).toBeInTheDocument();
   }, 40_000);
 
   it("a cancelled question of the planner says the plan discussion moved on, not that a step waited", async () => {

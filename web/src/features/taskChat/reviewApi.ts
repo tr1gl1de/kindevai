@@ -4,6 +4,7 @@ import type { Approval, ReviewCardData } from "../../api/types";
 import { refused } from "../../ui/stale";
 import { useDecide } from "../approvals/api";
 import { useMe } from "../identity/api";
+import { readText } from "../request/textDrafts";
 import { useDraft } from "../request/useDraft";
 import { keys as taskKeys } from "../tasks/queries";
 import { reworkPlace, useReviewKept } from "./reviewKept";
@@ -21,7 +22,8 @@ export function useReviewActions(taskId: string, card: ReviewCardData) {
   const { kept, read, keep } = useReviewKept(taskId);
   const under = reworkPlace(useMe(true).data?.id, taskId);
   const place = under && `${under}/${card.approvalId}.${card.planHash}`;
-  const draft = useDraft(place);
+  // With the words, the changes they were written about (the fingerprint moves with the commit).
+  const draft = useDraft(place, undefined, card.fingerprint);
   // Rework closes the merge request as superseded: that, and nothing weaker, says an earlier try got through.
   const sentBack = () =>
     api<Approval[]>("GET", `/api/approvals?taskId=${encodeURIComponent(taskId)}`)
@@ -78,5 +80,7 @@ export function useReviewActions(taskId: string, card: ReviewCardData) {
     error: kept.refusal?.approvalId === card.approvalId ? kept.refusal.error : undefined,
     draft,
     place,
+    /** The changes under review are not the ones the words were written about. */
+    moved: !!draft.text && (readText(place)?.base ?? card.fingerprint) !== card.fingerprint,
   } as const;
 }

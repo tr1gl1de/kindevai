@@ -10,7 +10,7 @@ import "./request.css";
  * back to the field, as the button goes away with the words.
  */
 export function DraftNotice({ draft, files, onDiscard }: {
-  draft: Pick<ChatDraft, "restored" | "secret" | "tooLong" | "discard">;
+  draft: Pick<ChatDraft, "restored" | "secret" | "tooLong" | "unsaved" | "discard">;
   files?: boolean;
   onDiscard?: () => void;
 }) {
@@ -41,6 +41,7 @@ export function DraftNotice({ draft, files, onDiscard }: {
       })}
       {draft.secret && line(t("request.draftSecret"))}
       {!draft.secret && draft.tooLong && line(t("request.draftTooLong"))}
+      {!draft.secret && !draft.tooLong && draft.unsaved && line(t("request.draftNotStored"))}
     </div>
   );
 }

@@ -1,9 +1,9 @@
 // KIN-609: what was typed into a card's comment and editor, "Interrupt", an approval's comment, the rework of a merge and the
 // agent's question survives a reload, is bound to its exact thing, and is never sent by itself.
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { AgentDecision, AgentDecisions, ApprovalDetail, IssueComment, IssueDetail, TaskDetail, TaskState } from "../../api/types";
 import { json, owner, server } from "../../test/msw";
 import { fill, renderApp } from "../../test/render";
@@ -18,6 +18,23 @@ const reload = (view: { unmount: () => void }) => {
   view.unmount();
   kept.clear();
 };
+/** The person looks at the page for a while (the press guard of the approval), as often as needed. */
+const look = () => {
+  const now = performance.now.bind(performance);
+  let ahead = 0;
+  const spy = vi.spyOn(performance, "now").mockImplementation(() => now() + ahead);
+  onTestFinished(() => spy.mockRestore());
+  return () => void (ahead += 1000);
+};
+/** A store that takes nothing more (full), or cannot be touched at all (blocked). */
+const fullStore = () => {
+  const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  onTestFinished(() => spy.mockRestore());
+};
+const leave = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole("link", { name: "Tasks" }));
+const asked = () => screen.queryByRole("alertdialog", { name: "Discard unsaved changes?" });
 const stored = () => Object.keys(localStorage).filter((k) => k.startsWith(TAIL)).map((k) => (JSON.parse(localStorage.getItem(k)!) as { value: { text: string } }).value.text);
 
 function card(comments: IssueComment[] = []) {
@@ -90,6 +107,46 @@ describe("a card's comment (KIN-609)", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("changed elsewhere");
   });
 
+  it("that did arrive, though the answer was lost, does not come back as a draft", async () => {
+    const { comments } = card();
+    server.use(http.post("/api/issues/DEMO-5/comments", async ({ request }) => {
+      const { body } = (await request.json()) as { body: string };
+      comments.push({ ...mine, id: "m2", body, createdAt: new Date().toISOString() });
+      return new Promise<never>(() => {}); // the page goes before the answer
+    }));
+    const user = userEvent.setup();
+    const first = await openCard();
+    await fill(user, await screen.findByRole("textbox", { name: "Add a comment" }), "sent once");
+    await user.click(screen.getByRole("button", { name: "Comment" }));
+    await waitFor(() => expect(comments).toHaveLength(1));
+    reload(first);
+    await openCard();
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Add a comment" })).toHaveValue(""));
+    expect(stored()).toEqual([]);
+  });
+
+  it("is not taken for an older comment with the same words", async () => {
+    card([{ ...mine, body: "+1" }]);
+    const user = userEvent.setup();
+    const first = await openCard();
+    await fill(user, await screen.findByRole("textbox", { name: "Add a comment" }), "+1");
+    reload(first);
+    await openCard();
+    await screen.findByRole("button", { name: `Actions for the comment by ${owner.login}` });
+    expect(screen.getByRole("textbox", { name: "Add a comment" })).toHaveValue("+1");
+  });
+
+  it("asks before the words are lost when the device does not take them, and says why", async () => {
+    card();
+    const user = userEvent.setup();
+    await openCard();
+    fullStore();
+    await fill(user, await screen.findByRole("textbox", { name: "Add a comment" }), "nowhere to keep");
+    expect(screen.getByText("This text could not be stored on this device: a reload loses it.")).toBeInTheDocument();
+    await leave(user);
+    expect(asked()).toBeInTheDocument();
+  });
+
   it("whose comment was deleted meanwhile is offered for copying, not sent", async () => {
     const { comments, writes } = card([mine]);
     const user = userEvent.setup();
@@ -143,6 +200,63 @@ describe("a card's editor (KIN-609)", () => {
     expect(await screen.findByRole("textbox", { name: "Their description" })).toHaveValue("their words");
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     expect(writes).toEqual([]);
+  });
+
+  it("saves nothing over the other text on Enter while the conflict is shown", async () => {
+    const { change, writes } = card();
+    const user = userEvent.setup();
+    const first = await openCard();
+    await edit(user, "my words");
+    reload(first);
+    change({ description: "their words" });
+    await openCard();
+    await user.type(await screen.findByRole("textbox", { name: "Title" }), "{Enter}");
+    expect(writes).toEqual([]);
+    expect(screen.getByRole("alert")).toHaveFocus();
+  });
+
+  it("asks before the words are lost when the device does not take them", async () => {
+    card();
+    const user = userEvent.setup();
+    await openCard();
+    fullStore();
+    await edit(user, "nowhere to keep");
+    expect(screen.getByText("This text could not be stored on this device: a reload loses it.")).toBeInTheDocument();
+    await leave(user);
+    expect(asked()).toBeInTheDocument();
+  });
+
+  it("keeps an emptied description, and asks about it when it cannot be kept", async () => {
+    const { writes } = card();
+    const user = userEvent.setup();
+    const first = await openCard();
+    await user.click(await screen.findByRole("button", { name: "Edit title and description" }));
+    await user.clear(screen.getByRole("textbox", { name: "Description" }));
+    reload(first);
+    const second = await openCard();
+    expect(await screen.findByRole("textbox", { name: "Description" })).toHaveValue("");
+    expect(writes).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(stored()).toEqual([]);
+    reload(second);
+    await openCard();
+    fullStore();
+    await user.click(await screen.findByRole("button", { name: "Edit title and description" }));
+    await user.clear(screen.getByRole("textbox", { name: "Description" }));
+    await leave(user);
+    expect(asked()).toBeInTheDocument();
+  });
+
+  it("shows the words once when the card is archived under the editor", async () => {
+    const { change } = card();
+    const user = userEvent.setup();
+    const view = await openCard();
+    await edit(user, "my words");
+    change({ provider: "youtrack" });
+    await act(() => view.client.refetchQueries({ queryKey: ["issue", "DEMO-5"] }));
+    expect(await screen.findByRole("region", { name: "Unsent text" })).toHaveTextContent("my words");
+    expect(screen.getAllByText("my words")).toHaveLength(1);
+    expect(screen.queryByRole("textbox", { name: "Description" })).not.toBeInTheDocument();
   });
 
   it("forgets the words on Cancel, and leaves the page without asking", async () => {
@@ -218,6 +332,23 @@ describe("the message of Interrupt (KIN-609)", () => {
   });
 });
 
+describe("Interrupt that is not offered for now (KIN-609)", () => {
+  it("says nothing of a missing field while the task is not finished", async () => {
+    let state: TaskState = "RUNNING";
+    task(() => detail(state));
+    const user = userEvent.setup();
+    const first = await renderApp("/tasks/t1");
+    await user.click(await screen.findByRole("button", { name: "Interrupt" }));
+    await fill(user, within(await screen.findByRole("alertdialog")).getByLabelText("Your message to the agent"), "later");
+    reload(first);
+    state = "READY";
+    await renderApp("/tasks/t1");
+    await screen.findByRole("heading", { level: 1, name: "Add login" });
+    expect(screen.queryByRole("region", { name: "Unsent text" })).not.toBeInTheDocument();
+    expect(stored()).toEqual(["later"]);
+  });
+});
+
 const approval = (over: Partial<ApprovalDetail["approval"]> = {}): ApprovalDetail => ({
   approval: {
     id: "a2", taskId: "t1", taskTitle: "Add login", projectId: "p1", projectName: "Alpha", scope: "execute", reason: "plan", planRevision: 2,
@@ -262,6 +393,55 @@ describe("the comment of an approval (KIN-609)", () => {
     expect(await screen.findByLabelText("Comment")).toHaveValue("");
   });
 
+  it("is not sent by Telegram's Main button before the person has seen it", async () => {
+    const writes = serve(() => approval());
+    const host = window as Window & { Telegram?: { WebView?: { receiveEvent?(type: string, data: unknown): void } }; TelegramGameProxy?: unknown; TelegramWebviewProxy?: unknown };
+    host.TelegramWebviewProxy = { postEvent: () => {} };
+    onTestFinished(() => {
+      delete host.Telegram;
+      delete host.TelegramGameProxy;
+      delete host.TelegramWebviewProxy;
+    });
+    const launch = { initData: "query_id=AAQ&hash=abc", startParam: "", languageCode: "en" };
+    const user = userEvent.setup();
+    const wait = look();
+    const first = await renderApp("/approvals/a2", "en", launch);
+    await fill(user, await screen.findByLabelText("Comment"), "half a remark");
+    reload(first);
+    await renderApp("/approvals/a2", "en", launch);
+    const box = await screen.findByLabelText("Comment");
+    await screen.findByRole("heading", { level: 3, name: "Your decision" });
+    const press = () => act(async () => void host.Telegram?.WebView?.receiveEvent?.("main_button_pressed", {}));
+    await waitFor(() => expect(host.Telegram?.WebView?.receiveEvent).toBeDefined());
+    wait();
+    await press();
+    expect(writes).toEqual([]);
+    expect(box).toHaveFocus();
+    expect(screen.getByText(/Your restored comment goes with the approval/)).toBeInTheDocument();
+    wait();
+    await press();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toMatchObject({ comment: "half a remark" });
+  });
+
+  it("is shown before the page's own button approves with it", async () => {
+    const writes = serve(() => approval());
+    const user = userEvent.setup();
+    const wait = look();
+    const first = await renderApp("/approvals/a2");
+    await fill(user, await screen.findByLabelText("Comment"), "half a remark");
+    reload(first);
+    await renderApp("/approvals/a2");
+    const box = await screen.findByLabelText("Comment");
+    wait();
+    await user.click(screen.getByRole("button", { name: "Approve revision 2" }));
+    expect(writes).toEqual([]);
+    expect(box).toHaveFocus();
+    wait();
+    await user.click(screen.getByRole("button", { name: "Approve revision 2" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+  });
+
   it("is offered for copying once the request was decided elsewhere", async () => {
     let d = approval();
     const writes = serve(() => d);
@@ -296,10 +476,29 @@ describe("the agent's question (KIN-609)", () => {
     reload(second);
     list = [question({ state: "cancelled", closedAt: at })];
     await renderApp("/tasks/t1");
-    expect(await screen.findByText("neither, rebuild")).toBeInTheDocument();
+    expect(within(await screen.findByRole("region", { name: "Unsent text" })).getByText("neither, rebuild")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Delete draft" }));
     await waitFor(() => expect(screen.queryByText("neither, rebuild")).not.toBeInTheDocument());
     expect(stored()).toEqual([]);
+  });
+
+  it("does not delete words that were not sent when an option is chosen", async () => {
+    let list = [question()];
+    task(() => detail("RUNNING"), () => ({ canAnswer: true, decisions: list }));
+    server.use(http.post("/api/tasks/t1/decisions/d1/answer", () => {
+      list = [question({ state: "answered", answer: "copy", answeredBy: owner.id, closedAt: at })];
+      return HttpResponse.json(list[0]);
+    }));
+    const user = userEvent.setup();
+    await renderApp("/tasks/t1");
+    await fill(user, await words(), "but keep the index");
+    await user.click(screen.getByRole("button", { name: "Copy" }));
+    const left = await screen.findByRole("region", { name: "Unsent text" });
+    expect(left).toHaveTextContent("but keep the index");
+    expect(within(left).getByRole("button", { name: "Copy" })).toBeInTheDocument();
+    expect(stored()).toEqual(["but keep the index"]);
+    await user.click(within(left).getByRole("button", { name: "Delete draft" }));
+    await waitFor(() => expect(screen.queryByText("but keep the index")).not.toBeInTheDocument());
   });
 
   it("drops the words once the reader answered", async () => {

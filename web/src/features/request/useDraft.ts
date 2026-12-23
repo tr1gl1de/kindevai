@@ -5,7 +5,7 @@ import { holdClosing } from "../telegram/webapp";
 import { live, session } from "./forget";
 import { newRequestKey } from "./requestKey";
 import { looksSecret } from "./secret";
-import { dropOwn, forgetText, MAX_CHARS, readOwn, readText, takeOver, watchText, writeText, type WrittenAs } from "./textDrafts";
+import { dropOwn, forgetText, MAX_CHARS, onDevice, readOwn, readText, takeOver, watchText, writeText, type WrittenAs } from "./textDrafts";
 
 type State = { place: string; text: string; as?: WrittenAs; restored: boolean };
 
@@ -22,7 +22,7 @@ const initial = (place: string): State => {
  * the first letter on (`as`), so that a reload or another screen does not turn them into something else unsaid (KIN-435).
  * `base` (KIN-609): what they are written over, kept the same way.
  */
-export function useDraft(place: string, now?: WrittenAs, base?: string) {
+export function useDraft(place: string, now?: WrittenAs, base?: string | (() => string)) {
   const [state, setState] = useState(() => initial(place));
   let shown = state;
   if (state.place !== place) {
@@ -54,7 +54,7 @@ export function useDraft(place: string, now?: WrittenAs, base?: string) {
     if (next === "") used.current = undefined;
     if (!place || !live(since)) return;
     if (next === "") forgetText(place, was, self.current);
-    else writeText(place, { ...readOwn(place), text: next, as, ...(base !== undefined && !was.trim() ? { base } : {}) }, self.current);
+    else writeText(place, { ...readOwn(place), text: next, as, ...(base !== undefined && !was.trim() ? { base: typeof base === "function" ? base() : base } : {}) }, self.current);
   };
 
   /** `words` were taken by the server: they leave the field and the device; what was typed meanwhile stays. */
@@ -121,6 +121,10 @@ export function useDraft(place: string, now?: WrittenAs, base?: string) {
     secret: looksSecret(shown.text),
     /** Longer than a draft may be: kept while the page is open only. */
     tooLong: shown.text.length > MAX_CHARS,
+    /** The words are not on the device (KIN-609): a reload would lose them. Read it where leaving is asked about. */
+    get unsaved() {
+      return !!place && shown.text !== "" && !onDevice(place, shown.text);
+    },
     discard: () => setText(""),
     /** The person changed what makes it this message beside its words (its files): it is another one, with a key of its own. */
     renew: () => {

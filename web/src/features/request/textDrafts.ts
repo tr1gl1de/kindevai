@@ -199,3 +199,6 @@ export function placesUnder(under: string): string[] {
   const all = [...(storage((s) => Object.keys(s).filter((k) => k.startsWith(TAIL)).map((k) => k.slice(TAIL.length, k.lastIndexOf("#")))) ?? []), ...kept.keys()];
   return [...new Set(all)].filter((p) => (p === under || p.startsWith(`${under}/`)) && !!readText(p)?.text.trim()).sort();
 }
+
+/** KIN-609: whether these words are on the device: not in a full or blocked store, nor a secret or too long a text. */
+export const onDevice = (place: string, text: string) => stored(place).some((x) => x.entry.value.text === text);

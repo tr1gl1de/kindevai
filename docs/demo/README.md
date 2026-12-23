@@ -17,10 +17,10 @@ Every screen is captured in light and dark, English and Russian: `<screen>-<them
 |---|---|---|
 | Overview | `overview-*.png` | Tasks completed, PRs merged, agent hours, lead time, the capacity of your machines and what waits for you |
 | Task timeline | `task-merged-*.png` | A task from its plan to two merged pull requests, with the files the agent returned |
-| Machine and CLI limits | `runner-limits-*.png` | A machine's Claude Code and Codex subscription limits, with their reset times |
+| Machine and AI limits | `runner-limits-*.png` | A machine's Claude Code and Codex subscription limits, with their reset times |
 | Waiting for you: decisions | `approvals-*.png` | Plans and merges that wait for the Owner, as the risk policy asks |
 | Telegram Mini App | `miniapp-*.png` | The Overview and a task inside Telegram, in phone frames |
-| Core flow (video) | `core-flow-en.webm` | ~40 s: a new task, Plan with AI, an approval, the merge, the Telegram message and the Mini App it opens |
+| Core flow (video) | `core-flow-en.webm` | ~40 s: a new task, Make a plan, an approval, the merge, the Telegram message and the Mini App it opens |
 
 The CI artifact also carries `raw/`: the same screens without a frame (2880×1800 px, Mini App 780×1440 px), for
 your own slides.
@@ -48,19 +48,19 @@ Start: `make demo`, open the printed `http://localhost:<port>`, sign in as `demo
 
 1. **Overview — "what did the AI team do?"** The KPIs for 7 or 30 days: tasks completed, pull requests merged,
    agent hours, median lead time; machines online and everything that waits for your decision. Three projects share the platform.
-2. **A finished task — "how does work happen?"** Tasks → *Save cards for returning customers*. The header: project,
-   YouTrack issue, two pull requests (API and web), CI passed, merged, approved by the reviewer, agent time. The
-   timeline goes from the plan through each step to the merge. The context panel on the right lists the files the
-   agent returned; each one previews and downloads.
+2. **A finished task — "how does work happen?"** Tasks → State **All states** → *Save cards for returning customers*. The
+   header: state **Done**, project, YouTrack issue, agent time, then the two pull requests (API and web), CI passed and
+   merged. The **Steps** tab tells each step in plain words with its tests and the second agent's review. On the right:
+   **Task chat**, and under it the files the agent returned; each one previews and downloads.
 3. **Live run — "give it a task".** Tasks → **New task**, a title such as *Show a receipt link after payment* →
-   **Create task** → **Plan with AI**. The demo plans, implements, reviews, opens the pull request, passes CI and
+   **Create task** → **Make a plan**. The demo plans, implements, reviews, opens the pull request, passes CI and
    merges, a few seconds per phase. The finished run leaves a report in **Files**.
 4. **Control — "nothing risky ships on its own".** While it runs: **Waiting for you → Decisions** → *Drop the legacy CSV exporter* →
-   *Run the plan* → **Approve revision 1**. The plan runs; its merge then waits for a second approval, as the project's risk
+   *Run the plan* → **Approve version 1**. The plan runs; its merge then waits for a second approval, as the project's risk
    policy (L2) asks. Approve it too and the task completes.
-5. **Your machines, your subscriptions.** Machines → `build-01` → Limits and policy: the Claude Code and Codex limits the runner reports
+5. **Your machines, your subscriptions.** Machines → `build-01` → Limits and policy: the Claude Code and Codex limits the machine reports
    (5-hour and weekly windows, reset times), the projects this machine may work on (one machine serves all three),
-   repository mirrors. **Terminal** leads to the runner terminal (in the demo a simulated shell; the Owner
+   repository mirrors. **Terminal** leads to the machine terminal (in the demo a simulated shell; the Owner
    confirms the step first and every session is audited).
 6. **Telegram.** Play the end of `core-flow-en.webm` or show `miniapp-*.png`: the bot reports the merge and its
    **Open task** button opens the task in the Mini App. The local demo has no bot: Telegram needs a public HTTPS
@@ -69,19 +69,19 @@ Start: `make demo`, open the printed `http://localhost:<port>`, sign in as `demo
 
 ## Feature highlights
 
-- **Tasks become merged code.** A task, from YouTrack or typed in, is planned by an AI CLI, implemented step by
+- **Tasks become merged code.** A task, from YouTrack or typed in, is planned by an AI program, implemented step by
   step, reviewed by a second agent, checked by CI and merged into `dev` through a pull request.
-- **A workspace built for the job.** Navigation on the left, the task and its timeline in the middle, files and
-  runner status in the context panel on the right.
+- **A workspace built for the job.** Navigation on the left, the task and its steps in the middle, the task chat
+  and files on the right.
 - **Approvals where they matter.** A per-project risk policy decides which plans and merges wait for a person;
   approvals are one click in the web app or the Mini App.
 - **Files come back.** Reports and tables the agent returns show up in the task's Files panel and in the Telegram
   chat. A one-time, expiring share link gives a file to someone without an account (needs the public HTTPS address).
-- **Runs on your machines.** Runners on Linux, WSL2 or macOS connect out to the platform and run the AI CLIs in git
+- **Runs on your machines.** Machines with Linux, WSL2 or macOS connect out to the panel and run the AI programs in git
   worktrees. One machine can serve several projects; the Owner approves each machine and picks its projects.
-- **Uses the CLI subscriptions you have.** Claude Code and Codex limits per machine, with reset times; runner status
+- **Uses the AI subscriptions you have.** Claude Code and Codex limits per machine, with reset times; the machine
   flags a subscription that is nearly used up.
-- **Machine terminal.** The Owner can open a terminal on a runner from the browser, after a step-up confirmation;
+- **Machine terminal.** The Owner can open a terminal on a machine from the browser, after a step-up confirmation;
   sessions are audited.
 - **Telegram built in.** Notifications about merges, pull requests, approvals and returned files; each button opens
   the right page in the Mini App.

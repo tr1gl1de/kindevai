@@ -88,8 +88,8 @@ lists the stored ones that differ from the standard values and can restore them;
 
 | Action | Effect |
 |---|---|
-| **Start / Stop** | Stop lets the current job finish; the runner stays registered and stays stopped across reboots. |
-| **Drain** | takes no new jobs, keeps running until Start or Stop |
+| **Start / Stop** | Stop gives the running job up to **Wait on stop** to finish, then ends it; the runner stays registered and stays stopped across reboots. |
+| **Drain** | takes no new jobs; the running one finishes. The runner keeps running until Start or Stop |
 | **Restart**, **Update image**, **Re-register** | Update drains, pulls the pinned image and recreates the containers, keeping the registration |
 | **Force stop** *(step-up)* | kills a running job |
 | **Remove** *(step-up)* | drains, unregisters from GitHub, deletes containers, volumes, network and slice |

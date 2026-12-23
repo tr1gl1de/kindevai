@@ -73,8 +73,8 @@ You can also click **Enter the short name instead** and type the letters before 
 `SHOP-12`. Kindevai refuses a name that YouTrack does not have. While YouTrack does not answer, the name is saved and the
 message says that it was not checked.
 
-Kindevai leads to the same place right after you create a project, and in the setup guide under **Not needed right now**.
-Both are optional. In the guide, run the sample task first: it needs the built-in board.
+Kindevai leads to the same place right after you create a project, and in the step-by-step setup under **Not needed right now**.
+Both are optional. There, run the sample task first: it needs the built-in board.
 
 This also makes YouTrack the project's source, so the project must have no active tasks.
 

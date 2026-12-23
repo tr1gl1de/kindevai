@@ -19,8 +19,8 @@ GitHub runs your automatic checks on its own computers and may charge for the mi
 - [ ] The repository is private.
 
 !!! warning "The runner gets access to Docker"
-    To run checks, the Kindevai runner on that server uses Docker. Access to Docker is equivalent to root: whoever
-    controls the runner can do anything on the server. The SSH wizard also turns this on for a runner that already works
+    To run checks, the Kindevai program on that server uses Docker. Access to Docker is equivalent to root: whoever
+    controls that program can do anything on the server. The SSH wizard also turns this on for a Kindevai program that already works
     there without it. Before it installs anything, it says so and asks for your separate permission and your sign-in
     again. Use a server where that is acceptable.
 
@@ -117,12 +117,13 @@ A check that runs at the end of the window is allowed to finish.
 
 ## Stop, pause, remove
 
-Open **GitHub runners** and click a runner.
+Open **GitHub runners** and click a runner. The buttons at the top fit its state; the rest is under **More actions**.
 
 | You want to | Click |
 |---|---|
-| Stop it after the current check | **Stop**. It stays off until you press **Start** |
-| Take no new checks, but keep it | **Drain** |
-| Remove it here and on GitHub | **Remove** |
+| Stop it | **Stop**. The running check gets the time of **Wait on stop** to finish, then is ended. It stays off until you press **Start** |
+| Take no new checks, let the current one finish | **More actions** → **Drain** |
+| Remove it here and on GitHub | **More actions** → **Remove** |
 
+Limits, priority, **Wait on stop** and the schedule of one runner are changed on the same page, each line saved by itself.
 Everything else is in [GitHub Actions runner details](github-runners-reference.md).

@@ -19,7 +19,7 @@ The tab says in three lists what the agent does **without asking you**, when it 
 2. **Pause now** is for emergencies: it stops automatic starts and merges at once, see [below](#pause).
 
 !!! warning "Protect main and master on GitHub"
-    Kindevai itself never writes to `main` or `master`. But the access token GitHub gives the runner covers the whole
+    Kindevai itself never writes to `main` or `master`. But the access token GitHub gives the machine covers the whole
     repository, not one branch: technically it could push there too. Only a [branch rule on GitHub](installation.md#protect-main)
     rules that out. The tab names the repositories that have no such rule to the Owner.
 

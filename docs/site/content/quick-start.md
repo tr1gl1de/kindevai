@@ -75,10 +75,10 @@ No version of Claude Code or Codex? Go on: the panel [installs one for you](cli-
 | 4 | **Platform name** | Any name | `Acme Kindevai` | Make it up. It is shown in the panel and in messages |
 | 5 | **Create Owner and finish setup** | Click it | | |
 
-**You should see** the setup guide: six steps up to your first finished task, the first one already done. The menu shows
-how far you are, so you can leave and come back. Later you find it under **Settings → Setup guide**.
+**You should see** the step-by-step setup: six steps up to your first finished task, the first one already done. The menu shows
+how far you are, so you can leave and come back. Later you find it under **Settings → Step-by-step setup**.
 
-![The setup guide: four of six steps are done, the fifth is open and shows the commands for the sign-in](shot:setup-guide)
+![The step-by-step setup: four of six steps are done, the fifth is open and shows the commands for the sign-in](shot:setup-guide)
 
 **If not:** "The setup token is invalid or expired" means an hour has passed or a character is missing. Reload the page
 and then print the token again.
@@ -105,7 +105,7 @@ The guide explains every step and checks it by itself. Below is the same in shor
 2. Leave the branch `dev` and click **Use this repository**.
 
 The repository has no branch `dev` yet? Press **Create branch “dev”**: it starts from the
-repository's default branch, and nothing else changes. You can also create it on GitHub yourself: the guide shows how.
+repository's default branch, and nothing else changes. You can also create it on GitHub yourself: that step shows how.
 
 **You should see** "Repository and project" with a tick.
 
@@ -126,7 +126,7 @@ repository's default branch, and nothing else changes. You can also create it on
 ## 6. Sign the agent in
 
 The agent program needs its own sign-in on this computer. No Claude Code and no Codex here? Click **Install Claude Code** or
-**Install Codex** first. Then run the commands the guide shows, for example:
+**Install Codex** first. Then run the commands shown there, for example:
 
 === "Claude Code"
 
@@ -141,7 +141,7 @@ The agent program needs its own sign-in on this computer. No Claude Code and no 
     ai-runner cli-login codex -- --device-auth   # shows a link and a code
     ```
 
-Installed from the panel? Copy the commands from the guide: `claude` alone is not found then.
+Installed from the panel? Copy the commands from that step: `claude` alone is not found then.
 
 **You should see** "AI program signed in" after about 15 seconds. More: [Claude Code and Codex](cli-login.md).
 
@@ -149,7 +149,7 @@ Installed from the panel? Copy the commands from the guide: `claude` alone is no
 
 Click **Start the example task**. The agent gets a small real task: add a short project overview to the README.
 
-1. After a few minutes the plan is ready. In the guide click **Read the plan**, then **Approve revision 1**.
+1. After a few minutes the plan is ready. On the last step click **Read the plan**, then **Approve version 1**.
 2. The agent works and opens a pull request: a proposal to change the code, into the branch `dev`.
 
 !!! tip "It is safe"

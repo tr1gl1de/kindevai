@@ -14,7 +14,7 @@ text, a button, a fix with a clear result.
 - [ ] The repository has automatic checks on pull requests.
 
 !!! tip "The very first time"
-    The [setup guide](quick-start.md#sample) has a safe example ready: one click, and you see the whole way on your own
+    The [step-by-step setup](quick-start.md#sample) has a safe example ready: one click, and you see the whole way on your own
     repository.
 
 Does the project take its tasks from YouTrack? Then [start the agent on an issue](youtrack-issues.md#run) and continue with
@@ -99,30 +99,63 @@ The task moves by itself:
 2. Your tests run. If they fail, the agent fixes its work.
 3. A second agent reviews the change.
 4. A pull request into `dev` opens on GitHub, and your automatic checks run.
-5. Everything is green: the change is merged into `dev`.
+5. The change is merged into `dev`: by you (**With review**, the usual setting) or by itself (**Full**).
 
-Want to look over the agent's shoulder? The **Task chat** beside the task (on a phone, the button of that
-name) shows **Thinking** while a step runs. It is shown [live only and never stored](security.md#thinking). Something to
-add? Write it in the same chat and press **Instruct**: the agent reads it at the start of its next attempt. The line over
-the field always says what a message will do.
+The **Steps** tab of the task fills in as it goes. When a merge waits for you, the task's page shows **Pull request ready
+for your review** with **Merge into dev** and **Rework**.
 
-**You should see** the state **Done** and the mark **Merged** next to the pull request.
+## 6. Talk to the agent { #chat }
 
-![A finished task: the pull requests are merged, and "What was done" tells each step in plain words](shot:task-done)
+A task has one chat, **Task chat**: beside the task on a computer, behind the **Task chat** button on a phone. Everything said
+and done about the task is there in one list. Choose what your message is above the field; the line by the field says what
+it will do. Only what fits the task's stage can be chosen.
 
-## 6. Look at the result
+| Mode | When | What happens |
+|---|---|---|
+| **Ask** | Any time | The agent answers. The code and the plan stay as they are |
+| **Discuss the plan** | A plan is ready and work has not started | The agent may change the plan. A new plan needs approval |
+| **Instruct** | The agent works on the task | The agent reads it at the start of its next attempt |
+| **Interrupt** | An agent is changing code right now | It names the steps that will stop; confirm with **Interrupt and pass it on**. The agent goes on with your message |
 
-**What was done** on the task's page tells each step in plain words, with the number of changed files, the tests and
-the second agent's review. Whoever wants the lines themselves opens the link **PR #…**: GitHub shows every changed line. The change is in `dev`, not in `main`. You
+Only the Owner, project admins and the member who started the task can use the last three.
+
+- **Drafts.** Words you have not sent stay on this device for a day. Text that looks like a password or a key is not stored.
+- **No network.** A message shows **Waiting for the network**, with **Cancel**, and goes once when the connection returns. If
+  the plan or the work changed meanwhile, it asks you first. **Interrupt**, approvals, merges and cancelling do not wait:
+  do them again when you are back.
+
+While a step runs, the chat shows **Thinking**, [live only and never stored](security.md#thinking).
+
+## 7. Look at the result
+
+**You should see** the state **Done** and **Merged** next to the pull request.
+
+![A finished task: its pull requests are merged, and the steps tell in plain words what the agent did](shot:task-done)
+
+Each step under **Steps** says what the agent did, whether the tests passed, what the second agent's review said and how
+many files changed. For the lines themselves open the pull request on GitHub. The change is in `dev`, not in `main`. You
 decide when to release it.
+
+## Where a task stands { #states }
+
+Every screen shows one of these states. The exact server state is under **About the task**.
+
+| State | What it asks of you |
+|---|---|
+| **Preparing** | Nothing while the agent reads and plans. A task from **Tasks → New task** that says "Work has not started yet" waits for **Make a plan** |
+| **Waiting for you** | Decide, answer a question or remove what holds the task. The page says which. "Waiting for the Owner" or another name means somebody else has to |
+| **In progress** | Nothing. You may ask, instruct or interrupt. If it waits for a machine, the network or a usage limit, the reason stands beside it and it goes on by itself |
+| **Done** | Nothing. The change is in `dev`; releasing it to `main` is your decision |
+| **Failed** | Read why, then **Retry task** on its page (**Retry with agent** on the card), or cancel it |
+| **Closed** | Nothing: the task was cancelled |
 
 ## If the task stops
 
-It says why. Open **Waiting for you → Blockers**: each entry names the reason, who has to act and the button that leads there. See
-[Blockers and queue](blockers.md).
+It says why. Open **Waiting for you → Blockers**: each entry names the reason, what to do and the button that leads there.
+See [Blockers and queue](blockers.md).
 
 | You want to | What to do |
 |---|---|
-| Try again after a failure | **Retry with agent** on the card |
-| Stop the work | Open the task and cancel it |
+| Try again after a failure | **Retry task** on the task, or **Retry with agent** on the card |
+| Pause or stop the work | Open the task, then **More actions** → **Pause** or **Cancel task** |
 | Change something in the result | Write a comment on the card and click **Run again** |

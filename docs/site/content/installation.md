@@ -54,7 +54,7 @@ Caddy or nginx already runs on the server? Then take [another variant](installat
 1. On the server, print the one-time token: `docker compose exec cp ai-platform setup-token`.
 2. Fill in the form. Every field is explained in [Try it in 10 minutes, step 2](quick-start.md#owner).
 
-**You should see** the setup guide.
+**You should see** the step-by-step setup.
 
 ## 3. Save the encryption key
 

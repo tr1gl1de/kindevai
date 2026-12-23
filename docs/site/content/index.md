@@ -50,8 +50,8 @@ You approve the risky steps, and nothing ever goes to `main` without you.
 
 ??? info "Five words you will meet"
     - **Panel**: the website you open in the browser. Its program is called the **Control Plane** in logs and commands.
-    - **Runner**: a machine where the agents work.
-    - **CLI**: the agent program itself, Claude Code or Codex.
+    - **Machine**: a computer where the agents work. It runs the **Kindevai program** (`ai-runner` in commands).
+    - **AI program**: Claude Code or Codex, the program that does the work.
     - **Pull request**: a proposed change on GitHub that can still be refused.
     - **CI**: the automatic checks GitHub runs on a pull request.
 

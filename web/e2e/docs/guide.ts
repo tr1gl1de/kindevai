@@ -415,7 +415,8 @@ export const shots: Shot[] = [
     act: async (page, t) => {
       await page.goto("/tasks?state=all");
       await page.getByRole("link", { name: "Save cards for returning customers" }).first().click();
-      await page.getByRole("heading", { name: t("tasks.doneTitle") }).waitFor(); // KIN-396: the task without code
+      // KIN-563: the finished task's steps (a lazy chunk) with what the agent reported and who checked it.
+      await page.getByRole("region", { name: t("tasks.stepsTitle"), exact: true }).getByText(t("tasks.doneReview"), { exact: true }).first().waitFor();
     },
     crop: main,
     height: 900,

@@ -180,7 +180,7 @@ func (s *Service) reregisterLost(ctx context.Context, id string) error {
 		return err
 	}
 	now := s.Now()
-	if r.Removed() || r.Registration != domain.RegistrationRegistered || r.Locked(now) || r.Repo.Gone || s.Suspended(ctx, r.Repo) {
+	if r.Removed() || r.Registration != domain.RegistrationRegistered || r.Locked(now) || r.Repo.Gone || s.Blocked(ctx, r.Repo) != nil {
 		return nil
 	}
 	s.mu.Lock()

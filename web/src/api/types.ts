@@ -2522,6 +2522,8 @@ export interface GHRunner {
   repositoryGone: boolean;
   /** KIN-619: the repository's account has suspended the GitHub App; the runner cannot be managed on GitHub. */
   installationSuspended?: boolean;
+  /** KIN-621: why GitHub refuses the App the repository's account for another reason; same effect. */
+  installationRefusal?: "ip_allow_list" | "permission_missing" | "forbidden";
   labels: string[];
   image: string;
   dockerMode: string;

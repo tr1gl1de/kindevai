@@ -1,7 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -29,6 +31,16 @@ type twoAccounts struct {
 	stale     bool // ... after the list of installations was read
 	outage    bool // beta's repositories cannot be read
 	betaName  string
+	refusal   *ghRefusal    // acme's installation is refused this way
+	ttl       time.Duration // of installation tokens; 0: long enough to be cached
+}
+
+// ghRefusal is how GitHub refuses one call of acme's installation: minting its token, or listing its repositories.
+type ghRefusal struct {
+	atToken    bool
+	status     int
+	message    string
+	retryAfter string
 }
 
 func (g *twoAccounts) set(f func(*twoAccounts)) {
@@ -46,6 +58,15 @@ func (g *twoAccounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"message":"This installation has been suspended"}`))
 	}
 	bearer := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if x := g.refusal; x != nil && (x.atToken && r.URL.Path == "/app/installations/7/access_tokens" ||
+		!x.atToken && r.URL.Path == "/installation/repositories" && bearer == "ghs_7") {
+		if x.retryAfter != "" {
+			w.Header().Set("Retry-After", x.retryAfter)
+		}
+		w.WriteHeader(x.status)
+		_ = json.NewEncoder(w).Encode(map[string]string{"message": x.message})
+		return
+	}
 	switch r.URL.Path {
 	case "/app/installations":
 		at := "null"
@@ -60,7 +81,7 @@ func (g *twoAccounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(http.StatusCreated)
 		_, _ = fmt.Fprintf(w, `{"token":"ghs_%s","expires_at":%q}`, strings.Split(r.URL.Path, "/")[3],
-			time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
+			time.Now().Add(cmp.Or(g.ttl, time.Hour)).UTC().Format(time.RFC3339))
 	case "/installation/repositories":
 		switch {
 		case bearer == "ghs_7" && g.suspended:
@@ -79,6 +100,180 @@ func (g *twoAccounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+type shownInstallation struct {
+	Suspended bool
+	Refusal   string
+}
+
+// twoAccountsSync is the module against twoAccounts after a first sync, with a registered runner r1 on acme's
+// repository.
+type twoAccountsSync struct {
+	store     *ghrunnersdb.Repository
+	sync      func() error
+	deliver   func() int
+	shown     func() shownInstallation
+	unchanged func()
+}
+
+func newTwoAccountsSync(t *testing.T, gh *twoAccounts) twoAccountsSync {
+	t.Helper()
+	ctx := t.Context()
+	inst, err := bootstrap.Run(ctx, bootstrap.Options{DataDir: newDataDir(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = inst.Close() })
+	addOwner(t, inst)
+	srv := httptest.NewServer(gh)
+	t.Cleanup(srv.Close)
+	logger := slog.New(slog.DiscardHandler)
+	msg, audit := newMessaging(inst, logger), newAudit(inst, logger)
+	integ := newIntegrations(inst, msg, audit, srv.URL, logger)
+	module := wireGHRunners(inst, msg, audit, integ, runnersapp.NewHub(), nil, &runnersgw.Handler{}, nil, logger)
+	if _, err := integ.GitHub.ConfigureGitHub(ctx, ownerP, integrationsapp.GitHubInput{AppID: "42",
+		PrivateKey: rsaKeyPEM(t), WebhookSecret: acceptHookToken}); err != nil {
+		t.Fatal(err)
+	}
+	store := ghrunnersdb.New(inst.DB)
+	sync := func() error {
+		integ.GitHub.API.(interface{ ForgetRepositories() }).ForgetRepositories()
+		return module.Service.HandleSync(ctx, messaging.Delivery{})
+	}
+	if err := sync(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inst.DB.ExecContext(ctx, `INSERT INTO runners(id, public_key, fingerprint, hostname, os, arch, status,
+		enrollment_token_id, enrolled_at, approved_at) VALUES ('n1', ?, 'f', 'box', 'linux', 'amd64', 'approved', 't',
+		'2026-12-10T12:00:00Z', '2026-12-10T12:00:00Z')`, []byte(strings.Repeat("k", 32))); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := store.Repository(ctx, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveNode(ctx, ghrunners.Node{ID: "n1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateRunner(ctx, ghrunners.Runner{ID: "r1", NodeID: "n1", Repo: repo, Name: "kdv-r1",
+		Desired: ghrunners.DesiredEnabled, Spec: ghrunners.Spec{Labels: []string{"x"}, Image: ghrunnersapp.DefaultImage,
+			DockerMode: ghrunners.ModeDind, Resources: ghrunners.Resources{CPUMillis: 1000, MemoryBytes: 1 << 30, CPUWeight: 100},
+			Priority: 50, DrainTimeoutSec: 60}, Registration: ghrunners.RegistrationRegistered, GitHubRunnerID: 55,
+		CreatedBy: ownerP.UserID, CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	// The delivery through the outbox: what counts for the shared "github" circuit.
+	deliver := func() int {
+		t.Helper()
+		integ.GitHub.API.(interface{ ForgetRepositories() }).ForgetRepositories()
+		if err := module.Service.SyncRepositories(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := msg.Outbox.Poll(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return msg.Outbox.Health().Status("github").ConsecutiveFailures
+	}
+	mux := http.NewServeMux()
+	module.HTTP.Register(mux)
+	shown := func() shownInstallation {
+		t.Helper()
+		req := httptest.NewRequestWithContext(auth.WithPrincipal(ctx, ownerP), http.MethodGet, "/api/ghrunners/r1", nil)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		var v struct {
+			Suspended *bool  `json:"installationSuspended"`
+			Refusal   string `json:"installationRefusal"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || rec.Code != http.StatusOK || v.Suspended == nil {
+			t.Fatalf("%d %s %v", rec.Code, rec.Body, err)
+		}
+		return shownInstallation{Suspended: *v.Suspended, Refusal: v.Refusal}
+	}
+	unchanged := func() {
+		t.Helper()
+		got, err := store.Repository(ctx, 5)
+		if err != nil || got.Gone || got.InstallationID != 7 {
+			t.Fatalf("the suspended installation's repository: %+v %v", got, err)
+		}
+		r, err := store.Runner(ctx, "r1")
+		if err != nil || r.Desired != ghrunners.DesiredEnabled || r.Registration != ghrunners.RegistrationRegistered || r.Repo.Gone {
+			t.Fatalf("its runner: %+v %v", r, err)
+		}
+	}
+	return twoAccountsSync{store: store, sync: sync, deliver: deliver, shown: shown, unchanged: unchanged}
+}
+
+// KIN-621: an installation GitHub refuses with a lasting 403 is left out like a suspended one, and the person is told
+// why. A rate limit, also a 403, still fails the sync with its waiting time.
+func TestSyncPastARefusedInstallation(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		refusal ghRefusal
+		want    string
+	}{
+		"IP allow list": {ghRefusal{status: http.StatusForbidden, message: "Although you appear to have the correct " +
+			"authorization credentials, the `acme` organization has an IP allow list enabled, and your IP address is not " +
+			"permitted to access this resource."}, "ip_allow_list"},
+		"permissions not accepted": {ghRefusal{atToken: true, status: http.StatusUnprocessableEntity,
+			message: "The permissions requested are not granted to this installation."}, "permission_missing"},
+		"blocked account": {ghRefusal{atToken: true, status: http.StatusForbidden, message: "This account is blocked"}, "forbidden"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			gh := &twoAccounts{betaName: "beta/app", ttl: time.Second} // every sync asks for a token
+			h := newTwoAccountsSync(t, gh)
+
+			gh.set(func(g *twoAccounts) { g.refusal, g.betaName = &c.refusal, "beta/renamed" })
+			if err := h.sync(); err != nil {
+				t.Fatalf("one refused installation stopped the sync: %v", err)
+			}
+			h.unchanged()
+			if got, err := h.store.Repository(ctx, 6); err != nil || got.FullName != "beta/renamed" {
+				t.Fatalf("the other installation was not synced: %+v %v", got, err)
+			}
+			if failures, shown := h.deliver(), h.shown(); failures != 0 || shown != (shownInstallation{Refusal: c.want}) {
+				t.Fatalf("%d failures, the runner shows %+v", failures, shown)
+			}
+
+			gh.set(func(g *twoAccounts) { g.outage = true })
+			if err := h.sync(); err == nil || h.deliver() == 0 {
+				t.Fatalf("an outage beside a refused installation is no success: %v", err)
+			}
+			h.unchanged()
+
+			gh.set(func(g *twoAccounts) { g.outage, g.refusal = false, nil })
+			if err := h.sync(); err != nil {
+				t.Fatal(err)
+			}
+			h.unchanged()
+			if shown := h.shown(); shown != (shownInstallation{}) {
+				t.Fatalf("still shown as %+v", shown)
+			}
+		})
+	}
+
+	t.Run("rate limit", func(t *testing.T) {
+		t.Parallel()
+		gh := &twoAccounts{betaName: "beta/app"}
+		h := newTwoAccountsSync(t, gh)
+		gh.set(func(g *twoAccounts) {
+			g.refusal = &ghRefusal{status: http.StatusForbidden, message: "You have exceeded a secondary rate limit.", retryAfter: "3600"}
+		})
+		err := h.sync()
+		if !errors.Is(err, ghrunnersapp.ErrGitHubRateLimited) || !strings.Contains(err.Error(), "retry in ") {
+			t.Fatalf("a rate limit: %v", err)
+		}
+		h.unchanged()
+		if shown := h.shown(); shown != (shownInstallation{}) {
+			t.Fatalf("shown as %+v", shown)
+		}
+		if h.deliver() == 0 {
+			t.Fatal("a rate limit does not count for the circuit")
+		}
+	})
+}
+
 // KIN-619: a suspended installation is skipped, its repositories and runners stay, the others sync, and it all
 // comes back by itself. A real outage still fails the sync.
 func TestSyncPastASuspendedInstallation(t *testing.T) {
@@ -87,88 +282,10 @@ func TestSyncPastASuspendedInstallation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			inst, err := bootstrap.Run(ctx, bootstrap.Options{DataDir: newDataDir(t)})
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = inst.Close() })
-			addOwner(t, inst)
 			gh := &twoAccounts{stale: stale, betaName: "beta/app"}
-			srv := httptest.NewServer(gh)
-			t.Cleanup(srv.Close)
-			logger := slog.New(slog.DiscardHandler)
-			msg, audit := newMessaging(inst, logger), newAudit(inst, logger)
-			integ := newIntegrations(inst, msg, audit, srv.URL, logger)
-			module := wireGHRunners(inst, msg, audit, integ, runnersapp.NewHub(), nil, &runnersgw.Handler{}, nil, logger)
-			if _, err := integ.GitHub.ConfigureGitHub(ctx, ownerP, integrationsapp.GitHubInput{AppID: "42",
-				PrivateKey: rsaKeyPEM(t), WebhookSecret: acceptHookToken}); err != nil {
-				t.Fatal(err)
-			}
-			store := ghrunnersdb.New(inst.DB)
-			sync := func() error {
-				integ.GitHub.API.(interface{ ForgetRepositories() }).ForgetRepositories()
-				return module.Service.HandleSync(ctx, messaging.Delivery{})
-			}
-			if err := sync(); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := inst.DB.ExecContext(ctx, `INSERT INTO runners(id, public_key, fingerprint, hostname, os, arch, status,
-				enrollment_token_id, enrolled_at, approved_at) VALUES ('n1', ?, 'f', 'box', 'linux', 'amd64', 'approved', 't',
-				'2026-12-10T12:00:00Z', '2026-12-10T12:00:00Z')`, []byte(strings.Repeat("k", 32))); err != nil {
-				t.Fatal(err)
-			}
-			repo, err := store.Repository(ctx, 5)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := store.SaveNode(ctx, ghrunners.Node{ID: "n1"}); err != nil {
-				t.Fatal(err)
-			}
-			if err := store.CreateRunner(ctx, ghrunners.Runner{ID: "r1", NodeID: "n1", Repo: repo, Name: "kdv-r1",
-				Desired: ghrunners.DesiredEnabled, Spec: ghrunners.Spec{Labels: []string{"x"}, Image: ghrunnersapp.DefaultImage,
-					DockerMode: ghrunners.ModeDind, Resources: ghrunners.Resources{CPUMillis: 1000, MemoryBytes: 1 << 30, CPUWeight: 100},
-					Priority: 50, DrainTimeoutSec: 60}, Registration: ghrunners.RegistrationRegistered, GitHubRunnerID: 55,
-				CreatedBy: ownerP.UserID, CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
-				t.Fatal(err)
-			}
-			// The delivery through the outbox: what counts for the shared "github" circuit.
-			deliver := func() int {
-				t.Helper()
-				integ.GitHub.API.(interface{ ForgetRepositories() }).ForgetRepositories()
-				if err := module.Service.SyncRepositories(ctx); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := msg.Outbox.Poll(ctx); err != nil {
-					t.Fatal(err)
-				}
-				return msg.Outbox.Health().Status("github").ConsecutiveFailures
-			}
-			mux := http.NewServeMux()
-			module.HTTP.Register(mux)
-			shownSuspended := func() bool {
-				t.Helper()
-				req := httptest.NewRequestWithContext(auth.WithPrincipal(ctx, ownerP), http.MethodGet, "/api/ghrunners/r1", nil)
-				rec := httptest.NewRecorder()
-				mux.ServeHTTP(rec, req)
-				var v struct {
-					InstallationSuspended *bool `json:"installationSuspended"`
-				}
-				if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || rec.Code != http.StatusOK || v.InstallationSuspended == nil {
-					t.Fatalf("%d %s %v", rec.Code, rec.Body, err)
-				}
-				return *v.InstallationSuspended
-			}
-			unchanged := func() {
-				t.Helper()
-				got, err := store.Repository(ctx, 5)
-				if err != nil || got.Gone || got.InstallationID != 7 {
-					t.Fatalf("the suspended installation's repository: %+v %v", got, err)
-				}
-				r, err := store.Runner(ctx, "r1")
-				if err != nil || r.Desired != ghrunners.DesiredEnabled || r.Registration != ghrunners.RegistrationRegistered || r.Repo.Gone {
-					t.Fatalf("its runner: %+v %v", r, err)
-				}
-			}
+			h := newTwoAccountsSync(t, gh)
+			store, sync, deliver, unchanged := h.store, h.sync, h.deliver, h.unchanged
+			shownSuspended := func() bool { return h.shown().Suspended }
 
 			gh.set(func(g *twoAccounts) { g.suspended, g.betaName = true, "beta/renamed" })
 			if err := sync(); err != nil {

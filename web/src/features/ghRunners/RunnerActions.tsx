@@ -56,7 +56,7 @@ export function useRunnerActions(r: GHRunner): {
     </Button>
   );
   const text = (o: GHRunnerOp) => {
-    if (o === "remove") return t(r.installationSuspended ? "ghRunners.confirmRemoveSuspendedText" : "ghRunners.confirmRemoveText");
+    if (o === "remove") return t(r.installationSuspended ? "ghRunners.confirmRemoveSuspendedText" : r.installationRefusal ? "ghRunners.confirmRemoveRefusedText" : "ghRunners.confirmRemoveText");
     if (o === "force-stop") return t("ghRunners.confirmForceStopText");
     if (o === "update" && !wantsRun(r)) return t("ghRunners.hint_update_stopped");
     return t(`ghRunners.hint_${o as "stop" | "drain" | "restart" | "update" | "reregister"}`, { wait: waitText(t, i18n.language, r.drainTimeoutSec) });

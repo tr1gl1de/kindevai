@@ -26,7 +26,7 @@ func TestSuspendedInstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored, _ := f.repo.Repository(t.Context(), 1)
-	if stored.Gone || !f.svc.Suspended(t.Context(), stored) {
+	if stored.Gone || f.svc.Blocked(t.Context(), stored) == nil {
 		t.Fatalf("repository %+v", stored)
 	}
 	if contains(f.gh.calls, "runners ") {
@@ -72,7 +72,7 @@ func TestSuspendedInstallation(t *testing.T) {
 	if err := f.svc.HandleSync(t.Context(), messaging.Delivery{}); err != nil {
 		t.Fatal(err)
 	}
-	if f.svc.Suspended(t.Context(), stored) {
+	if f.svc.Blocked(t.Context(), stored) != nil {
 		t.Fatal("still suspended")
 	}
 	if _, err := f.svc.Operate(t.Context(), owner, registered.ID, "reregister"); err != nil {
@@ -92,7 +92,7 @@ func suspendedNow(t *testing.T, f *fixture) string {
 		switch {
 		case r.Gone:
 			out = append(out, fmt.Sprintf("%d gone", r.ID))
-		case f.svc.Suspended(t.Context(), r):
+		case f.svc.Blocked(t.Context(), r) != nil:
 			out = append(out, fmt.Sprintf("%d suspended", r.ID))
 		}
 	}

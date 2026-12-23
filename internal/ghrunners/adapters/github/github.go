@@ -80,9 +80,23 @@ func (a *Adapter) App(ctx context.Context) (int64, error) {
 	return creds.AppID, err
 }
 
-// Repositories implements app.GitHub: every installation's repositories. A suspended installation is returned apart
-// instead of failing the listing (KIN-619); any other failure fails it, and the suspensions found by then are returned
-// with it.
+// refusal is why GitHub lastingly refuses one installation, "" for any other failure. A rate limit is a 403 too, but
+// the client tells it apart before this.
+func refusal(err error) string {
+	switch {
+	case errors.Is(err, idomain.ErrGitHubIPAllowList):
+		return domain.RefusalIPAllowList
+	case errors.Is(err, idomain.ErrGitHubPermissionMissing):
+		return domain.RefusalPermission
+	case errors.Is(err, idomain.ErrGitHubForbidden):
+		return domain.RefusalForbidden
+	}
+	return ""
+}
+
+// Repositories implements app.GitHub: every installation's repositories. An installation that is suspended (KIN-619)
+// or that GitHub refuses (KIN-621) is returned apart instead of failing the listing; any other failure fails it, and
+// the installations found by then are returned with it.
 func (a *Adapter) Repositories(ctx context.Context) ([]domain.Repository, domain.Suspensions, error) {
 	creds, err := a.Credentials(ctx)
 	if err != nil {
@@ -94,12 +108,12 @@ func (a *Adapter) Repositories(ctx context.Context) ([]domain.Repository, domain
 	}
 	var out []domain.Repository
 	var suspended domain.Suspensions
-	suspend := func(i idomain.Installation) {
-		suspended = append(suspended, domain.Suspension{InstallationID: i.ID, Account: i.Account})
+	suspend := func(i idomain.Installation, why string) {
+		suspended = append(suspended, domain.Suspension{InstallationID: i.ID, Account: i.Account, Refusal: why})
 	}
 	for _, inst := range insts {
 		if inst.Suspended {
-			suspend(inst)
+			suspend(inst, "")
 		}
 	}
 	for _, inst := range insts {
@@ -109,7 +123,11 @@ func (a *Adapter) Repositories(ctx context.Context) ([]domain.Repository, domain
 		rs, err := a.API.InstallationRepositories(ctx, creds, inst.ID, "")
 		// Suspended since the installations were listed: GitHub says so in its refusal.
 		if errors.Is(err, idomain.ErrGitHubSuspended) {
-			suspend(inst)
+			suspend(inst, "")
+			continue
+		}
+		if why := refusal(err); why != "" {
+			suspend(inst, why)
 			continue
 		}
 		if err != nil {

@@ -785,6 +785,52 @@ describe("GitHub App suspended by the repository's account (KIN-619)", () => {
   });
 });
 
+describe("GitHub refuses the App access to the repository's account (KIN-621)", () => {
+  const cut = (installationRefusal: "ip_allow_list" | "permission_missing" | "forbidden") =>
+    ghRunner({ id: "g4", name: "kdv-build01-d", nodeId: "n1", repository: "acme/web", actual: "failed", reason: "repo_unavailable", installationRefusal });
+
+  it("marks the runner in the list, not as a gone repository", async () => {
+    serve([idle, cut("ip_allow_list")]);
+    await renderApp("/github-runners");
+    const row = (await screen.findByRole("link", { name: "kdv-build01-d" })).closest("tr")!;
+    expect(within(row).getByText("No GitHub access")).toBeInTheDocument();
+    expect(within(row).queryByText("Repository unavailable")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["ip_allow_list", /IP allow list of acme/, /adds this server's public IP address/],
+    ["permission_missing", /acme has not accepted the permissions/, /accepts the app's permission request/],
+    ["forbidden", /no more precise reason/, /whether the account or the app is restricted/],
+  ] as const)("says why and what to do for %s", async (refusal, why, what) => {
+    serve([cut(refusal)]);
+    const { container } = await renderApp("/github-runners/g4");
+    const card = await screen.findByRole("region", { name: "GitHub refuses the App" });
+    expect(card).toHaveTextContent(why);
+    expect(card).toHaveTextContent(what);
+    expect(screen.queryByRole("region", { name: "Why it is not running" })).not.toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("offers no re-registration and says that a removal leaves the entry on GitHub", async () => {
+    serve([ghRunner({ id: "g1", name: "kdv-build01-a", actual: "offline", registration: "lost", installationRefusal: "forbidden" })]);
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    await screen.findByRole("heading", { level: 1, name: "kdv-build01-a" });
+    expect(screen.queryByRole("button", { name: "Re-register" })).not.toBeInTheDocument();
+    await menuAction(user, "kdv-build01-a", "Remove");
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("stays on GitHub until someone removes it there");
+  });
+
+  it("says so for a bulk removal that includes such a runner", async () => {
+    serve([idle, cut("forbidden")]);
+    const user = userEvent.setup();
+    await renderApp("/github-runners");
+    await user.click(await screen.findByRole("checkbox", { name: "Select kdv-build01-d" }));
+    await user.click(screen.getByRole("button", { name: "Remove selected" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("GitHub refuses the App for some of them");
+  });
+});
+
 describe("GitHub runner page: one notice, actions that make sense, settings in lines (KIN-623)", () => {
   const head = () => within(document.querySelector<HTMLElement>(".page-head-actions")!);
   const menuItems = async (user: ReturnType<typeof userEvent.setup>, name: string) => {

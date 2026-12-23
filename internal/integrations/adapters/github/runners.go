@@ -3,6 +3,8 @@ package github
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -113,7 +115,7 @@ func (c *Client) InstallationRepositories(ctx context.Context, creds app.AppCred
 		now := c.now()
 		var err error
 		if repos, err = c.listInstallationRepositories(ctx, creds, installationID); err != nil {
-			return nil, err
+			return nil, ipRefused(err)
 		}
 		c.mu.Lock()
 		if c.repos == nil || len(c.repos) >= maxCachedLists {
@@ -137,6 +139,15 @@ func (c *Client) ForgetRepositories() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	clear(c.repos)
+}
+
+// ipRefused names a refusal for the organisation's IP allow list, which only GitHub's message tells apart (KIN-621).
+func ipRefused(err error) error {
+	var m *messagedFailure
+	if errors.As(err, &m) && strings.Contains(m.message, "IP allow list") {
+		return fmt.Errorf("%w: %w", domain.ErrGitHubIPAllowList, err)
+	}
+	return err
 }
 
 func (c *Client) listInstallationRepositories(ctx context.Context, creds app.AppCredentials, installationID int64) ([]domain.InstalledRepository, error) {

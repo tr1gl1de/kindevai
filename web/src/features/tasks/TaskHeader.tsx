@@ -28,10 +28,7 @@ import { failureOf, refusalSaid } from "./failure";
 import { retryMergeWords } from "./mergeRefusal";
 import { useRepositoryChoices } from "./RepositoryField";
 import { canStop, canWork, decidable, taskActions, taskControls, type TaskActionId } from "./taskActivity";
-import { isTerminal } from "./api";
 import { PrBadges, VerdictBadge } from "./workBadges";
-import { useMe } from "../identity/api";
-import { LeftDrafts } from "../request/LeftDrafts";
 // KIN-551: opened on demand only, so it stays out of the first load (the bundle budget).
 const InterruptDialog = lazy(() => import("./InterruptDialog").then((m) => ({ default: m.InterruptDialog })));
 import "./tasks.css"; // KIN-393: it stands outside the task page too (the workbench's desk)
@@ -312,7 +309,6 @@ function useTaskActions({ d, primary, more, approval, decides, isOwner, variant 
   const unpause = useResumeTask(task.id);
   const controls = taskControls(d);
   const [interrupting, setInterrupting] = useState(false);
-  const me = useMe(true).data?.id;
   const mock = useMockRun(task.id);
   const showDemo = useMockControls() && task.state === "CREATED";
   const [confirming, setConfirming] = useState<TaskActionId | "demo">();
@@ -444,7 +440,6 @@ function useTaskActions({ d, primary, more, approval, decides, isOwner, variant 
   );
   const dialogs = (
     <>
-      {isTerminal(d.task.state) && !interrupting && <LeftDrafts under={me ? `${me}/interrupt/${task.id}` : ""} />}
       {interrupting && (
         <Suspense fallback={null}>
           <InterruptDialog taskId={task.id} onClose={() => setInterrupting(false)} />

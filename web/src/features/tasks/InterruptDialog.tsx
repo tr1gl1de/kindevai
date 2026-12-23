@@ -24,9 +24,10 @@ export function InterruptDialog({ taskId, onClose }: { taskId: string; onClose: 
   const { t } = useTranslation();
   const notify = useNotify();
   const interrupt = useInterruptTask(taskId);
-  // KIN-609: the words are this task's and outlive the dialog, until the server took them.
+  // KIN-609: the words are this task's and outlive the dialog, until the server took them. The same draft as the task
+  // chat's field (planDiscussion taskPlace), which interrupts too (KIN-422): one message, wherever it is written.
   const me = useMe(true).data?.id;
-  const draft = useDraft(me ? `${me}/interrupt/${taskId}` : "");
+  const draft = useDraft(me ? `${me}/chat/task/${taskId}` : "", "interrupt");
   const message = draft.text;
   const [error, setError] = useState<string>();
   const field = useRef<HTMLTextAreaElement>(null);

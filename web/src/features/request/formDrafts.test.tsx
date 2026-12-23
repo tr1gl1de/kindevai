@@ -1,13 +1,20 @@
 // KIN-609: what was typed into a card's comment and editor, "Interrupt", an approval's comment, the rework of a merge and the
 // agent's question survives a reload, is bound to its exact thing, and is never sent by itself.
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { I18nextProvider } from "react-i18next";
+import { MemoryRouter } from "react-router";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { AgentDecision, AgentDecisions, ApprovalDetail, IssueComment, IssueDetail, TaskDetail, TaskState } from "../../api/types";
+import { createQueryClient } from "../../app/queryClient";
+import { createI18n, loadFullCatalogue } from "../../i18n";
 import { json, owner, server } from "../../test/msw";
 import { fill, renderApp } from "../../test/render";
 import { issueFixture, settingsFixture } from "../tracker/issue/fixtures";
+import { TaskFeed } from "../taskFeed/TaskFeed";
+import { InterruptDialog } from "../tasks/InterruptDialog";
 import { kept, TAIL } from "./forget";
 
 vi.mock("../demo/build", () => ({ devBuild: vi.fn<() => boolean>(() => true) }));
@@ -318,34 +325,40 @@ describe("the message of Interrupt (KIN-609)", () => {
     expect(stored()).toEqual([]);
   });
 
-  it("is offered for copying once the task cannot be interrupted any more", async () => {
-    let state: TaskState = "RUNNING";
-    task(() => detail(state));
+  it("is the same words as the task chat's field, both ways, and sent from the dialog leaves both", async () => {
+    const writes = task(() => detail("RUNNING"));
+    server.use(
+      http.get("/api/tasks/t1/chat", () => json({ messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 })),
+      http.get("/api/tasks/t1/talk", () => json({ kind: "note", maxMessageChars: 4000, hour: { used: 0, max: 30 } })),
+      http.get("/api/tasks/t1/discussion", () => json({ messages: [], canWrite: false, inFlight: false, used: 0, hasSession: false, drafts: [],
+        limits: { maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 10, answerTimeoutSec: 600 } })),
+    );
     const user = userEvent.setup();
-    const first = await renderApp("/tasks/t1");
-    await fill(user, within(await openDialog(user)).getByLabelText("Your message to the agent"), "too late");
-    reload(first);
-    state = "COMPLETED";
-    await renderApp("/tasks/t1");
-    expect(await screen.findByRole("region", { name: "Unsent text" })).toHaveTextContent("too late");
-    expect(screen.queryByRole("button", { name: "Interrupt" })).not.toBeInTheDocument();
-  });
-});
-
-describe("Interrupt that is not offered for now (KIN-609)", () => {
-  it("says nothing of a missing field while the task is not finished", async () => {
-    let state: TaskState = "RUNNING";
-    task(() => detail(state));
-    const user = userEvent.setup();
-    const first = await renderApp("/tasks/t1");
-    await user.click(await screen.findByRole("button", { name: "Interrupt" }));
-    await fill(user, within(await screen.findByRole("alertdialog")).getByLabelText("Your message to the agent"), "later");
-    reload(first);
-    state = "READY";
-    await renderApp("/tasks/t1");
-    await screen.findByRole("heading", { level: 1, name: "Add login" });
-    expect(screen.queryByRole("region", { name: "Unsent text" })).not.toBeInTheDocument();
-    expect(stored()).toEqual(["later"]);
+    const client = createQueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const i18n = await createI18n({ lng: "en" });
+    await loadFullCatalogue(i18n);
+    const ui = (dialog: boolean) => (
+      <QueryClientProvider client={client}>
+        <I18nextProvider i18n={i18n}>
+          <MemoryRouter>
+            <TaskFeed taskId="t1" userId={owner.id} as="screen" />
+            {dialog && <InterruptDialog taskId="t1" onClose={() => {}} />}
+          </MemoryRouter>
+        </I18nextProvider>
+      </QueryClientProvider>
+    );
+    const view = render(ui(false));
+    const box = await screen.findByRole("textbox", { name: "Message about the task" });
+    await fill(user, box, "Use OAuth");
+    view.rerender(ui(true));
+    const field = await screen.findByLabelText("Your message to the agent");
+    await waitFor(() => expect(field).toHaveValue("Use OAuth")); // who reads is read first
+    await fill(user, field, " now");
+    expect(box).toHaveValue("Use OAuth now");
+    await user.click(screen.getByRole("button", { name: "Send and interrupt" }));
+    await waitFor(() => expect(box).toHaveValue(""));
+    expect(writes).toEqual([{ message: "Use OAuth now" }]);
+    expect(stored()).toEqual([]);
   });
 });
 

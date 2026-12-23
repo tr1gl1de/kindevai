@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge, type Tone } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
@@ -30,6 +30,8 @@ export interface ReviewCardProps {
   /** The rework comment, when it is kept outside the card (KIN-583): the card may go away under the writer. */
   draft?: string;
   onDraft?: (text: string) => void;
+  /** Said over the comment field: that it was restored, or is not kept (KIN-609). */
+  notice?: ReactNode;
 }
 
 /**
@@ -38,11 +40,17 @@ export interface ReviewCardProps {
  * whether CI and the independent reviewer agree, then Merge or Rework. One button is primary, following what the server takes now: while CI is red or running Merge is
  * `aria-disabled` with the reason beside it (it keeps the focus) and Rework still works; with red CI Rework leads.
  */
-export function ReviewCard({ card, onMerge, onRework, busy = null, error, level = 3, draft, onDraft }: ReviewCardProps) {
+export function ReviewCard({ card, onMerge, onRework, busy = null, error, level = 3, draft, onDraft, notice }: ReviewCardProps) {
   const { t } = useTranslation();
   const id = useId();
   // A kept text comes back with its form open, without taking the focus: that is for a form the reader opens.
   const [asking, setAsking] = useState(() => !!draft);
+  // It may arrive a render later (who reads is not known at once, KIN-609).
+  const [came, setCame] = useState(() => !!draft);
+  if (!came && draft) {
+    setCame(true);
+    setAsking(true);
+  }
   const [own, setOwn] = useState("");
   const comment = draft ?? own;
   const setComment = onDraft ?? setOwn;
@@ -169,6 +177,7 @@ export function ReviewCard({ card, onMerge, onRework, busy = null, error, level 
       )}
       {asking && card.canDecide && (
         <form id={`${id}-form`} className="review-card-form" onSubmit={(e) => void send(e)}>
+          {notice}
           <TextAreaField label={t("reviewCard.commentLabel")} hint={t("reviewCard.commentHint", { left })} rows={3} maxLength={MAX_COMMENT}
             ref={area} required value={comment} onChange={(e) => setComment(e.target.value)} measure="full"
             onKeyDown={(e) => {

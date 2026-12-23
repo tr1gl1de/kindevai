@@ -119,7 +119,8 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   const holds = useShownData(blockers)?.blockers;
   const userId = useMe(true).data?.id ?? "";
   // The read may be older than the task: a merge decided elsewhere no longer waits.
-  const talk = useShownData(useTaskChat(task.id, task.state === "VERIFYING"));
+  const chat = useTaskChat(task.id, task.state === "VERIFYING");
+  const talk = useShownData(chat);
   const review = task.state === "VERIFYING" ? talk?.review : undefined;
   useFeedPlace(!headLoading && !projects.isPending && !(d.canManage && approvals.isPending));
   if ((d.canManage && approvals.isPending) || projects.isPending || headLoading) {
@@ -141,7 +142,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
       <OpenDecisions d={d} />
       {/* KIN-435: the merge that waits has one form, on the page; the chat has a line that leads here. */}
       {review ? <div id={placeId(decideHash)} tabIndex={-1}><MergeReview taskId={task.id} card={review} level={2} /></div>
-        : <ReviewLeftover taskId={task.id} level={2} />}
+        : !(task.state === "VERIFYING" && chat.isPending) && <ReviewLeftover taskId={task.id} level={2} />}
       <TaskRequest d={d} />
       <TaskAutonomy taskId={task.id} state={task.state} />
       <WhatWasDone d={d} />

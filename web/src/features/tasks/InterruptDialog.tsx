@@ -6,7 +6,10 @@ import { errorMessage } from "../../ui/errors";
 import { TextAreaField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
 import { useNotify } from "../../ui/notify";
+import { useMe } from "../identity/api";
 import { limitHit } from "../planDiscussion/api";
+import { DraftNotice } from "../request/DraftNotice";
+import { useDraft } from "../request/useDraft";
 import { useAgentNotes } from "../taskFeed/notesApi";
 import { useInterruptTask } from "./api";
 
@@ -21,7 +24,11 @@ export function InterruptDialog({ taskId, onClose }: { taskId: string; onClose: 
   const { t } = useTranslation();
   const notify = useNotify();
   const interrupt = useInterruptTask(taskId);
-  const [message, setMessage] = useState("");
+  // KIN-609: the words are this task's and outlive the dialog, until the server took them. The same draft as the task
+  // chat's field (planDiscussion taskPlace), which interrupts too (KIN-422): one message, wherever it is written.
+  const me = useMe(true).data?.id;
+  const draft = useDraft(me ? `${me}/chat/task/${taskId}` : "", "interrupt");
+  const message = draft.text;
   const [error, setError] = useState<string>();
   const field = useRef<HTMLTextAreaElement>(null);
   // The server's limit counts characters (runes) of the trimmed text: so do we, not UTF-16 units.
@@ -41,21 +48,24 @@ export function InterruptDialog({ taskId, onClose }: { taskId: string; onClose: 
       onCancel={onClose}
       onConfirm={() => {
         setError(undefined);
-        interrupt.mutate(text, {
-          onSuccess: (r) => {
+        // Not the callbacks of mutate(): those are dropped when the dialog is closed while the message is on its way.
+        interrupt.mutateAsync(text).then(
+          (r) => {
+            draft.delivered(text);
             notify(t(`tasks.interruptDone_${r.status}`));
             onClose();
           },
-          onError: (e) => {
+          (e: unknown) => {
             const hit = limitHit(e);
             setError(isApiError(e, "not_interruptible") ? t("tasks.notInterruptible")
               : hit ? t(`tasks.interruptLimit_${hit.code}`, { limit: hit.limit || limit, minutes: Math.max(1, Math.ceil(hit.retryAfterSec / 60)) })
               : errorMessage(t, e));
           },
-        });
+        );
       }}
     >
       <FormAlert message={error} />
+      <DraftNotice draft={draft} onDiscard={() => field.current?.focus()} />
       <TextAreaField
         ref={field}
         label={t("tasks.interruptLabel")}
@@ -63,7 +73,7 @@ export function InterruptDialog({ taskId, onClose }: { taskId: string; onClose: 
         value={message}
         error={used > limit ? t("tasks.interruptLimit_message_too_long", { limit }) : undefined}
         rows={4}
-        onChange={(e) => setMessage(e.target.value)}
+        onChange={(e) => draft.setText(e.target.value)}
       />
     </ConfirmDialog>
   );

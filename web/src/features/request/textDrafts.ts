@@ -13,9 +13,10 @@ export const MAX_CHARS = 20_000;
 export type WrittenAs = "question" | "note" | "plan" | "interrupt";
 /**
  * `requestKey` was made for `sent` (KIN-397): sending that again gives the first one back instead of a second. `as`: what the
- * field said the words would be when they were begun.
+ * field said the words would be when they were begun. `base` (KIN-609): a digest of the text the words were written over,
+ * where they edit one, so that a newer one is not overwritten unseen.
  */
-export type TextDraft = { text: string; as?: WrittenAs; requestKey?: string; sent?: string };
+export type TextDraft = { text: string; as?: WrittenAs; requestKey?: string; sent?: string; base?: string };
 /** `taken`: a copy of it is on the device under another tab, so an empty field does not come up with it again. */
 type Entry = { at: number; value: TextDraft; taken?: boolean };
 
@@ -85,7 +86,14 @@ export function takeOver(place: string, text: string, from: object) {
 // Other fields of the same place in this tab (one that was opened again while a send was out): they show the same words.
 type Hear = (text: string | undefined, gone: string) => void;
 const fields = new Set<{ place: string; from: object; hear: Hear }>();
+const watchers = new Set<() => void>();
+/** Hears of every change of words in this tab, whatever their place. */
+export function onDrafts(l: () => void) {
+  watchers.add(l);
+  return () => void watchers.delete(l);
+}
 const tell = (place: string, text: string | undefined, gone: string, from?: object) => {
+  for (const l of watchers) l();
   for (const f of fields) if (f.place === place && f.from !== from) f.hear(text, gone);
 };
 
@@ -123,7 +131,7 @@ export function writeText(place: string, value: TextDraft, from?: object) {
   markDrafts();
   // What the key was made for is under the same rules as the words (it is them, with the files' ids).
   const whole = value.sent === undefined || fits(value.sent, 2 * MAX_CHARS);
-  const disk: Entry = whole ? next : { at: next.at, value: { text: value.text, as: value.as } };
+  const disk: Entry = whole ? next : { at: next.at, value: { text: value.text, as: value.as, base: value.base } };
   const written =
     fits(value.text, MAX_CHARS) &&
     storage((s) => {
@@ -144,7 +152,7 @@ export function writeText(place: string, value: TextDraft, from?: object) {
 export function forgetText(place: string, words: string, from?: object, confirmed?: string) {
   const gone = words.trim();
   const own = readOwn(place);
-  if (own && own.text.trim() !== gone) writeText(place, { text: own.text, as: own.as }, from);
+  if (own && own.text.trim() !== gone) writeText(place, { text: own.text, as: own.as, base: own.base }, from);
   else {
     kept.delete(place);
     storage((s) => s.removeItem(ownKey(place)));
@@ -160,7 +168,7 @@ export function forgetCopies(place: string, gone: string, confirmed?: string) {
     if (gone && entry.value.text.trim() === gone) storage((s) => s.removeItem(key));
     // A used key must not stand for other words later.
     else if (confirmed && entry.value.requestKey === confirmed)
-      storage((s) => s.setItem(key, JSON.stringify({ ...entry, value: { text: entry.value.text, as: entry.value.as } })));
+      storage((s) => s.setItem(key, JSON.stringify({ ...entry, value: { text: entry.value.text, as: entry.value.as, base: entry.value.base } })));
   }
 }
 
@@ -185,3 +193,12 @@ export function takeLeft(place: string, empty: boolean): TextDraft | undefined {
   if (other) storage((s) => s.setItem(other.key, JSON.stringify({ ...other.entry, taken: true })));
   return other?.entry.value;
 }
+
+/** KIN-609: the places at or under `under` that hold words: for what outlived the field it was typed into. */
+export function placesUnder(under: string): string[] {
+  const all = [...(storage((s) => Object.keys(s).filter((k) => k.startsWith(TAIL)).map((k) => k.slice(TAIL.length, k.lastIndexOf("#")))) ?? []), ...kept.keys()];
+  return [...new Set(all)].filter((p) => (p === under || p.startsWith(`${under}/`)) && !!readText(p)?.text.trim()).sort();
+}
+
+/** KIN-609: whether these words are on the device: not in a full or blocked store, nor a secret or too long a text. */
+export const onDevice = (place: string, text: string) => stored(place).some((x) => x.entry.value.text === text);

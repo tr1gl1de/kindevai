@@ -69,7 +69,7 @@ function IssueView({ issue, me, stale }: { issue: IssueDetail; me: Me; stale: Re
       {stale}
       {archived && <ArchiveNotice what="card" projectId={issue.projectId} youtrack={issue.youtrackProject} />}
       <div className="issue-layout">
-        <IssueText issue={issue} />
+        <IssueText issue={issue} me={me.id} />
         <div className="issue-side">
           <AgentPanel issue={issue} isOwner={me.role === "owner"} />
           {settings.data ? (

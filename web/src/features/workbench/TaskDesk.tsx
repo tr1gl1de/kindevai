@@ -134,7 +134,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
         first={
           <>
             <OpenDecisions d={d} />
-            {!card && <ReviewLeftover taskId={task.id} level={2} />}
+            {!card && !(mayMerge && chat.isPending) && <ReviewLeftover taskId={task.id} level={2} />}
             <TaskAutonomy taskId={task.id} state={task.state} part="notice" />
           </>
         }

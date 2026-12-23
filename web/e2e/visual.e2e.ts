@@ -5,7 +5,7 @@ import { ids, miniAppFragment, prepare, settle, test } from "./support/page";
 import { screens, type Screen } from "./support/screens";
 import { checkCoreScreens, comparesPicture } from "./support/pictures";
 import { layoutShift, recordLayoutShift } from "./support/layoutShift";
-import { blankTail, centreStretch, flattenFrame, frameGap, holdableMedia, inPageFrame, measureOverview, pageTopInDocument } from "./support/overviewLayout";
+import { blankTail, centreStretch, flattenFrame, frameGap, holdableMedia, inPageFrame, measureOverview, pageTopInDocument, tabBarBack } from "./support/overviewLayout";
 import { smallTouchTargets } from "./support/touch";
 import { layOutName } from "./support/names";
 import { cutTexts } from "./support/cutTexts";
@@ -157,6 +157,7 @@ for (const s of screens) {
       // KIN-549: the hybrid shell's rail and side panels scroll inside themselves on screen; in the picture they must not
       // set its height, so they are sized by the row (contain: size) and the page alone decides how tall it is.
       // KIN-567: never shorter than on screen, or a short page is drawn with an empty strip that no person sees.
+      await page.evaluate(tabBarBack);
       const cropped = s.menu ? 0 : await page.evaluate(flattenFrame);
       // What is left of the picture's height beyond the page itself (the open tasks bar aside) is a pane stretching the row.
       const stretch = s.menu ? 0 : await page.evaluate(centreStretch);
@@ -275,6 +276,35 @@ test.describe("page check fixtures", () => {
     await expect.poll(top).toBe(0);
     await page.setViewportSize({ width: 800, height: 600 });
     await expect.poll(top, { timeout: 2000 }).toBe(400);
+  });
+  // KIN-561: a box that stands at its end goes to the end it has now (a chat beside a phone's tab bar that came back),
+  // and one the app itself left short stays short: the picture must show the product's fault.
+  const chat = async (page: import("@playwright/test").Page) => {
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.setContent('<div id="log" style="height:50vh;overflow-y:auto"><div style="height:1000px">log</div></div>');
+    const log = page.locator("#log");
+    await log.evaluate((e) => (e.scrollTop = e.scrollHeight));
+    return {
+      top: () => log.evaluate((e) => e.scrollTop),
+      short: () => log.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop),
+    };
+  };
+  test("a flattened frame keeps a box at its end there when its height changes", async ({ page }) => {
+    const { short } = await chat(page);
+    await page.evaluate(flattenFrame);
+    await page.setViewportSize({ width: 800, height: 500 }); // the box is 50 px lower
+    await expect.poll(short, { timeout: 2000 }).toBe(0);
+  });
+  test("a flattened frame leaves a box short of its end where the app left it", async ({ page }) => {
+    const { top, short } = await chat(page);
+    await page.setViewportSize({ width: 800, height: 500 }); // and nothing followed the end
+    expect(await short()).toBe(50);
+    await page.evaluate(flattenFrame);
+    await page.setViewportSize({ width: 800, height: 2400 }); // the capture's window: the box holds everything
+    await expect.poll(top).toBe(0);
+    await page.setViewportSize({ width: 800, height: 500 });
+    await expect.poll(top, { timeout: 2000 }).toBe(700);
+    expect(await short()).toBe(50);
   });
   test("the page's top skips the shell's chrome", async ({ page }) => {
     await page.setContent('<style>body{margin:0}</style><div style="height:90px">chrome</div><main id="main" style="padding:20px">page</main>');

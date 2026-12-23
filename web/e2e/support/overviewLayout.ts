@@ -122,6 +122,19 @@ export async function measureOverview(page: Page): Promise<OverviewLayout> {
 }
 
 /**
+ * KIN-561: a phone's tab bar is away while a field has the focus, and returns a moment after the field loses it, taking its
+ * room from the page. A picture is of the page once the bar is back. Runs in the browser.
+ */
+export async function tabBarBack(): Promise<void> {
+  const frame = () => new Promise((next) => requestAnimationFrame(next));
+  const bar = document.querySelector(".tab-bar");
+  if (!bar || document.querySelector('main :is(textarea, input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"])):focus')) return;
+  while (getComputedStyle(bar).visibility !== "visible" || parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--typing-room")) > 0) await frame();
+  await frame(); // the app's size observers have answered
+  await frame();
+}
+
+/**
  * Lets the frame's page flow for the full-page picture; returns what its pane still cuts off (px). A stylesheet, not inline
  * styles: a capture passes through a 1×1 window, where the shell drops its side panels and mounts new ones, which must be
  * flat too (KIN-561). Through the CSSOM: the server's CSP refuses a <style> tag. Runs in the browser.
@@ -129,8 +142,11 @@ export async function measureOverview(page: Page): Promise<OverviewLayout> {
 export function flattenFrame(): number {
   (window as { kdvHoldMedia?: boolean }).kdvHoldMedia = true;
   // The capture's small window also moves what a box was scrolled to (a chat at a message): put it back.
-  const scrolled = [...document.querySelectorAll("*")].filter((e) => e.scrollTop > 0).map((e) => [e, e.scrollTop] as const);
-  const restore = () => scrolled.forEach(([e, top]) => (e.scrollTop = top));
+  // One that stood at its end goes to its end: its height may still change after this (a phone's tab bar comes back 240 ms
+  // after the field loses the focus), and the old number would then be a scroll up, which a chat takes for the reader's (KIN-633).
+  const scrolled = [...document.querySelectorAll("*")].filter((e) => e.scrollTop > 0)
+    .map((e) => [e, e.scrollTop >= e.scrollHeight - e.clientHeight - 1 ? Infinity : e.scrollTop] as const);
+  const restore = () => scrolled.forEach(([e, top]) => (e.scrollTop = Math.min(top, e.scrollHeight)));
   window.addEventListener("resize", restore);
   // And after the app's own size observers, which are told in the order they were made (a chat following its end).
   new ResizeObserver(restore).observe(document.documentElement);

@@ -62,14 +62,14 @@ type Outbox struct {
 	onDead   map[string]DeadFunc
 	onRetry  map[string]RetryFunc
 	// coalesced are the topics set by Coalesce.
-	coalesced map[string]bool
+	coalesced map[string]func(string) string
 }
 
 // NewOutbox returns the outbox backed by d.
 func NewOutbox(d *sql.DB, cfg Config) *Outbox {
 	q := newQueue(d, cfg, outboxTable)
 	return &Outbox{q: q, health: NewHealth(q.cfg), handlers: map[string]DeliverFunc{},
-		onDead: map[string]DeadFunc{}, onRetry: map[string]RetryFunc{}, coalesced: map[string]bool{}}
+		onDead: map[string]DeadFunc{}, onRetry: map[string]RetryFunc{}, coalesced: map[string]func(string) string{}}
 }
 
 // Health returns the per-adapter state fed by deliveries; pollers of the same adapters report to it too.
@@ -168,7 +168,7 @@ func (o *Outbox) deliver(ctx context.Context, r record) error {
 			return hook(ctx, r.delivery(), err)
 		}
 	}
-	if o.coalesced[r.topic] {
+	if cause := o.coalesced[r.topic]; cause != nil {
 		hook := onDead
 		onDead = func(ctx context.Context) error {
 			if hook != nil {
@@ -176,7 +176,7 @@ func (o *Outbox) deliver(ctx context.Context, r record) error {
 					return herr
 				}
 			}
-			return o.mergeDead(ctx, r, err)
+			return o.mergeDead(ctx, r, err, cause)
 		}
 		onDone = func(ctx context.Context) error { return o.resolveDead(ctx, r) }
 	}

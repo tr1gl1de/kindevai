@@ -3,6 +3,7 @@ package messaging_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,12 +37,18 @@ func TestOutboxCoalescedTopicKeepsOneDeadMessagePerCause(t *testing.T) {
 	if dead := send("github.sync", "old-2", refused); len(dead) != 2 {
 		t.Fatalf("without coalescing: %+v", dead)
 	}
-	o.Coalesce("github.sync")
+	// The topic says what of an error is its cause: here all but the waiting time.
+	o.Coalesce("github.sync", func(text string) string { s, _, _ := strings.Cut(text, ", retry in "); return s })
 
 	first := send("github.sync", "s1", refused)
-	if len(first) != 1 || first[0].Key != "old-1" || first[0].Attempts != 3 || !first[0].UpdatedAt.Equal(c.Now()) ||
+	if len(first) != 1 || first[0].Key != "old-1" || first[0].Attempts != 3 || // the two old ones by their attempts, this one as 1 !first[0].UpdatedAt.Equal(c.Now()) ||
 		!first[0].UpdatedAt.After(first[0].CreatedAt) {
 		t.Fatalf("one record with the count and the last time: %+v", first)
+	}
+	// The same cause in other words is the same record, which shows the newest text.
+	late := send("github.sync", "s1b", messaging.Permanent(errors.New("refused, retry in 3000s")))
+	if len(late) != 1 || late[0].Attempts != 4 || late[0].LastError != "refused, retry in 3000s" {
+		t.Fatalf("another wait: %+v", late)
 	}
 	if dead := send("github.sync", "s2", other); len(dead) != 2 {
 		t.Fatalf("a different cause stays its own record: %+v", dead)
@@ -60,5 +67,28 @@ func TestOutboxCoalescedTopicKeepsOneDeadMessagePerCause(t *testing.T) {
 	}
 	if dead := send("github.sync", "s3", refused); len(dead) != 3 {
 		t.Fatalf("a problem that comes back is a new record: %+v", dead)
+	}
+}
+
+// A sync that was retried before it failed for good is one failure, not one per attempt.
+func TestOutboxCoalescedCountIsFailedMessagesNotAttempts(t *testing.T) {
+	t.Parallel()
+	d, _ := newDB(t)
+	c := newClock()
+	o := messaging.NewOutbox(d, config(c))
+	o.Handle("github.sync", func(context.Context, messaging.Delivery) error { return errors.New("unavailable") })
+	o.Coalesce("github.sync", func(text string) string { return text })
+	var dead []messaging.DeadMessage
+	for _, key := range []string{"s1", "s2"} {
+		if err := o.Enqueue(t.Context(), messaging.Message{Adapter: "github", Topic: "github.sync", Key: key, Payload: []byte(`{}`)}); err != nil {
+			t.Fatal(err)
+		}
+		for range (messaging.Config{}).WithDefaults().MaxAttempts {
+			c.Advance(24 * time.Hour)
+			dead = deadAfterPoll(t, o)
+		}
+	}
+	if len(dead) != 1 || dead[0].Attempts != 2 {
+		t.Fatalf("two failed syncs: %+v", dead)
 	}
 }

@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
@@ -256,7 +258,9 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 		}
 		known[r.Repo.ID][r.ID] = r.GitHubRunnerID
 	}
+	// One error per cause: repositories that fail alike do not repeat it in the message's error.
 	var retry error
+	failed := map[string]bool{}
 	for _, id := range slices.Sorted(maps.Keys(known)) {
 		listed, err := s.GitHub.Runners(ctx, byRepo[id])
 		switch {
@@ -269,7 +273,9 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 			s.logger().Warn("a repository's runner list is larger than Kindevai reads", "repository", byRepo[id].FullName, "err", err)
 			continue
 		case err != nil:
-			retry = errors.Join(retry, err) // rate limit or outage: the rest go on, the outbox retries later
+			if cause := SyncCause(err.Error()); !failed[cause] { // rate limit or outage: the rest go on, the outbox retries later
+				failed[cause], retry = true, errors.Join(retry, err)
+			}
 			continue
 		}
 		if err := s.syncRegistrations(ctx, id, known[id], listed); err != nil {
@@ -284,6 +290,17 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 	}
 	// The person sees it as a dead message; GitHub answered, so the circuit of the other calls stays closed.
 	return messaging.Permanent(nothing)
+}
+
+// waitHint is the time a rate limit asks to wait, different at every failure.
+var waitHint = regexp.MustCompile(`retry in \d+s`)
+
+// SyncCause is what of a failed sync's error text stays the same while the problem does (KIN-630): the distinct
+// lines of joined errors in a fixed order, without waiting times.
+func SyncCause(text string) string {
+	lines := strings.Split(waitHint.ReplaceAllString(text, "retry later"), "\n")
+	slices.Sort(lines)
+	return strings.Join(slices.Compact(lines), "\n")
 }
 
 // syncRepositories stores what the App appID listed. stale: another App took over meanwhile (KIN-613), so the listing says

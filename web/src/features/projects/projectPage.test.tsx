@@ -7,7 +7,7 @@ import { http } from "msw";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Me, Member, Project, RiskPolicy, TaskList, TaskListItem } from "../../api/types";
 import { primaryOverflow } from "../../test/hierarchy";
-import { apiError, gate, json, owner, server } from "../../test/msw";
+import { apiError, heldAnswer, json, owner, server } from "../../test/msw";
 import { expectAccessible, fill, renderApp } from "../../test/render";
 import { baseCss } from "../../test/baseCss";
 
@@ -84,7 +84,7 @@ describe("project page (KIN-160)", () => {
   // KIN-631: drawn one after another, what is set up and the latest tasks push each other about.
   it("shows what is set up and the latest tasks together", async () => {
     setup();
-    const late = gate();
+    const late = heldAnswer();
     server.use(http.get("/api/projects/p1/members", async () => {
       await late.opened();
       return json(members);

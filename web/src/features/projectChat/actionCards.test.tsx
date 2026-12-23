@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { OrchestratorAction, ToolCalls } from "../../api/types";
 import { createQueryClient } from "../../app/queryClient";
 import { createI18n, loadFullCatalogue, type Locale } from "../../i18n";
-import { gate, json, server } from "../../test/msw";
+import { heldAnswer, json, server } from "../../test/msw";
 import { expectAccessible } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
 import { ProjectChat } from "./ProjectChat";
@@ -40,7 +40,7 @@ async function show(actions: OrchestratorAction[], locale: Locale = "en", ready?
 
 // KIN-631: cards that come after their lines push the history out of place while it is being read.
 it("shows the history together with its cards, not before them", async () => {
-  const late = gate();
+  const late = heldAnswer();
   server.use(http.get("/api/projects/p1/orchestrator/live", () => json({ running: false, toolsNext: 0 })));
   await show([act("a1", 1, { type: "cancel_task", status: "rejected", reason: "forbidden" })], "en", late.opened);
   await waitFor(() => expect(late.asked()).toBe(true));
@@ -51,7 +51,7 @@ it("shows the history together with its cards, not before them", async () => {
 });
 
 it("shows the history without its cards when they are slow", async () => {
-  const late = gate();
+  const late = heldAnswer();
   await show([], "en", late.opened);
   expect(await screen.findByText("I did it.")).toBeInTheDocument();
   expect(late.asked()).toBe(true);

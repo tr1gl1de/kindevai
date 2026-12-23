@@ -136,7 +136,7 @@ export const handlers = [
 export const server = setupServer(...handlers);
 
 /** An answer the test holds back: the handler awaits `opened()`, the test sees it was asked for and lets it go. */
-export function gate() {
+export function heldAnswer() {
   let open = () => {};
   let asked = false;
   const opening = new Promise<void>((resolve) => { open = resolve; });

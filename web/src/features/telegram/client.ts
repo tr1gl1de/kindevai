@@ -30,7 +30,7 @@ const AA = 4.6;
 
 /**
  * How much of the text and of the button colour the fills under words take: --action-fill, --state-press and
- * --state-selected of styles/tokens.css (theme.test.ts compares them).
+ * --state-selected of styles/tokens.css (test/contrast.test.ts compares them).
  */
 export const FILLS = { action: 0.08, press: 0.1, selected: 0.2 };
 

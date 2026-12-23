@@ -9,7 +9,7 @@ import { App } from "../../app/App";
 import { createQueryClient } from "../../app/queryClient";
 import { createI18n } from "../../i18n";
 import type { DockerModes, GHRepository, GHRunner, NodeBudget, NodeMetrics, NodePolicy, Runner } from "../../api/types";
-import { apiError, gate, json, owner, server } from "../../test/msw";
+import { apiError, heldAnswer, json, owner, server } from "../../test/msw";
 import { expectAccessible, fill, renderApp } from "../../test/render";
 import { ghRunner } from "./fixtures";
 import { defaultPolicy } from "./policy";
@@ -692,7 +692,7 @@ describe("Deploy form: accounts that give the GitHub App nothing (KIN-621)", () 
 
   it("opens the form with the note about the accounts, not before it (KIN-631)", async () => {
     serve();
-    const late = gate();
+    const late = heldAnswer();
     server.use(http.get("/api/github/repositories", async () => {
       await late.opened();
       return json({ repositories: [repo(7, "acme/payments")], installations: [{ account: "beta", reason: "suspended" }] });

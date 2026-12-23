@@ -5,7 +5,7 @@ import { act } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TelegramLaunch } from "../telegram/webapp";
 import type { Approval, AttemptWorkspace, Blocker, Me, PlanningRun, Project, Step, TaskDetail, TaskList, TaskListItem } from "../../api/types";
-import { apiError, gate, json, owner, server } from "../../test/msw";
+import { apiError, heldAnswer, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 import { boardKey } from "../tracker/board/api";
 import { stages } from "./StepsSection";
@@ -117,7 +117,7 @@ describe("task list", () => {
 
   // KIN-631: the reason a task waits is a second line in its row: added later, it pushes every row under it down.
   it("shows the rows together with what holds them", async () => {
-    const listed = gate();
+    const listed = heldAnswer();
     const held: Blocker = { id: "b1", kind: "no_runner", title: "Add login", projectId: "p1", projectName: "Alpha", taskId: "t1", taskState: "BLOCKED",
       since: "2026-12-15T10:00:00Z", impact: 1, who: { kind: "owner" }, action: "install_tool", where: { href: "/runners" }, actionable: true, mine: true };
     server.use(

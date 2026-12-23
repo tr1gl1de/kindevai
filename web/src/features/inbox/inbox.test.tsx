@@ -209,6 +209,71 @@ describe("Waiting for you", () => {
 });
 
 // KIN-274: an approval is a security boundary. The list shows requests; only the request's own page decides.
+// KIN-628: the blocker and the alert about one stop of one task are one entry.
+describe("one cause, one entry", () => {
+  const stuck = () => entry("Settle payouts");
+  const lines = (row: HTMLElement) => within(row).getAllByRole("listitem");
+
+  it("shows the blocker with its action and the alert's button, and the counters agree", async () => {
+    serve({ approvals: [], holds: [ci], alerts: [blocked] });
+    const { container } = await renderApp("/inbox");
+    const row = await stuck();
+    expect(lines(row)).toHaveLength(1);
+    expect(within(row).getByText("CI failed on the pull request")).toBeInTheDocument();
+    expect(within(row).getByText(/Blocker · Alert/)).toBeInTheDocument();
+    expect(within(row).getByRole("link", { name: /^Open CI status/ })).toHaveAttribute("href", "/tasks/t5#ci");
+    expect(within(row).getByRole("button", { name: /^Got it: .*Settle payouts/ })).toBeInTheDocument();
+    expect(within(menu()).getByRole("link", { name: "Waiting 1 item" })).toBeInTheDocument();
+    const filters = screen.getByRole("navigation", { name: "Show what waits" });
+    // Each filter counts its own page, and the alert is still in the Alert Center.
+    expect(within(filters).getAllByRole("link").map((a) => a.textContent)).toEqual(["All 11 item", "Decisions", "Blockers 11 item", "Alerts 11 item"]);
+    await expectAccessible(container);
+  });
+
+  it("acknowledges the alert from the joined entry; the blocker stays and keeps the focus", async () => {
+    const writes = serve({ approvals: [], holds: [ci], alerts: [blocked] });
+    await renderApp("/inbox");
+    const user = userEvent.setup();
+    await user.click(within(await stuck()).getByRole("button", { name: /^Got it/ }));
+    await expectStatus("Alert marked as seen.");
+    expect(writes).toEqual(["/api/alerts/A2/acknowledge"]);
+    const row = await stuck();
+    expect(within(row).queryByRole("button", { name: /^Got it/ })).not.toBeInTheDocument();
+    expect(within(row).getByRole("link", { name: /^Open CI status/ })).toBeInTheDocument();
+    await waitFor(() => expect(row.closest("li")!.contains(document.activeElement)).toBe(true));
+  });
+
+  it("says in the joined entry why the server refused", async () => {
+    serve({ approvals: [], holds: [ci], alerts: [blocked] });
+    server.use(http.post("/api/alerts/A2/acknowledge", () => apiError(403, "forbidden")));
+    await renderApp("/inbox");
+    await userEvent.setup().click(await screen.findByRole("button", { name: /^Got it/ }));
+    expect(within(await stuck()).getByRole("alert")).toHaveTextContent(/permission/i);
+    expect(lines(await stuck())).toHaveLength(1);
+  });
+
+  it.each([
+    ["blockers", "/api/blockers", /^Got it/],
+    ["alerts", "/api/alerts", /^Open CI status/],
+  ])("shows the other list in full when the %s do not load", async (_, path, name) => {
+    serve({ approvals: [], holds: [ci], alerts: [blocked] });
+    server.use(http.get(path, () => apiError(500, "internal")));
+    await renderApp("/inbox");
+    const row = await stuck();
+    expect(within(row).getByRole(path === "/api/blockers" ? "button" : "link", { name })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+
+  it("parts the two again when a later load of one list fails", async () => {
+    serve({ approvals: [], holds: [ci], alerts: [blocked] });
+    const { client } = await renderApp("/inbox");
+    expect(lines(await stuck())).toHaveLength(1);
+    server.use(http.get("/api/blockers", () => apiError(500, "internal")));
+    await act(() => client.invalidateQueries());
+    await waitFor(async () => expect(lines(await stuck())).toHaveLength(2));
+  });
+});
+
 describe("deciding stays on the request's page", () => {
   it.each(["/inbox", "/approvals"])("%s has nothing that approves or rejects, whatever is pressed", async (route) => {
     const writes = serve({ alerts: [] });

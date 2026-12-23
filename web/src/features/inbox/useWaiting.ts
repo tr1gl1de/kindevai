@@ -25,7 +25,8 @@ export function useWaiting(pollMs = MINUTE) {
   const approvals = useApprovals("pending", pollMs);
   const blockers = useMyBlockers(pollMs);
   const alerts = useAlerts("active", pollMs);
-  const items = collectWaiting({ approvals: approvals.data, blockers: blockers.data?.blockers, alerts: alerts.data, owner });
+  const join = !blockers.isError && !alerts.isError; // KIN-628: what is left of a failed list is shown, not matched
+  const items = collectWaiting({ approvals: approvals.data, blockers: blockers.data?.blockers, alerts: alerts.data, owner, join });
   // The Owner's broken connections wait for them too (KIN-359); one query, shared with the Overview, so every counter agrees.
   const integrations = useIntegrations({ enabled: owner, interval: pollMs });
   const count = items.length + (owner ? failedConnections(integrations.data).length : 0);

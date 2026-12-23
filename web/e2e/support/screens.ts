@@ -97,11 +97,6 @@ async function sendOffline(page: Page) {
   await composer.locator(".composer-send").click();
   await page.locator(".unsent").waitFor();
   await composer.locator("textarea").blur(); // while it has the focus a phone's tab bar is away
-  // The bar comes back and shortens the chat; whether the chat has followed its end by the picture is a race (KIN-561).
-  await page.getByRole("log").filter({ visible: true }).first().evaluate(async (log) => {
-    await new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next)));
-    log.scrollTop = log.scrollHeight;
-  });
 }
 
 /** KIN-587: a resource policy with own thresholds and the force stop on. `recovery` makes it one the server refuses. */

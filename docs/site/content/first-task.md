@@ -101,9 +101,10 @@ The task moves by itself:
 4. A pull request into `dev` opens on GitHub, and your automatic checks run.
 5. Everything is green: the change is merged into `dev`.
 
-Want to look over the agent's shoulder? The panel **Talk with the agent** beside the task (on a phone, the button of that
+Want to look over the agent's shoulder? The **Task chat** beside the task (on a phone, the button of that
 name) shows **Thinking** while a step runs. It is shown [live only and never stored](security.md#thinking). Something to
-add? Write a **Message to the agent**: it reads it at the start of its next attempt.
+add? Write it in the same chat and press **Instruct**: the agent reads it at the start of its next attempt. The line over
+the field always says what a message will do.
 
 **You should see** the state **Completed** and the mark **Merged** next to the pull request.
 

@@ -689,11 +689,10 @@ ai-runner fingerprint                                    # compare with the runn
   approval (`decision`, single-use `decision_critical`). Unanswered for 72 h, the request expires and the step fails;
   a cancelled task cancels its request; a released runner (it held the session) cancels it as `runner_lost` and the
   step starts over.
-  In the panel (KIN-481) each request is a card in the task's talk with the agent (the right panel; a screen of its own
-  on a phone): the question as plain text, the options as buttons with the recommended one marked and none chosen in
-  advance, then who answered and when, or why it expired or was cancelled. The card follows an answer given
-  elsewhere within seconds, and the left list shows such a task under "Needs you" as "Waits for your decision". The
-  classic task page shows an open request above its tabs.
+  In the panel (KIN-481, KIN-435) a request that waits is a card at the top of the task's page: the question as plain
+  text, the options as buttons with the recommended one marked and none chosen in advance. The task's chat has a line that
+  leads to it, and later says what was answered, or why the request expired or was cancelled. An answer given elsewhere
+  shows within seconds, and the left list shows such a task under "Needs you" as "Waits for your decision".
   Upload tokens are signed with a key kept in the database sealed with the master key, so they survive a Control
   Plane restart; each stored file sends the "artifact returned" Telegram notice.
   Right after that grouped notice the bot also sends the files themselves (KIN-134) to each linked recipient who is
@@ -881,6 +880,13 @@ ai-runner fingerprint                                    # compare with the runn
   Commits that Kindevai did not check are named in the notification, on the pull request's row and in the release pull
   request. A merge that is reverted on GitHub later still counts as merged. After the update to this version, tasks whose
   pull requests were merged by hand earlier finish within minutes, each with its own notification.
+- One chat per task (KIN-435): questions to the agent, instructions to it, the plan discussion, the agent's own questions
+  and what happened to the steps, the plan and the merge are one feed with one field. What a message does the server
+  decides from the task's state and the writer's rights: `GET /api/tasks/{id}/talk` says it before the message is sent
+  (`kind`: `plan` may change the plan, `note` is read by the agent at its next attempt, `question` only gets an answer)
+  with the limits in use, and `POST /api/tasks/{id}/talk/messages` (`{"as":"note","text":"…","requestKey":"…"}`, 202)
+  stores it as that kind, or refuses it with 409 `talk_moved` when the task has moved on. No message approves, merges or
+  starts anything. The histories stay where they were; `?limit=` (up to 1000) reads further back.
 - Plan discussion API (KIN-43; the chat UI is KIN-44): the Owner, project admins and the member who created the task write about the current plan
   revision of a task awaiting approval or ready (`POST /api/tasks/{id}/discussion/messages`, 202; members and viewers
   read `GET /api/tasks/{id}/discussion`). Each message is one turn run by the planner role's CLI like a planner

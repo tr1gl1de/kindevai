@@ -25,7 +25,7 @@ export interface ReviewCardProps {
   onRework: (comment: string) => Promise<unknown>;
   busy?: "merge" | "rework" | null;
   error?: unknown;
-  /** The card's heading level: 3 in the chat, 2 where it stands under the page's title. */
+  /** The card's heading level: 2 where it stands under the page's title. */
   level?: 2 | 3;
   /** The rework comment, when it is kept outside the card (KIN-583): the card may go away under the writer. */
   draft?: string;
@@ -33,9 +33,9 @@ export interface ReviewCardProps {
 }
 
 /**
- * KIN-516: the pull request into dev waits for the Owner. The card is the whole decision in the chat: what changed,
- * whether CI and the independent reviewer agree, then Merge or Rework. It is the same card in the chat and on the task
- * page (KIN-583). One button is primary, following what the server takes now: while CI is red or running Merge is
+ * KIN-516: the pull request into dev waits for the Owner. The card is the whole decision, in the shell every
+ * decision wears (KIN-617), on the task's page; the task's chat has a line that leads to it (KIN-435). It says what changed,
+ * whether CI and the independent reviewer agree, then Merge or Rework. One button is primary, following what the server takes now: while CI is red or running Merge is
  * `aria-disabled` with the reason beside it (it keeps the focus) and Rework still works; with red CI Rework leads.
  */
 export function ReviewCard({ card, onMerge, onRework, busy = null, error, level = 3, draft, onDraft }: ReviewCardProps) {

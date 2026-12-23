@@ -525,7 +525,7 @@
 /* KIN-435: Send in words where a message can be several things. */
 .composer-send-words {
   inline-size: auto;
-  padding-inline: var(--space-16);
+  padding-inline: var(--space-12); /* beside "Attach files" on a phone */
   border-radius: var(--radius-full); /* as every button with words */
 }
 /* What the message will do: the head of the composer, over the text it speaks of. */

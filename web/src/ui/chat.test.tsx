@@ -472,6 +472,21 @@ describe("a feed of several voices (KIN-435)", () => {
     expect(log.scrollTop).toBe(1050);
   });
 
+  it("stays at its end when its box gets smaller, though the browser tells of an earlier scroll only then", async () => {
+    await list(talk);
+    const log = screen.getByRole("log");
+    const box = { scrollHeight: 900, clientHeight: 700 };
+    layout(log, box);
+    log.scrollTop = 200;
+    fireEvent.scroll(log);
+    box.clientHeight = 300; // the task's files came under the chat
+    fireEvent.scroll(log);
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).not.toBeInTheDocument();
+    log.scrollTop = 100;
+    fireEvent.scroll(log); // the reader's own scroll
+    expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
+  });
+
   it("shows what stands before the first message inside the list", async () => {
     await renderWithI18n(<MessageList label="Chat" messages={talk} before={<button type="button">Earlier</button>} />);
     expect(within(screen.getByRole("log")).getByRole("button", { name: "Earlier" })).toBeInTheDocument();

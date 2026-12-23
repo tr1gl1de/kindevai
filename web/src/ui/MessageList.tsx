@@ -90,6 +90,7 @@ export function MessageList({ label, messages, before: above }: { label: string;
   const log = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  const height = useRef<number | null>(null); // of the box, at the last scroll
   const [away, setAway] = useState(false);
   const [scrolled, setScrolled] = useState(false); // something lies above the top edge: it fades (no layout read)
   const [said, setSaid] = useState("");
@@ -190,6 +191,10 @@ export function MessageList({ label, messages, before: above }: { label: string;
         className="message-list"
         data-scrolled={scrolled || undefined}
         onScroll={({ currentTarget: el }) => {
+          // A box that changed its height was not scrolled by the reader: the observer places the list again.
+          const resized = height.current !== null && height.current !== el.clientHeight;
+          height.current = el.clientHeight;
+          if (resized && following.current) return;
           following.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_PX;
           setAway(!following.current);
           setScrolled(el.scrollTop > 0);

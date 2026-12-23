@@ -9,17 +9,16 @@
    useFillView; this is the size before that), the history scrolls inside it and the field stands at its bottom. */
 .task-feed-tab,
 .task-feed-screen {
-  block-size: calc(100dvh - var(--page-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - 10rem);
-  min-block-size: 22rem;
+  min-block-size: max(22rem, calc(100dvh - var(--page-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - 10rem));
 }
-.task-feed-screen {
-  min-block-size: 18rem;
-}
+.task-feed-panel > .message-list-frame,
+.task-feed-panel > .skeleton,
 .task-feed-tab > .message-list-frame,
 .task-feed-tab > .skeleton,
 .task-feed-screen > .message-list-frame,
 .task-feed-screen > .skeleton {
   flex: 1 1 0;
+  min-block-size: 11rem;
   max-block-size: none;
 }
 .task-feed-facts {

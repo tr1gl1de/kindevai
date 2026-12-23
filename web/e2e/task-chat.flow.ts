@@ -7,10 +7,11 @@ import { signIn } from "./support/flow";
 test.use({ actionTimeout: 15_000 });
 
 const HISTORY = "Everything said and done about the task";
-const TASK = "Settle payouts in the merchant's currency";
+// The work is done: a message to its chat is a question (KIN-435; while the plan or the work is open it is about them).
+const TASK = "Save cards for returning customers";
 
 async function openTask(page: import("@playwright/test").Page, shell: "ide" | "classic") {
-  await page.goto(`/tasks?shell=${shell}`);
+  await page.goto(`/tasks?state=all&shell=${shell}`);
   await page.getByRole("link", { name: TASK }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: TASK })).toBeVisible();
   // KIN-435: beside the task in the workbench, a tab of the classic page.
@@ -71,11 +72,28 @@ test("ask the agent about a task in the workbench: the answer streams in and is 
   await page.goto("/tasks?shell=classic"); // leave the browser on the classic shell for the other flows
 });
 
+for (const height of [900, 600]) {
+  test(`beside a finished task its chat opens at its end with the field in view, the files under it (1440×${height})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height });
+    await signIn(page);
+    await page.goto("/tasks?state=all&shell=ide");
+    await page.getByRole("link", { name: TASK }).first().click();
+    const panel = page.locator("#wb-right");
+    const log = panel.getByRole("log");
+    await expect(panel.getByRole("heading", { name: "Files" }).first()).toBeAttached();
+    await expect(log.getByText(/The agent finished/).last()).toBeVisible();
+    await expect.poll(() => log.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight))).toBeLessThanOrEqual(2);
+    await expect(panel.getByRole("button", { name: "Ask", exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(panel.getByRole("button", { name: "Jump to latest" })).toHaveCount(0);
+    await page.goto("/tasks?shell=classic"); // leave the browser on the classic shell for the other flows
+  });
+}
+
 test("ask the agent on the classic task page on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await openTask(page, "classic");
-  await askAndWatch(page, "Why does it settle in the merchant's currency?");
+  await askAndWatch(page, "Why are the cards saved this way?");
   await composerUnclipped(page);
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390); // no horizontal scroll at phone width

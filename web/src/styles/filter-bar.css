@@ -17,11 +17,8 @@
 .filter-bar > .field > :is(input, select) {
   min-width: 0;
 }
-/* KIN-632: a choice keeps room to read what is chosen; in a narrow place the line wraps instead of cutting it. */
-.filter-bar > .field:has(> select) {
-  min-width: min(100%, 10rem);
-}
-/* The same in a line with a date range, typed fields too: the two dates then go to the next line as a pair. */
+/* KIN-632: in a line with a date range, a choice and a typed field keep room to be read: the line wraps instead of
+   cutting them, and the two dates go to the next one as a pair. */
 .filter-bar:has(> .field > [type="date"]) > .field:not(:has(> [type="date"])) {
   min-width: min(100%, 12rem);
 }

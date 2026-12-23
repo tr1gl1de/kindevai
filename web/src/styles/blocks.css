@@ -74,12 +74,10 @@
 }
 .details {
   display: grid;
-  /* KIN-632: the labels take what they need up to half: a long one wraps instead of squeezing the values. */
-  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  grid-template-columns: minmax(8rem, max-content) 1fr;
   gap: var(--space-4) var(--space-16);
 }
 .details dt {
-  min-width: 8rem;
   font-weight: var(--weight-label);
 }
 .details dd {
@@ -90,11 +88,14 @@
   .details {
     grid-template-columns: 1fr;
   }
-  .details dt {
-    min-width: 0;
-  }
   .details dd {
     margin-bottom: var(--space-8);
+  }
+}
+/* KIN-632: a resource policy's labels are sentences: they take up to half and wrap, instead of squeezing the values. */
+@media (min-width: 481px) {
+  .server-policy .details {
+    grid-template-columns: fit-content(50%) minmax(0, 1fr);
   }
 }
 fieldset {

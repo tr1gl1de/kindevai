@@ -220,6 +220,11 @@
   gap: var(--space-8);
   height: 28rem;
 }
+/* KIN-632: the greeting with its cards is as tall as its words, never over the caption. */
+.gallery-chat:has(> .chat-welcome) {
+  height: auto;
+  min-height: 28rem;
+}
 /* KIN-567: a row of a list alone, with the room a panel gives it. */
 .gallery-rows a {
   display: grid;

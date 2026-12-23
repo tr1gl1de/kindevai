@@ -137,6 +137,9 @@ export function FilterText({ value, onChange, ...field }: {
   );
 }
 
+/** The two dates of a period: one line holds both or neither (KIN-632). */
+export const FilterRange = ({ children }: { children: ReactNode }) => <div className="filter-range">{children}</div>;
+
 /** A yes/no filter. */
 export function FilterCheck({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
   return (

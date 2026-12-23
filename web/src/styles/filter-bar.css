@@ -17,12 +17,27 @@
 .filter-bar > .field > :is(input, select) {
   min-width: 0;
 }
+/* KIN-632: in a line with a date range (ui/FilterBar FilterRange), a choice and a typed field keep room to be read:
+   the line wraps instead of cutting them, and the two dates move as a pair. */
+.filter-bar:has(> .filter-range) > .field {
+  min-width: min(100%, 12rem);
+}
+.filter-range {
+  display: flex;
+  flex: 2 1 calc(20.5rem + var(--space-12));
+  flex-wrap: wrap; /* one under the other only where not even the pair fits */
+  align-items: flex-end;
+  gap: var(--space-12);
+  min-width: 0;
+}
 /* A date and its calendar button do not shrink; the other fields give way. */
-.filter-bar > .field:has(> [type="date"]) {
+.filter-range > .field {
   flex: 1 0 10.25rem;
+  min-width: 0;
 }
 /* An error or a hint under one field leaves the others where they are. */
-.filter-bar:has(> .field > p) {
+.filter-bar:has(.field > p),
+.filter-bar:has(.field > p) .filter-range {
   align-items: flex-start;
 }
 .filter-sheet {

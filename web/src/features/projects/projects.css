@@ -25,6 +25,14 @@
 .project-kpis .stat-value {
   white-space: normal;
 }
+/* KIN-632: six in one row leave each some 90 px beside the panels, and the agents' time stood on four lines: until
+   there is room for all six, three to a row. */
+@container stats (min-width: 500px) and (max-width: 799px) {
+  .project-kpis .stat-tiles {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 .project-setup .details {
   align-items: center;
 }

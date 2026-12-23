@@ -86,7 +86,9 @@ export function MessageList({ label, messages, before: above }: { label: string;
   const log = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const following = useRef(true);
-  const height = useRef<number | null>(null); // of the box, at the last scroll
+  // Of the box, as last seen: at a scroll, or when the list placed itself. It gets taller without a scroll, and a
+  // reader's first scroll after a change of height is theirs (KIN-632).
+  const height = useRef<number | null>(null);
   const [away, setAway] = useState(false);
   const [scrolled, setScrolled] = useState(false); // something lies above the top edge: it fades (no layout read)
   const [said, setSaid] = useState("");
@@ -129,6 +131,7 @@ export function MessageList({ label, messages, before: above }: { label: string;
     if (!el) return;
     const lost = (box.current ?? el.clientHeight) - el.clientHeight;
     box.current = el.clientHeight;
+    if (el.clientHeight) height.current = el.clientHeight; // 0: a list that is not shown
     // KIN-631 (WCAG 2.4.11): what the keyboard is on in a message stays in view, whatever else moves the list.
     const active = document.activeElement;
     const focused = active !== el && el.contains(active) && active!.matches(":focus-visible") ? active!.getBoundingClientRect() : null;

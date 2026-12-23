@@ -195,6 +195,7 @@ function Repository({ issue }: { issue: IssueDetail }) {
     <RepositoryField
       projectId={issue.projectId}
       value={save.pending?.repository ?? issue.repository ?? ""}
+      saved
       error={error}
       onChange={(repository) => {
         setError(undefined);

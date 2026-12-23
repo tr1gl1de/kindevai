@@ -47,9 +47,9 @@ function problemOf(t: TFunction, r: ProjectRepository): string | undefined {
 /** Failures that are mended at the App, not at the repository: the row's problem leads there. */
 const AT_THE_APP = ["unauthorized", "forbidden", "not_found", "not_installed", "suspended", "permission_missing", "bad_key", "not_configured"];
 
-// KIN-632: with a state badge, two controls and the details toggle the columns need some 700 px (RU); beside the chat
-// at 1440 px there are some 630, and the last column was cut. Below that the rows are a list, with every fact in view.
-const LIST_BELOW = 700;
+// KIN-632: every column and both controls of a row need some 900 px (RU, long names). Narrower (beside the chat, on a
+// tablet) the columns were cut at the side, so the rows are a list, with every fact in view.
+const LIST_BELOW = 900;
 
 /** The project's repositories, readable from one to twenty and more (KIN-324): a line each, the rest behind its toggle. */
 export function RepositoryList({ project, repositories }: { project: Project; repositories: ProjectRepository[] }) {
@@ -129,7 +129,6 @@ export function RepositoryList({ project, repositories }: { project: Project; re
     {
       key: "role",
       inList: "facts",
-      hideBelow: 700,
       header: t("repositories.role"),
       sortValue: roleName,
       render: (r) => roleName(r) || <span className="muted">{t("repositories.role_none")}</span>,

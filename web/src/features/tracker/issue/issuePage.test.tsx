@@ -193,7 +193,8 @@ describe("the repository to start in (KIN-325)", () => {
     const field = await screen.findByLabelText("Начать с репозитория");
     await waitFor(() => expect(within(field).getAllByRole("option").map((o) => o.textContent)).toEqual(["По умолчанию", "acme/api", "acme/web · Фронтенд", "acme/gone"]));
     expect(field).toHaveValue("acme/gone"); // it left the project; nothing changes it but a person
-    expect(field).toHaveAccessibleDescription(/Агент читает acme\/gone,/);
+    // KIN-632: planning does not start there (the server falls back), and the hint says so.
+    expect(field).toHaveAccessibleDescription("Репозитория acme/gone больше нет в проекте, поэтому агент начнёт с acme/api. Можно выбрать другой.");
     await userEvent.selectOptions(field, "acme/web");
     await waitFor(() => expect(sent.patches[0]).toMatchObject({ repository: "acme/web" }));
   });

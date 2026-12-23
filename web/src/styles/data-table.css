@@ -236,6 +236,12 @@ tr:has(+ .details-row-line) > td {
 .data-list-facts:has(> .data-list-fact:first-child time) {
   flex-basis: min-content;
 }
+/* Only that first fact says how much room the facts need: a short time stays beside the state, a long badge after it
+   does not send it down. */
+.data-list-facts:has(> .data-list-fact:first-child time) > .data-list-fact + .data-list-fact {
+  flex-basis: content;
+  width: 0;
+}
 /* One line of whole facts, the most telling first: what has no room wraps to a line that is not shown. */
 .data-list-facts {
   position: relative; /* holds the hidden labels inside the clipped line */

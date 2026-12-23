@@ -7,7 +7,7 @@ import { Button } from "../../ui/Button";
 import { DataTable, DENSE_LIST_BELOW, type Column } from "../../ui/DataTable";
 import { SelectField } from "../../ui/Field";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
-import { FilterBar, FilterText } from "../../ui/FilterBar";
+import { FilterBar, FilterRange, FilterText } from "../../ui/FilterBar";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useUrlParams } from "../../ui/useUrlParams";
@@ -165,8 +165,10 @@ function Filters({ applied, projects, onChange }: { applied: Draft; projects: Pr
         ))}
       </SelectField>
       <FilterText label={t("audit.actor")} placeholder={t("audit.actorHint")} autoCapitalize="none" spellCheck={false} value={applied.actor} onChange={(actor) => onChange({ actor })} />
-      <FilterText label={t("audit.from")} type="date" max={range.to || undefined} value={range.from} onChange={(from) => setDate({ from })} />
-      <FilterText label={t("audit.to")} type="date" min={range.from || undefined} value={range.to} error={range === applied ? undefined : t("audit.toBeforeFrom")} onChange={(to) => setDate({ to })} />
+      <FilterRange>
+        <FilterText label={t("audit.from")} type="date" max={range.to || undefined} value={range.from} onChange={(from) => setDate({ from })} />
+        <FilterText label={t("audit.to")} type="date" min={range.from || undefined} value={range.to} error={range === applied ? undefined : t("audit.toBeforeFrom")} onChange={(to) => setDate({ to })} />
+      </FilterRange>
     </FilterBar>
   );
 }

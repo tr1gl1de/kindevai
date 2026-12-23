@@ -61,13 +61,15 @@ type Outbox struct {
 	handlers map[string]DeliverFunc
 	onDead   map[string]DeadFunc
 	onRetry  map[string]RetryFunc
+	// coalesced are the topics set by Coalesce.
+	coalesced map[string]bool
 }
 
 // NewOutbox returns the outbox backed by d.
 func NewOutbox(d *sql.DB, cfg Config) *Outbox {
 	q := newQueue(d, cfg, outboxTable)
 	return &Outbox{q: q, health: NewHealth(q.cfg), handlers: map[string]DeliverFunc{},
-		onDead: map[string]DeadFunc{}, onRetry: map[string]RetryFunc{}}
+		onDead: map[string]DeadFunc{}, onRetry: map[string]RetryFunc{}, coalesced: map[string]bool{}}
 }
 
 // Health returns the per-adapter state fed by deliveries; pollers of the same adapters report to it too.
@@ -154,7 +156,7 @@ func (o *Outbox) deliver(ctx context.Context, r record) error {
 	default:
 		o.health.Failure(r.endpoint, err)
 	}
-	var onDead func(context.Context) error
+	var onDead, onDone func(context.Context) error
 	o.mu.RLock()
 	if hook := o.onDead[r.topic]; hook != nil {
 		onDead = func(ctx context.Context) (herr error) {
@@ -166,8 +168,20 @@ func (o *Outbox) deliver(ctx context.Context, r record) error {
 			return hook(ctx, r.delivery(), err)
 		}
 	}
+	if o.coalesced[r.topic] {
+		hook := onDead
+		onDead = func(ctx context.Context) error {
+			if hook != nil {
+				if herr := hook(ctx); herr != nil {
+					return herr
+				}
+			}
+			return o.mergeDead(ctx, r, err)
+		}
+		onDone = func(ctx context.Context) error { return o.resolveDead(ctx, r) }
+	}
 	o.mu.RUnlock()
-	dead, ferr := o.q.finish(ctx, r, err, onDead)
+	dead, ferr := o.q.finish(ctx, r, err, onDead, onDone)
 	if dead && ferr == nil { // a failed dead hook rolled the mark back: the message is still leased
 		o.q.cfg.Logger.Warn("outbox message dead", "id", r.id, "adapter", r.endpoint, "topic", r.topic,
 			"attempts", r.attempts, "err", errorText(err))

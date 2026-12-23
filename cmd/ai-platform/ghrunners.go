@@ -68,6 +68,8 @@ func wireGHRunners(inst *bootstrap.Installation, msg *messagingModule, audit *au
 	msg.Outbox.Handle(ghrunnersapp.TopicToken, svc.HandleToken)
 	msg.Outbox.Handle(ghrunnersapp.TopicLabels, svc.HandleLabels)
 	msg.Outbox.Handle(ghrunnersapp.TopicSync, svc.HandleSync)
+	// A sync runs every 5 minutes: a lasting failure is one dead letter per cause, gone once a sync works (KIN-630).
+	msg.Outbox.Coalesce(ghrunnersapp.TopicSync)
 	msg.Outbox.Handle(ghrunnersapp.TopicDeleteRunner, svc.HandleDeleteRunner)
 	if gw.Messages == nil {
 		gw.Messages = map[string]runnersgw.MessageFunc{}

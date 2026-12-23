@@ -1,21 +1,17 @@
-// KIN-421: the task chat — ask, the wait reason, the streamed answer with the thinking folded, retry, stop, edit and
+// KIN-421, KIN-435: questions to the agent in the task's feed — ask, the wait reason, the streamed answer with the thinking folded, retry, stop, edit and
 // resend, the fresh session, the limits; EN and RU, axe, phone width.
-import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { I18nextProvider } from "react-i18next";
-import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
 import type { TaskChat as Chat, TaskChatLive, TaskChatMessage, TaskChatTurn } from "../../api/types";
-import { createQueryClient } from "../../app/queryClient";
-import { createI18n, loadFullCatalogue, type Locale } from "../../i18n";
-import { json, owner, server } from "../../test/msw";
+import type { Locale } from "../../i18n";
+import { json, server } from "../../test/msw";
 import { expectAccessible, fill } from "../../test/render";
+import { feedTask, renderFeed, talkOf } from "../../test/taskFeed";
 import { stubViewport } from "../../test/viewport";
 import { ApiError } from "../../api/client";
-import { gather, LIVE_POLL_MS, liveDelay, MAX_LIVE_BACKOFF_MS } from "./api";
-import { TaskChat } from "./TaskChat";
+import { gather, LIVE_POLL_MS, liveDelay, MAX_LIVE_BACKOFF_MS } from "../taskChat/api";
 
 const base = "/api/tasks/t1/chat";
 const at = "2026-12-16T10:00:00Z";
@@ -29,21 +25,9 @@ const answer: TaskChatMessage = {
 };
 const chat = (over: Partial<Chat> = {}): Chat => ({ messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000, ...over });
 
-async function show(locale: Locale = "en", canManage = false) {
-  server.use(http.get("/api/auth/me", () => json(owner)));
-  const client = createQueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  const i18n = await createI18n({ lng: locale });
-  await loadFullCatalogue(i18n);
-  return render(
-    <QueryClientProvider client={client}>
-      <I18nextProvider i18n={i18n}>
-        <MemoryRouter>
-          <TaskChat taskId="t1" canManage={canManage} />
-        </MemoryRouter>
-      </I18nextProvider>
-    </QueryClientProvider>,
-  );
-}
+const show = (locale: Locale = "en", canManage = false) => renderFeed(feedTask({ canManage }), { locale });
+const say = "/api/tasks/t1/talk/messages";
+const taken = (q: TaskChatMessage, wait: Chat["wait"] = null) => json({ kind: "question", question: { message: q, wait } }, 202);
 
 describe("task chat (KIN-421)", () => {
   let restore = () => {};
@@ -55,11 +39,11 @@ describe("task chat (KIN-421)", () => {
     let cancelled = "";
     server.use(
       http.get(base, () => json(state)),
-      http.post(`${base}/messages`, async ({ request }) => {
+      http.post(say, async ({ request }) => {
         asked.push(await request.json());
         const q = question(turn("QUEUED"));
         state = chat({ messages: [q], active: q.turn!, wait: { code: "no_runner" } });
-        return json({ message: q, wait: state.wait }, 202);
+        return taken(q, state.wait);
       }),
       http.post(`${base}/messages/m1/cancel`, () => {
         cancelled = "m1";
@@ -70,9 +54,9 @@ describe("task chat (KIN-421)", () => {
     );
     const { container } = await show();
     const user = userEvent.setup();
-    expect(await screen.findByText(/Ask the agent about this task/)).toBeInTheDocument();
+    expect(await screen.findByText(/Ask why something was done/)).toBeInTheDocument();
     await expectAccessible(container);
-    const box = screen.getByRole("textbox", { name: "Your question to the agent" });
+    const box = screen.getByRole("textbox", { name: "Message about the task" });
     await fill(user, box, "Why is the cache here?");
     await user.keyboard("{Enter}");
     await waitFor(() => expect(asked).toHaveLength(1));
@@ -89,24 +73,24 @@ describe("task chat (KIN-421)", () => {
     const asked: { text: string }[] = [];
     server.use(
       http.get(base, () => json(chat())),
-      http.post(`${base}/messages`, async ({ request }) => {
+      http.post(say, async ({ request }) => {
         asked.push((await request.json()) as { text: string });
         const q = question(turn("QUEUED"));
-        return json({ message: q, wait: null }, 202);
+        return taken(q);
       }),
     );
     const { container } = await show();
     const user = userEvent.setup();
-    expect(await screen.findByText("What would you like to know about this task?")).toBeInTheDocument();
+    expect(await screen.findByText("What would you like to know?")).toBeInTheDocument();
     const cards = screen.getByRole("list", { name: "Questions to start with" });
     expect(within(cards).getAllByRole("button")).toHaveLength(3);
     await expectAccessible(container);
     await user.click(within(cards).getByRole("button", { name: /What is left/ }));
-    const box = screen.getByRole("textbox", { name: "Your question to the agent" });
+    const box = screen.getByRole("textbox", { name: "Message about the task" });
     expect(box).toHaveValue("What is left to do on this task?");
     expect(box).toHaveFocus();
     expect(asked).toHaveLength(0); // a card never sends by itself
-    await user.click(screen.getByRole("button", { name: "Send" }));
+    await user.click(screen.getByRole("button", { name: "Ask" }));
     await waitFor(() => expect(asked).toHaveLength(1));
     expect(asked[0]!.text).toBe("What is left to do on this task?");
   });
@@ -116,15 +100,15 @@ describe("task chat (KIN-421)", () => {
     await show();
     const user = userEvent.setup();
     await screen.findByRole("list", { name: "Questions to start with" });
-    await user.type(screen.getByRole("textbox", { name: "Your question to the agent" }), "mine");
+    await user.type(screen.getByRole("textbox", { name: "Message about the task" }), "mine");
     expect(screen.queryByRole("list", { name: "Questions to start with" })).toBeNull();
   });
 
   it("greets in Russian; a reader who cannot ask gets no cards", async () => {
-    server.use(http.get(base, () => json(chat({ canAsk: false }))));
+    server.use(http.get(base, () => json(chat({ canAsk: false }))), http.get("/api/tasks/t1/talk", () => json(talkOf({ kind: "" }))));
     await show("ru");
-    expect(await screen.findByText(/Спросите агента об этой задаче/)).toBeInTheDocument();
-    expect(screen.queryByText("Что вы хотите узнать об этой задаче?")).toBeNull();
+    expect(await screen.findByText(/Об этой задаче ничего не говорилось/)).toBeInTheDocument();
+    expect(screen.queryByText("Что вы хотите узнать?")).toBeNull();
     expect(screen.queryByRole("list", { name: "С чего начать" })).toBeNull();
   });
 
@@ -177,38 +161,38 @@ describe("task chat (KIN-421)", () => {
     expect(screen.getByText("Technical details")).toBeInTheDocument();
     await expectAccessible(container);
     await user.click(screen.getByRole("button", { name: "Edit and resend" }));
-    expect(screen.getByRole("textbox", { name: "Your question to the agent" })).toHaveValue("Why is the cache here?");
-    expect(screen.getByRole("textbox", { name: "Your question to the agent" })).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "Message about the task" })).toHaveValue("Why is the cache here?");
+    expect(screen.getByRole("textbox", { name: "Message about the task" })).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Send again" }));
     await waitFor(() => expect(retried).toBe(true));
   });
 
   it("says when the hourly limit is reached and when the question is too long", async () => {
     server.use(
-      http.get(base, () => json(chat({ maxMessageChars: 10 }))),
-      http.post(`${base}/messages`, () => HttpResponse.json({ error: "rate_limited", message: "x", code: "hourly_message_limit", limit: 30, retryAfterSec: 600 }, { status: 429 })),
+      http.get("/api/tasks/t1/talk", () => json(talkOf({ maxMessageChars: 10 }))),
+      http.post(say, () => HttpResponse.json({ error: "rate_limited", message: "x", code: "hourly_message_limit", limit: 30, retryAfterSec: 600 }, { status: 429 })),
     );
     await show();
     const user = userEvent.setup();
-    const box = await screen.findByRole("textbox", { name: "Your question to the agent" });
+    const box = await screen.findByRole("textbox", { name: "Message about the task" });
     await fill(user, box, "Far too long a question");
     await user.keyboard("{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent("The question is longer than 10 characters.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The message is longer than 10 characters.");
     await user.clear(box);
     await fill(user, box, "Short?");
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("You reached the limit of 30 messages an hour. Try again in 10 min."));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("You have reached the limit of 30 messages an hour. Try again in 10 min."));
     expect(box).toHaveValue("Short?");
   });
 
   it("in Russian on a phone: the wait reason with the detail folded, read-only for a non-member", async () => {
     restore = stubViewport(320);
     const q = question(turn("QUEUED"), { author: "u2" });
-    server.use(http.get(base, () => json(chat({ messages: [q], active: q.turn!, wait: { code: "busy", detail: "r1: 2 of 2" }, canAsk: false }))));
+    server.use(http.get(base, () => json(chat({ messages: [q], active: q.turn!, wait: { code: "busy", detail: "r1: 2 of 2" }, canAsk: false }))), http.get("/api/tasks/t1/talk", () => json(talkOf({ kind: "" }))));
     const { container } = await show("ru");
     expect(await screen.findByText(/все машины, которые могут ответить, заняты/)).toBeInTheDocument();
     expect(screen.getByText("Технические подробности")).toBeInTheDocument();
-    expect(screen.getByText("Спрашивать агента могут только участники проекта. Чат можно читать.")).toBeInTheDocument();
+    expect(screen.getByText("Писать здесь могут только участники проекта. Чат можно читать.")).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).toBeNull();
     await expectAccessible(container);
   });
@@ -291,18 +275,18 @@ describe("task chat review (KIN-421 phase 2)", () => {
     const held = new Promise<void>((r) => (release = r));
     server.use(
       http.get(base, () => json(chat())),
-      http.post(`${base}/messages`, async ({ request }) => {
+      http.post(say, async ({ request }) => {
         const body = (await request.json()) as { text: string; requestKey: string };
         keys.push(body.requestKey);
         if (keys.length === 1) return HttpResponse.json({ error: "internal", message: "x" }, { status: 500 });
         if (keys.length === 2) await held;
         const q = question(turn("QUEUED"), { text: body.text });
-        return json({ message: q, wait: null }, 202);
+        return taken(q);
       }),
     );
     await show();
     const user = userEvent.setup();
-    const box = await screen.findByRole("textbox", { name: "Your question to the agent" });
+    const box = await screen.findByRole("textbox", { name: "Message about the task" });
     await fill(user, box, "Why?");
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("alert")).toBeInTheDocument(); // the server failed: the text stays
@@ -323,17 +307,17 @@ describe("task chat review (KIN-421 phase 2)", () => {
     const asked: string[] = [];
     server.use(
       http.get(base, () => json(chat({ messages: [question(turn("ANSWERED")), answer] }))),
-      http.post(`${base}/messages`, async ({ request }) => {
+      http.post(say, async ({ request }) => {
         asked.push(((await request.json()) as { text: string }).text);
         return HttpResponse.json({ error: "rate_limited", message: "x", code: "hourly_message_limit", limit: 30, retryAfterSec: 120 }, { status: 429 });
       }),
     );
     await show();
     const user = userEvent.setup();
-    const box = await screen.findByRole("textbox", { name: "Your question to the agent" });
+    const box = await screen.findByRole("textbox", { name: "Message about the task" });
     await fill(user, box, "A draft");
     await user.dblClick(await screen.findByRole("button", { name: "Retry answer" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("You reached the limit of 30 messages an hour. Try again in 2 min.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("You have reached the limit of 30 messages an hour. Try again in 2 min.");
     expect(asked).toEqual(["Why is the cache here?"]);
     expect(box).toHaveValue("A draft");
   });
@@ -349,7 +333,7 @@ describe("task chat review (KIN-421 phase 2)", () => {
         retried += 1;
         return json({ message: question(turn("QUEUED", { number: 2 })), wait: null }, 202);
       }),
-      http.post(`${base}/messages`, () => {
+      http.post(say, () => {
         asked += 1;
         return json({}, 202);
       }),

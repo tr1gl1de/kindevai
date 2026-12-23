@@ -52,17 +52,17 @@ export function Notice({ message: m }: { message: ProjectChatMessage }) {
           <span>{headline(m)}</span>
           {!!p.pullRequest && <span className="muted small">PR #{p.pullRequest}</span>}
         </p>
-        {(p.taskId || u.title) && <p className="project-chat-text">{p.taskId ? <TaskLink id={p.taskId} title={u.title} /> : clip(u.title!, 200)}</p>}
-        {!code && <p className="project-chat-text muted small">{m.text}</p>}
+        {(p.taskId || u.title) && <p className="chat-plain-text">{p.taskId ? <TaskLink id={p.taskId} title={u.title} /> : clip(u.title!, 200)}</p>}
+        {!code && <p className="chat-plain-text muted small">{m.text}</p>}
         {code === "run_failed" && (
-          <p className="project-chat-text small">
+          <p className="chat-plain-text small">
             {why ? t(WHY_KEY[why]) : t("projectChat.notice.why_unknown")} {t(p.retrying ? "projectChat.notice.retrying" : "projectChat.notice.writeAgain")}
           </p>
         )}
-        {u.detail && <Disclosure title={t("projectChat.notice.detail")} variant="technical"><p className="project-chat-text small">{clip(u.detail, 200)}</p></Disclosure>}
-        {u.summary && failed && <p className="project-chat-text small">{clip(u.summary)}</p>}
+        {u.detail && <Disclosure title={t("projectChat.notice.detail")} variant="technical"><p className="chat-plain-text small">{clip(u.detail, 200)}</p></Disclosure>}
+        {u.summary && failed && <p className="chat-plain-text small">{clip(u.summary)}</p>}
         {u.summary && (!failed || u.summary.length > EXCERPT) && (
-          <Disclosure title={t("projectChat.notice.summary")}><p className="project-chat-text small">{clip(u.summary, 2000)}</p></Disclosure>
+          <Disclosure title={t("projectChat.notice.summary")}><p className="chat-plain-text small">{clip(u.summary, 2000)}</p></Disclosure>
         )}
       </div>
     </div>

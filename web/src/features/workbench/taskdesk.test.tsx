@@ -143,26 +143,25 @@ describe("task desk (KIN-393)", () => {
     expect(within(main).getByRole("list", { name: "Task facts" })).not.toHaveTextContent("Review");
   });
 
-  it("KIN-421: the chat with the agent is a tab of the task in any state, ?tab=chat opens it", async () => {
+  it("KIN-435: the former address of the chat tab opens the chat beside the task, also when the panel was closed", async () => {
     restore = stubViewport(1440);
+    localStorage.setItem(`kindevai.workbench.rightOpen.${owner.id}`, "false");
     serve(task("COMPLETED"));
-    server.use(http.get("/api/tasks/t1/chat", () => json({ messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 })));
     const { container } = await renderApp("/tasks/t1?tab=chat");
     await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
-    expect(await screen.findByRole("tab", { name: "Ask the agent" })).toHaveAttribute("aria-selected", "true");
-    expect(await screen.findByRole("textbox", { name: "Your question to the agent" }, { timeout: 15_000 })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Steps" })).toBeNull();
+    expect(await within(await screen.findByRole("region", { name: "Task chat" }, { timeout: 15_000 })).findByRole("textbox", { name: "Message about the task" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Task chat" })).toBeNull();
+    expect(await screen.findByRole("region", { name: "Steps" })).toBeInTheDocument();
     await expectAccessible(container);
   });
 
-  it("KIN-421: the classic task page has the chat tab too", async () => {
+  it("KIN-421, KIN-435: the classic task page has the chat in a tab", async () => {
     restore = stubViewport(1440);
     serve({ ...task("VERIFYING"), pullRequests: [] });
     sessionStorage.setItem("kindevai.shell", "classic");
-    server.use(http.get("/api/tasks/t1/chat", () => json({ messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 })));
     await renderApp("/tasks/t1?tab=chat");
-    expect(await screen.findByRole("tab", { name: "Ask the agent" })).toHaveAttribute("aria-selected", "true");
-    expect(await screen.findByRole("textbox", { name: "Your question to the agent" }, { timeout: 15_000 })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: "Task chat" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("textbox", { name: "Message about the task" }, { timeout: 15_000 })).toBeInTheDocument();
   });
 
   it("keeps the classic task page for a browser that chose the classic frame", async () => {
@@ -319,15 +318,16 @@ describe("open decisions on the task page (KIN-569)", () => {
     expect(done.every((x) => (c.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)).toBe(true);
   });
 
-  it("an answer closes the card on the page and in the talk without a reload, and is announced once", async () => {
+  it("an answer closes the card on the page and the line in the chat without a reload, and is announced once", async () => {
     restore = stubViewport(1440);
     serve(task("RUNNING"));
     const answers = questions({ canAnswer: true, decisions: [asked({ stepId: "s1", stepKey: "api" })] });
     server.use(http.get("/api/tasks/t1/notes", () => json({ notes: [], canWrite: false, maxMessageChars: 1000 })));
     await renderApp("/tasks/t1");
     const main = await opened();
-    const talk = await screen.findByRole("region", { name: "Talk with the agent" });
-    await within(talk).findByRole("button", { name: "Files" });
+    const talk = await screen.findByRole("region", { name: "Task chat" });
+    expect(await within(talk).findByRole("link", { name: "Answer" })).toHaveAttribute("href", "/tasks/t1#ask-d1");
+    expect(within(talk).queryByRole("button", { name: "Files" })).toBeNull(); // the form has one place
     const c = await within(main).findByRole("region", card);
     await expectAccessible(document.body);
     const user = userEvent.setup();
@@ -335,6 +335,7 @@ describe("open decisions on the task page (KIN-569)", () => {
     await waitFor(() => expect(answers).toEqual([{ option: "files" }]));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Files" })).toBeNull());
     expect(within(main).queryByRole("region", card)).toBeNull();
+    expect(await within(talk).findByText("You answered: Files")).toBeInTheDocument();
     // The focus stays where the card was, not on the page's body (WCAG 2.4.3).
     expect(main).toContainElement(document.activeElement as HTMLElement);
     await waitFor(() => expect(told()).toHaveLength(1), { timeout: DECISIONS_POLL_MS });
@@ -406,9 +407,7 @@ describe("open decisions on the task page (KIN-569)", () => {
     expect(screen.getAllByText("Could not load the agent’s questions.")).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
     expect(within(main).getByRole("tablist")).toBeInTheDocument();
-    // With the panel closed the page says it itself.
-    await userEvent.click(screen.getByRole("button", { name: /Right panel/ }));
-    expect(await within(main).findByText("Could not load the agent’s questions.")).toBeInTheDocument();
+    expect(within(main).getByText("Could not load the agent’s questions.")).toBeInTheDocument();
   }, 40_000);
 
   it("without a right panel a failed load is on the page", async () => {
@@ -483,40 +482,6 @@ describe("decision cards kept and shared (KIN-569)", () => {
     await waitFor(() => expect(within(c).getByText(/A colleague answered/)).toBeInTheDocument());
     expect(c).toBeInTheDocument(); // the same card all along: it never left while the answer was on its way
     expect(within(c).getByText("Neither")).toBeInTheDocument();
-  });
-
-  it("the page and the panel share the draft, the answer on its way and its error", async () => {
-    restore = stubViewport(1440);
-    serve(task("RUNNING"));
-    server.use(
-      http.get("/api/tasks/t1/notes", () => json({ notes: [], canWrite: false, maxMessageChars: 1000 })),
-      http.get("/api/tasks/t1/decisions", () => json(list())),
-    );
-    let posts = 0;
-    let fail = () => {};
-    const held = new Promise<void>((r) => (fail = r));
-    server.use(http.post("/api/tasks/t1/decisions/d1/answer", async () => {
-      posts++;
-      await held;
-      return apiError(500, "internal");
-    }));
-    await renderApp("/tasks/t1");
-    const page = await within(await main()).findByRole("region", card);
-    const panel = await within(await screen.findByRole("region", { name: "Talk with the agent" })).findByRole("region", card);
-    await userEvent.type(words(page), "Both");
-    expect(words(panel)).toHaveValue("Both");
-    const user = userEvent.setup();
-    await user.click(within(page).getByRole("button", { name: "Files" }));
-    const other = within(panel).getByRole("button", { name: "Files" });
-    await waitFor(() => expect(other).toHaveAttribute("aria-disabled", "true"));
-    await user.click(other);
-    expect(posts).toBe(1);
-    fail();
-    await waitFor(() => expect(other).not.toHaveAttribute("aria-disabled"));
-    expect(page.querySelector(".form-alert")?.textContent).toBe(panel.querySelector(".form-alert")?.textContent);
-    expect(page.querySelector(".form-alert")).not.toBeNull();
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
-    expect(words(page)).toHaveValue("Both");
   });
 
   it("a task that does not work does not wait for the decisions", async () => {

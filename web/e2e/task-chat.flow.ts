@@ -3,17 +3,21 @@ import { signIn } from "./support/flow";
 
 // KIN-421: the task chat on a fresh `make demo` seed (playwright.demo.config.ts), where the in-process demo runner answers
 // like a CLI: ask a question about a seeded task, see the answer stream in with the thinking folded over it, then the
-// stored answer with what it took. Both the workbench tab and the classic page's tab; a phone width for the classic one.
+// stored answer with what it took. Both beside the task in the workbench and in the classic page's tab; a phone width for the classic one.
 test.use({ actionTimeout: 15_000 });
 
+const HISTORY = "Everything said and done about the task";
 const TASK = "Settle payouts in the merchant's currency";
 
 async function openTask(page: import("@playwright/test").Page, shell: "ide" | "classic") {
   await page.goto(`/tasks?shell=${shell}`);
   await page.getByRole("link", { name: TASK }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: TASK })).toBeVisible();
-  await page.getByRole("tab", { name: "Ask the agent" }).click();
-  await expect(page).toHaveURL(/[?&]tab=chat/);
+  // KIN-435: beside the task in the workbench, a tab of the classic page.
+  if (shell === "classic") {
+    await page.getByRole("tab", { name: "Task chat" }).click();
+    await expect(page).toHaveURL(/[?&]tab=chat/);
+  }
   await composerUnclipped(page);
 }
 
@@ -22,8 +26,7 @@ async function openTask(page: import("@playwright/test").Page, shell: "ide" | "c
  * (the status line, the phone's tab bar) lies over its bottom, and the Send/Stop button can be pressed.
  */
 async function composerUnclipped(page: import("@playwright/test").Page) {
-  // The task chat's own composer: the workbench's talk beside it has one too (KIN-430).
-  const composer = page.getByRole("region", { name: "Chat with the agent" }).locator("form.composer");
+  const composer = page.getByRole("region", { name: "Task chat" }).locator("form.composer");
   await composer.scrollIntoViewIfNeeded();
   const box = await composer.boundingBox();
   const view = page.viewportSize();
@@ -37,26 +40,26 @@ async function composerUnclipped(page: import("@playwright/test").Page) {
   });
   expect(covered).toBe(0);
   // The list and the composer share the column: the list starts above the composer, inside the screen.
-  const log = await page.getByRole("log", { name: "Chat with the agent" }).boundingBox();
+  const log = await page.getByRole("log", { name: HISTORY }).boundingBox();
   expect(log!.y + log!.height).toBeLessThanOrEqual(box!.y + 1);
 }
 
 async function askAndWatch(page: import("@playwright/test").Page, question: string) {
-  const box = page.getByRole("textbox", { name: "Your question to the agent" });
+  const box = page.getByRole("textbox", { name: "Message about the task" });
   await box.fill(question);
   await box.press("Enter");
   await expect(box).toHaveValue("");
-  const log = page.getByRole("log", { name: "Chat with the agent" });
+  const log = page.getByRole("log", { name: HISTORY });
   await expect(log.getByText(question)).toBeVisible();
   // While it is written: the answer grows under a folded "Thinking", and Stop stands in place of Send.
   await expect(log.getByText("Thinking")).toBeVisible({ timeout: 30_000 });
-  const chat = page.getByRole("region", { name: "Chat with the agent" });
+  const chat = page.getByRole("region", { name: "Task chat" });
   await expect(chat.getByRole("button", { name: "Stop" })).toBeVisible();
   // Done: the stored answer, its code block, what it took; Send is back.
   await expect(log.getByText("make lint test build")).toBeVisible({ timeout: 60_000 });
   await expect(log.getByText(/claude · claude-opus-4-5 · took/).last()).toBeVisible({ timeout: 30_000 });
   await expect(log.getByText("Thinking")).toHaveCount(0);
-  await expect(chat.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await expect(chat.getByRole("button", { name: "Ask", exact: true })).toBeVisible();
 }
 
 test("ask the agent about a task in the workbench: the answer streams in and is kept", async ({ page }) => {
@@ -85,9 +88,9 @@ test("on a phone Enter starts a line, and the focused composer comes down to the
   const page = await context.newPage();
   await signIn(page);
   await openTask(page, "classic");
-  const chat = page.getByRole("region", { name: "Chat with the agent" });
+  const chat = page.getByRole("region", { name: "Task chat" });
   const composer = chat.locator("form.composer");
-  const box = chat.getByRole("textbox", { name: "Your question to the agent" });
+  const box = chat.getByRole("textbox", { name: "Message about the task" });
   const tabs = page.locator(".tab-bar");
   // The room the tab bar takes from the page.
   const bar = () => page.locator(".shell").evaluate((el) => getComputedStyle(el).paddingBottom);
@@ -115,7 +118,7 @@ test("on a phone Enter starts a line, and the focused composer comes down to the
   await box.press("Enter");
   await box.pressSequentially("lines");
   await expect(box).toHaveValue("Two\nlines");
-  await chat.getByRole("button", { name: "Send", exact: true }).tap();
+  await chat.getByRole("button", { name: "Ask", exact: true }).tap();
   await expect(box).toHaveValue("");
   await expect(box).toBeFocused(); // the tap on Send left the keyboard up
 
@@ -130,7 +133,7 @@ test("on a phone Enter starts a line, and the focused composer comes down to the
 // KIN-577: a tap on a control outside the composer takes the field's focus at its mousedown. The tab bar and its room
 // come back only after the click is delivered, so the control is still under the finger. The waiting merge is stubbed.
 for (const motion of ["no-preference", "reduce"] as const) {
-  test(`with the field focused, one tap on the review card above it acts (reduced motion: ${motion})`, async ({ browser, baseURL }) => {
+  test(`with the field focused, one tap on the review card above the chat acts (reduced motion: ${motion})`, async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "en-US", reducedMotion: motion });
     const page = await context.newPage();
     const review = {
@@ -138,7 +141,7 @@ for (const motion of ["no-preference", "reduce"] as const) {
       pulls: [], reviewer: { verdict: "approve", summary: "ok", findings: 0 }, reworkRound: 0, reworkLimit: 3,
     };
     const messages = Array.from({ length: 6 }, (_, i) => ({ id: `m${i}`, role: i % 2 ? "assistant" : "user", text: `Line ${i}`, author: "x", createdAt: "2026-12-01T08:00:00Z" }));
-    await page.route(/\/api\/tasks\/[^/]+\/chat$/, (route) => route.fulfill({ json: { review, messages, active: null, wait: null, canAsk: true, maxMessageChars: 4000 } }));
+    await page.route(/\/api\/tasks\/[^/]+\/chat(\?.*)?$/, (route) => route.fulfill({ json: { review, messages, active: null, wait: null, canAsk: true, maxMessageChars: 4000 } }));
     let merges = 0;
     await page.route(/\/api\/approvals\/ap1\/approve$/, (route) => {
       merges++;
@@ -146,15 +149,15 @@ for (const motion of ["no-preference", "reduce"] as const) {
     });
     await signIn(page);
     await openTask(page, "classic");
-    const chat = page.getByRole("region", { name: "Chat with the agent" });
-    const box = chat.getByRole("textbox", { name: "Your question to the agent" });
+    const chat = page.getByRole("region", { name: "Task chat" });
+    const box = chat.getByRole("textbox", { name: "Message about the task" });
     for (const [name, acted] of [
-      ["Rework", () => expect(chat.getByRole("textbox", { name: "What should change?" })).toBeVisible()],
+      ["Rework", () => expect(page.getByRole("textbox", { name: "What should change?" })).toBeVisible()],
       ["Merge into dev", () => expect.poll(() => merges).toBe(1)],
     ] as const) {
       await box.tap();
       await expect(page.locator(".tab-bar")).toBeHidden();
-      const button = chat.getByRole("button", { name });
+      const button = page.getByRole("button", { name });
       await button.evaluate((el) => el.scrollIntoView({ block: "center" }));
       await button.tap();
       await acted();

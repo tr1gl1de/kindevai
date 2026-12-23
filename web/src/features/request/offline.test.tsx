@@ -15,8 +15,7 @@ import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, fill } from "../../test/render";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { ProjectChat } from "../projectChat/ProjectChat";
-import { TaskChat } from "../taskChat/TaskChat";
-import { TaskTalk } from "../workbench/TaskTalk";
+import { TaskFeed } from "../taskFeed/TaskFeed";
 import { forgetDrafts, kept } from "./forget";
 
 const at = "2026-12-16T10:00:00Z";
@@ -28,8 +27,8 @@ const task = (fence: number, id: string) => ({
   time: { agentMs: 0, agentStatus: "running", calendarMs: 0, running: true, started: true },
 }) as unknown as TaskDetail;
 
-/** The server of all four chats; `net.up` false: nothing gets through. */
-function world() {
+/** The server of all chats, the task's one as `kind`; `net.up` false: nothing gets through. */
+function world(kind: "question" | "note" = "question") {
   const net = { up: true, fence: 1, me: owner as typeof owner | null, news: [] as (ReturnType<typeof message> & { requestKey?: string })[], posts: [] as { text: string; requestKey: string; attachments?: string[] }[],
     /** Where they went, and the files waiting in the plan chat. */
     urls: [] as string[], files: [] as object[],
@@ -59,17 +58,17 @@ function world() {
     http.get("/api/health", when(() => json({ status: "ok", version: "t" }))),
     http.get("/api/auth/session", when(() => json(net.me ? { authenticated: true, user: net.me } : { authenticated: false }))),
     http.get("/api/tasks/:id", ({ params }) => when(() => json(task(net.fence, String(params.id))))()),
-    http.get("/api/tasks/:id/chat", when(() => json({ messages: net.news, active: null, wait: null, canAsk: true, maxMessageChars: 4000 }))),
+    http.get("/api/tasks/:id/talk", when(() => json({ kind, maxMessageChars: 4000, hour: { used: 0, max: 30 } }))),
+    http.get("/api/tasks/:id/chat", when(() => json({ messages: kind === "question" ? net.news : [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 }))),
     http.get("/api/tasks/:id/discussion", when(() => json({ messages: net.news, canWrite: true, inFlight: false, used: 0, hasSession: true,
       drafts: net.files, attachmentLimits: { maxFileBytes: 1000, maxFiles: 3, maxMessageBytes: 3000 },
       limits: { maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 } }))),
-    http.get("/api/tasks/:id/notes", when(() => json({ notes: net.news.map((m) => ({ ...m, read: null })), canWrite: true, maxMessageChars: 4000 }))),
+    http.get("/api/tasks/:id/notes", when(() => json({ notes: (kind === "note" ? net.news : []).map((m) => ({ ...m, read: null })), canWrite: true, maxMessageChars: 4000 }))),
     http.get("/api/projects/:id/orchestrator/messages", when(() => json({ messages: [...net.news].reverse(), nextBefore: 0 }))),
     http.get("/api/projects/:id/orchestrator/actions", when(() => json({ actions: [], nextBefore: 0 }))),
     http.get("/api/projects/:id/orchestrator/live", when(() => json({ running: false }))),
-    post("/api/tasks/:id/chat/messages", (m) => ({ message: m, wait: null })),
+    post("/api/tasks/:id/talk/messages", (m) => (kind === "note" ? { kind, note: { ...m, read: null } } : { kind, question: { message: m, wait: null } })),
     post("/api/tasks/:id/discussion/messages", (m) => m),
-    post("/api/tasks/:id/notes", (m) => ({ ...m, read: null })),
     post("/api/projects/:id/orchestrator/messages", (m) => m),
   );
   return net;
@@ -109,11 +108,11 @@ const reload = () => {
 const lines = () => screen.queryAllByRole("article").filter((x) => x.matches(".message-user"));
 const waits = () => screen.queryByText("Waiting for the network", { ignore: "output" });
 
-const chats = [
-  { name: "task chat", label: "Your question to the agent", ui: (id = "1") => <TaskChat taskId={`t${id}`} canManage />, moves: false },
+const chats: { name: string; label: string; send?: string; ui: (id?: string) => ReactElement; moves: boolean }[] = [
+  { name: "task's chat, a question", label: "Message about the task", send: "Ask", ui: (id = "1") => <TaskFeed taskId={`t${id}`} userId="u1" as="screen" />, moves: false },
   { name: "plan chat", label: "Message to the AI", ui: (id = "1") => <DiscussionPanel taskId={`t${id}`} currentRevision={1} />, moves: true },
   { name: "project chat", label: "Message to the orchestrator", ui: (id = "1") => <ProjectChat projectId={`p${id}`} userId="u1" />, moves: true },
-  { name: "message to the working agent", label: "Message to the agent", ui: (id = "1") => <TaskTalk taskId={`t${id}`} userId="u1" />, moves: true },
+  { name: "task's chat, an instruction", label: "Message about the task", send: "Instruct", ui: (id = "1") => <TaskFeed taskId={`t${id}`} userId="u1" as="screen" />, moves: true },
 ];
 
 describe.each(chats)("the $name without a network (KIN-581)", (c) => {
@@ -121,11 +120,11 @@ describe.each(chats)("the $name without a network (KIN-581)", (c) => {
   const send = async (text: string) => {
     const user = userEvent.setup();
     await fill(user, await box(), text);
-    await user.click(screen.getByRole("button", { name: "Send" }));
+    await user.click(screen.getByRole("button", { name: c.send ?? "Send" }));
   };
 
   it("keeps the message in the list and sends it exactly once when the network is back", async () => {
-    const net = world();
+    const net = world(c.send === "Instruct" ? "note" : "question");
     const view = await mount(c.ui());
     await box();
     await lose(net);
@@ -143,7 +142,7 @@ describe.each(chats)("the $name without a network (KIN-581)", (c) => {
   });
 
   it("gives the text back on Cancel, before what was typed meanwhile, and sends nothing", async () => {
-    const net = world();
+    const net = world(c.send === "Instruct" ? "note" : "question");
     await mount(c.ui());
     await box();
     await lose(net);
@@ -159,7 +158,7 @@ describe.each(chats)("the $name without a network (KIN-581)", (c) => {
   });
 
   it("uses the same key again when the answer was lost", async () => {
-    const net = world();
+    const net = world(c.send === "Instruct" ? "note" : "question");
     await mount(c.ui());
     await box();
     net.loseAnswer = true;
@@ -174,7 +173,7 @@ describe.each(chats)("the $name without a network (KIN-581)", (c) => {
 
   // KIN-620: the stored text is not the typed one; only the key tells that it is the same message.
   it("knows a message that arrived although the server cleaned its text", async () => {
-    const net = world();
+    const net = world(c.send === "Instruct" ? "note" : "question");
     await mount(c.ui());
     await box();
     net.loseAnswer = true;
@@ -188,7 +187,7 @@ describe.each(chats)("the $name without a network (KIN-581)", (c) => {
   });
 
   it("is a draft after a reload, with its key, and does not go by itself", async () => {
-    const net = world();
+    const net = world(c.send === "Instruct" ? "note" : "question");
     await mount(c.ui());
     await box();
     net.loseAnswer = true;
@@ -200,13 +199,13 @@ describe.each(chats)("the $name without a network (KIN-581)", (c) => {
     await waitFor(async () => expect(await box()).toHaveValue("not lost"));
     await settle();
     expect(net.posts).toHaveLength(1);
-    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await userEvent.click(screen.getByRole("button", { name: c.send ?? "Send" }));
     await waitFor(() => expect(net.posts).toHaveLength(2));
     expect(net.posts[1]!.requestKey).toBe(net.posts[0]!.requestKey);
   });
 
   it("goes while another screen is open, once", async () => {
-    const net = world();
+    const net = world(c.send === "Instruct" ? "note" : "question");
     const first = await mount(c.ui());
     await box();
     await lose(net);
@@ -221,7 +220,7 @@ describe.each(chats)("the $name without a network (KIN-581)", (c) => {
   });
 
   it("never goes as another person, nor after a sign-out", async () => {
-    const net = world();
+    const net = world(c.send === "Instruct" ? "note" : "question");
     await mount(c.ui());
     await box();
     await lose(net);
@@ -242,14 +241,14 @@ describe.each(chats)("the $name without a network (KIN-581)", (c) => {
   });
 
   it.runIf(c.moves)("does not go by itself when things moved on; the person sends it or not", async () => {
-    const net = world();
+    const net = world(c.send === "Instruct" ? "note" : "question");
     await mount(c.ui());
     await box();
     await lose(net);
     await send("stop that");
     await waitFor(() => expect(waits()).toBeInTheDocument());
     net.fence = 2;
-    if (c.name !== "message to the working agent") net.news.push(message("m5", "done, what next?", "u2"));
+    if (c.send !== "Instruct") net.news.push(message("m5", "done, what next?", "u2"));
     await restore(net);
     expect(await screen.findByText(/things have changed here/, { ignore: "output" })).toBeInTheDocument();
     expect(net.posts).toEqual([]);
@@ -258,7 +257,7 @@ describe.each(chats)("the $name without a network (KIN-581)", (c) => {
   });
 
   it("says why the server refused it, and takes no second message meanwhile", async () => {
-    const net = world();
+    const net = world(c.send === "Instruct" ? "note" : "question");
     await mount(c.ui());
     await box();
     await lose(net);
@@ -276,7 +275,7 @@ describe.each(chats)("the $name without a network (KIN-581)", (c) => {
   });
 
   it("goes where it was written, whatever the screen shows by then", async () => {
-    const net = world();
+    const net = world(c.send === "Instruct" ? "note" : "question");
     const view = await mount(c.ui());
     await box();
     await view.show(c.ui("2")); // read before, as on a visit
@@ -294,7 +293,7 @@ describe.each(chats)("the $name without a network (KIN-581)", (c) => {
   });
 
   it("says that a try without an answer may have arrived, on the line and after Cancel", async () => {
-    const net = world();
+    const net = world(c.send === "Instruct" ? "note" : "question");
     await mount(c.ui());
     await box();
     net.loseAnswer = true;
@@ -308,7 +307,7 @@ describe.each(chats)("the $name without a network (KIN-581)", (c) => {
   });
 
   it("does not say so of one that never went", async () => {
-    const net = world();
+    const net = world(c.send === "Instruct" ? "note" : "question");
     await mount(c.ui());
     await box();
     await lose(net);
@@ -320,7 +319,7 @@ describe.each(chats)("the $name without a network (KIN-581)", (c) => {
   });
 
   it("does not write a secret that waits to the device", async () => {
-    const net = world();
+    const net = world(c.send === "Instruct" ? "note" : "question");
     await mount(c.ui());
     await box();
     await lose(net);

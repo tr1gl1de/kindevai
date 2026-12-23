@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import type { Step, TaskDetail } from "../../api/types";
+import { placeId, stepHash, useFeedPlace } from "../taskFeed/places";
 import { AttemptRow, UsageValue } from "./AttemptRow";
 import { ReviewSection } from "./ReviewSection";
 import { AgentTimeValue, StepStateBadge } from "./badges";
@@ -42,6 +43,7 @@ export function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }
   const { t } = useTranslation();
   const e = d.execution;
   useAttemptLink();
+  useFeedPlace();
   return (
     <section aria-labelledby="task-steps" className="section">
       <h2 id="task-steps">{t("tasks.stepsTitle")}</h2>
@@ -81,7 +83,7 @@ export function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }
 function StepCard({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: boolean }) {
   const { t } = useTranslation();
   return (
-    <li className="card step-card">
+    <li className="card step-card" id={placeId(stepHash(s.id))} tabIndex={-1}>
       <div className="page-head">
         <h4>
           {s.title} <code className="muted">{s.key}</code>

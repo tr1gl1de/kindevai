@@ -431,6 +431,67 @@ describe("MessageList", () => {
   });
 });
 
+describe("a feed of several voices (KIN-435)", () => {
+  const colleague = (id: string, text: string): ChatMessage => ({ id, author: "user", other: true, authorName: "A colleague", text, say: `A colleague: ${text}` });
+
+  it("tells all that came with one read in one announcement, and not what was loaded above", async () => {
+    const { again } = await list(talk);
+    const status = screen.getByRole("status");
+    const more: ChatMessage[] = [...talk, colleague("3", "Mind the cents."), { id: "4", author: "notice", text: "Merged", body: <p>Merged</p>, say: "Merged into dev" }];
+    again(more);
+    await waitFor(() => expect(status).toHaveTextContent("A colleague: Mind the cents. Merged into dev"));
+    again([colleague("0", "Long ago"), ...more]);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(status).not.toHaveTextContent("Long ago");
+  });
+
+  it("does not take the reader to the end for a colleague's message, nor for an own old one loaded above", async () => {
+    const { again } = await list(talk);
+    const log = screen.getByRole("log", { name: "Chat" });
+    layout(log, { scrollHeight: 900, clientHeight: 300 });
+    log.scrollTop = 0;
+    fireEvent.scroll(log);
+    again([{ id: "0", author: "user", text: "Mine, long ago" }, ...talk, colleague("3", "Mind the cents.")]);
+    expect(log.scrollTop).toBe(0);
+    expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
+  });
+
+  it("keeps the line being read where it is when older ones are loaded above it", async () => {
+    const { again } = await list(talk);
+    const log = screen.getByRole("log", { name: "Chat" });
+    layout(log, { scrollHeight: 2000, clientHeight: 300 });
+    let above = 0;
+    const lines = within(log).getAllByRole("article");
+    lines.forEach((line, i) => {
+      line.getBoundingClientRect = () => new DOMRect(0, above + i * 400 - log.scrollTop, 100, 380);
+    });
+    log.scrollTop = 450;
+    fireEvent.scroll(log);
+    above = 600; // what the older lines take
+    again([{ id: "0", author: "agent", text: "Long ago" }, ...talk]);
+    expect(log.scrollTop).toBe(1050);
+  });
+
+  it("shows what stands before the first message inside the list", async () => {
+    await renderWithI18n(<MessageList label="Chat" messages={talk} before={<button type="button">Earlier</button>} />);
+    expect(within(screen.getByRole("log")).getByRole("button", { name: "Earlier" })).toBeInTheDocument();
+  });
+});
+
+describe("a composer that says what it does (KIN-435)", () => {
+  it("names Send by its action and describes the field with what the message will do", async () => {
+    const onSend = vi.fn<(text: string) => void>();
+    const { container } = await renderWithI18n(<Box onSend={onSend} sendLabel="Ask" effect={<p>The agent will answer.</p>} />);
+    const box = screen.getByRole("textbox", { name: "Message" });
+    expect(box).toHaveAccessibleDescription(expect.stringContaining("The agent will answer."));
+    await userEvent.type(box, "Why?");
+    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    expect(onSend).toHaveBeenCalledWith("Why?");
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    await expectAccessible(container);
+  });
+});
+
 describe("ActivityFold in a chat", () => {
   it("is one line until opened", async () => {
     const user = userEvent.setup();

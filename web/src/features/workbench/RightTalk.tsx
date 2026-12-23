@@ -1,4 +1,4 @@
-import { createContext, useId, useLayoutEffect, useRef, useState, type RefObject, type UIEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type RefObject, type UIEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useMatch } from "react-router";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -20,9 +20,6 @@ function listedProject(client: QueryClient, taskId: string): string | null {
   }
   return null;
 }
-
-/** True while the task's talk is mounted but hidden behind the project's chat: the page speaks for its decisions then. */
-export const TalkHiddenContext = createContext(false);
 
 /** Which conversation the right panel shows beside a task. */
 export type TalkSide = "project" | "task";
@@ -77,6 +74,8 @@ export function useRightTalk({ userId, taskId, task, taskPending, projectId, sho
   if (opened !== null && (!shown || (chatProject === null && !unknown))) setOpened(null);
 
   return {
+    /** The address asks for the task's talk: which arrival, so that a panel closed since stays closed. */
+    linked: linked ? location.key : null,
     side,
     switchable,
     undecided,
@@ -87,8 +86,6 @@ export function useRightTalk({ userId, taskId, task, taskPending, projectId, sho
     projectPending: taskId === null && projectId !== null && !info && project.isPending,
     /** Whether the project's page shows the chat (the page then offers no "Chat" button). */
     onProjectPage: taskId === null && manages,
-    /** The task's talk is on screen nowhere: the page speaks for its decisions. */
-    taskTalkHidden: shown && (side === "project" || undecided),
     pick: (next: TalkSide) => {
       setKept(next);
       setLink({ key: location.key, task: null });

@@ -132,6 +132,15 @@ const plannerAsks: Screen["answer"] = {
   }),
 };
 
+/** KIN-435: a task that nobody has talked about and that has no plan yet. */
+const untalked: Screen["answer"] = {
+  path: /^\/api\/tasks\/[^/]+$/,
+  json: async (get, path) => {
+    const d = (await get(path)) as { task?: object };
+    return d.task ? { ...d, revision: null, planning: null, execution: null, pullRequests: [], task: { ...d.task, state: "CREATED", planRevision: 0 } } : d;
+  },
+};
+
 /** KIN-569: the task stands on its agent's question: the card and the header's "decision" blocker together. */
 const failedTask: Screen["answer"] = {
   path: /^\/api\/(blockers|tasks\/[^/]+)$/,
@@ -863,10 +872,15 @@ export const screens: Screen[] = [
     },
   },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
-  // KIN-581: no network: the notice, a message that waits in the talk and in the task chat, and one that did not go by
-  // itself because the talk went on meanwhile.
+  // KIN-435: the task's one chat as a phone's screen (beside the task elsewhere): empty, with a question of the agent, while
+  // the agent works, with a merge that waits.
+  { name: "talk-empty", path: (ids) => `/tasks/${ids.doneTask}/talk`, tabBar: true, answer: untalked },
+  { name: "talk-question", path: (ids) => `/tasks/${ids.chatTask}/talk`, tabBar: true, answer: plannerAsks },
+  { name: "talk-running", path: (ids) => `/tasks/${ids.runningTask}/talk`, tabBar: true, busy: ".message" },
+  { name: "talk-merge", path: (ids) => `/tasks/${ids.mergeTask}/talk`, tabBar: true },
+  // KIN-581: no network: the notice, a message that waits in the chat, and one that did not go by itself because the chat
+  // went on meanwhile.
   { name: "talk-offline", path: (ids) => `/tasks/${ids.chatTask}/talk`, open: sendOffline },
-  { name: "task-chat-offline", path: (ids) => `/tasks/${ids.chatTask}/chat`, tabBar: true, open: sendOffline },
   {
     name: "talk-unsent", path: (ids) => `/tasks/${ids.chatTask}/talk`,
     open: async (page) => {
@@ -894,7 +908,7 @@ export const screens: Screen[] = [
       await page.locator("#wb-left [role=tree]").waitFor();
     },
   },
-  // KIN-569: the planner asks: the card above the tabs and in the talk; and the page when the requests cannot be read.
+  // KIN-569: the planner asks: the card above the tabs, a line in the chat; and the page when the requests cannot be read.
   { name: "task-decision", path: (ids) => `/tasks/${ids.chatTask}`, answer: plannerAsks },
   // KIN-569: the same question while the task stands on it (the decision blocker of KIN-568).
   { name: "task-decision-blocked", path: (ids) => `/tasks/${ids.blockedTask}`, answer: blockedOnQuestion },
@@ -907,7 +921,6 @@ export const screens: Screen[] = [
   { name: "task-merge", path: (ids) => `/tasks/${ids.mergeTask}` },
   { name: "task-failed", path: (ids) => `/tasks/${ids.blockedTask}`, answer: failedTask },
   { name: "task-merge-refused", path: (ids) => `/tasks/${ids.blockedTask}`, answer: refusedMerge },
-  { name: "task-chat-refused", path: (ids) => `/tasks/${ids.blockedTask}/chat`, tabBar: true, answer: refusedMerge },
   // KIN-277: a task that stopped on CI, its steps with an attempt opened, and the request to run a plan.
   { name: "task-blocked", path: (ids) => `/tasks/${ids.blockedTask}` },
   {

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge, type Tone } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
+import { DecisionShell } from "../../ui/DecisionCard";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { TextAreaField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
@@ -69,7 +70,9 @@ export function ReviewCard({ card, onMerge, onRework, busy = null, error, level 
   const fail = error ? reviewFailure(t, error) : undefined;
   const held = !!busy || merged;
   const rework = card.ci === "failed" && !exhausted;
-  const Heading: "h2" | "h3" = `h${level}`;
+  const sensitive = new Set(card.sensitivePaths);
+  // Named in the list where they are in it; only the others need a line of their own (KIN-617).
+  const elsewhere = (card.sensitivePaths ?? []).filter((f) => !card.pulls.some((p) => p.files.includes(f)));
 
   const merge = async () => {
     if (waiting || held || sending.current) return;
@@ -102,11 +105,9 @@ export function ReviewCard({ card, onMerge, onRework, busy = null, error, level 
   };
 
   return (
-    <section className="review-card" aria-labelledby={`${id}-h`}>
-      <header className="review-card-head">
-        <Heading id={`${id}-h`} className="review-card-title">{t("reviewCard.title")}</Heading>
-        <Badge tone={CI_TONE[card.ci]}>{t(`reviewCard.ci_${card.ci}`)}</Badge>
-      </header>
+    <DecisionShell state="open" heading={t("reviewCard.title")} headingId={`${id}-h`} level={level}
+      badge={<Badge tone={CI_TONE[card.ci]}>{t(`reviewCard.ci_${card.ci}`)}</Badge>}>
+      <div className="review-card-body">
       <ul className="review-card-pulls plain-list">
         {card.pulls.map((p) => (
           <li key={`${p.repository}#${p.number}`} className="review-card-pull">
@@ -121,12 +122,7 @@ export function ReviewCard({ card, onMerge, onRework, busy = null, error, level 
                 <> <span className="review-card-add">+{p.additions}</span> <span className="review-card-del">−{p.deletions}</span></>
               )}
             </p>
-            {p.files.length > 0 && (
-              <ul className="review-card-files plain-list" aria-label={t("reviewCard.filesOf", { repository: p.repository })}>
-                {p.files.slice(0, 8).map((f) => <li key={f}><code>{f}</code></li>)}
-                {p.files.length > 8 && <li className="muted">{t("reviewCard.more", { count: p.files.length - 8 })}</li>}
-              </ul>
-            )}
+            {p.files.length > 0 && <Files pull={p} sensitive={sensitive} />}
             {p.ci === "failed" && p.ciDetail && <CiDetail text={p.ciDetail} />}
           </li>
         ))}
@@ -142,8 +138,8 @@ export function ReviewCard({ card, onMerge, onRework, busy = null, error, level 
           <span className="muted">{t("reviewCard.noVerdict")}</span>
         )}
       </p>
-      {!!card.sensitivePaths?.length && (
-        <p className="small review-card-risk">{t("reviewCard.sensitive", { count: card.sensitivePaths.length, paths: card.sensitivePaths.join(", ") })}</p>
+      {elsewhere.length > 0 && (
+        <p className="small review-card-risk">{t("reviewCard.sensitive", { count: elsewhere.length, paths: elsewhere.join(", ") })}</p>
       )}
       {!!card.outsidePlan?.length && (
         <p className="small review-card-risk">{t("reviewCard.outside", { count: card.outsidePlan.length, paths: card.outsidePlan.join(", ") })}</p>
@@ -195,7 +191,23 @@ export function ReviewCard({ card, onMerge, onRework, busy = null, error, level 
       )}
       <FormAlert message={fail} />
       <output className="visually-hidden">{busy ? t("reviewCard.working") : said}</output>
-    </section>
+      </div>
+    </DecisionShell>
+  );
+}
+
+const SHOWN_FILES = 8;
+/** The changed files, each once: the sensitive ones first, marked in words, and never among those left out. */
+function Files({ pull, sensitive }: { pull: ReviewCardData["pulls"][number]; sensitive: ReadonlySet<string> }) {
+  const { t } = useTranslation();
+  const marked = pull.files.filter((f) => sensitive.has(f));
+  const shown = [...marked, ...pull.files.filter((f) => !sensitive.has(f)).slice(0, Math.max(0, SHOWN_FILES - marked.length))];
+  const more = pull.files.length - shown.length;
+  return (
+    <ul className="review-card-files plain-list" aria-label={t("reviewCard.filesOf", { repository: pull.repository })}>
+      {shown.map((f) => <li key={f}><code>{f}</code>{sensitive.has(f) && <> <Badge tone="warning">{t("reviewCard.sensitiveMark")}</Badge></>}</li>)}
+      {more > 0 && <li className="muted">{t("reviewCard.more", { count: more })}</li>}
+    </ul>
   );
 }
 

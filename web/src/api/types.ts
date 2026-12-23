@@ -2022,6 +2022,8 @@ export interface DiscussionLimits {
 }
 
 export interface DiscussionThread {
+  /** Older messages exist: `?limit=` asks for more (KIN-435). */
+  earlier?: boolean;
   /** The attempt working on the answer (or the plan) now (KIN-371). */
   running?: { stepId: string; fence: number; agent?: string };
   messages: DiscussionMessage[];
@@ -3419,6 +3421,8 @@ export interface TaskChatWait {
 
 /** GET /api/tasks/{id}/chat. */
 export interface TaskChat {
+  /** Older messages exist: `?limit=` asks for more (KIN-435). */
+  earlier?: boolean;
   /** KIN-516: the review card while the merge into dev waits for the Owner. */
   review?: ReviewCardData | null;
   messages: TaskChatMessage[];

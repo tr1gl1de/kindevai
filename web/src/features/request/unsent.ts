@@ -21,6 +21,8 @@ export interface Message {
   requestKey: string;
   /** The files it carries (the plan chat). */
   files?: DiscussionAttachment[];
+  /** What it was written as, where a chat takes several kinds (KIN-435): it goes as that or not at all. */
+  as?: "question" | "note" | "plan";
 }
 
 export interface Sending {

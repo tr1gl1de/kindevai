@@ -108,7 +108,7 @@ export function ProjectChat({ projectId, userId, screen, decorate, tail = EMPTY 
       authorName: name,
       text: notice ? headline(m) : m.text,
       // The agent's words are plain text here too: no Markdown from the model's output until it is checked (KIN-543).
-      body: notice ? <Notice message={m} /> : <p className="project-chat-text">{m.text}</p>,
+      body: notice ? <Notice message={m} /> : <p className="chat-plain-text">{m.text}</p>,
       meta: <span>{name ?? t("projectChat.orchestrator")} · <RelativeTime iso={m.createdAt} /></span>,
     };
   });

@@ -14,8 +14,7 @@ import { apiError, json, owner, server } from "../../test/msw";
 import { fill } from "../../test/render";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { ProjectChat } from "../projectChat/ProjectChat";
-import { TaskChat } from "../taskChat/TaskChat";
-import { TaskTalk } from "../workbench/TaskTalk";
+import { TaskFeed } from "../taskFeed/TaskFeed";
 
 const at = "2026-12-16T10:00:00Z";
 const thread: DiscussionThread = {
@@ -53,15 +52,13 @@ function held() {
 
 const made = (text: string) => ({ id: "m9", role: "user", author: "u1", text, createdAt: at, status: "PENDING", cursor: 9 });
 
-const chats = [
-  { name: "task chat", label: "Your question to the agent", post: "/api/tasks/t1/chat/messages", ui: () => <TaskChat taskId="t1" canManage />,
-    ok: { message: made("x"), wait: null } },
+const chats: { name: string; label: string; send?: string; post: string; ui: () => ReactElement; ok: object }[] = [
   { name: "plan chat", label: "Message to the AI", post: "/api/tasks/t1/discussion/messages", ui: () => <DiscussionPanel taskId="t1" currentRevision={1} />,
     ok: made("x") },
   { name: "project chat", label: "Message to the orchestrator", post: "/api/projects/p1/orchestrator/messages", ui: () => <ProjectChat projectId="p1" userId="u1" />,
     ok: made("x") },
-  { name: "message to the working agent", label: "Message to the agent", post: "/api/tasks/t1/notes", ui: () => <TaskTalk taskId="t1" userId="u1" />,
-    ok: made("x") },
+  { name: "task's chat", label: "Message about the task", send: "Instruct", post: "/api/tasks/t1/talk/messages", ui: () => <TaskFeed taskId="t1" userId="u1" as="screen" />,
+    ok: { kind: "note", note: made("x") } },
 ];
 
 describe.each(chats)("the draft of the $name (KIN-580)", (c) => {
@@ -72,6 +69,7 @@ describe.each(chats)("the draft of the $name (KIN-580)", (c) => {
       http.get("/api/tasks/t1", () => json(running)),
       http.get("/api/tasks/t1/chat", () => json({ messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 })),
       http.get("/api/tasks/t1/discussion", () => json(thread)),
+      http.get("/api/tasks/t1/talk", () => json({ kind: "note", maxMessageChars: 4000, hour: { used: 0, max: 30 } })),
       http.get("/api/tasks/t1/notes", () => json({ notes: [], canWrite: true, maxMessageChars: 4000 })),
       http.get("/api/projects/p1/orchestrator/messages", () => json({ messages: [], nextBefore: 0 })),
       http.get("/api/projects/p1/orchestrator/actions", () => json({ actions: [], nextBefore: 0 })),
@@ -103,7 +101,7 @@ describe.each(chats)("the draft of the $name (KIN-580)", (c) => {
     const user = userEvent.setup();
     const first = await open();
     await fill(user, await box(), "send me");
-    await user.click(screen.getByRole("button", { name: "Send" }));
+    await user.click(screen.getByRole("button", { name: c.send ?? "Send" }));
     await waitFor(() => expect(gate.keys).toHaveLength(1));
     first.unmount();
     await act(async () => {
@@ -119,14 +117,14 @@ describe.each(chats)("the draft of the $name (KIN-580)", (c) => {
     const user = userEvent.setup();
     const first = await open();
     await fill(user, await box(), "try me");
-    await user.click(screen.getByRole("button", { name: "Send" }));
+    await user.click(screen.getByRole("button", { name: c.send ?? "Send" }));
     await waitFor(() => expect(gate.keys).toHaveLength(1));
     await act(async () => gate.answer(apiError(500, "internal")));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     first.unmount();
     await open();
     expect(await box()).toHaveValue("try me");
-    await user.click(screen.getByRole("button", { name: "Send" }));
+    await user.click(screen.getByRole("button", { name: c.send ?? "Send" }));
     await waitFor(() => expect(gate.keys).toHaveLength(2));
     expect(gate.keys[1]).toBe(gate.keys[0]);
     expect(gate.keys[0]).not.toBe("");
@@ -137,7 +135,7 @@ describe.each(chats)("the draft of the $name (KIN-580)", (c) => {
     const user = userEvent.setup();
     await open();
     await fill(user, await box(), "first");
-    await user.click(screen.getByRole("button", { name: "Send" }));
+    await user.click(screen.getByRole("button", { name: c.send ?? "Send" }));
     await waitFor(() => expect(gate.keys).toHaveLength(1));
     await fill(user, await box(), " and more");
     await act(async () => gate.answer(json(c.ok, 201)));

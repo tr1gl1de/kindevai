@@ -40,7 +40,7 @@ export function ApprovalDecision({ review, onShowChanges }: { review: Review; on
   const about = subject(a);
   const title = useId();
   return (
-    <DecisionShell className="approval-decision" open={a.state === "pending"} state={a.state === "pending" ? "open" : "answered"}
+    <DecisionShell className="approval-decision" state={a.state === "pending" ? "open" : "answered"}
       heading={t(`approvals.subject_${about}`, { number: a.planRevision })} headingId={title} level={2}>
       <div className="approval-decision-body">
       <Outcome d={d} />

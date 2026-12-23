@@ -395,7 +395,7 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
  * What the agent did about a merge conflict (KIN-389), in plain words in the reader's language: what clashed, how it was
  * resolved, what was tested; or why it stopped and what the person can do. File names only as a folded list, never code.
  */
-function ConflictNotice({ m }: { m: DiscussionMessage }) {
+export function ConflictNotice({ m }: { m: DiscussionMessage }) {
   const { t } = useTranslation();
   const d = m.details ?? {};
   const files = (d.files ?? "").split(", ").filter(Boolean);
@@ -441,7 +441,7 @@ function ConflictNotice({ m }: { m: DiscussionMessage }) {
 const optionsPrefix = "the offered options were not accepted: ";
 const rejectedPrefix = "the proposed plan was not accepted: ";
 
-function noticeText(t: TFunction, m: DiscussionMessage): string {
+export function noticeText(t: TFunction, m: DiscussionMessage): string {
   switch (m.notice) {
     case "plan_rejected":
       return t("planDiscussion.notices.plan_rejected", {
@@ -504,7 +504,7 @@ function RevisionCard({ level, taskId, revision, currentRevision, approvals, at,
   );
 }
 
-function RetryButton({ taskId, id }: { taskId: string; id: string }) {
+export function RetryButton({ taskId, id }: { taskId: string; id: string }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const retry = useRetryMessage(taskId);
@@ -542,16 +542,17 @@ const chars = (s: string) => [...s].length;
 /** The words for the plan chat of a task not sent yet (KIN-580), by person. */
 export function usePlanDraft(taskId: string): ChatDraft {
   const me = useMe(true).data?.id;
-  return useDraft(planPlace(me, taskId));
+  return useDraft(taskPlace(me, taskId));
 }
 
-const planPlace = (me: string | undefined, taskId: string) => (me ? `${me}/chat/plan/${taskId}` : "");
+/** One field for a task wherever it is written in (KIN-435): the words begun here go on in the task's feed. */
+export const taskPlace = (me: string | undefined, taskId: string) => (me ? `${me}/chat/task/${taskId}` : "");
 
 /** The plan chat's message that waits for the network (KIN-581); its files wait with it, out of the field. */
 export function usePlanUnsent(taskId: string, draft: ChatDraft, box: RefObject<HTMLTextAreaElement | null>) {
   const me = useMe(true).data?.id;
   const [returned, setReturned] = useState<{ files: DiscussionAttachment[] }>();
-  const unsent = useUnsent(planPlace(me, taskId), draft, box, useLimitWords(), (m) => m.files && setReturned({ files: m.files }));
+  const unsent = useUnsent(taskPlace(me, taskId), draft, box, useLimitWords(), (m) => m.files && setReturned({ files: m.files }));
   const names = (unsent.waiting?.files ?? []).map((f) => f.name).join(", ");
   const line = unsent.line && names ? { ...unsent.line, under: <><p className="small muted">{names}</p>{unsent.line.under}</> } : unsent.line;
   /** `returned`: the files of a message that was taken back. */
@@ -623,7 +624,7 @@ function PlanComposer({ taskId, th, draft, unsent, box, canManage }: { taskId: s
         const seen = new Set((qc.getQueryData<DiscussionThread>(threadKey(taskId)) ?? th).messages.map((m) => m.id));
         return async (tried, requestKey) => noNews(seen, (await readThread(taskId)).messages, requestKey, tried);
       },
-    }, { sent: `${ids.join()}\n${value}`, files }).then(
+    }, { sent: ids.length ? `${ids.join()}\n${value}` : value, files, as: "plan" }).then(
       (done) => {
         if (done === undefined) return;
         att.sent(ids); // gone, or waiting with their message

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { buttonClass, IconButton } from "./Button";
+import { Button, buttonClass, IconButton } from "./Button";
 import { Icon } from "./Icon";
 import { attachmentIcon, moveUpIcon, stopIcon } from "./icons";
 import { Input, TextArea } from "./Input";
@@ -62,7 +62,7 @@ export interface ComposerAttachments {
  * screen's own `actions`, a named group), and Send, a square key with the composer's concentric corner, at the row's end. Send and Stop are icon buttons named by
  * their words (the accessible name and a pointer user's tooltip), as in every chat.
  */
-export function Composer({ label, value, onChange, onSend, onStop, streaming, placeholder, hint, counter, near, over: overLimit, attachments, actions, sendEmpty, quiet, sending, ref }: {
+export function Composer({ label, value, onChange, onSend, onStop, streaming, placeholder, hint, counter, near, over: overLimit, attachments, actions, sendEmpty, quiet, sending, effect, sendLabel, ref }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -87,6 +87,13 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
   quiet?: boolean;
   /** A message is on its way: Send waits (busy, "Sending…") and takes nothing more; the text stays editable. */
   sending?: boolean;
+  /**
+   * What the message will do, where that depends on more than the chat (KIN-435): one line at the head of the composer, in
+   * sight before anything is typed. Here a choice of modes will stand too (KIN-422).
+   */
+  effect?: ReactNode;
+  /** Send says what it does ("Ask"): a key with words instead of the arrow alone. */
+  sendLabel?: string;
   /** The text field, for a screen that puts a question back to edit it (MessageActions onEdit). */
   ref?: Ref<HTMLTextAreaElement>;
 }) {
@@ -199,6 +206,7 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
       }}
     >
       <label htmlFor={id} className="visually-hidden">{label}</label>
+      {effect && <div id={`${id}-effect`} className="composer-effect">{effect}</div>}
       {attachments?.children}
       <TextArea
         id={id}
@@ -212,7 +220,7 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
         value={value}
         placeholder={placeholder}
         enterKeyHint={touch ? "enter" : "send"}
-        aria-describedby={[counter && `${id}-counter`, `${id}-hint`].filter(Boolean).join(" ")}
+        aria-describedby={[effect && `${id}-effect`, counter && `${id}-counter`, `${id}-hint`].filter(Boolean).join(" ")}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
@@ -254,7 +262,11 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
         )}
         {streaming && onStop ? (
           <IconButton variant="secondary" className="composer-send" label={t("chat.stop")} icon={<Icon of={stopIcon} />} onClick={onStop} />
-        ) : !streaming && (
+        ) : streaming ? null : sendLabel ? (
+          <Button type="submit" variant={quiet ? "secondary" : "primary"} className="composer-send composer-send-words" loading={sending} loadingText={t("chat.sending")}>
+            {sendLabel}
+          </Button>
+        ) : (
           <IconButton type="submit" variant={quiet ? "secondary" : "primary"} className="composer-send" icon={<Icon of={moveUpIcon} />}
             label={sending ? t("chat.sending") : t("chat.send")} loading={sending} />
         )}

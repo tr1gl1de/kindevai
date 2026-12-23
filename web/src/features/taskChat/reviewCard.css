@@ -1,5 +1,11 @@
-/* KIN-516: the review card, in the task chat and on the task page (KIN-583). The card is the decision, so its edge is
-   that of "awaiting the person" (warning), like a decision request; the numbers sit in plain rows, and on a phone the buttons share the width. */
+/* KIN-516: the merge that waits, on the task's page (KIN-583), in the shell of every decision (KIN-617, ui/DecisionShell);
+   the numbers sit in plain rows, and on a phone the buttons share the width. .review-card is what is left of it. */
+.review-card-body {
+  display: grid;
+  gap: var(--space-12);
+  min-width: 0;
+  padding: 0 var(--space-16);
+}
 .review-card {
   display: grid;
   gap: var(--space-12);
@@ -8,15 +14,6 @@
   background: var(--surface);
   border: 1px solid var(--warn-border);
   border-radius: var(--radius-lg);
-}
-.review-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-12);
-}
-.review-card-head > :last-child {
-  flex: none;
 }
 .review-card-title {
   margin: 0;
@@ -36,6 +33,16 @@
   display: grid;
   gap: var(--space-4);
   overflow-wrap: anywhere;
+}
+.review-card-files > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+  min-width: 0;
+}
+.review-card-files code {
+  min-width: 0;
 }
 .review-card-kept {
   margin: 0;
@@ -65,7 +72,7 @@
   display: grid;
   gap: var(--space-8);
 }
-.review-card [aria-disabled="true"] {
+.review-card-body [aria-disabled="true"] {
   opacity: 0.6;
   cursor: not-allowed;
 }

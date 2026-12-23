@@ -221,7 +221,7 @@ describe("phone composer", () => {
   });
 
   it("lets an empty chat grow past its column, so nothing that follows lies on the field", () => {
-    for (const column of [".task-chat", ".chat-column"]) expect(decl(`${column}:has(> .chat-welcome)`, "min-block-size")).toBe("max-content");
+    expect(decl(".chat-column:has(> .chat-welcome)", "min-block-size")).toBe("max-content");
   });
 
   it("does not count the safe area twice under the keyboard", () => {

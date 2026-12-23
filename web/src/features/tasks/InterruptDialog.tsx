@@ -7,7 +7,7 @@ import { TextAreaField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
 import { useNotify } from "../../ui/notify";
 import { limitHit } from "../planDiscussion/api";
-import { useAgentNotes } from "../workbench/notesApi";
+import { useAgentNotes } from "../taskFeed/notesApi";
 import { useInterruptTask } from "./api";
 
 /** The most a message may be (KIN-532, in characters, as the server counts them); the server's own limit may be lower. */

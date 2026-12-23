@@ -28,6 +28,7 @@
   contain: inline-size;
   overflow-y: auto;
   overscroll-behavior: contain;
+  overflow-anchor: none; /* MessageList keeps the reader's line itself (KIN-435) */
   /* A focused row never rests under the jump button (WCAG 2.4.11): the list scrolls it clear of it. */
   border-radius: var(--radius-sm); /* only the focus ring shows it */
 }
@@ -142,6 +143,45 @@
 }
 .message-notice > p {
   margin: 0;
+}
+
+/* Words shown as they are, never as Markdown: their lines stay. */
+.chat-plain-text {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+/* What the platform tells in a chat: a mark, what happened, the way to it. */
+.chat-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  min-width: 0;
+}
+.chat-notice-icon {
+  flex: none;
+  color: var(--muted);
+}
+.chat-notice-success {
+  color: var(--success);
+}
+.chat-notice-danger {
+  color: var(--danger);
+}
+.chat-notice-warning {
+  color: var(--warn-text);
+}
+.chat-notice-body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chat-notice-body > p {
+  margin: 0;
+}
+.chat-notice-head {
+  margin: 0;
+  font-weight: var(--weight-label);
 }
 
 /* KIN-430: a chat inside a page (the plan discussion, the workbench talk): the list and the composer in one column, as
@@ -482,6 +522,22 @@
   padding: 0;
   border-radius: calc(var(--radius-lg) - var(--space-8)); /* KIN-431: concentric inside the composer */
 }
+/* KIN-435: Send in words where a message can be several things. */
+.composer-send-words {
+  inline-size: auto;
+  padding-inline: var(--space-16);
+  border-radius: var(--radius-full); /* as every button with words */
+}
+/* What the message will do: the head of the composer, over the text it speaks of. */
+.composer-effect {
+  padding: var(--space-4) var(--space-8) 0;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.composer-effect > p {
+  margin: 0;
+}
 .composer-attach {
   cursor: pointer;
 }
@@ -504,7 +560,6 @@
 }
 /* KIN-577: an empty chat taller than the height its screen gives it (a small phone) makes the page longer, so the field
    is never under what follows the chat. */
-.task-chat:has(> .chat-welcome),
 .chat-column:has(> .chat-welcome) {
   min-block-size: max-content;
 }

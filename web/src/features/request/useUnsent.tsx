@@ -40,13 +40,13 @@ export function useUnsent(place: string, draft: ChatDraft, box: RefObject<HTMLTe
    * Sends `text` (`sent`: with what else makes it this message, its files). Resolves to true when the server has it, false
    * when it waits, undefined when an earlier send is still out; rejects with what `say` words.
    */
-  const send = async (text: string, how: { post: (requestKey: string, signal: AbortSignal) => Promise<unknown>; mark?: Sending["mark"] }, { sent = text, files }: { sent?: string; files?: Unsent["files"] } = {}) => {
+  const send = async (text: string, how: { post: (requestKey: string, signal: AbortSignal) => Promise<unknown>; mark?: Sending["mark"] }, { sent = text, files, as }: { sent?: string; files?: Unsent["files"]; as?: Unsent["as"] } = {}) => {
     if (busy.current) return undefined;
     busy.current = true;
     setOut(true);
     try {
       const requestKey = unsentOf(place) ? "" : draft.requestKey(sent);
-      const done = await sendOrWait(place, { text, sent, requestKey, files }, { post: (signal) => how.post(requestKey, signal), mark: how.mark });
+      const done = await sendOrWait(place, { text, sent, requestKey, files, as }, { post: (signal) => how.post(requestKey, signal), mark: how.mark });
       if (done) draft.delivered(text); // words typed meanwhile stay
       else draft.handOver(text);
       return done;
@@ -73,6 +73,8 @@ export function useUnsent(place: string, draft: ChatDraft, box: RefObject<HTMLTe
     author: "user",
     text: waiting.text,
     pending: true,
+    // It goes as what it was written as, or not at all (KIN-435).
+    meta: waiting.as && <span>{t(`taskFeed.as_${waiting.as}`)}</span>,
     under: <UnsentState m={waiting} why={why} onCancel={cancel} onSend={() => void sendAnyway(place)} box={box} />,
   };
   const state = waiting?.state === "waiting" ? t("request.unsentWaiting") : why;

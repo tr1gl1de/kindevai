@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../../api/client";
+import { reachOf } from "../taskFeed/earlier";
 import { usePaused, useReadOnResume } from "../thinking/paused";
 import { uploadFile, type Upload as UploadOf } from "../../api/upload";
 import type {
@@ -34,11 +35,12 @@ export const readThread = (taskId: string) => api<DiscussionThread>("GET", path(
 
 /** The plan chat; `enabled` false (no plan yet) asks nothing. */
 export function useDiscussion(taskId: string, enabled = true) {
+  const qc = useQueryClient();
   const paused = usePaused();
   const thread = useQuery({
     queryKey: keys.thread(taskId),
     enabled,
-    queryFn: ({ signal }) => api<DiscussionThread>("GET", path(taskId), undefined, signal),
+    queryFn: ({ signal }) => api<DiscussionThread>("GET", path(taskId) + reachOf(qc, taskId), undefined, signal),
     refetchInterval: (q) => {
       const d = q.state.data;
       if (!d || paused) return false;

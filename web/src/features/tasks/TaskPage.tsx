@@ -19,6 +19,11 @@ import { useTaskAutonomy } from "../autonomy/api";
 import { useTaskBlockers } from "../blockers/api";
 import { useDiscussion } from "../planDiscussion/api";
 import { TaskArtifactsPanel } from "../artifacts/ArtifactsPanel";
+import { useMe } from "../identity/api";
+import { MergeReview } from "../taskChat/MergeReview";
+import { ReviewLeftover } from "../taskChat/ReviewLeftover";
+import { useTaskChat } from "../taskChat/api";
+import { decideHash, placeId, useFeedPlace } from "../taskFeed/places";
 import { StepsSection } from "./StepsSection";
 import { PlanSection } from "./PlanSection";
 import { PullRequestsSection, taskCIHash } from "./PullRequestsSection";
@@ -69,8 +74,8 @@ export function TaskPage({ isOwner }: { isOwner: boolean }) {
 }
 
 
-// KIN-421: the task chat loads when its tab is first chosen.
-const TaskChat = page(() => import("../taskChat/TaskChat"), "TaskChat");
+// The task's chat loads when its tab is first chosen.
+const TaskFeed = page(() => import("../taskFeed/TaskFeed"), "TaskFeed");
 
 const TABS = ["activity", "chat", "plan", "steps", "details"] as const;
 type TabId = (typeof TABS)[number];
@@ -112,6 +117,9 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   // KIN-574: they decide what the person does: refused ones offer nothing, old ones say so.
   const requests = useShownData(approvals);
   const holds = useShownData(blockers)?.blockers;
+  const userId = useMe(true).data?.id ?? "";
+  const review = useShownData(useTaskChat(task.id, task.state === "VERIFYING"))?.review;
+  useFeedPlace(!headLoading && !projects.isPending && !(d.canManage && approvals.isPending));
   if ((d.canManage && approvals.isPending) || projects.isPending || headLoading) {
     return <PageSkeleton back={{ to: tasksPath(task), label: t("tasks.back") }} title={t("tasks.detailTitle")} />;
   }
@@ -129,6 +137,9 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
       )}
       {/* KIN-481: what the agent asks now, to answer here (the workbench shows it in the talk). */}
       <OpenDecisions d={d} />
+      {/* KIN-435: the merge that waits has one form, on the page; the chat has a line that leads here. */}
+      {review ? <div id={placeId(decideHash)} tabIndex={-1}><MergeReview taskId={task.id} card={review} level={2} /></div>
+        : <ReviewLeftover taskId={task.id} level={2} />}
       <TaskRequest d={d} />
       <TaskAutonomy taskId={task.id} state={task.state} />
       <WhatWasDone d={d} />
@@ -140,12 +151,12 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
           { id: "activity", label: t("taskPage.activity"), icon: activityIcon, content: <Timeline d={d} approvals={requests ?? []} isOwner={isOwner} /> },
           {
             id: "chat",
-            label: t("taskPage.chat"),
+            label: t("taskFeed.title"),
             icon: chatIcon,
             content: (
               <ChunkErrorBoundary>
                 <Suspense fallback={<Skeleton variant="card" />}>
-                  <TaskChat taskId={task.id} canManage={d.canManage} />
+                  <TaskFeed taskId={task.id} userId={userId} as="tab" />
                 </Suspense>
               </ChunkErrorBoundary>
             ),

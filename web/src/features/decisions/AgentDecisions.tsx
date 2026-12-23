@@ -8,10 +8,11 @@ import { DecisionCard, WORDS } from "../../ui/DecisionCard";
 import { errorMessage } from "../../ui/errors";
 import { ErrorState, FormAlert } from "../../ui/feedback";
 import { formatDateTime } from "../../ui/format";
-import type { ChatMessage } from "../../ui/MessageList";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { useMe } from "../identity/api";
+import { PLANNER_KEY } from "../taskFeed/feed";
+import { askHash, placeId } from "../taskFeed/places";
 import { SAY_MS, decisionsOff, useAnswerDecision, useTaskDecisions } from "./api";
 import { useCardStore } from "./cardState";
 import { useSteadyInsert } from "./useSteadyInsert";
@@ -21,22 +22,10 @@ const RUNNER_LOST = "runner_lost";
 /** How much of a new question is read out; the rest is on the card. */
 const SAY_CHARS = 100;
 
-/** A request as a line of the talk, with its time for the talk's order. */
-export interface DecisionLine {
-  ms: number;
-  message: ChatMessage;
-}
-
 const WORKING = ["RUNNING", "VERIFYING", "BLOCKED"];
 /** KIN-518: while the plan can still change, the planner may offer options in the plan discussion. */
 const PLANNING = ["READY", "AWAITING_APPROVAL"];
-/** The step key of a request asked in the plan discussion (not a step of the execution). */
-const PLANNER_KEY = "planner";
-
 const isLive = (state: string) => WORKING.includes(state) || PLANNING.includes(state);
-
-/** The talk in the right panel draws the task's requests (workbench/TaskTalk): the page leaves the news to it. */
-export const talkHasDecisions = (d: TaskDetail) => !!d.revision || WORKING.includes(d.task.state);
 
 /**
  * KIN-569: the first read of the requests has not come back yet. A screen that puts their cards first waits for it, so
@@ -51,42 +40,33 @@ export function useFirstDecisionsRead(d: TaskDetail): boolean {
 }
 
 /**
- * KIN-481: the agent's decision requests of a task as lines of the talk in the right panel (and the phone's talk
- * screen): each one a card to answer, or what became of it. Read again every few seconds while the task works or a
- * request is open, so an answer given elsewhere (another tab, Telegram) shows by itself; a polite status says when a
- * request comes or closes. `lines` go into the talk by time; `around` (the status, a load error) stands under the list.
- * With `openOnly`, a request that was open while this view stood stays when it closes under the reader (expired,
- * cancelled, answered elsewhere), with what they typed; only their own answer takes its card away (KIN-569).
- * `quiet`: another place on the screen says the news (KIN-569), so this one says nothing: no status, no alert.
+ * KIN-481: the agent's decision requests that wait, each a card to answer. Read again every few seconds while the task
+ * works or a request is open, so an answer given elsewhere (another tab, Telegram) shows by itself; a polite status says
+ * when a request comes or closes. A request that was open while this view stood stays when it closes under the reader
+ * (expired, cancelled, answered elsewhere), with what they typed; only their own answer takes its card away (KIN-569).
  */
-export function useDecisionLines(d: TaskDetail, userId: string, openOnly = false, quiet = false): { lines: DecisionLine[]; around: ReactNode } {
+function useOpenCards(d: TaskDetail, userId: string): { cards: { id: string; body: ReactNode }[]; around: ReactNode } {
   const { t } = useTranslation();
   const q = useTaskDecisions(d.task.id, isLive(d.task.state));
   const list = q.data?.decisions ?? [];
   const canAnswer = !!q.data?.canAnswer;
-  const said = useSay(q.data?.decisions, quiet);
-  const cards = useCardStore();
-  useSyncExternalStore(cards.subscribe, cards.version);
+  const said = useSay(q.data?.decisions);
+  const store = useCardStore();
+  useSyncExternalStore(store.subscribe, store.version);
   const [seenOpen, setSeenOpen] = useState<ReadonlySet<string>>(() => new Set());
   const unseen = list.filter((x) => x.state === "open" && !seenOpen.has(x.id));
   if (unseen.length > 0) setSeenOpen(new Set([...seenOpen, ...unseen.map((x) => x.id)]));
   const stays = (x: AgentDecision) => {
     if (x.state === "open") return true;
-    const card = cards.get(cardKey(userId, x.id));
+    const card = store.get(cardKey(userId, x.id));
     // The reader's own answer takes the card away; a read may bring it before the answer to the request itself does.
     const own = card.sent || (card.sending !== undefined && x.answeredBy === userId);
     return seenOpen.has(x.id) && !(x.state === "answered" && own);
   };
   const steps = new Map((d.execution?.steps ?? []).map((s) => [s.id, s.title]));
-  const lines = list.filter((x) => !openOnly || stays(x)).map((x) => ({
-    ms: Date.parse(x.createdAt) || 0,
-    message: {
-      id: `decision-${x.id}`,
-      author: "notice",
-      authorName: t("chat.agent"),
-      text: x.question,
-      body: <Decision taskId={d.task.id} d={x} step={x.stepKey === PLANNER_KEY ? t("decisions.stepPlanner") : steps.get(x.stepId)} canAnswer={canAnswer} userId={userId} quiet={quiet} onClosed={() => void q.refetch()} />,
-    } satisfies ChatMessage,
+  const cards = list.filter(stays).map((x) => ({
+    id: x.id,
+    body: <Decision taskId={d.task.id} d={x} step={x.stepKey === PLANNER_KEY ? t("decisions.stepPlanner") : steps.get(x.stepId)} canAnswer={canAnswer} userId={userId} onClosed={() => void q.refetch()} />,
   }));
   // A read after a failed one starts with no error again: what was said stays until a read succeeds (KIN-569), so the
   // page does not jump every few seconds while the server cannot answer.
@@ -94,10 +74,10 @@ export function useDecisionLines(d: TaskDetail, userId: string, openOnly = false
   const failed = !q.data && !decisionsOff(q.error) && (q.isError || broken);
   if (broken !== failed) setBroken(failed);
   return {
-    lines,
+    cards,
     around: (
       <>
-        {failed && !quiet && <ErrorState message={t("decisions.loadFailed")} onRetry={() => void q.refetch()} />}
+        {failed && <ErrorState message={t("decisions.loadFailed")} onRetry={() => void q.refetch()} />}
         <output className="visually-hidden">{said}</output>
       </>
     ),
@@ -109,7 +89,7 @@ export function useDecisionLines(d: TaskDetail, userId: string, openOnly = false
  * until the first answer of the server (`list` undefined). Several changes in one read are said together, a new question
  * first.
  */
-function useSay(list: AgentDecision[] | undefined, quiet: boolean): string {
+function useSay(list: AgentDecision[] | undefined): string {
   const { t } = useTranslation();
   const [said, setSaid] = useState("");
   const seen = useRef<Map<string, string> | null>(null);
@@ -119,7 +99,7 @@ function useSay(list: AgentDecision[] | undefined, quiet: boolean): string {
     if (!list) return;
     const before = seen.current;
     seen.current = new Map(list.map((x) => [x.id, x.state]));
-    if (!before || quiet) return;
+    if (!before) return;
     const say = (words: string) => {
       setSaid("");
       window.clearTimeout(later.current);
@@ -140,21 +120,21 @@ function useSay(list: AgentDecision[] | undefined, quiet: boolean): string {
     }
     const text = [...asked, ...closed].join(" ");
     if (text) say(text);
-  }, [list, t, quiet]);
+  }, [list, t]);
   return said;
 }
 
 const cardKey = (userId: string, decisionId: string) => `${userId}/${decisionId}`;
 
 /** A confirmation's options are the platform's: named in the reader's language; a choice's are the agent's words. */
-function optionLabel(t: TFunction, d: AgentDecision, id: string): string {
+export function optionLabel(t: TFunction, d: AgentDecision, id: string): string {
   if (d.kind === "confirm" && id === "confirm") return t("decisions.confirm");
   if (d.kind === "confirm" && id === "deny") return t("decisions.deny");
   return d.options.find((o) => o.id === id)?.label ?? id;
 }
 
-function Decision({ taskId, d, step, canAnswer, userId, quiet, onClosed }: {
-  taskId: string; d: AgentDecision; step?: string; canAnswer: boolean; userId: string; quiet: boolean; onClosed: () => void;
+function Decision({ taskId, d, step, canAnswer, userId, onClosed }: {
+  taskId: string; d: AgentDecision; step?: string; canAnswer: boolean; userId: string; onClosed: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const cards = useCardStore();
@@ -218,35 +198,32 @@ function Decision({ taskId, d, step, canAnswer, userId, quiet, onClosed }: {
       answer={d.answer}
       canAnswer={canAnswer}
       sending={card.sending}
-      quiet={quiet}
       words={card.words}
       onWordsChange={(words) => cards.patch(key, { words })}
       onAnswer={send}
       onAnswerText={d.kind === "choice" ? (text) => send("", text) : undefined}
       answerText={d.answerText}
       status={status}
-      // One place says it aloud; the other shows the same words.
-      error={quiet ? card.failed && <p className="form-alert">{card.failed}</p> : <FormAlert message={card.failed} />}
+      error={<FormAlert message={card.failed} />}
     />
   );
 }
 
 /**
- * The requests that wait for an answer, where the person looks first: above the tabs of the task's page (the workbench's
- * desk and the classic page) and above the plan chat in the talk (KIN-569). What became of the others is in the talk's
- * history. Both places read the same query. `quiet`: the other place on the screen says the news to screen readers.
+ * The requests that wait for an answer have one place, on a phone and on a computer: first on the task's page (KIN-569,
+ * KIN-435). The task's chat has a line that leads here (`#ask-…`), and what became of the others.
  */
-export function OpenDecisions({ d, quiet = false }: { d: TaskDetail; quiet?: boolean }) {
+export function OpenDecisions({ d }: { d: TaskDetail }) {
   const userId = useMe(true).data?.id ?? "";
-  const { lines: now, around } = useDecisionLines(d, userId, true, quiet);
-  const placed = useSteadyInsert(now.map((x) => x.message.id));
-  const lines = now.filter((x) => placed.has(x.message.id));
+  const { cards: now, around } = useOpenCards(d, userId);
+  const placed = useSteadyInsert(now.map((x) => x.id));
+  const lines = now.filter((x) => placed.has(x.id));
   const { ref, shown, ...focus } = useKeptFocus(lines.length);
   return (
     <>
       {shown && (
         <div ref={ref} tabIndex={-1} className="stack" {...focus}>
-          {lines.map((x) => <div key={x.message.id}>{x.message.body}</div>)}
+          {lines.map((x) => <div key={x.id} id={placeId(askHash(x.id))} tabIndex={-1}>{x.body}</div>)}
         </div>
       )}
       {around}

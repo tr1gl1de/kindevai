@@ -42,7 +42,7 @@ function serve(myRole = "owner") {
 
 const panel = () => screen.findByRole("complementary", { name: "Task panel" }, { timeout: 15_000 });
 const side = async (name: RegExp | string) => within(await panel()).findByRole("radio", { name }, { timeout: 15_000 });
-const taskField = async () => within(await panel()).findByRole("textbox", { name: "Message to the agent" }, { timeout: 15_000 });
+const taskField = async () => within(await panel()).findByRole("textbox", { name: "Message about the task" }, { timeout: 15_000 });
 const projectField = async () => within(await panel()).findByRole("textbox", { name: "Message to the orchestrator" }, { timeout: 15_000 });
 
 describe("project chat beside a task (KIN-579)", () => {
@@ -68,7 +68,7 @@ describe("project chat beside a task (KIN-579)", () => {
     await user.click(await side("Project"));
     expect(await projectField()).toBeVisible();
     expect(group).toHaveAccessibleDescription("Talking with the orchestrator of the project “Web”");
-    expect(within(right).queryByRole("textbox", { name: "Message to the agent" })).toBeNull(); // hidden
+    expect(within(right).queryByRole("textbox", { name: "Message about the task" })).toBeNull(); // hidden
     await expectAccessible(container);
   });
 
@@ -128,7 +128,7 @@ describe("project chat beside a task (KIN-579)", () => {
     await waitFor(() => expect(within(screen.getByRole("navigation", { name: "Open tasks" })).getByText("Add login")).toBeInTheDocument());
     const right = await panel();
     expect(within(right).queryByRole("radio")).toBeNull();
-    expect(within(right).getByRole("heading", { level: 2, name: "Talk with the agent" })).toBeInTheDocument();
+    expect(within(right).getByRole("heading", { level: 2, name: "Task chat" })).toBeInTheDocument();
     expect(reads).toEqual([]);
   });
 
@@ -196,17 +196,13 @@ describe("project chat beside a task (KIN-579)", () => {
     await expectAccessible(container);
   });
 
-  it("while the task's talk is hidden the page speaks for its decisions, not the hidden panel", async () => {
+  it("the page speaks for the agent's questions, whichever chat is shown", async () => {
     serve();
     server.use(http.get("/api/tasks/t1/decisions", () => apiError(500, "internal")));
-    const user = userEvent.setup();
     await renderApp("/tasks/t1");
     await taskField();
-    await within(await panel()).findByText("Could not load the agent’s questions.", undefined, { timeout: 15_000 });
-    const main = screen.getByRole("main");
-    expect(within(main).queryByText("Could not load the agent’s questions.")).toBeNull();
-    await user.click(await side("Project"));
-    expect(await within(main).findByText("Could not load the agent’s questions.")).toBeInTheDocument();
+    await within(screen.getByRole("main")).findByText("Could not load the agent’s questions.", undefined, { timeout: 15_000 });
+    expect(within(await panel()).queryByText("Could not load the agent’s questions.")).toBeNull();
   });
 });
 

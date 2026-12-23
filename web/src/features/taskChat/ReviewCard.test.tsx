@@ -1,5 +1,5 @@
 // KIN-516: the review card — PR link, files, CI, reviewer, Merge / Rework with its reasons, keyboard, live region, EN+RU.
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
@@ -40,6 +40,15 @@ describe("review card (KIN-516)", () => {
     expect(screen.getByText("CI passed")).toBeInTheDocument();
     expect(screen.getByText("Reviewer approves")).toBeInTheDocument();
     expect(screen.getByText(/2 findings/)).toBeInTheDocument();
+  });
+
+  it("names a sensitive file once, first in the list and marked in words, however many files there are (KIN-617)", async () => {
+    const files = Array.from({ length: 12 }, (_, i) => `src/f${i}.go`);
+    await show(card({ sensitivePaths: ["src/f11.go"], pulls: [{ ...card().pulls[0]!, files, filesTotal: 12 }] }));
+    const items = within(screen.getByRole("list", { name: /Files|files/ })).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("src/f11.go sensitive");
+    expect(items.at(-1)).toHaveTextContent("and 4 more");
+    expect(screen.getAllByText(/src\/f11\.go/)).toHaveLength(1);
   });
 
   it("shows sensitive paths and files outside the plan when the server reports them", async () => {

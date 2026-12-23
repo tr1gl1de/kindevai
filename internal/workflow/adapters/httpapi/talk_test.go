@@ -64,6 +64,11 @@ func TestTalkAPI(t *testing.T) {
 	if c := do("owner", "POST", say, body, &again); c != http.StatusOK || again.Kind != "plan" || again.Plan.ID != said.Plan.ID {
 		t.Fatalf("the same key %d %+v", c, again)
 	}
+	// The former endpoint with the same draft's key stores no second message.
+	var used struct{ Error string }
+	if c := do("owner", "POST", base+"/chat/messages", `{"text":"Split step a","requestKey":"draft-0001"}`, &used); c != http.StatusConflict || used.Error != "request_key_used" {
+		t.Fatalf("the key of a plan message as a question %d %+v", c, used)
+	}
 	if c := do("owner", "POST", say, `{"as":"plan","text":"And c"}`, &moved); c != http.StatusConflict || moved.Now != "question" {
 		t.Fatalf("a task that ended %d %+v", c, moved)
 	}
@@ -105,8 +110,15 @@ func TestTalkHistoriesSayThereIsMore(t *testing.T) {
 		if c := do("owner", "GET", "/api/tasks/"+id+path, "", &got); c != http.StatusOK || len(got.Messages) != 200 || !got.Earlier || got.Messages[0].ID != first+"005" {
 			t.Fatalf("%s %d %d %v", path, c, len(got.Messages), got.Earlier)
 		}
-		if c := do("owner", "GET", "/api/tasks/"+id+path+"?limit=400", "", &got); c != http.StatusOK || len(got.Messages) != 205 || got.Earlier {
-			t.Fatalf("%s more: %d %d %v", path, c, len(got.Messages), got.Earlier)
+		if c := do("owner", "GET", "/api/tasks/"+id+path+"?before="+first+"005", "", &got); c != http.StatusOK || len(got.Messages) != 5 || got.Earlier ||
+			got.Messages[0].ID != first+"000" || got.Messages[4].ID != first+"004" {
+			t.Fatalf("%s the page before: %d %+v %v", path, c, got.Messages, got.Earlier)
+		}
+		if c := do("owner", "GET", "/api/tasks/"+id+path+"?before="+first+"203", "", &got); c != http.StatusOK || len(got.Messages) != 200 || !got.Earlier {
+			t.Fatalf("%s a full page: %d %d %v", path, c, len(got.Messages), got.Earlier)
+		}
+		if c := do("owner", "GET", "/api/tasks/"+id+path+"?before=of-another-task", "", nil); c != http.StatusNotFound {
+			t.Fatalf("%s an unknown message: %d", path, c)
 		}
 	}
 }

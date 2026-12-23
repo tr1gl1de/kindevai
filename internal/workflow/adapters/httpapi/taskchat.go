@@ -54,7 +54,7 @@ type ChatWaitView struct {
 // TaskChatView is GET /api/tasks/{id}/chat.
 type TaskChatView struct {
 	Messages        []ChatMessageView `json:"messages"`
-	Earlier         bool              `json:"earlier"` // older messages exist: ?limit= asks for more (at most app.MaxTalkEarlier)
+	Earlier         bool              `json:"earlier"` // older messages exist: ?before=<id of the first> gives the page before these
 	Active          *ChatTurnView     `json:"active"`  // the task's QUEUED or RUNNING turn (one at a time)
 	Wait            *ChatWaitView     `json:"wait"`    // null: nothing waits, or a runner can take it now
 	CanAsk          bool              `json:"canAsk"`
@@ -184,7 +184,7 @@ func (h *Handler) taskChat(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	th, err := h.Service.TaskChatNewest(r.Context(), p, r.PathValue("id"), newestAsked(r))
+	th, err := h.Service.TaskChatPage(r.Context(), p, r.PathValue("id"), r.URL.Query().Get("before"))
 	if err != nil {
 		h.chatFail(w, err)
 		return

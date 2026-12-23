@@ -3,7 +3,6 @@ package httpapi
 import (
 	"errors"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
@@ -142,13 +141,4 @@ func (h *Handler) sayFail(w http.ResponseWriter, err error) {
 	default:
 		h.chatFail(w, err)
 	}
-}
-
-// newestAsked is ?limit=, how many of the newest messages the reader wants; 0 (none given, or nonsense) is the usual number.
-func newestAsked(r *http.Request) int {
-	n, err := strconv.Atoi(r.URL.Query().Get("limit"))
-	if err != nil || n < 0 {
-		return 0
-	}
-	return n
 }

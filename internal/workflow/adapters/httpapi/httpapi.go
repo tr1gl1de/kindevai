@@ -768,6 +768,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusConflict, "invalid_state", "the task's state does not allow this")
 	case errors.As(err, &ve):
 		httpx.WriteJSON(w, http.StatusUnprocessableEntity, httpx.ErrorBody{Error: "validation", Message: ve.Code, Field: ve.Field})
+	case errors.Is(err, app.ErrRequestKeyUsed): // KIN-435
+		httpx.WriteError(w, http.StatusConflict, "request_key_used", "these words were stored already, as a message of another kind")
 	case errors.Is(err, app.ErrBoardFull):
 		httpx.WriteError(w, http.StatusConflict, "too_many_issues", "the project has too many cards")
 	case errors.Is(err, app.ErrPlannerUnavailable):

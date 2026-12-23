@@ -49,7 +49,7 @@ func (m *memDiscussion) SaveMessage(_ context.Context, msg *domain.DiscussionMes
 	return domain.ErrNotFound
 }
 
-func (m *memDiscussion) Messages(_ context.Context, taskID string, limit int) ([]domain.DiscussionMessage, error) {
+func (m *memDiscussion) Messages(_ context.Context, taskID, _ string, limit int) ([]domain.DiscussionMessage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []domain.DiscussionMessage
@@ -62,7 +62,7 @@ func (m *memDiscussion) Messages(_ context.Context, taskID string, limit int) ([
 }
 
 func (m *memDiscussion) CountUserMessages(ctx context.Context, taskID string) (int, error) {
-	ms, _ := m.Messages(ctx, taskID, 1000)
+	ms, _ := m.Messages(ctx, taskID, "", 1000)
 	n := 0
 	for _, x := range ms {
 		if x.Role == domain.RoleUser {
@@ -91,7 +91,7 @@ func (m *memDiscussion) SetDiscussionLimits(context.Context, domain.DiscussionLi
 }
 
 func (m *memDiscussion) notices(taskID, code string) int {
-	ms, _ := m.Messages(context.Background(), taskID, 1000)
+	ms, _ := m.Messages(context.Background(), taskID, "", 1000)
 	n := 0
 	for _, x := range ms {
 		if x.Notice == code {
@@ -193,7 +193,7 @@ func TestCompleteDiscussion_OfferedOptionsCreateDecision(t *testing.T) {
 		d.Request.Kind != domain.DecisionChoice || !d.Planning() {
 		t.Fatalf("decision %+v", d)
 	}
-	ms, _ := e.disc.Messages(t.Context(), e.task.ID, 100)
+	ms, _ := e.disc.Messages(t.Context(), e.task.ID, "", 100)
 	last := ms[len(ms)-1]
 	if last.Role != domain.RoleAssistant || last.ReplyTo != m.ID || strings.Contains(last.Text, "```decision") || !strings.Contains(last.Text, "Both work.") {
 		t.Fatalf("answer %+v", last)
@@ -271,7 +271,7 @@ func TestPlanningDecision_AnswerPostsDiscussionMessageAndResumes(t *testing.T) {
 			if err != nil || !changed || ans.State != domain.DecisionAnswered {
 				t.Fatalf("answer %+v %v %v", ans, changed, err)
 			}
-			ms, _ := e.disc.Messages(t.Context(), e.task.ID, 100)
+			ms, _ := e.disc.Messages(t.Context(), e.task.ID, "", 100)
 			next := ms[len(ms)-1]
 			if next.Role != domain.RoleUser || next.Status != domain.MessagePending || !strings.Contains(next.Text, tc.want) {
 				t.Fatalf("next message %+v", next)
@@ -459,7 +459,7 @@ func TestCompleteDiscussion_WithoutDecisionStoreKeepsTheBlock(t *testing.T) {
 	if err := e.complete(t, run, offered); err != nil {
 		t.Fatal(err)
 	}
-	ms, _ := e.disc.Messages(t.Context(), e.task.ID, 100)
+	ms, _ := e.disc.Messages(t.Context(), e.task.ID, "", 100)
 	found := false
 	for _, m := range ms {
 		found = found || m.Role == domain.RoleAssistant && strings.Contains(m.Text, "```decision")

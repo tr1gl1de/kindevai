@@ -301,7 +301,7 @@ func (s *Service) chatInput(ctx context.Context, t domain.Task, c domain.ChatTur
 			in.Notes = append(in.Notes, n)
 		}
 	}
-	hist, err := s.Chats.ChatMessages(ctx, t.ID, domain.MaxChatHistory+2)
+	hist, err := s.Chats.ChatMessages(ctx, t.ID, "", domain.MaxChatHistory+2)
 	if err != nil {
 		return in, err
 	}

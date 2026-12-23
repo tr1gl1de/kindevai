@@ -29,8 +29,9 @@ type DiscussionRepository interface {
 	CreateMessage(ctx context.Context, m *domain.DiscussionMessage) error
 	Message(ctx context.Context, id string) (domain.DiscussionMessage, error)
 	SaveMessage(ctx context.Context, m *domain.DiscussionMessage) error
-	// Messages returns the task's newest limit messages, oldest first.
-	Messages(ctx context.Context, taskID string, limit int) ([]domain.DiscussionMessage, error)
+	// Messages returns the task's newest limit messages, oldest first; before ("": the newest of all) is the message they
+	// come before.
+	Messages(ctx context.Context, taskID, before string, limit int) ([]domain.DiscussionMessage, error)
 	CountUserMessages(ctx context.Context, taskID string) (int, error)
 	// UserTurnTimes returns when the user's chat turns started since `since` (all tasks): every send of a message,
 	// each send again of a failed one too (KIN-385).
@@ -153,6 +154,9 @@ func (s *Service) storeMessage(ctx context.Context, p auth.Principal, t domain.T
 			}
 		}
 	}
+	if err := s.keyIsFree(ctx, p, t, requestKey, domain.TalkPlan); err != nil {
+		return out, false, nil, err
+	}
 	if err := discussable(t); err != nil {
 		return out, false, nil, err
 	}
@@ -245,7 +249,7 @@ func (s *Service) RetryMessage(ctx context.Context, p auth.Principal, taskID, me
 			return err
 		}
 		now := s.now()
-		latest, err := s.Discussion.Messages(ctx, t.ID, MaxDiscussionList)
+		latest, err := s.Discussion.Messages(ctx, t.ID, "", MaxDiscussionList)
 		if err != nil {
 			return err
 		}
@@ -413,12 +417,12 @@ type RunningAttempt struct {
 
 // PlanDiscussion returns the task's plan discussion to anyone who sees the task (domain.ErrNotFound otherwise).
 func (s *Service) PlanDiscussion(ctx context.Context, p auth.Principal, taskID string) (DiscussionThread, error) {
-	return s.PlanDiscussionNewest(ctx, p, taskID, MaxDiscussionList)
+	return s.PlanDiscussionPage(ctx, p, taskID, "")
 }
 
-// PlanDiscussionNewest is PlanDiscussion with the newest limit messages: MaxDiscussionList at least, MaxTalkEarlier at most.
-func (s *Service) PlanDiscussionNewest(ctx context.Context, p auth.Principal, taskID string, limit int) (DiscussionThread, error) {
-	limit = earlierLimit(limit)
+// PlanDiscussionPage is PlanDiscussion; with before, a message of the task's discussion, its messages are those before that
+// one (domain.ErrNotFound: no such message).
+func (s *Service) PlanDiscussionPage(ctx context.Context, p auth.Principal, taskID, before string) (DiscussionThread, error) {
 	if err := s.discussionOn(); err != nil {
 		return DiscussionThread{}, err
 	}
@@ -436,10 +440,17 @@ func (s *Service) PlanDiscussionNewest(ctx context.Context, p auth.Principal, ta
 	}
 	s.Viewers.Seen(p.UserID, t.ID, s.now()) // KIN-144: on the page, so an answer needs no Telegram message
 	var out DiscussionThread
-	if out.Messages, err = s.Discussion.Messages(ctx, t.ID, limit+1); err != nil {
+	if before != "" {
+		if m, err := s.Discussion.Message(ctx, before); err != nil {
+			return out, err
+		} else if m.TaskID != t.ID {
+			return out, domain.ErrNotFound
+		}
+	}
+	if out.Messages, err = s.Discussion.Messages(ctx, t.ID, before, MaxDiscussionList+1); err != nil {
 		return out, err
 	}
-	out.Messages, out.Earlier = newest(out.Messages, limit)
+	out.Messages, out.Earlier = newest(out.Messages, MaxDiscussionList)
 	if out.Limits, err = s.Discussion.DiscussionLimits(ctx); err != nil {
 		return out, err
 	}
@@ -662,7 +673,7 @@ func (s *Service) discussionInput(ctx context.Context, t domain.Task, run domain
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		return in, err
 	}
-	hist, err := s.Discussion.Messages(ctx, t.ID, domain.MaxDiscussionHistory+1)
+	hist, err := s.Discussion.Messages(ctx, t.ID, "", domain.MaxDiscussionHistory+1)
 	if err != nil {
 		return in, err
 	}
@@ -896,7 +907,7 @@ func (s *Service) announceAnswer(ctx context.Context, t domain.Task, ans domain.
 	if s.Notifier == nil {
 		return nil
 	}
-	ms, err := s.Discussion.Messages(ctx, t.ID, MaxDiscussionList)
+	ms, err := s.Discussion.Messages(ctx, t.ID, "", MaxDiscussionList)
 	if err != nil {
 		return err
 	}

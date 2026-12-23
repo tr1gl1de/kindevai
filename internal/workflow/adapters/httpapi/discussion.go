@@ -63,7 +63,7 @@ type LimitsView struct {
 // ThreadView is GET /api/tasks/{id}/discussion.
 type ThreadView struct {
 	Messages []MessageView `json:"messages"`
-	Earlier  bool          `json:"earlier"` // older messages exist: ?limit= asks for more (at most app.MaxTalkEarlier)
+	Earlier  bool          `json:"earlier"` // older messages exist: ?before=<id of the first> gives the page before these
 	Limits   LimitsView    `json:"limits"`
 	CanWrite bool          `json:"canWrite"`
 	InFlight bool          `json:"inFlight"`
@@ -151,7 +151,7 @@ func (h *Handler) thread(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	th, err := h.Service.PlanDiscussionNewest(r.Context(), p, r.PathValue("id"), newestAsked(r))
+	th, err := h.Service.PlanDiscussionPage(r.Context(), p, r.PathValue("id"), r.URL.Query().Get("before"))
 	if err != nil {
 		h.discussionFail(w, err)
 		return

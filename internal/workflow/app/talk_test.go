@@ -148,7 +148,35 @@ func TestNewestSaysWhetherThereAreEarlierMessages(t *testing.T) {
 	if got, earlier := newest([]int{1, 2}, 2); earlier || len(got) != 2 {
 		t.Fatalf("%v %v", got, earlier)
 	}
-	if earlierLimit(0) != 200 || earlierLimit(400) != 400 || earlierLimit(9999) != MaxTalkEarlier {
-		t.Fatal("bounds")
+}
+
+// KIN-435: the former endpoints take the same draft's key (the classic shell): one key, one message, whatever its kind
+// (the plan discussion: TestTalkAPI).
+func TestOneKeyIsOneMessageOverEveryEndpoint(t *testing.T) {
+	t.Parallel()
+	send := map[domain.TalkKind]func(e chatEnv, taskID, key string) error{
+		domain.TalkQuestion: func(e chatEnv, taskID, key string) error {
+			_, err := e.svc.AskTaskChat(t.Context(), chatOwner, taskID, "use MySQL", key)
+			return err
+		},
+		domain.TalkNote: func(e chatEnv, taskID, key string) error {
+			_, _, err := e.svc.PostAgentNoteKeyed(t.Context(), chatOwner, taskID, "use MySQL", key)
+			return err
+		},
+	}
+	for _, first := range []domain.TalkKind{domain.TalkQuestion, domain.TalkNote} {
+		e, notes, task := newTalkEnv(t)
+		if err := send[first](e, task.ID, "draft-0001"); err != nil {
+			t.Fatal(err)
+		}
+		for kind, again := range send {
+			err := again(e, task.ID, "draft-0001")
+			if kind == first && err != nil || kind != first && !errors.Is(err, ErrRequestKeyUsed) {
+				t.Errorf("a %s, sent again as %s: %v", first, kind, err)
+			}
+		}
+		if n := len(notes.notes) + len(e.chat.msgs); n != 1 {
+			t.Errorf("first %s: %d messages stored", first, n)
+		}
 	}
 }

@@ -25,8 +25,9 @@ type TaskChatRepository interface {
 	// task already or a second answer of a turn.
 	CreateChatMessage(ctx context.Context, m domain.ChatMessage) error
 	ChatMessage(ctx context.Context, id string) (domain.ChatMessage, error)
-	// ChatMessages returns the task's newest limit messages, oldest first.
-	ChatMessages(ctx context.Context, taskID string, limit int) ([]domain.ChatMessage, error)
+	// ChatMessages returns the task's newest limit messages, oldest first; before ("": the newest of all) is the message
+	// they come before.
+	ChatMessages(ctx context.Context, taskID, before string, limit int) ([]domain.ChatMessage, error)
 	ChatQuestionByRequestKey(ctx context.Context, taskID, author, key string) (domain.ChatMessage, error)
 	ForgetChatRequestKey(ctx context.Context, messageID string) error
 	SetChatQuestionTurn(ctx context.Context, messageID, turnID string) error
@@ -51,12 +52,8 @@ const (
 	KindTaskChatLimitHit  = "task_chat.limit_hit"
 )
 
-// MaxTaskChatList bounds the messages one task chat response returns; MaxTalkEarlier those a reader who asks for
-// earlier ones gets, of the task chat and of the plan discussion each (KIN-435).
-const (
-	MaxTaskChatList = MaxDiscussionList
-	MaxTalkEarlier  = 1000
-)
+// MaxTaskChatList bounds the messages one task chat response returns.
+const MaxTaskChatList = 200
 
 // RoleTaskChat is the routing role whose CLI chain answers the task chat: the planner's (read-only, explains the plan).
 const RoleTaskChat = RolePlanner
@@ -134,6 +131,9 @@ func (s *Service) storeQuestion(ctx context.Context, p auth.Principal, t domain.
 	}
 	now := s.now()
 	if done, err := s.askedBefore(ctx, p, t, requestKey, now, &out); done || err != nil {
+		return out, nil, err
+	}
+	if err := s.keyIsFree(ctx, p, t, requestKey, domain.TalkQuestion); err != nil {
 		return out, nil, err
 	}
 	lim, err := s.Discussion.DiscussionLimits(ctx)
@@ -386,7 +386,7 @@ type TaskChatThread struct {
 
 // TaskChat returns the task's chat to anyone who sees the task (domain.ErrNotFound otherwise).
 func (s *Service) TaskChat(ctx context.Context, p auth.Principal, taskID string) (TaskChatThread, error) {
-	return s.TaskChatNewest(ctx, p, taskID, MaxTaskChatList)
+	return s.TaskChatPage(ctx, p, taskID, "")
 }
 
 // newest cuts a list read with one more than the limit asked for, oldest first, and says whether there was more.
@@ -397,13 +397,9 @@ func newest[T any](all []T, limit int) ([]T, bool) {
 	return all[len(all)-limit:], true
 }
 
-// earlierLimit keeps what a reader asked for between one response's usual length, the same for both histories, and
-// MaxTalkEarlier.
-func earlierLimit(asked int) int { return min(max(asked, MaxDiscussionList), MaxTalkEarlier) }
-
-// TaskChatNewest is TaskChat with the newest limit messages: MaxTaskChatList at least, MaxTalkEarlier at most.
-func (s *Service) TaskChatNewest(ctx context.Context, p auth.Principal, taskID string, limit int) (TaskChatThread, error) {
-	limit = earlierLimit(limit)
+// TaskChatPage is TaskChat; with before, a message of the task's chat, it is the page of its messages before that one, and
+// nothing about now: neither the turn at work nor the review (domain.ErrNotFound: no such message).
+func (s *Service) TaskChatPage(ctx context.Context, p auth.Principal, taskID, before string) (TaskChatThread, error) {
 	if err := s.taskChatOn(); err != nil {
 		return TaskChatThread{}, err
 	}
@@ -419,11 +415,18 @@ func (s *Service) TaskChatNewest(ctx context.Context, p auth.Principal, taskID s
 	}
 	var out TaskChatThread
 	out.CanAsk = s.mayAsk(ctx, p, t) == nil
-	msgs, err := s.Chats.ChatMessages(ctx, t.ID, limit+1)
+	if before != "" {
+		if m, err := s.Chats.ChatMessage(ctx, before); err != nil {
+			return out, err
+		} else if m.TaskID != t.ID {
+			return out, domain.ErrNotFound
+		}
+	}
+	msgs, err := s.Chats.ChatMessages(ctx, t.ID, before, MaxTaskChatList+1)
 	if err != nil {
 		return out, err
 	}
-	msgs, out.Earlier = newest(msgs, limit)
+	msgs, out.Earlier = newest(msgs, MaxTaskChatList)
 	var ids []string
 	withTools := map[string]bool{} // the newest MaxToolTurns answers show their turn's tool calls (KIN-497)
 	for i := len(msgs) - 1; i >= 0; i-- {
@@ -453,6 +456,9 @@ func (s *Service) TaskChatNewest(ctx context.Context, p auth.Principal, taskID s
 		}
 		out.Messages = append(out.Messages, e)
 	}
+	if out.Limits, err = s.Discussion.DiscussionLimits(ctx); err != nil || before != "" {
+		return out, err
+	}
 	active, err := s.Chats.ActiveChatTurn(ctx, t.ID)
 	switch {
 	case err == nil:
@@ -466,9 +472,6 @@ func (s *Service) TaskChatNewest(ctx context.Context, p auth.Principal, taskID s
 			}
 		}
 	case !errors.Is(err, domain.ErrNotFound):
-		return out, err
-	}
-	if out.Limits, err = s.Discussion.DiscussionLimits(ctx); err != nil {
 		return out, err
 	}
 	out.Review, err = s.reviewCard(ctx, t)

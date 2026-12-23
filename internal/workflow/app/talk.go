@@ -17,6 +17,9 @@ import (
 // ErrTalkFiles: only a message about the plan carries files.
 var ErrTalkFiles = errors.New("workflow: only a message about the plan carries files")
 
+// ErrRequestKeyUsed: the request key already stored these words as a message of another kind.
+var ErrRequestKeyUsed = errors.New("workflow: the request key stored a message of another kind")
+
 // TalkBudget is how much of a limit is used.
 type TalkBudget struct{ Used, Max int }
 
@@ -190,6 +193,18 @@ func (s *Service) SayInTalk(ctx context.Context, p auth.Principal, taskID string
 	return out, err
 }
 
+// keyIsFree refuses a new message of kind whose request key stored one of another kind while the key counts (each kind
+// has looked among its own before): the former endpoints take the keys of the same drafts.
+func (s *Service) keyIsFree(ctx context.Context, p auth.Principal, t domain.Task, key string, kind domain.TalkKind) error {
+	switch before, err := s.saidBefore(ctx, p, t, key); {
+	case err != nil:
+		return err
+	case before != domain.TalkNone && before != kind:
+		return ErrRequestKeyUsed
+	}
+	return nil
+}
+
 // saidBefore names the kind of the message that p's request key stored on the task, while the key counts.
 func (s *Service) saidBefore(ctx context.Context, p auth.Principal, t domain.Task, key string) (domain.TalkKind, error) {
 	if key == "" {
@@ -201,7 +216,7 @@ func (s *Service) saidBefore(ctx context.Context, p auth.Principal, t domain.Tas
 		on   bool
 		at   func() (time.Time, error)
 	}{
-		{domain.TalkQuestion, true, func() (time.Time, error) {
+		{domain.TalkQuestion, s.Chats != nil, func() (time.Time, error) {
 			m, err := s.Chats.ChatQuestionByRequestKey(ctx, t.ID, p.UserID, key)
 			return m.CreatedAt, err
 		}},

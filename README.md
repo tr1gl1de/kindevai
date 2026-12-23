@@ -886,7 +886,7 @@ ai-runner fingerprint                                    # compare with the runn
   (`kind`: `plan` may change the plan, `note` is read by the agent at its next attempt, `question` only gets an answer)
   with the limits in use, and `POST /api/tasks/{id}/talk/messages` (`{"as":"note","text":"…","requestKey":"…"}`, 202)
   stores it as that kind, or refuses it with 409 `talk_moved` when the task has moved on. No message approves, merges or
-  starts anything. The histories stay where they were; `?limit=` (up to 1000) reads further back.
+  starts anything. The histories stay where they were; `?before=<message id>` reads the page before.
 - Plan discussion API (KIN-43; the chat UI is KIN-44): the Owner, project admins and the member who created the task write about the current plan
   revision of a task awaiting approval or ready (`POST /api/tasks/{id}/discussion/messages`, 202; members and viewers
   read `GET /api/tasks/{id}/discussion`). Each message is one turn run by the planner role's CLI like a planner

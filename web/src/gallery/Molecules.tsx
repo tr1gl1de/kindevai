@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ActivityFold, FoldedOutput } from "../ui/ActivityFold";
 import { ToolCallList } from "../ui/ToolCalls";
 import type { ToolCalls } from "../api/types";
+import { Section } from "../ui/Card";
 import { DecisionCard } from "../ui/DecisionCard";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
@@ -445,6 +446,17 @@ export function Molecules({ s }: { s: Strings }) {
               <Disclosure variant="section" title={s.details} meta={<Badge tone="info">{s.states.info}</Badge>} defaultOpen>
                 <p>{s.body}</p>
               </Disclosure>
+            </div>
+          </Specimen>
+          {/* KIN-643: blocks of a page that fold, rows of one surface (ui/Card `Section`). */}
+          <Specimen wide label={s.filled}>
+            <div className="section-stack">
+              <Section title={s.details} fold={{ summary: s.value }}>
+                <p>{s.body}</p>
+              </Section>
+              <Section title={s.details} fold={{ summary: <Badge tone="warning">{s.states.info}</Badge>, defaultOpen: true }}>
+                <p>{s.body}</p>
+              </Section>
             </div>
           </Specimen>
         </Part>

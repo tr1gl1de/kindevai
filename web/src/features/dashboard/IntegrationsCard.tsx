@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
-import { Section } from "../../ui/Card";
+import { Section, type SectionFold } from "../../ui/Card";
 import { coreErrorMessage } from "../../ui/coreErrors";
 import { Skeleton } from "../../ui/Skeleton";
 import { useFirstLoad } from "../../ui/useFirstLoad";
@@ -20,10 +20,11 @@ import { useSettled } from "./api";
  * the built-in board (KIN-268). In demo mode (KIN-183) the demo answers for every integration itself, so each reads
  * "Demo" and nothing asks for setup.
  */
-export function IntegrationsCard({ onSettled, part }: {
+export function IntegrationsCard({ onSettled, part, fold }: {
   onSettled?: () => void;
   /** KIN-486: what needs the Owner stands outside the Overview's fold, the healthy rest inside it; neither: all of it. */
   part?: "attention" | "healthy";
+  fold?: SectionFold;
 }) {
   const { t } = useTranslation();
   const demo = useDemo();
@@ -57,8 +58,15 @@ export function IntegrationsCard({ onSettled, part }: {
   if (part && shown.length === 0 && errors.length === 0) return null;
   // The guide sets up GitHub; the rest is optional (KIN-282) and, like a failed check, starts on the Integrations page.
   const inGuide = !demo && shown.some((r) => r.name === "GitHub" && r.status === "missing");
+  const missingCount = shown.filter((r) => r.status === "missing").length;
+  const summary = shown.some((r) => r.status === null) ? undefined
+    : demo ? t("demo.integration")
+    : missingCount > 0 ? `${t("overview.integration_missing")}: ${missingCount}`
+    : t("overview.summaryNoProblems");
   return (
     <Section
+      block={!fold}
+      fold={fold && { ...fold, summary }}
       title={t(part === "attention" ? "overview.integrationsAttention" : "overview.integrationsTitle")}
       className="integrations-card"
       actions={inGuide ? <Link to="/setup">{t("overview.finishSetup")}</Link> : <Link to="/integrations">{t("overview.manageIntegrations")}</Link>}

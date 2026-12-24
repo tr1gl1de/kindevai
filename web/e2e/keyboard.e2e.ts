@@ -127,3 +127,37 @@ test("a control reached with Tab from a field stays above the tab bar", async ({
     expect(at!.y + at!.height, `pair ${i}: the focused control ends above the bar`).toBeLessThanOrEqual(bar!.y);
   }
 });
+
+// A native select matches :focus-visible after a tap too, unlike a button: the two ways to it are told apart here.
+test("a select after a field: Tab keeps it above the tab bar, a tap moves nothing early", async ({ page }, info) => {
+  test.skip(!["mobile-dark-ru", "miniapp-dark-en"].includes(info.project.name), "the phone and the Mini App: a touch screen with the bar");
+  const s = screens.find((x) => x.name === "issue")!;
+  await prepare(page, info.project.metadata as Variant, s);
+  await page.goto(s.path(ids()));
+  await settle(page);
+  const field = page.locator("main textarea").first();
+  await field.evaluate((el) => {
+    const select = document.createElement("select");
+    select.id = "after-field";
+    select.append(new Option("one"));
+    el.after(select);
+  });
+  const select = page.locator("#after-field");
+  const late = () => page.evaluate(() => getComputedStyle(document.documentElement).transitionProperty);
+
+  await field.focus();
+  await expect(page.locator(".tab-bar")).toBeHidden();
+  await select.evaluate((el) => scrollBy(0, el.getBoundingClientRect().bottom - innerHeight + 4));
+  await page.keyboard.press("Tab");
+  await expect(select).toBeFocused();
+  await page.evaluate(tabBarBack);
+  const bar = await page.locator(".tab-bar").boundingBox();
+  const at = await select.boundingBox();
+  expect(at!.y + at!.height, "the focused select ends above the bar").toBeLessThanOrEqual(bar!.y);
+
+  await field.focus();
+  await expect(page.locator(".tab-bar")).toBeHidden();
+  await select.tap();
+  await expect(select).toBeFocused();
+  expect(await late(), "the bar's room still comes back late (KIN-577)").toBe("--typing-room");
+});

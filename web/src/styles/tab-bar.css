@@ -94,8 +94,13 @@
   }
   /* KIN-636: nothing is late for a keyboard. The browser scrolls to what Tab focuses at once, by the room the page has at
      that moment; a bar that came back afterwards would lie on it (WCAG 2.4.11). A tap on a button shows no focus ring. */
-  .shell:has(:focus-visible) .tab-bar,
-  :root:has(.tab-bar):has(:focus-visible) {
+  .shell:has(:focus-visible:not(select)) .tab-bar,
+  :root:has(.tab-bar):has(:focus-visible:not(select)) {
     transition-property: none !important;
+  }
+  /* A native select shows the ring after a tap too, so the bar stays late for it; the scroll on focus alone keeps clear of
+     where the bar will be, which moves nothing under a finger. */
+  :root:not([data-tg-main-button]):has(.tab-bar):has(select:focus-visible) {
+    scroll-padding-bottom: calc(60px + var(--safe-bottom));
   }
 }

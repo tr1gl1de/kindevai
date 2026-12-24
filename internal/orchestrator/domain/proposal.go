@@ -38,6 +38,7 @@ type Proposal struct {
 	Removed     []Step // steps of the current plan the new one drops
 	// PlanRevision is the revision the steps were compared with; 0: not compared.
 	PlanRevision int
+	Stage        string // of set_stage
 }
 
 // ProposalOf reads a stored payload as the executor would; false for a payload that could not run.
@@ -46,7 +47,7 @@ func ProposalOf(payload string) (Proposal, bool) {
 	if err != nil {
 		return Proposal{}, false
 	}
-	p := Proposal{Title: a.Title, Text: a.Text}
+	p := Proposal{Title: a.Title, Text: a.Text, Stage: a.Stage}
 	for _, s := range a.Plan {
 		p.Steps = append(p.Steps, PlanStepView{Step: s})
 	}

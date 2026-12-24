@@ -79,6 +79,7 @@ function Summary({ news, waiting }: { news: OverviewNews; waiting: readonly Wait
     <Section
       title={t(news.clamped ? "sinceVisit.long" : "sinceVisit.title")}
       className="since-card"
+      block
       actions={!news.clamped && <RelativeTime iso={news.since} className="muted" />}
     >
       {further && (

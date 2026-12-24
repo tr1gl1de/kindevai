@@ -1,6 +1,6 @@
 import { Icon, type IconNode } from "../ui/Icon";
 import {
-  accessIcon, agentIcon, boardIcon, ghRunnersIcon, inboxIcon, machinesIcon, moreIcon, notificationsIcon, overviewIcon, projectsIcon, securityIcon, settingsIcon, tasksIcon,
+  agentIcon, boardIcon, ghRunnersIcon, inboxIcon, machinesIcon, moreIcon, notificationsIcon, overviewIcon, projectsIcon, securityIcon, settingsIcon, tasksIcon,
 } from "../ui/icons";
 import { navPageOf, type NavPage } from "./navigation";
 
@@ -17,7 +17,7 @@ const ICONS: Record<NavPage | "notifications" | "security" | "mcp" | "more", Ico
   settings: settingsIcon,
   notifications: notificationsIcon,
   security: securityIcon,
-  mcp: accessIcon,
+  mcp: agentIcon, // the agent that connects here; its shape is in the first visit already (KIN-645)
   more: moreIcon,
 };
 

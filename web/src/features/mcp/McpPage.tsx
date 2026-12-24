@@ -166,14 +166,14 @@ function TokenList({ list, tokens, language, onRevoked }: {
                     <Badge>{t(`mcp.list.mode_${x.mode}`)}</Badge>
                     {x.status === "expired" && <Badge tone="warning">{t("mcp.list.expired")}</Badge>}
                   </div>
-                  <p className="mcp-meta">
+                  <p className="field-hint mcp-meta">
                     {x.allProjects
                       ? t("mcp.list.allProjects")
                       : x.projects.length > 0
                         ? t("mcp.list.projects", { names: x.projects.map((p) => p.name).join(", ") })
                         : t("mcp.list.noProjects")}
                   </p>
-                  <p className="mcp-meta">
+                  <p className="field-hint mcp-meta">
                     {t("mcp.list.created", { date: formatDateTime(x.createdAt, language) })}
                     {". "}
                     {x.lastUsedAt ? (

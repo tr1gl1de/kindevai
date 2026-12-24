@@ -76,6 +76,17 @@ type ActionView struct {
 	// Proposal (KIN-582) is what would be applied, decoded and cleaned by the server: the only part of the model's words a
 	// card shows. Absent when the payload could not run.
 	Proposal *ProposalView `json:"proposal,omitempty"`
+	// Issue (KIN-650) is the tracker task a tracker action is about, as this reader may see it; its key alone when they
+	// may not. ProjectID is the project the action acts in.
+	Issue     *IssueView `json:"issue,omitempty"`
+	ProjectID string     `json:"projectId"`
+}
+
+// IssueView is a tracker task; the title is untrusted text.
+type IssueView struct {
+	Key   string `json:"key"`
+	Title string `json:"title,omitempty"`
+	URL   string `json:"url,omitempty"`
 }
 
 // ProposalView is domain.Proposal on the wire.
@@ -84,6 +95,7 @@ type ProposalView struct {
 	Text    string                `json:"text,omitempty"`
 	Steps   []domain.PlanStepView `json:"steps,omitempty"`
 	Removed []domain.Step         `json:"removed,omitempty"`
+	Stage   string                `json:"stage,omitempty"` // of set_stage
 	// PlanRevision is the revision the steps were compared with: send it back when confirming.
 	PlanRevision int `json:"planRevision,omitempty"`
 }
@@ -299,9 +311,13 @@ func actionView(a domain.ActionRecord) ActionView {
 	}
 	var proposal *ProposalView
 	if q := a.Proposal; q != nil {
-		proposal = &ProposalView{Title: q.Title, Text: q.Text, Steps: q.Steps, Removed: q.Removed, PlanRevision: q.PlanRevision}
+		proposal = &ProposalView{Title: q.Title, Text: q.Text, Stage: q.Stage, Steps: q.Steps, Removed: q.Removed, PlanRevision: q.PlanRevision}
 	}
-	return ActionView{Proposal: proposal, ID: a.ID, Cursor: a.Seq, Type: a.Type, Status: string(a.Status), Reason: a.Reason,
+	var issue *IssueView
+	if i := a.Issue; i != nil {
+		issue = &IssueView{Key: i.Key, Title: domain.Line(i.Title), URL: i.URL}
+	}
+	return ActionView{Issue: issue, ProjectID: a.ProjectID, Proposal: proposal, ID: a.ID, Cursor: a.Seq, Type: a.Type, Status: string(a.Status), Reason: a.Reason,
 		PayloadHash: a.PayloadHash, Payload: a.Payload, Result: a.Result, MessageID: a.MessageID, CreatedAt: a.CreatedAt, Tasks: tasks}
 }
 

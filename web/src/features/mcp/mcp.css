@@ -48,7 +48,6 @@
 .mcp-list {
   display: grid;
   gap: var(--space-12);
-  margin: 0;
 }
 .mcp-item {
   display: flex;
@@ -70,9 +69,6 @@
 }
 .mcp-meta {
   margin: var(--space-4) 0 0;
-  color: var(--muted);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
 }
 .mcp-limits {
   margin: 0;

@@ -77,7 +77,7 @@ func wireOrchestratorRuns(d *sql.DB, users identityapp.UserRepository, svc *orch
 				}
 			}
 		}()
-		return func() { cancel(); <-done; <-retentionDone }
+		return func() { cancel(); <-done; <-retentionDone; runs.Wait() }
 	}
 }
 

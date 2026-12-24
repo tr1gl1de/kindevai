@@ -46,9 +46,30 @@ Sans, the shell skeleton, WCAG 2.2 AA, 44 px on touch, Telegram's colours in the
 icon and words; a quote or a group is indented by a neutral hairline of 2 px at most.
 
 **The blocks of a page are sections** (KIN-486): a heading over its own hairline, `--gap-section` between them, no box.
-One main thing per page comes first; what is read only now and then is folded (`ui/Disclosure`). An empty list inside a
+One main thing per page comes first; what is read only now and then is folded. An empty list inside a
 section is `EmptyState` with `mood="none"`: no frame, one line, one next step. A decision (a question, a plan, a merge)
 wears `DecisionShell`; the pull request card of the chat still has its own shell.
+
+**Blocks of a busy page (KIN-643, `Section` of `ui/Card`).** Where a page gathers many topics (the Overview), the
+sections are told apart by surface, not by more lines: `block` gives a section a surface of its own (a card's), and the
+ones read now and then are folded rows of one surface (`section-stack`), parted by a rule. Nothing inside draws another
+card.
+
+| Part | Rule |
+|---|---|
+| What stays open | What is needed at once: what waits for the person, what failed, what runs now. It does not fold. |
+| What folds | Figures, history and the state of things that are fine. Never removed, only folded. |
+| Heading | The title is the button (`aria-expanded`, `aria-controls`); the whole row is its target, 44 px high at least. Shut content is `hidden`: out of the tab order and of the screen reader. |
+| Summary | Right in the row of a shut block: what one learns without opening (a count, a figure, a state badge). Open, the body says it, so it goes: nothing is said twice and nothing moves when it changes. |
+| Actions | Come with the body; a shut row holds only the title and the summary. |
+| Attention | A block with a failure or something to decide opens by itself; once open it is not shut under the reader. A person's choice to shut it is kept, and the summary of the shut row still says it. |
+| Memory | The choice is kept in this browser per person (`kindevai.section.*`), read before the first paint. |
+| Empty | The summary says so ("0 events"); the body holds `EmptyState` with `mood="none"`. |
+
+`ui/Disclosure` stays for a thing that opens inside a form, a card or a sentence's neighbourhood.
+Sources: [NN/g, progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/),
+[NN/g, accordions](https://www.nngroup.com/articles/accordions-complex-content/),
+[APG, accordion](https://www.w3.org/WAI/ARIA/apg/patterns/accordion/).
 
 **A card or a section with a line?** One rule: a card is a thing that could be moved, opened or removed as a whole (a
 task, a machine, a decision). Parts of one thing are sections: a heading and a hairline between them. So a card never

@@ -90,6 +90,7 @@ const (
 	ReasonNotInterruptible = "not_interruptible"
 	// ReasonWrongState: the task is in no state for what was asked (KIN-582); the result names the state.
 	ReasonWrongState   = "wrong_state"
+	ReasonOtherProject = "other_project"
 	ReasonRateLimited  = "rate_limited"
 	ReasonNeedsConfirm = "needs_confirmation"
 	// ReasonInterrupted: the action was interrupted before its outcome was stored and is not run again by itself: whether it
@@ -126,6 +127,8 @@ type ActionRecord struct {
 	Tasks []TaskRef
 	// Proposal is what the payload asks to apply (KIN-582), made when the record is read; nil when it could not run.
 	Proposal *Proposal
+	// Issue is the tracker task a tracker action is about, as the server shows it to this reader (KIN-650); not stored.
+	Issue *IssueRef
 }
 
 // Authority is the person on whose rights an accepted action runs: who confirmed it, or its author when nobody had to. false:
@@ -186,6 +189,9 @@ type TaskRef struct{ ID, Title, State, RequestKey string }
 
 // Outcome is what running an action reported: the platform's own text and the task it created.
 type Outcome struct{ Text, TaskID string }
+
+// ErrQueued: the tracker has not answered yet: the action stays accepted and is looked at again.
+var ErrQueued = errors.New("queued for the tracker")
 
 // ErrConflict: the action is not waiting for a decision (decided already, or never held).
 var ErrConflict = errors.New("conflict")

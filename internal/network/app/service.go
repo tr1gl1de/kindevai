@@ -759,7 +759,7 @@ func (s *Service) fit(cu *protocol.ConfigUpdate, runnerID string) error {
 		}
 		largest, size := -1, 0
 		for i, sc := range cu.Network.Scoped {
-			if sc.Profile.Name == blockedProfileName {
+			if sc.Profile.Name == protocol.BlockedProfileName {
 				continue
 			}
 			b, err := json.Marshal(sc.Profile)
@@ -775,15 +775,12 @@ func (s *Service) fit(cu *protocol.ConfigUpdate, runnerID string) error {
 		}
 		sc := &cu.Network.Scoped[largest]
 		// Strict without a proxy: the runner builds no sandbox for it, so the attempt does not start.
-		sc.Profile = protocol.NetworkProfile{Name: blockedProfileName, Enforcement: string(domain.EnforcementStrict),
+		sc.Profile = protocol.NetworkProfile{Name: protocol.BlockedProfileName, Enforcement: string(domain.EnforcementStrict),
 			DNS: string(domain.DNSProxy), FailClosed: true, Restricted: true}
 		s.logger().Warn("network configuration too large: steps of this scope do not run until the allowlists are shortened",
 			"runner", runnerID, "project", sc.Project, "role", sc.Role)
 	}
 }
-
-// blockedProfileName names a scoped profile that did not fit the configuration (fit).
-const blockedProfileName = "blocked: network configuration too large"
 
 // sameEffect reports whether two effective profiles configure the network identically.
 func sameEffect(a, b domain.Effective) bool {

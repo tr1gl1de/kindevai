@@ -690,7 +690,7 @@ func TestOversizedScopedProfilesStayWithinTheCommandLimit(t *testing.T) {
 		switch {
 		case len(p.Allow) == len(allow):
 			full++
-		case p.Enforcement == "strict" && p.FailClosed && p.Restricted && len(p.Allow) == 0 && p.Proxy == nil:
+		case p.Name == protocol.BlockedProfileName && p.Enforcement == "strict" && p.FailClosed && p.Restricted && len(p.Allow) == 0 && p.Proxy == nil:
 			blocked++
 		default:
 			t.Fatalf("scoped %s/%s = %+v", s.Project, s.Role, p)

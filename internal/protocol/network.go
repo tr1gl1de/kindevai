@@ -19,6 +19,10 @@ const (
 	MaxNetworkEndpoints = 16
 )
 
+// BlockedProfileName names the profile sent for a scope whose own did not fit the command (KIN-635): strict without a
+// proxy, so nothing runs in that scope (also on a runner that does not know the name), and the runner says why.
+const BlockedProfileName = "blocked: network configuration too large"
+
 // NetworkProxy is an upstream proxy. On the wire Password is plaintext (inside TLS); in the Control Plane's
 // command log only PasswordSealed is set.
 type NetworkProxy struct {

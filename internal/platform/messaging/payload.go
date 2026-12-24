@@ -38,26 +38,27 @@ func decodePayload(p []byte) (any, error) {
 }
 
 // findSecret returns the path of the first secret-looking field or value in v, or "". Field names are judged by
-// redact.SecretKey, string values by redact.Credentials (unambiguous credential shapes only, so ids pass).
-func findSecret(v any, path string) string {
+// redact.SecretKey, string values by credentials (redact.Credentials or its outgoing variant: unambiguous credential
+// shapes only, so ids pass).
+func findSecret(v any, path string, credentials func(string) string) string {
 	switch t := v.(type) {
 	case map[string]any:
 		for k, child := range t {
 			if redact.SecretKey(k) {
 				return path + "." + k
 			}
-			if p := findSecret(child, path+"."+k); p != "" {
+			if p := findSecret(child, path+"."+k, credentials); p != "" {
 				return p
 			}
 		}
 	case []any:
 		for i, child := range t {
-			if p := findSecret(child, fmt.Sprintf("%s[%d]", path, i)); p != "" {
+			if p := findSecret(child, fmt.Sprintf("%s[%d]", path, i), credentials); p != "" {
 				return p
 			}
 		}
 	case string:
-		if redact.Credentials(t) != t {
+		if credentials(t) != t {
 			return path
 		}
 	}
@@ -93,7 +94,7 @@ func outboxPayload(p []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if f := findSecret(v, "$"); f != "" {
+	if f := findSecret(v, "$", redact.OutboundCredentials); f != "" {
 		// The field path, never its value, goes into the error.
 		return nil, fmt.Errorf("%w: payload field %s looks like a secret or holds one", ErrInvalidMessage, f)
 	}
@@ -107,7 +108,7 @@ func inboxPayload(p []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if findSecret(v, "$") == "" {
+	if findSecret(v, "$", redact.Credentials) == "" {
 		return p, nil
 	}
 	out, err := json.Marshal(redactSecrets(v))

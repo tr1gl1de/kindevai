@@ -79,19 +79,27 @@ mk systemctl <<'FAKE'
 echo "systemctl $*" >>"$FAKE_LOG"
 [ -z "${FAKE_NO_SYSTEMD:-}" ] || exit 1
 case "$*" in
-  *is-active*) [ -z "${FAKE_INACTIVE:-}" ] || exit 3 ;;
+  *is-active*)
+    [ -z "${FAKE_INACTIVE:-}" ] || exit 3
+    [ -z "${FAKE_INACTIVE_UNTIL_RESTART:-}" ] || grep -q "^systemctl .*restart" "$FAKE_LOG" || exit 3 ;;
   *show*NRestarts*) echo "${FAKE_NRESTARTS:-0}" ;;
 esac
 FAKE
 mk launchctl <<'FAKE'
 #!/bin/sh
 echo "launchctl $*" >>"$FAKE_LOG"
+[ "$1" != print ] || [ -z "${FAKE_INACTIVE:-}" ] || exit 113
 [ "$1" != bootstrap ] || [ "$(grep -c "launchctl bootstrap" "$FAKE_LOG")" -gt "${FAKE_BOOTSTRAP_FAILS:-0}" ]
 FAKE
 mk caddy <<'FAKE'
 #!/bin/sh
 echo "caddy $*" >>"$FAKE_LOG"
 [ -z "${FAKE_CADDY_INVALID:-}" ]
+FAKE
+mk pkaction <<'FAKE'
+#!/bin/sh
+[ "${FAKE_POLKIT:-}" != broken ] || exit 1
+echo "pkaction version ${FAKE_POLKIT:-124}"
 FAKE
 for c in useradd chown; do
   mk "$c" <<'FAKE'
@@ -146,7 +154,7 @@ fresh() {
   export KINDEV_INSTALL_TTY="$tmp/no-tty" KINDEV_INSTALL_POLKIT_DIR="$tmp/polkit$n"
   mkdir -p "$KINDEV_INSTALL_PROC/sys/kernel" "$KINDEV_INSTALL_PROC/sys/user" "$KINDEV_INSTALL_UNIT_DIR"
   echo Linux >"$KINDEV_INSTALL_PROC/version"
-  unset KINDEV_INSTALL_GROUP_FILE XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS FAKE_CADDY_INVALID FAKE_INACTIVE FAKE_NRESTARTS FAKE_UNHEALTHY FAKE_SERVER_DOWN NO_COLOR
+  unset KINDEV_INSTALL_GROUP_FILE XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS FAKE_CADDY_INVALID FAKE_INACTIVE FAKE_NRESTARTS FAKE_UNHEALTHY FAKE_SERVER_DOWN FAKE_INACTIVE_UNTIL_RESTART FAKE_POLKIT NO_COLOR
   umask 077
   gh_fake 1 ok # not logged in, whatever the machine running the tests has
 }
@@ -313,6 +321,22 @@ fresh; run runner --ci-workloads; ok "user ci workloads"; has "user ci flag" "$(
 [ ! -e "$KINDEV_INSTALL_POLKIT_DIR" ] || bad "a user service wrote a polkit rule"
 fresh; export FAKE_OS=Darwin; run runner --ci-workloads; fails "ci workloads on macOS"
 fresh; run control-plane --ci-workloads; fails "ci workloads is a runner option"
+# KIN-635: a host that cannot run CI workloads is refused before the download, the binary and the one-time token.
+refused_early() { # refused_early <case>
+  fails "$1"; notcalled "$1: no download" releases/download; notcalled "$1: the token is not spent" enroll
+  [ ! -e "$HOME/.local/bin/ai-runner" ] && [ ! -e "$HOME/b/ai-runner" ] || bad "$1: the binary was installed"
+}
+fresh; export FAKE_OS=Darwin; : >"$HOME/tok"; run runner --ci-workloads --server https://cp.example --token-file "$HOME/tok"
+refused_early "ci workloads on macOS"; says "ci workloads on macOS" "needs Linux"
+fresh; export FAKE_UID=0 KINDEV_INSTALL_GROUP_FILE="$tmp/group$n"; : >"$KINDEV_INSTALL_GROUP_FILE"; : >"$HOME/tok"
+run runner --ci-workloads --server https://cp.example --token-file "$HOME/tok" --bin-dir "$HOME/b"
+refused_early "ci workloads without a docker group, enrolling"; says "no docker group" "no docker group"
+# ... also when --ci-workloads comes from the existing unit of an upgrade: nothing is replaced.
+fresh; export FAKE_UID=0 KINDEV_INSTALL_GROUP_FILE="$tmp/group$n"; echo "docker:x:998:" >"$KINDEV_INSTALL_GROUP_FILE"
+run runner --ci-workloads --bin-dir "$HOME/b"; ok "ci install before docker went away"; : >"$KINDEV_INSTALL_GROUP_FILE"
+export FAKE_LATEST=https://github.com/tr1gl1de/kindevai/releases/tag/v1.2.4; run runner --upgrade --bin-dir "$HOME/b"
+fails "upgrade of a ci unit without a docker group"; says "inherited ci flag" "no docker group"
+[ "$("$HOME/b/ai-runner" version | awk '{ print $2 }')" = 1.2.3 ] || bad "upgrade of a ci unit without docker: binary replaced"
 
 # ---- runner prerequisites (warnings only) ----
 fresh; run runner; says "prereq ok" "prerequisites: ok"
@@ -486,6 +510,63 @@ says "unhealthy cp" "rolled back"; [ "$(ver "$HOME/.local/bin/ai-platform")" = 1
 fresh; run control-plane; mkdir -p "$HOME/.local/share/kindevai/backups"; : >"$HOME/.local/share/kindevai/backups/pre-migration-20261211T170405Z-v0061-to-v0062.db"
 latest 1.2.4; export FAKE_UNHEALTHY=all; run control-plane --upgrade; fails "cp rollback also unhealthy"
 says "restore hint" "pre-migration-20261211T170405Z-v0061-to-v0062.db"
+
+# ---- KIN-635: explicit relative paths win over the existing unit's; only values read from a unit are filtered ----
+fresh; run runner; ok "runner before a relative --bin-dir"
+export FAKE_LATEST=https://github.com/tr1gl1de/kindevai/releases/tag/v1.2.4
+(cd "$HOME" && sh "$script" runner --upgrade --bin-dir rel >"$tmp/out" 2>&1 </dev/null); rc=$?; ok "relative --bin-dir with a unit"
+[ -x "$HOME/rel/ai-runner" ] || bad "relative --bin-dir dropped"
+has "relative --bin-dir in the unit" "$(user_unit kindevai-runner)" "^ExecStart=$HOME/rel/ai-runner run"
+fresh; run control-plane; ok "cp before a relative --data-dir"
+(cd "$HOME" && sh "$script" control-plane --dry-run --data-dir rel-data >"$tmp/out" 2>&1 </dev/null); rc=$?; ok "relative --data-dir with a unit"
+export FAKE_LATEST=https://github.com/tr1gl1de/kindevai/releases/tag/v1.2.4
+(cd "$HOME" && sh "$script" control-plane --upgrade --data-dir rel-data >"$tmp/out" 2>&1 </dev/null); rc=$?; ok "cp upgrade with a relative --data-dir"
+says "relative --data-dir kept" "backs its database up to $HOME/rel-data/backups"
+
+# ---- KIN-635: "Nothing to do" only for a service that is already running and that this run did not change ----
+# The first run writes the unit but cannot start it (not enrolled); the next one enrolls and must start the service.
+fresh; run runner; ok "unit before enrollment"; : >"$HOME/tok"
+run runner --server https://cp.example --token-file "$HOME/tok"; ok "enroll on the second run"
+called "second run: enabled" "systemctl --user enable kindevai-runner"; called "second run: started" "systemctl --user restart kindevai-runner"
+says "second run: fingerprint hint" "ai-runner fingerprint"; quiet "second run" "Nothing to do"
+# Enrolled by hand, as the first run's hint says: the next run starts the stopped service.
+fresh; run runner; mkdir -p "$HOME/.local/share/kindevai-runner"; echo {} >"$HOME/.local/share/kindevai-runner/config.json"
+: >"$FAKE_LOG"
+export FAKE_INACTIVE_UNTIL_RESTART=1; run runner; ok "enrolled by hand"; unset FAKE_INACTIVE_UNTIL_RESTART
+called "enrolled by hand: started" "systemctl --user restart kindevai-runner"; says "enrolled by hand: fingerprint hint" "ai-runner fingerprint"
+: >"$FAKE_LOG"; run runner; ok "running runner again"; says "running runner again" "Nothing to do"
+notcalled "running runner again: no restart" "systemctl --user restart"
+# The same on macOS (launchd).
+fresh; export FAKE_OS=Darwin; run runner; ok "macos: unit before enrollment"; : >"$HOME/tok"
+run runner --server https://cp.example --token-file "$HOME/tok"; ok "macos: enroll on the second run"
+called "macos: started" "launchctl bootstrap"; says "macos: fingerprint hint" "ai-runner fingerprint"
+: >"$FAKE_LOG"; export FAKE_INACTIVE=1; run runner; ok "macos: stopped runner"; called "macos: stopped runner started" "launchctl bootstrap"
+unset FAKE_INACTIVE; : >"$FAKE_LOG"; run runner; says "macos: running runner" "Nothing to do"; notcalled "macos: running runner: no restart" "launchctl bootstrap"
+# The Control Plane installed with --no-service, then as a service.
+fresh; run control-plane --no-service; ok "cp binary only"; run control-plane; ok "cp service afterwards"
+called "cp afterwards: enabled" "systemctl --user enable kindevai"; called "cp afterwards: started" "systemctl --user restart kindevai"
+says "cp afterwards: setup token" "setup-token --data-dir"; quiet "cp afterwards" "Nothing to do"; quiet "cp afterwards" "Upgraded"
+: >"$FAKE_LOG"; run control-plane; ok "running cp again"; says "running cp again" "Nothing to do"
+notcalled "running cp again: no restart" "systemctl --user restart"
+: >"$FAKE_LOG"; export FAKE_INACTIVE_UNTIL_RESTART=1; run control-plane; ok "stopped cp"; unset FAKE_INACTIVE_UNTIL_RESTART
+called "stopped cp: started" "systemctl --user restart kindevai"
+
+# ---- KIN-635: polkit before 0.106 (Ubuntu 22.04, Debian 11) does not read the installer's JavaScript rules ----
+fresh; export FAKE_UID=0 FAKE_POLKIT=0.105 KINDEV_INSTALL_GROUP_FILE="$tmp/group$n"; echo "docker:x:998:" >"$KINDEV_INSTALL_GROUP_FILE"
+run runner --ci-workloads --bin-dir "$HOME/b"; ok "old polkit"
+says "old polkit: warned" "warning: polkit 0.105 is older than 0.106"; says "old polkit: CI slices" "cannot manage its CI runner slices"
+[ ! -e "$KINDEV_INSTALL_POLKIT_DIR" ] || bad "old polkit: wrote rules nothing reads"
+quiet "old polkit: no rule reported" "Wrote .*\.rules"
+! grep -q -- '^ExecStart=.* --self-update' "$KINDEV_INSTALL_UNIT_DIR/kindevai-runner.service" || bad "old polkit: opted in to Dashboard updates"
+has "old polkit: ci flag stays" "$KINDEV_INSTALL_UNIT_DIR/kindevai-runner.service" " --ci-workloads\$"
+# A user service needs no polkit: nothing changes there.
+fresh; export FAKE_POLKIT=0.105; run runner; ok "old polkit, user service"; quiet "old polkit, user service" polkit
+has "old polkit, user opt-in" "$(user_unit kindevai-runner)" " --self-update=user\$"
+for v in 0.106 121 broken; do
+  fresh; export FAKE_UID=0 FAKE_POLKIT=$v; run runner --bin-dir "$HOME/b"; ok "polkit $v"; quiet "polkit $v" "older than 0.106"
+  [ -f "$KINDEV_INSTALL_POLKIT_DIR/50-kindevai-runner-update.rules" ] || bad "polkit $v: no update rule"
+  has "polkit $v: opt-in" "$KINDEV_INSTALL_UNIT_DIR/kindevai-runner.service" " --self-update=system\$"
+done
 
 # ---- packaging and robustness ----
 fresh; sed '$d' "$script" >"$tmp/truncated.sh"; rc=0; sh "$tmp/truncated.sh" control-plane >"$tmp/out" 2>&1 || rc=$?

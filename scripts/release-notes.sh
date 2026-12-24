@@ -60,7 +60,7 @@ jq -s --slurpfile gh "$work/gh.json" \
 compare=''
 [ -n "$base" ] && [ -n "$version" ] && compare="$base...$version"
 
-# Hand-written highlights for this version (README "Release notes", KIN-295), read from the released commit.
+# Hand-written highlights for this version (docs/guide/ci-and-releases.md, KIN-295), read from the released commit.
 set --
 if [ -n "$version" ] && git cat-file -e "HEAD:docs/releases/$version.md" 2>/dev/null; then
   git show "HEAD:docs/releases/$version.md" >"$work/highlights.md"

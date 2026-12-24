@@ -236,7 +236,9 @@ curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh |
 What happens:
 
 1. It shows `current -> target` (the latest release, or `--version`). If they are the same, the binary stays; the
-   runner's service file is still brought up to date (and the runner restarted and checked only if it changed).
+   runner's service file is still brought up to date (and the runner restarted and checked only if it changed). A service
+   that is not running (set up without `--server` or `--no-service` earlier, enrolled only now, or stopped) is started,
+   for both components; "Nothing to do" means it is already up.
 2. It downloads the release over HTTPS and checks the SHA-256 against the release's `SHA256SUMS`. When `gh` is logged
    in and knows `gh attestation verify` (Ubuntu's package is too old; update it from https://cli.github.com) it also
    checks the build provenance (`--verify-attestation` makes that check mandatory). The new binary must run
@@ -262,7 +264,10 @@ What happens:
 rollback, run on the server by `kindevai-runner-update.service`. The installer adds that unit, the
 `--self-update` flag to the runner's service and, for a system install, a polkit rule that lets the runner start only
 that unit. To opt out, set `--self-update=` (empty) on the runner's `ExecStart` line; the merge keeps it (a removed flag
-would come back from the template).
+would come back from the template). Both polkit rules (this one and the CI slices one) need **polkit 0.106 or newer**:
+on Ubuntu 22.04 or Debian 11 (polkit 0.105) the installer warns, writes no rule and does not add `--self-update` to a
+system service, so update those runners with `install.sh runner --upgrade`; CI workloads under the `kindevai-runner`
+user need a newer system (for example Ubuntu 24.04 or Debian 12).
 
 **Docker Compose.** Upgrading is a tag change. The Control Plane backs the database up by itself before it migrates;
 an export as well is still a good idea:

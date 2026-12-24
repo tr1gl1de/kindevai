@@ -152,7 +152,8 @@ function Cli({ cli: c, name, level, folded, online, busy, failed, onInstall }: {
   onInstall: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const hintId = useId();
+  const installHintId = useId();
+  const updateHintId = useId();
   const Heading = level === 2 ? "h3" : "h4";
   const state = cliState(c);
   const absent = state === "missing" || state === "outside";
@@ -200,10 +201,10 @@ function Cli({ cli: c, name, level, folded, online, busy, failed, onInstall }: {
       )}
       {absent && c.installable && (
         <div className="form-actions">
-          <Button disabled={busy || !online} aria-describedby={hintId} onClick={onInstall}>
+          <Button disabled={busy || !online} aria-describedby={installHintId} onClick={onInstall}>
             {t(state === "missing" ? "cliSetup.install" : "cliSetup.installCopy", { name })}
           </Button>
-          <span id={hintId} className="field-hint">
+          <span id={installHintId} className="field-hint">
             {t(online ? "cliSetup.installHint" : "cliSetup.offlineHint")}
           </span>
         </div>
@@ -228,11 +229,11 @@ function Cli({ cli: c, name, level, folded, online, busy, failed, onInstall }: {
         ))}
       {c.managed && (
         <div className="form-actions">
-          <Button disabled={busy || !online || !c.installable} aria-describedby={hintId} onClick={onInstall}>
+          <Button disabled={busy || !online || !c.installable} aria-describedby={updateHintId} onClick={onInstall}>
             {t("cliSetup.update", { name })}
           </Button>
-          <span id={hintId} className="field-hint">
-            {t("cliSetup.updateHint")}
+          <span id={updateHintId} className="field-hint">
+            {t(online ? "cliSetup.updateHint" : "cliSetup.offlineHint")}
           </span>
         </div>
       )}

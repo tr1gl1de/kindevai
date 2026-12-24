@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -29,19 +30,35 @@ const (
 	ActionPauseTask     ActionType = "pause_task"
 	ActionResumeTask    ActionType = "resume_task"
 	ActionAnswer        ActionType = "answer"
+	// The tracker actions (KIN-650): a task of the project's tracker, named by its key.
+	ActionStartTask    ActionType = "start_task"
+	ActionCreateIssue  ActionType = "create_issue"
+	ActionCommentIssue ActionType = "comment_issue"
+	ActionSetStage     ActionType = "set_stage"
 )
 
 // ActionTypes is the allowlist in a stable order.
 func ActionTypes() []ActionType {
 	return []ActionType{ActionCreateTask, ActionCancelTask, ActionInterruptTask, ActionRevisePlan, ActionNoteTask, ActionReorder,
-		ActionPauseTask, ActionResumeTask, ActionAnswer}
+		ActionPauseTask, ActionResumeTask, ActionAnswer, ActionStartTask, ActionCreateIssue, ActionCommentIssue, ActionSetStage}
+}
+
+// Tracker reports an action on the project's tracker: it may wait for the tracker, so it never runs inside a database
+// transaction.
+func (t ActionType) Tracker() bool {
+	switch t {
+	case ActionStartTask, ActionCreateIssue, ActionCommentIssue, ActionSetStage:
+		return true
+	}
+	return false
 }
 
 // Repeatable reports whether an action that may have run already can run again, on the same id and within the request key's
 // window, without doing harm. True only where the executor proves it:
 //   - create_task and note_task are keyed by the action's id: the repeat finds the task or the note of the first try, and a
 //     task is planned only while nobody planned it;
-//   - answer does nothing.
+//   - answer does nothing;
+//   - create_issue and comment_issue are keyed by the action's id in the tracker's own record of requests.
 //
 // The others act on whatever state the task is in when they run, so a repeat can undo what a person did since: pause a
 // task they resumed, put back a plan or an order they replaced, stop an attempt or cancel a task they started again. An
@@ -49,6 +66,8 @@ func ActionTypes() []ActionType {
 func (t ActionType) Repeatable() bool {
 	switch t {
 	case ActionCreateTask, ActionNoteTask, ActionAnswer:
+		return true
+	case ActionCreateIssue, ActionCommentIssue: // the tracker keys the request by the action's id (KIN-649)
 		return true
 	}
 	return false
@@ -63,6 +82,7 @@ const (
 	MaxPayload    = 32 << 10 // bytes of one raw action
 	MaxSteps      = 50       // steps of one revise_plan
 	MaxStepsBytes = 24 << 10
+	MaxStageLen   = 100
 )
 
 // ErrInvalidAction is wrapped by every reason an action is refused as malformed or not allowed.
@@ -85,6 +105,11 @@ type Action struct {
 	Steps json.RawMessage
 	// BaseRevision (never the model's) is the plan revision the confirming person saw; 0: any.
 	BaseRevision int
+	// Key and Stage are a tracker action's; Start: create_issue starts the agent on the new task.
+	Key, Stage string
+	Start      bool
+	// Choice: one of several tasks the person may have meant: held, and confirming one drops the others.
+	Choice bool
 }
 
 // fields are the keys each type uses; any other key makes the action malformed: the schema has no place for a "role", a
@@ -99,6 +124,10 @@ var fields = map[ActionType][]string{
 	ActionNoteTask:      {"type", "taskId", "text"},
 	ActionAnswer:        {"type", "taskId", "text"},
 	ActionReorder:       {"type", "taskIds"},
+	ActionStartTask:     {"type", "key", "choice"},
+	ActionCreateIssue:   {"type", "title", "text", "start"},
+	ActionCommentIssue:  {"type", "key", "text", "choice"},
+	ActionSetStage:      {"type", "key", "stage", "choice"},
 }
 
 // decodeObject reads one JSON object into its raw members. Keys are matched exactly (encoding/json would fold case) and
@@ -187,6 +216,22 @@ func ParseAction(payload []byte) (Action, error) {
 			return Action{}, invalid("taskIds must be a list of strings")
 		}
 	}
+	for k, into := range map[string]*bool{"start": &a.Start, "choice": &a.Choice} {
+		if raw, ok := m[k]; ok && json.Unmarshal(raw, into) != nil {
+			return Action{}, invalid("%s must be true or false", k)
+		}
+	}
+	key, kerr := str(m, "key")
+	stage, serr := str(m, "stage")
+	if errors.Join(kerr, serr) != nil {
+		return Action{}, invalid("a field has the wrong type")
+	}
+	a.Stage = line(stage)
+	if key != "" {
+		if a.Key = strings.ToUpper(strings.TrimSpace(key)); !issueKey.MatchString(a.Key) {
+			return Action{}, invalid("not a task key")
+		}
+	}
 	// Titles and texts lose what a person cannot see (KIN-582): what is shown on a card is what runs.
 	title, text := line(a.Title), clean(a.Text)
 	if title == "" && a.Title != "" || text == "" && a.Text != "" {
@@ -233,12 +278,40 @@ func ParseAction(payload []byte) (Action, error) {
 			}
 			seen[id] = true
 		}
+	case ActionStartTask:
+		if a.Key == "" {
+			return Action{}, invalid("start_task needs a key")
+		}
+	case ActionCreateIssue:
+		if a.Title == "" {
+			return Action{}, invalid("create_issue needs a title")
+		}
+	case ActionCommentIssue:
+		if a.Key == "" || a.Text == "" {
+			return Action{}, invalid("comment_issue needs a key and a text")
+		}
+	case ActionSetStage:
+		if a.Key == "" || a.Stage == "" || len(a.Stage) > MaxStageLen {
+			return Action{}, invalid("set_stage needs a key and a stage")
+		}
 	default: // cancel, interrupt, pause, resume
 		if a.TaskID == "" {
 			return Action{}, invalid("%s needs a task id", a.Type)
 		}
 	}
 	return a, nil
+}
+
+var issueKey = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,31}-[0-9]{1,9}$`)
+
+// Encode is the action as a payload again, with what a rewrite of it may have changed (create_task and create_issue).
+func (a Action) Encode() []byte {
+	m := map[string]any{"type": string(a.Type), "title": a.Title, "text": a.Text}
+	if a.Start {
+		m["start"] = true
+	}
+	b, _ := json.Marshal(m)
+	return b
 }
 
 func allowed(t ActionType) bool {

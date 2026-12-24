@@ -326,6 +326,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	queues := newAgentQueues(inst.DB, apv.Workflow, tel, hub, logger)                                                             // KIN-243 agent queues
 	blockers := wireBlockers(inst.DB, trk, apv, runnerDirectory{tel: tel, online: hub.Online})                                    // KIN-244 blockers
 	modules = append(modules, queues, blockers, newYouTrackBoards(inst, msg, integ, trk, apv.Workflow, intake, tel.CLIs, logger)) // KIN-378 the boards of YouTrack projects
+	wireOrchestratorTracker(orchHTTP.Runs, orchSvc, trk, integ)                                                                   // KIN-650 the chat sees and changes the tracker
 	// KIN-142 CLI usage limits: snapshots, refresh, routing preference and hold, limit alerts.
 	cliUsage := wireCLIUsage(inst, msg, audit, tel, channel, routingSvc, apv.Workflow, modules, *usageNotice)
 	maint, err := newMaintenance(ctx, inst, audit, apv.Workflow, logger) // KIN-41 maintenance mode

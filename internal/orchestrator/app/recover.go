@@ -105,6 +105,9 @@ func (s *Service) recoverAction(ctx context.Context, actors ActorResolver, id st
 		return err
 	}
 	out, err := s.execute(ctx, p, rec, act)
+	if errors.Is(err, domain.ErrQueued) {
+		return nil // the tracker has not answered yet: the next pass looks again
+	}
 	if errors.Is(err, domain.ErrRefused) {
 		// The refusal is of this try: the first one may have been let through.
 		return s.interrupt(ctx, rec, "refused", err, out.TaskID)
@@ -114,7 +117,10 @@ func (s *Service) recoverAction(ctx context.Context, actors ActorResolver, id st
 	}
 	again := s.entry(p, rec, KindActionRecovered, domain.StatusAccepted, "")
 	again.Actor, again.Details["on_behalf_of"] = auditapp.System(), p.UserID
-	_, err = s.record(ctx, rec, domain.StatusApplied, "", out, again, s.entry(p, rec, KindActionApplied, domain.StatusApplied, ""))
+	done, err := s.record(ctx, rec, domain.StatusApplied, "", out, again, s.entry(p, rec, KindActionApplied, domain.StatusApplied, ""))
+	if err == nil {
+		s.startCreated(ctx, p, done, act, out.Text)
+	}
 	return err
 }
 

@@ -41,10 +41,11 @@ func newYouTrackBoards(inst *bootstrap.Installation, msg *messagingModule, integ
 		sync.Moves = moves
 	}
 	wireTaskWrites(inst, msg, integ, trk, boards, moves, issueSyncOf(wf)) // KIN-649
+	trk.YouTrackRuns = &integrationsapp.IssueRuns{Boards: boards, Intake: intake.Intake, Tasks: issueStarter{wf: wf, trk: trk, clis: clis}}
 	return &integrationshttp.BoardHandler{Logger: logger, Moves: moves,
 		MoveLimiter: ratelimit.New(ratelimit.Config{Burst: 60, Every: time.Second, MaxKeys: 10_000}, time.Now), Boards: boards, ReadLimiter: reads,
 		RunLimiter: ratelimit.New(ratelimit.Config{Burst: 20, Every: 3 * time.Second, MaxKeys: 10_000}, time.Now),
-		Runs:       &integrationsapp.IssueRuns{Boards: boards, Intake: intake.Intake, Tasks: issueStarter{wf: wf, trk: trk, clis: clis}}}
+		Runs:       trk.YouTrackRuns}
 }
 
 // issueSyncOf finds the YouTrack write-back behind the routing by provider; nil when it is off.

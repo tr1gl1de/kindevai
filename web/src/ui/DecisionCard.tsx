@@ -227,10 +227,18 @@ export function DecisionCard({ heading, context, question, options, recommended,
                 }} />
             )}
           </Field>
-          <Button type="submit" variant="secondary" loading={sending === WORDS} loadingText={t("decisionCard.sending")}
-            disabled={!words.trim() || (!!sending && sending !== WORDS)}>
-            {t("decisionCard.send")}
-          </Button>
+          <div className="actions">
+            <Button type="submit" variant="secondary" loading={sending === WORDS} loadingText={t("decisionCard.sending")}
+              disabled={!words.trim() || (!!sending && sending !== WORDS)}>
+              {t("decisionCard.send")}
+            </Button>
+            {/* KIN-656: the person may leave the choice to the agent, in words it reads as the answer. */}
+            <Button variant="ghost" aria-disabled={!!sending || undefined} onClick={() => {
+              if (!sending) onAnswerText(t("decisionCard.delegateAnswer"));
+            }}>
+              {t("decisionCard.delegate")}
+            </Button>
+          </div>
         </form>
       )}
       <output className="visually-hidden">{sending ? t("decisionCard.sendingAnnounce") : ""}</output>

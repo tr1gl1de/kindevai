@@ -3648,6 +3648,17 @@ export interface OrchestratorAction {
   tasks: OrchestratorTaskRef[];
   /** KIN-582: what would be applied, decoded and cleaned by the server: the only words of the model a card shows. */
   proposal?: OrchestratorProposal;
+  /** KIN-656: the tracker task a tracker action is about, as the server knows it (KIN-650). */
+  issue?: OrchestratorIssueRef;
+  /** KIN-656: the project the action acts in; the chat over all projects names it (KIN-652). */
+  projectId?: string;
+}
+
+/** A tracker task: the title is untrusted text, the address is linked only when it is http(s). */
+export interface OrchestratorIssueRef {
+  key: string;
+  title?: string;
+  url?: string;
 }
 
 /** One step of a proposed plan; `change` compares it with the current plan (held actions only). Text only. */
@@ -3670,6 +3681,8 @@ export interface OrchestratorProposal {
   steps?: OrchestratorStep[];
   /** Steps of the current plan the new one drops. */
   removed?: OrchestratorStep[];
+  /** KIN-656: the stage a tracker task is moved to. */
+  stage?: string;
   /** The revision the steps were compared with; sent back with the confirmation. */
   planRevision?: number;
 }

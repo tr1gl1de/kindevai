@@ -78,8 +78,10 @@ type Assignment struct {
 	// The AI CLI run (KIN-79; Adapter AgentClaude or AgentCodex): the model, the role the step runs as, the
 	// prompt/context package, the native session id to resume, the permission bypass request and the run's timeout
 	// (0: DefaultAgentTimeout).
-	Model             string
-	Role              string
+	Model string
+	Role  string
+	// Tools is the panel's MCP server of an AI CLI run (KIN-648; nil: none).
+	Tools             *PanelTools
 	Prompt            string
 	Resume            string
 	BypassPermissions bool

@@ -10,6 +10,9 @@ type Article struct {
 	ID      string
 	Title   string
 	Content string
+	// Restricted: visible to some people only in YouTrack. Moved: it answers under another id now.
+	Restricted bool
+	Moved      bool
 }
 
 var articleIDRe = regexp.MustCompile(`\b[A-Z][A-Z0-9_]{0,19}-A-[1-9][0-9]{0,9}\b`)

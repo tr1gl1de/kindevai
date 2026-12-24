@@ -8,6 +8,7 @@ import (
 	"time"
 
 	integrationsdb "github.com/tr1gl1de/kindevai/internal/integrations/adapters/sqlite"
+	integrationsapp "github.com/tr1gl1de/kindevai/internal/integrations/app"
 	integrations "github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
@@ -29,11 +30,12 @@ import (
 // trackerModule is the local tracker (epic KIN-237, KIN-241). Service.Workflow and Service.Runs are set by the
 // workflow wiring (wireTrackerWorkflow, KIN-242).
 type trackerModule struct {
-	Service  *trackerapp.Service
-	API      *trackerhttp.Handler
-	HTTP     server.Module
-	Projects trackerProjects
-	Runs     *trackerapp.Runs // set by wireTrackerWorkflow
+	Service   *trackerapp.Service
+	API       *trackerhttp.Handler
+	HTTP      server.Module
+	Projects  trackerProjects
+	Runs      *trackerapp.Runs           // set by wireTrackerWorkflow
+	TaskReads *integrationsapp.TaskReads // set by newYouTrackBoards (KIN-647)
 }
 
 // A user creates at most 60 cards a minute (RFC KB KIN-A-34 §11) and makes 120 changes of any kind (KIN-253).

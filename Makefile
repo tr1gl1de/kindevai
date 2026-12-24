@@ -64,6 +64,7 @@ test-scripts: ## repo helper scripts (task-worktree.sh --prune, next-version.sh,
 	scripts/task-worktree.test.sh
 	scripts/next-version.test.sh
 	scripts/release-notes.test.sh
+	scripts/docs-version.test.sh
 	scripts/install.test.sh
 	scripts/visual.test.sh
 	scripts/yt-comment.test.sh

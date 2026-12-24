@@ -246,6 +246,26 @@ describe("the page of a YouTrack issue", () => {
     expect(await screen.findByRole("region", { name: "SHOP-1 is not here" })).toBeInTheDocument();
   });
 
+  it("KIN-635: says that reading again runs, and why it failed", async () => {
+    const page = issuePage({ detail: null, readAt: null, problem: "unreachable" });
+    setup({ page });
+    await renderApp("/projects/p1/youtrack/SHOP-1");
+    await screen.findByRole("alert");
+    let answer: (() => void) | undefined;
+    server.use(
+      http.get("/api/projects/p1/youtrack/issues/SHOP-1", async () => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        return apiError(500, "internal");
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const busy = await screen.findByRole("button", { name: "Refreshing…" });
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    await waitFor(() => expect(answer).toBeDefined());
+    answer!();
+    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2));
+  });
+
   it("runs the agent with a repository and a tool, says why another tool cannot be chosen, and shows the work", async () => {
     const { sent } = setup();
     const user = userEvent.setup();

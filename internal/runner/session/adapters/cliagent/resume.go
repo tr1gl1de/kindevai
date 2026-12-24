@@ -63,8 +63,8 @@ const (
 	// maxIndexed bounds the sessions remembered per task (the oldest go first).
 	maxIndexed = 256
 	// maxProjectChatSessions bounds the sessions of a project chat, which gets one per message and is never purged
-	// (KIN-640): the older ones go with their transcripts. More than one, as a failed answer's session is not the one
-	// the next message continues.
+	// (KIN-640): the older ones go with their transcripts and rollouts. More than one, as a failed answer's session is
+	// not the one the next message continues.
 	maxProjectChatSessions = 4
 )
 
@@ -121,21 +121,30 @@ func (r *Resume) Remember(q app.SessionQuery) {
 	keep := q.Agent != domain.AgentCodex || r.keepCodex(q) // a rollout that was not kept is not there to resume
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	list := slices.DeleteFunc(readIndex(name), func(e indexed) bool { return e.Agent == q.Agent && e.ID == q.Session })
+	var dropped []indexed
+	list := slices.DeleteFunc(readIndex(name), func(e indexed) bool {
+		same := e.Agent == q.Agent && e.ID == q.Session
+		if same {
+			dropped = append(dropped, e)
+		}
+		return same
+	})
 	if keep {
 		list = append(list, indexed{Agent: q.Agent, ID: q.Session, Dir: q.Workdir, Confined: q.Confined, At: r.now()})
 	}
+	chat := protocol.IsProjectChatTask(q.Task)
 	limit := maxIndexed
-	if protocol.IsProjectChatTask(q.Task) {
+	if chat {
 		limit = maxProjectChatSessions
 	}
 	if len(list) > limit {
-		if limit == maxProjectChatSessions {
-			for _, e := range list[:len(list)-limit] {
-				r.Forget(app.SessionQuery{Project: q.Project, Task: q.Task, Agent: e.Agent, Workdir: e.Dir, Confined: e.Confined})
-			}
-		}
+		dropped = append(dropped, list[:len(list)-limit]...)
 		list = list[len(list)-limit:]
+	}
+	if chat {
+		for _, e := range dropped {
+			r.discard(q, e, list)
+		}
 	}
 	b, err := json.Marshal(list)
 	if err != nil {
@@ -149,6 +158,36 @@ func (r *Resume) Remember(q app.SessionQuery) {
 	tmp := name + ".tmp"
 	if os.WriteFile(tmp, b, 0o600) != nil || os.Rename(tmp, name) != nil {
 		_ = os.Remove(tmp)
+	}
+}
+
+// discard removes what a project chat's dropped or replaced record e left behind (KIN-640). Claude: the project
+// directories of its turn; `--resume` keeps the session id, so each turn replaces the record of the one before with a
+// full copy of the transcript in a directory of its own. Codex: the rollout in the task's store, unless a record that
+// stays (of list) is the same session's.
+func (r *Resume) discard(q app.SessionQuery, e indexed, list []indexed) {
+	old := app.SessionQuery{Project: q.Project, Task: q.Task, Agent: e.Agent, Workdir: e.Dir, Confined: e.Confined}
+	switch e.Agent {
+	case domain.AgentClaude:
+		if e.Dir != q.Workdir {
+			r.Forget(old)
+		}
+	case domain.AgentCodex:
+		if slices.ContainsFunc(list, func(k indexed) bool { return k.Agent == e.Agent && k.ID == e.ID }) {
+			return
+		}
+		base, ok := r.base(old)
+		if !ok {
+			return
+		}
+		rel, err := filepath.Rel(base, codexRollout(base, e.ID))
+		if err != nil {
+			return
+		}
+		if root, err := os.OpenRoot(base); err == nil { // the agent writes to the store: no symlink leads out of it
+			_ = root.Remove(rel)
+			_ = root.Close()
+		}
 	}
 }
 

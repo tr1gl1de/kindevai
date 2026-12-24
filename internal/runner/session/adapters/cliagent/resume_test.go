@@ -236,3 +236,58 @@ func TestResumeKeepsFewProjectChatSessions(t *testing.T) {
 		}
 	}
 }
+
+// KIN-640: `claude --resume` keeps the session id, and every message of a project chat runs in a directory of its own,
+// to which the whole transcript is copied. Only the newest turn's directory stays.
+func TestResumeOfOneProjectChatSessionLeavesNoOldTranscripts(t *testing.T) {
+	t.Parallel()
+	for _, confined := range []bool{false, true} {
+		f := newResumeFixture(t)
+		task := protocol.ProjectChatTask("P1")
+		base := f.claudeBase(confined)
+		if confined {
+			base = filepath.Join(f.root, "P1", task, domain.AgentClaude)
+		}
+		for i := range 10 {
+			dir := t.TempDir()
+			q := app.SessionQuery{Project: "P1", Task: task, Agent: domain.AgentClaude, Session: "sess-1", Dir: dir, Workdir: dir,
+				Confined: confined}
+			file := filepath.Join(base, ClaudeProjectDir(dir), "sess-1.jsonl")
+			if i == 0 {
+				write(t, file, "turn\n")
+			} else if !f.r.Resumable(q) {
+				t.Fatalf("confined %v turn %d: not resumable", confined, i)
+			}
+			f.r.Remember(q)
+			if got := entries(t, base); len(got) > maxProjectChatSessions {
+				t.Fatalf("confined %v turn %d: %d project directories", confined, i, len(got))
+			}
+			if !regularFile(file) {
+				t.Fatalf("confined %v turn %d: the turn's transcript is gone", confined, i)
+			}
+		}
+	}
+}
+
+// KIN-640: a Codex rollout of a project chat session that is no longer remembered goes from the task's store.
+func TestResumeDropsOldProjectChatRollouts(t *testing.T) {
+	t.Parallel()
+	f := newResumeFixture(t)
+	task := protocol.ProjectChatTask("P1")
+	store := filepath.Join(f.root, "P1", task, domain.AgentCodex)
+	var ids []string
+	for i := range 6 {
+		id := "0199a-" + string(rune('a'+i))
+		state := t.TempDir()
+		write(t, filepath.Join(state, CodexHomeDir, codexSessionsDir, "2026/12/24/rollout-x-"+id+".jsonl"),
+			`{"type":"session_meta","payload":{"id":"`+id+`"}}`+"\n")
+		f.r.Remember(app.SessionQuery{Project: "P1", Task: task, Agent: domain.AgentCodex, Session: id, Dir: state,
+			Workdir: filepath.Join(state, "work")})
+		ids = append(ids, id)
+	}
+	for i, id := range ids {
+		if kept := i >= len(ids)-maxProjectChatSessions; (codexRollout(store, id) != "") != kept {
+			t.Fatalf("session %d: rollout kept %v", i, !kept)
+		}
+	}
+}

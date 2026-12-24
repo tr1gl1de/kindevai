@@ -533,6 +533,12 @@ func (g *Git) Changes(ctx context.Context, admin, dir, base string) ([]domain.Ch
 	return domain.MergeChanges(tracked, domain.ParseUntracked(out)), nil
 }
 
+// DeleteBranch implements app.Git.
+func (g *Git) DeleteBranch(ctx context.Context, mirror, branch string) error {
+	_, err := g.mirrorRun(ctx, mirror, nil, "update-ref", "-d", "--end-of-options", "refs/heads/"+branch)
+	return err
+}
+
 // RemoveWorktree implements app.Git: git removes the worktree; if it cannot (a corrupted worktree), the
 // directory is deleted without following symlinks and git forgets it.
 func (g *Git) RemoveWorktree(ctx context.Context, mirror, dir string) error {

@@ -40,12 +40,19 @@
 .filter-bar:has(.field > p) .filter-range {
   align-items: flex-start;
 }
-/* KIN-634: the set filters of a compact line, on their own line under its button: beside it they wrap into a tall column. */
+/* KIN-634: the set filters of a compact line, on one line of their own under its button, so that the bar stays low;
+   the whole values are in the sheet's fields. */
+/* Close under its button: with a 44 px button the bar is 76 px, two rows. */
+.filter-bar:has(> .filter-named) {
+  row-gap: var(--space-8);
+}
 .filter-named {
   flex: 1 0 100%;
   min-width: 0;
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .filter-sheet {
   display: grid;

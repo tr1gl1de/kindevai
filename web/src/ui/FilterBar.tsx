@@ -41,6 +41,8 @@ export function FilterBar({ label, lead, active = 0, onClear, named, collapseBel
   const narrowWindow = useMediaQuery("(max-width: 767.98px)");
   const phone = narrowWindow || (width !== undefined && least !== undefined && width < least);
   const [open, setOpen] = useState(false);
+  // The sheet goes with the narrow line (a widened window, a turned tablet): it must not reopen by itself later (KIN-634).
+  if (open && !phone) setOpen(false);
   const clear = active > 0 && onClear && (
     <Button
       variant="ghost"
@@ -72,7 +74,7 @@ export function FilterBar({ label, lead, active = 0, onClear, named, collapseBel
         </Button>
       )}
       {children && phone && named && named.length > 0 && (
-        <p id={namesId} className="filter-named muted">
+        <p id={namesId} className="filter-named muted" title={named.join(" · ")}>
           {named.join(" · ")}
         </p>
       )}

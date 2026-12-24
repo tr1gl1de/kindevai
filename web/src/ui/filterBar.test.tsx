@@ -4,6 +4,7 @@ import { useState } from "react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectAccessible, fill, renderWithI18n } from "../test/render";
+import { stubViewport } from "../test/viewport";
 import { SelectField } from "./Field";
 import { FilterBar, FilterCheck, FilterText } from "./FilterBar";
 import { Segmented } from "./Segmented";
@@ -132,6 +133,27 @@ describe("FilterBar (KIN-270)", () => {
       expect(changed.mock.calls).toEqual([[{ text: "csv" }]]);
       expect(screen.getByRole("button", { name: "Filters: 1" })).toBeInTheDocument();
     });
+  });
+});
+
+// KIN-634: the sheet goes away with the narrow line, and does not come back by itself.
+describe("a window widened while the sheet is open", () => {
+  it("leaves the sheet shut when it is narrowed again", async () => {
+    const viewport = stubViewport(390);
+    try {
+      await renderWithI18n(<Filters />);
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: "Filters" }));
+      expect(screen.getByRole("dialog", { name: "Filter tasks" })).toBeInTheDocument();
+      act(() => viewport.resize(1024));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("State")).toBeInTheDocument();
+      act(() => viewport.resize(390));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Filters" })).toBeInTheDocument();
+    } finally {
+      viewport();
+    }
   });
 });
 

@@ -110,8 +110,13 @@ func TestRecoveryRepeatsOnlyHarmlessTypes(t *testing.T) {
 		domain.ActionResumeTask:    `{"type":"resume_task","taskId":"t1"}`,
 		domain.ActionRevisePlan:    `{"type":"revise_plan","taskId":"t1","steps":[{}]}`,
 		domain.ActionReorder:       `{"type":"reorder","taskIds":["t1"]}`,
+		domain.ActionStartTask:     `{"type":"start_task","key":"ABC-1"}`,
+		domain.ActionCreateIssue:   `{"type":"create_issue","title":"t"}`,
+		domain.ActionCommentIssue:  `{"type":"comment_issue","key":"ABC-1","text":"x"}`,
+		domain.ActionSetStage:      `{"type":"set_stage","key":"ABC-1","stage":"Review"}`,
 	}
-	repeated := map[domain.ActionType]bool{domain.ActionCreateTask: true, domain.ActionNoteTask: true, domain.ActionAnswer: true}
+	repeated := map[domain.ActionType]bool{domain.ActionCreateTask: true, domain.ActionNoteTask: true, domain.ActionAnswer: true,
+		domain.ActionCreateIssue: true, domain.ActionCommentIssue: true}
 	for _, typ := range domain.ActionTypes() {
 		repo, au, ex := &fakeRepo{}, &fakeAudit{}, &exec{}
 		svc := newSvc(repo, au, ex)

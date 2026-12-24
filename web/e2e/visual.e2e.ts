@@ -72,15 +72,13 @@ for (const s of screens) {
           return nav ? nav.scrollHeight - nav.clientHeight : 0;
         });
         expect.soft(hidden, "menu below the fold (px)").toBeLessThanOrEqual(0);
-        // KIN-185: one-line deltas, full KPI rows of equal height. KIN-273: on a 1440×900 screen what waits, what runs, the
-        // capacity and the metrics are in view without scrolling, and the page is short: 1580 px, 2600 px on phones.
+        // KIN-185 (the tiles: overview-blocks.e2e.ts, the block is folded since KIN-643). KIN-273: on a 1440×900 screen what waits and what runs
+        // are in view without scrolling (KIN-643: the capacity and the figures are folded under them), and the page is short: 1580 px, 2600 px on phones.
         // KIN-557: counted from the page's top, not the document's (the shell's chrome is 113 px). From 1440 px the page
         // is a ~990 px pane between two panels, not the 1300 px page the 1500 px budget was set for. Measured (EN, RU): 1516, 1540; limit 1540 + 40.
         const o = await measureOverview(page);
-        expect.soft(o.deltas, "KPI deltas over one line or under the compact size").toEqual([]);
-        expect.soft(o.rows, "KPI rows with unequal tiles or an empty cell").toEqual([]);
         expect.soft(o.contentBottom, "overview content height (px)").toBeLessThanOrEqual(variant.viewport.width >= 1440 ? 1580 : 2600);
-        if (variant.viewport.width >= 1440) expect.soft(o.metricsBottom, "bottom of the metrics (px)").toBeLessThanOrEqual(variant.viewport.height);
+        if (variant.viewport.width >= 1440) expect.soft(o.workingBottom, "bottom of what runs now (px)").toBeLessThanOrEqual(variant.viewport.height);
       }
 
       if (s.name.startsWith("project-") || s.name === "project") {

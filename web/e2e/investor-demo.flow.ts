@@ -34,7 +34,7 @@ test("the investor demo runs from sign-in to a merged change with a downloadable
 
   // The overview looks set up: no setup checklist, no "Not set up" integration.
   await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
-  await page.getByText("Statistics and activity").click(); // KIN-486: healthy integrations stand in this fold
+  await page.getByRole("button", { name: "Integrations", exact: true }).click(); // KIN-643: healthy integrations are folded
   const integrations = page.getByRole("region", { name: "Integrations" });
   await expect(integrations.getByRole("list", { name: "Integration status" })).toContainText("Demo");
   await expect(page.getByText(/Finish setup|Not set up/)).toHaveCount(0);

@@ -316,6 +316,22 @@ fresh; run runner --ci-workloads; ok "user ci workloads"; has "user ci flag" "$(
 [ ! -e "$KINDEV_INSTALL_POLKIT_DIR" ] || bad "a user service wrote a polkit rule"
 fresh; export FAKE_OS=Darwin; run runner --ci-workloads; fails "ci workloads on macOS"
 fresh; run control-plane --ci-workloads; fails "ci workloads is a runner option"
+# KIN-635: a host that cannot run CI workloads is refused before the download, the binary and the one-time token.
+refused_early() { # refused_early <case>
+  fails "$1"; notcalled "$1: no download" releases/download; notcalled "$1: the token is not spent" enroll
+  [ ! -e "$HOME/.local/bin/ai-runner" ] && [ ! -e "$HOME/b/ai-runner" ] || bad "$1: the binary was installed"
+}
+fresh; export FAKE_OS=Darwin; : >"$HOME/tok"; run runner --ci-workloads --server https://cp.example --token-file "$HOME/tok"
+refused_early "ci workloads on macOS"; says "ci workloads on macOS" "needs Linux"
+fresh; export FAKE_UID=0 KINDEV_INSTALL_GROUP_FILE="$tmp/group$n"; : >"$KINDEV_INSTALL_GROUP_FILE"; : >"$HOME/tok"
+run runner --ci-workloads --server https://cp.example --token-file "$HOME/tok" --bin-dir "$HOME/b"
+refused_early "ci workloads without a docker group, enrolling"; says "no docker group" "no docker group"
+# ... also when --ci-workloads comes from the existing unit of an upgrade: nothing is replaced.
+fresh; export FAKE_UID=0 KINDEV_INSTALL_GROUP_FILE="$tmp/group$n"; echo "docker:x:998:" >"$KINDEV_INSTALL_GROUP_FILE"
+run runner --ci-workloads --bin-dir "$HOME/b"; ok "ci install before docker went away"; : >"$KINDEV_INSTALL_GROUP_FILE"
+export FAKE_LATEST=https://github.com/tr1gl1de/kindevai/releases/tag/v1.2.4; run runner --upgrade --bin-dir "$HOME/b"
+fails "upgrade of a ci unit without a docker group"; says "inherited ci flag" "no docker group"
+[ "$("$HOME/b/ai-runner" version | awk '{ print $2 }')" = 1.2.3 ] || bad "upgrade of a ci unit without docker: binary replaced"
 
 # ---- runner prerequisites (warnings only) ----
 fresh; run runner; says "prereq ok" "prerequisites: ok"

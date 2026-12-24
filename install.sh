@@ -772,9 +772,21 @@ enroll() {
   fi
 }
 
+unit_has_ci() { [ -n "$UNIT" ] && [ -f "$UNIT" ] && grep -q -- '--ci-workloads' "$UNIT"; }
+
+# Before anything is downloaded, replaced or enrolled (the token works once): can this host run CI workloads, asked for
+# now or by the existing unit?
+check_ci_workloads() {
+  [ "$COMPONENT" = runner ] || return 0
+  [ "$CI_WORKLOADS" = 1 ] || unit_has_ci || return 0
+  [ "$OS" = linux ] || die "--ci-workloads needs Linux"
+  have docker || die "--ci-workloads needs Docker; install it first (e.g. sudo apt-get install docker.io)"
+  if [ "$MODE" = system ] && ! grep -q '^docker:' "$GROUP_FILE"; then die "--ci-workloads: there is no docker group"; fi
+}
+
 # The runner's unit template in $TMP/runner-unit. An existing unit with --ci-workloads keeps it (KIN-234).
 runner_template() {
-  if [ -n "$UNIT" ] && [ -f "$UNIT" ] && grep -q -- '--ci-workloads' "$UNIT" && [ "$CI_WORKLOADS" = 0 ]; then
+  if unit_has_ci && [ "$CI_WORKLOADS" = 0 ]; then
     say "Keeping --ci-workloads of the existing $UNIT"
     CI_WORKLOADS=1
   fi
@@ -830,11 +842,6 @@ setup_runner() {
   elif [ -n "$SERVER" ]; then
     enroll || die "enrollment failed; $EXE is installed, fix the problem and run this again"
     enrolled_now=1
-  fi
-  if [ "$CI_WORKLOADS" = 1 ]; then
-    [ "$OS" = linux ] || die "--ci-workloads needs Linux"
-    have docker || die "--ci-workloads needs Docker; install it first (e.g. sudo apt-get install docker.io)"
-    if [ "$MODE" = system ] && ! grep -q '^docker:' "$GROUP_FILE"; then die "--ci-workloads: there is no docker group"; fi
   fi
   case $MODE in
     system | user) install_runner_unit "$TMP/runner-unit" ;;
@@ -1071,6 +1078,7 @@ main() {
   for c in curl tar awk; do have "$c" || die "$c is required"; done
   detect_platform
   set_paths
+  check_ci_workloads
   check_server
   plan
   TMP=$(mktemp -d)

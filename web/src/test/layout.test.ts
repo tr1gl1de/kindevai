@@ -131,6 +131,13 @@ describe("layout", () => {
 const TOUCH = "@media (pointer: coarse), (max-width: 767.98px)";
 
 describe("phones and the Telegram Mini App", () => {
+  // KIN-635: the body already holds the insets as padding: a screen of 100vh under them is always taller than the view.
+  it("fills the view, not more, on the screens that stand a whole view tall", () => {
+    for (const screen of [".center", ".auth-layout", ".shell"]) {
+      expect([screen, decl(screen, "min-height")]).toEqual([screen, "calc(100dvh - var(--safe-top) - var(--safe-bottom))"]);
+    }
+  });
+
   it("lets the page reach under the notch and keeps it clear with the safe-area insets", () => {
     const html = readFileSync(`${src}/../index.html`, "utf8");
     expect(html).toMatch(/<meta name="viewport" content="[^"]*viewport-fit=cover/);

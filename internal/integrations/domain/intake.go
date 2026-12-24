@@ -19,6 +19,8 @@ var (
 	ErrYouTrackLoginTaken = errors.New("youtrack login already linked")
 	// ErrIssueNotFound: YouTrack has no such issue (or the token may not read it).
 	ErrIssueNotFound = errors.New("youtrack issue not found")
+	// ErrOtherProject: a task or article of another tracker project than the linked one (KIN-647).
+	ErrOtherProject = errors.New("of another tracker project")
 	// ErrNotBound: the project is not bound to a YouTrack project.
 	ErrNotBound = errors.New("project not bound to a youtrack project")
 	// ErrLocalTracker: the project uses the built-in board, so its YouTrack issues do not become tasks (KIN-248).

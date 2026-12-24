@@ -20,7 +20,7 @@ func TestIssueDescriptionAndArticle(t *testing.T) {
 		switch r.URL.Path + "?" + r.URL.RawQuery {
 		case "/yt/api/issues/KIN-34?fields=description":
 			_, _ = w.Write([]byte(`{"description":"See KIN-A-15","$type":"Issue"}`))
-		case "/yt/api/articles/KIN-A-15?fields=idReadable,summary,content":
+		case "/yt/api/articles/KIN-A-15?fields=idReadable,summary,content,visibility($type)":
 			_, _ = w.Write([]byte(`{"idReadable":"KIN-A-15","summary":"Agents","content":"# Agents\ntext"}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)

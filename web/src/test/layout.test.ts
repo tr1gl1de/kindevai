@@ -232,6 +232,17 @@ describe("phone composer", () => {
     }
   });
 
+  // KIN-636: a keyboard does move the focus before it scrolls to it, so nothing may be late: the bar and its room are back
+  // at once, or the browser scrolls a control under the place the bar returns to.
+  it("brings them back at once when the keyboard moves the focus on", () => {
+    expect(rule(".shell:has(:focus-visible:not(select)) .tab-bar, :root:has(.tab-bar):has(:focus-visible:not(select))")?.["transition-property"]).toBe("none !important");
+  });
+
+  // A native select shows the focus ring after a tap too, so nothing may move for it: only the scroll on focus keeps clear.
+  it("only keeps the scroll clear of the bar for a select", () => {
+    expect(rule(":root:not([data-tg-main-button]):has(.tab-bar):has(select:focus-visible)")?.["scroll-padding-bottom"]).toBe("calc(60px + var(--safe-bottom))");
+  });
+
   it("keeps a gap under the field when the page scrolls to it, so its focus ring is whole", () => {
     expect(rule(".composer")?.["scroll-margin-block-end"]).toBe("calc(var(--space-16) + var(--safe-bottom, 0px))");
     expect(rule(".composer-text")?.["scroll-margin-block-end"]).toBe("calc(var(--control-h) + var(--space-32) + var(--safe-bottom, 0px))");

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectAccessible, fill, renderWithI18n } from "../test/render";
+import { stubViewport } from "../test/viewport";
 import { SelectField } from "./Field";
 import { FilterBar, FilterCheck, FilterText } from "./FilterBar";
 import { Segmented } from "./Segmented";
@@ -135,6 +136,27 @@ describe("FilterBar (KIN-270)", () => {
   });
 });
 
+// KIN-634: the sheet goes away with the narrow line, and does not come back by itself.
+describe("a window widened while the sheet is open", () => {
+  it("leaves the sheet shut when it is narrowed again", async () => {
+    const viewport = stubViewport(390);
+    try {
+      await renderWithI18n(<Filters />);
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: "Filters" }));
+      expect(screen.getByRole("dialog", { name: "Filter tasks" })).toBeInTheDocument();
+      act(() => viewport.resize(1024));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("State")).toBeInTheDocument();
+      act(() => viewport.resize(390));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Filters" })).toBeInTheDocument();
+    } finally {
+      viewport();
+    }
+  });
+});
+
 // KIN-586: a narrow pane in a wide window: the line measures itself.
 describe("a line too short for its fields", () => {
   afterEach(() => vi.restoreAllMocks());
@@ -154,5 +176,46 @@ describe("a line too short for its fields", () => {
     expect(screen.queryByRole("combobox", { name: "State" }) !== null).toBe(inLine);
     expect(screen.queryByRole("button", { name: "Filters: 2" }) !== null).toBe(!inLine);
     expect(screen.queryByRole("button", { name: "Clear filters" }) !== null).toBe(inLine);
+  });
+});
+
+// KIN-634: where the fields would take more than two lines the bar is compact, by its own width in text units.
+describe("a compact bar in a narrow container", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.documentElement.style.fontSize = "";
+  });
+  const bar = (named?: string[]) => (
+    <FilterBar label="Filter" active={named?.length ?? 0} named={named} collapseBelow="37.5rem">
+      <SelectField label="State">
+        <option value="">Any</option>
+      </SelectField>
+    </FilterBar>
+  );
+
+  it.each([
+    ["16px", 599, false],
+    ["16px", 600, true],
+    ["32px", 1100, false],
+  ])("with %s text and %d px keeps the fields in the line: %s", async (font, width, inLine) => {
+    document.documentElement.style.fontSize = font;
+    vi.spyOn(HTMLFormElement.prototype, "clientWidth", "get").mockReturnValue(width);
+    await renderWithI18n(bar());
+    expect(screen.queryByRole("combobox", { name: "State" }) !== null).toBe(inLine);
+  });
+
+  it("names the set filters under the button, which gets the focus back from the sheet", async () => {
+    vi.spyOn(HTMLFormElement.prototype, "clientWidth", "get").mockReturnValue(400);
+    const { container } = await renderWithI18n(bar(["Project: Alpha", "Actor: carol"]));
+    const user = userEvent.setup();
+    const button = screen.getByRole("button", { name: "Filters: 2" });
+    expect(button).toHaveAccessibleDescription("Project: Alpha · Actor: carol");
+    await expectAccessible(container);
+    button.focus();
+    await user.keyboard("{Enter}");
+    const sheet = screen.getByRole("dialog", { name: "Filter" });
+    expect(sheet).toContainElement(document.activeElement as HTMLElement);
+    await user.keyboard("{Escape}");
+    expect(button).toHaveFocus();
   });
 });

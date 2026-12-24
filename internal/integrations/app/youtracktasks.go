@@ -104,7 +104,7 @@ func (y *YouTrackTasks) Task(ctx context.Context, actor auth.Principal, projectI
 			return TaskView{}, err
 		}
 	}
-	out := TaskView{TaskBrief: briefOf(v.Card), Restricted: v.Card.Restricted, Reading: v.Loading, Problem: v.Problem, ReadAt: v.ReadAt}
+	out := TaskView{TaskBrief: briefOf(v.Card), Reading: v.Loading, Problem: v.Problem, ReadAt: v.ReadAt}
 	if d := v.Detail; d != nil {
 		out.Description, out.DescriptionCut, out.Reporter, out.CommentsOmitted = d.Description, d.DescriptionCut, d.Reporter, d.CommentsOmitted
 		for _, c := range d.Comments {
@@ -126,7 +126,7 @@ func (y *YouTrackTasks) Task(ctx context.Context, actor auth.Principal, projectI
 
 func briefOf(c BoardCard) TaskBrief {
 	b := TaskBrief{Key: c.ID, Title: c.Summary, Stage: c.State, Priority: c.Priority, Assignee: c.AssigneeName,
-		Tags: slices.Clone(c.Tags), Resolved: c.Resolved}
+		Tags: slices.Clone(c.Tags), Resolved: c.Resolved, Restricted: c.Restricted}
 	if b.Assignee == "" {
 		b.Assignee = c.AssigneeLogin
 	}

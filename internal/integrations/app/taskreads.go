@@ -55,6 +55,8 @@ type TaskBrief struct {
 	Tags     []string       `json:"tags,omitempty"`
 	Resolved bool           `json:"resolved"`
 	Agent    *TaskAgentWork `json:"agent,omitempty"`
+	// Restricted: only some people see the task in YouTrack.
+	Restricted bool `json:"restricted,omitempty"`
 }
 
 // TaskComment is a comment, oldest first.
@@ -85,8 +87,6 @@ type TaskView struct {
 	CommentsOmitted int           `json:"commentsOmitted,omitempty"` // older ones
 	Links           []TaskLink    `json:"links,omitempty"`
 	Files           []string      `json:"files,omitempty"` // names only
-	// Restricted: only some people see the task in YouTrack.
-	Restricted bool `json:"restricted,omitempty"`
 	// Reading: the tracker has not answered yet, what is missing comes with a later call. Problem: why it failed.
 	Reading bool                `json:"reading,omitempty"`
 	Problem domain.BoardProblem `json:"problem,omitempty"`
@@ -160,6 +160,11 @@ func (r *TaskReads) source(ctx context.Context, actor auth.Principal, projectID 
 	if r.Allow != nil && !r.Allow(actor.UserID) {
 		return nil, ErrReadsLimited
 	}
+	return r.tracker(ctx, actor, projectID)
+}
+
+// tracker is the source of the tracker the project uses, for a caller that checked the actor's sight of the project.
+func (r *TaskReads) tracker(ctx context.Context, actor auth.Principal, projectID string) (TaskSource, error) {
 	if err := prepare(ctx, r.Local, actor, projectID); err != nil {
 		return nil, err
 	}
@@ -225,6 +230,33 @@ func (r *TaskReads) List(ctx context.Context, actor auth.Principal, projectID st
 	}
 	v.Notice = UntrustedNotice
 	return v, nil
+}
+
+// Briefs names the tasks with these keys as the actor may see them, for the panel's own screens (KIN-650): no bound on
+// calls, as nothing here reaches the tracker. A key the actor cannot see or the project does not have is left out.
+func (r *TaskReads) Briefs(ctx context.Context, actor auth.Principal, projectID string, keys []string) (map[string]TaskBrief, error) {
+	ok, err := r.Viewers.CanView(ctx, projectID, actor.UserID)
+	if err != nil || !ok {
+		return nil, err
+	}
+	s, err := r.tracker(ctx, actor, projectID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]TaskBrief{}
+	for _, key := range keys {
+		list, err := s.List(ctx, actor, projectID, TaskQuery{Query: key})
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range list.Tasks {
+			if strings.EqualFold(t.Key, key) {
+				t.clean()
+				out[key] = t
+			}
+		}
+	}
+	return out, nil
 }
 
 // Article reads a Knowledge Base article of the linked project.

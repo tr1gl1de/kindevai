@@ -136,6 +136,7 @@ type splitter struct {
 
 func (s *splitter) Write(p []byte) (int, error) {
 	n := len(p)
+	var failed error // the first one; the lines after it still go on (KIN-635)
 	for len(p) > 0 {
 		i := bytes.IndexByte(p, '\n')
 		part := p
@@ -150,10 +151,13 @@ func (s *splitter) Write(p []byte) (int, error) {
 			s.line = append(s.line, part...)
 		}
 		if i >= 0 {
-			if err := s.flush(); err != nil {
-				return 0, err
+			if err := s.flush(); err != nil && failed == nil {
+				failed = err
 			}
 		}
+	}
+	if failed != nil {
+		return 0, failed
 	}
 	return n, nil
 }

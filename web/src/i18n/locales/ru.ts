@@ -4806,6 +4806,7 @@ export const ru: Messages = {
       uses_other: "использована {{count}} раза",
       revoke: "Отозвать",
       revokeOne: "Отозвать ссылку от {{at}}",
+      revoked: "Ссылка отозвана.",
     },
     kinds: {
       text: "Текст",

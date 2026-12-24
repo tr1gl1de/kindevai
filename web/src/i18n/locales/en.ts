@@ -4810,6 +4810,7 @@ export const en = {
       uses_other: "used {{count}} times",
       revoke: "Revoke",
       revokeOne: "Revoke the link created {{at}}",
+      revoked: "Link revoked.",
     },
     kinds: {
       text: "Text",

@@ -119,21 +119,40 @@ func (m *Manager) unlockIndex(admin string) error {
 // Settler is implemented by a Git that drops what an earlier attempt left half done in a worktree (a merge, unmerged
 // paths), so that no conflict marker is ever committed. The files as they were are kept outside the branch.
 type Settler interface {
-	Settle(ctx context.Context, admin, dir string) error
+	Settle(ctx context.Context, admin, dir string) (Dropped, error)
+}
+
+// Dropped is what a Settler dropped: Ref keeps the files as they were ("": there was nothing to drop); Restored: the
+// changes outside the merge are back in the worktree.
+type Dropped struct {
+	Ref      string
+	Restored bool
 }
 
 // saveLeftover commits what an earlier attempt left in a reused worktree to its branch (KIN-635): from here on nothing
-// this preparation does (a merge, dropping it, a read-only attempt's end) can lose it.
-func (m *Manager) saveLeftover(ctx context.Context, meta Meta, who domain.Identity) error {
+// this preparation does (a merge, dropping it, a read-only attempt's end) can lose it. Work git cannot commit (a nested
+// repository, an unreadable file) refuses the preparation, the worktree untouched; with mayStart it only warns, so
+// the attempt starts on the files as they are and its agent can repair them.
+func (m *Manager) saveLeftover(ctx context.Context, meta Meta, who domain.Identity, mayStart bool) error {
 	if err := m.unlockIndex(meta.Admin); err != nil {
 		return err
 	}
 	if st, ok := m.Git.(Settler); ok {
-		if err := st.Settle(ctx, meta.Admin, meta.Dir); err != nil {
+		d, err := st.Settle(ctx, meta.Admin, meta.Dir)
+		if d.Ref != "" {
+			m.logger().Warn("dropped a half-done merge left in the worktree; its files are kept under a rescue ref",
+				"step", meta.Step, "ref", d.Ref, "mirror", meta.Mirror, "otherChangesRestored", d.Restored)
+		}
+		if err != nil {
 			return fmt.Errorf("dropping a half-done merge: %w", err)
 		}
 	}
 	_, err := m.Git.Snapshot(ctx, meta.Admin, meta.Dir, meta.CommitMessage, who)
+	if err != nil && mayStart && ctx.Err() == nil {
+		m.logger().Warn("the earlier attempt's work cannot be committed; starting on the worktree as it is",
+			"step", meta.Step, "err", err)
+		return nil
+	}
 	return err
 }
 
@@ -488,7 +507,7 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 	who := domain.Effective(r.Identity, domain.Identity{})
 	meta.Identity = &IdentityMeta{Name: who.Name, Email: who.Email}
 	if reused {
-		if err := m.saveLeftover(ctx, meta, who); err != nil {
+		if err := m.saveLeftover(ctx, meta, who, !r.Merge && !r.ReadOnly); err != nil {
 			discard()
 			return Prepared{}, fmt.Errorf("saving the earlier attempt's work: %w", err)
 		}

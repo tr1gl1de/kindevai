@@ -1,9 +1,11 @@
 package adapters_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,12 +28,14 @@ type reuseEnv struct {
 	req    app.Request // fence 3, no merge
 	dir    string
 	branch string
+	log    *bytes.Buffer
 }
 
-func reused(t *testing.T, merge bool, files map[string]string) *reuseEnv {
+func reused(t *testing.T, merge bool, files map[string]string, then ...func(dir string)) *reuseEnv {
 	t.Helper()
 	m, _, published, _ := mergeRepo(t)
-	e := &reuseEnv{m: m}
+	e := &reuseEnv{m: m, log: &bytes.Buffer{}}
+	m.Logger = slog.New(slog.NewTextHandler(e.log, nil))
 	m.Scanner = flakyScanner{broken: &e.broken}
 	req := app.Request{Step: "s1", Fence: 2, Task: "KIN-7", Repository: "acme/api", Base: "dev", BranchHead: published,
 		Merge: merge}
@@ -41,6 +45,9 @@ func reused(t *testing.T, merge bool, files map[string]string) *reuseEnv {
 	}
 	for name, content := range files {
 		write(t, filepath.Join(p.Dir, name), content)
+	}
+	for _, f := range then {
+		f(p.Dir)
 	}
 	e.broken = true
 	if _, err := m.Finish(t.Context(), "s1", 2); err == nil {
@@ -159,10 +166,18 @@ func TestAMergeAttemptOnADirtyReusedWorktreeSavesTheWorkAndMerges(t *testing.T) 
 // under a rescue ref, the other work goes to the branch.
 func TestALeftoverMergeIsDroppedBeforeAWorktreeIsReused(t *testing.T) {
 	t.Parallel()
-	for _, merge := range []bool{false, true} {
-		t.Run(map[bool]string{false: "without a merge", true: "with a merge"}[merge], func(t *testing.T) {
+	for name, c := range map[string]struct{ merge, staged bool }{
+		"without a merge": {}, "with a merge": {merge: true},
+		"with work added to the index": {staged: true},
+	} {
+		merge := c.merge
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			e := reused(t, true, map[string]string{"extra.go": "package main\n"})
+			e := reused(t, true, map[string]string{"extra.go": "package main\n"}, func(dir string) {
+				if c.staged {
+					git(t, dir, "add", "extra.go")
+				}
+			})
 			req := e.req
 			req.Merge = merge
 			if _, err := e.m.Prepare(t.Context(), req); err != nil {
@@ -298,4 +313,112 @@ func TestALeftRescueIndexLockDoesNotBlockTheNextAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.clean(t)
+}
+
+// KIN-635: dropping a half-done merge takes only what the merge touched: what the agent did elsewhere, staged too, goes
+// to the branch, and the rest is kept under a rescue ref the log names.
+func TestDroppingALeftoverMergeKeepsStagedWorkOutsideIt(t *testing.T) {
+	t.Parallel()
+	for name, then := range map[string]func(t *testing.T, dir string){
+		// other.go comes from dev: edited on top of the merge's staged version it makes git refuse merge --abort.
+		"unresolved, a merged file edited on": func(t *testing.T, dir string) {
+			git(t, dir, "add", "keep.go")
+			write(t, filepath.Join(dir, "other.go"), "package main\n\n// edited on top\n")
+		},
+		"resolved and staged": func(t *testing.T, dir string) {
+			write(t, filepath.Join(dir, "main.go"), "package main\n\n// resolved\n")
+			git(t, dir, "add", "--all")
+		},
+		"a staged file edited again": func(t *testing.T, dir string) {
+			git(t, dir, "add", "keep.go")
+			write(t, filepath.Join(dir, "keep.go"), "package main\n\n// kept\n")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := reused(t, true, map[string]string{"keep.go": "package main\n\n// kept\n"},
+				func(dir string) { then(t, dir) })
+			if _, err := e.m.Prepare(t.Context(), e.req); err != nil {
+				t.Fatal(err)
+			}
+			e.clean(t)
+			if got := e.committed(t, "keep.go"); got != "package main\n\n// kept\n" {
+				t.Fatalf("keep.go on the branch: %q", got)
+			}
+			if got := e.committed(t, "main.go"); got != "package main\n\n// task\n" {
+				t.Fatalf("main.go on the branch: %q", got)
+			}
+			mirror := e.m.Store.MirrorPath("acme", "api")
+			if s := git(t, mirror, "ls-tree", "--name-only", "refs/heads/"+e.branch); strings.Contains(s, "other.go") {
+				t.Fatalf("a file of the dropped merge is on the branch: %s", s)
+			}
+			ref := git(t, mirror, "for-each-ref", "--format=%(refname)", "refs/kindevai/rescue")
+			if ref == "" || !strings.Contains(e.log.String(), ref) {
+				t.Fatalf("the log does not name %q:\n%s", ref, e.log)
+			}
+			if name == "resolved and staged" && git(t, mirror, "show", ref+":main.go") != "package main\n\n// resolved" {
+				t.Fatal("the resolution is not under the rescue ref")
+			}
+		})
+	}
+}
+
+// nestedRepo is a repository without a commit inside the worktree: git cannot add it, so nothing can be saved.
+func nestedRepo(t *testing.T) func(string) {
+	return func(dir string) {
+		git(t, dir, "init", "-q", "vendorx")
+		write(t, filepath.Join(dir, "vendorx", "f.go"), "package vendorx\n")
+	}
+}
+
+// intact fails when the worktree lost a file or the branch moved.
+func (e *reuseEnv) intact(t *testing.T, head string) {
+	t.Helper()
+	for name, want := range map[string]string{"main.go": unsavedWork, filepath.Join("vendorx", "f.go"): "package vendorx\n"} {
+		if b, err := os.ReadFile(filepath.Join(e.dir, name)); err != nil || string(b) != want {
+			t.Fatalf("%s: %q %v", name, b, err)
+		}
+	}
+	if got := git(t, e.m.Store.MirrorPath("acme", "api"), "rev-parse", "refs/heads/"+e.branch); got != head {
+		t.Fatalf("the branch moved to %s", got)
+	}
+}
+
+// KIN-635: work git cannot save does not stop the step for good: a plain attempt starts on the worktree as it is, so
+// its agent can repair it; one that would merge or drop the worktree at its end is refused, with the cause, and
+// nothing is touched.
+func TestWorkThatCannotBeSavedBlocksOnlyMergeAndReadOnlyAttempts(t *testing.T) {
+	t.Parallel()
+	e := reused(t, false, map[string]string{"main.go": unsavedWork}, nestedRepo(t))
+	head := git(t, e.m.Store.MirrorPath("acme", "api"), "rev-parse", "refs/heads/"+e.branch)
+	for i, r := range []app.Request{{Merge: true}, {ReadOnly: true}} {
+		req := e.req
+		req.Fence, req.Merge, req.ReadOnly = int64(3+i), r.Merge, r.ReadOnly
+		if _, err := e.m.Prepare(t.Context(), req); err == nil || !strings.Contains(err.Error(), "vendorx") {
+			t.Fatalf("merge %v read-only %v: %v", r.Merge, r.ReadOnly, err)
+		}
+		e.intact(t, head)
+	}
+	req := e.req
+	req.Fence = 5
+	if _, err := e.m.Prepare(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	e.intact(t, head)
+	if !strings.Contains(e.log.String(), "vendorx") {
+		t.Fatalf("no warning:\n%s", e.log)
+	}
+}
+
+// KIN-635: the same repository does not stop a leftover merge from being dropped.
+func TestANestedRepositoryDoesNotStopDroppingALeftoverMerge(t *testing.T) {
+	t.Parallel()
+	e := reused(t, true, nil, nestedRepo(t))
+	if _, err := e.m.Prepare(t.Context(), e.req); err != nil {
+		t.Fatal(err)
+	}
+	e.clean(t)
+	if _, err := os.Stat(filepath.Join(e.dir, "vendorx", "f.go")); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/runner/workspace/app"
 )
@@ -203,5 +204,90 @@ func TestDeletedFileResolvesAModifyDeleteConflict(t *testing.T) {
 	}
 	if got, err := e.git.Unresolved(ctx, admin, e.wt, []string{"old.txt"}); err != nil || len(got) != 0 {
 		t.Fatalf("unresolved %v %v", got, err)
+	}
+}
+
+// KIN-635: the rescue refs of a worktree do not pile up.
+func TestOnlyTheLastRescuesOfAWorktreeAreKept(t *testing.T) {
+	t.Parallel()
+	e, admin, _, tip := mergeEnv(t, map[string]string{"README.md": "from dev\n"})
+	for range maxRescues + 2 {
+		if _, err := e.git.Merge(t.Context(), admin, e.wt, tip); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(e.wt, "note.txt"), time.Now().String())
+		d, err := e.git.Settle(t.Context(), admin, e.wt)
+		if err != nil || d.Ref == "" {
+			t.Fatalf("%+v %v", d, err)
+		}
+		if got := sh(t, e.mirror, "for-each-ref", "--format=%(refname)", d.Ref); got != d.Ref {
+			t.Fatalf("the new rescue %s is gone", d.Ref)
+		}
+		sh(t, e.wt, "reset", "-q", "--hard") // what was put back, so the next merge starts
+	}
+	if refs := strings.Fields(sh(t, e.mirror, "for-each-ref", "--format=%(refname)", "refs/kindevai/rescue")); len(refs) != maxRescues {
+		t.Fatalf("%d rescue refs", len(refs))
+	}
+}
+
+// KIN-635: a deletion outside the merge is kept too.
+func TestSettleKeepsADeletionOutsideTheMerge(t *testing.T) {
+	t.Parallel()
+	e, admin, _, tip := mergeEnv(t, map[string]string{"README.md": "from dev\n"})
+	if _, err := e.git.Merge(t.Context(), admin, e.wt, tip); err != nil {
+		t.Fatal(err)
+	}
+	sh(t, e.wt, "rm", "-q", "old.txt")
+	d, err := e.git.Settle(t.Context(), admin, e.wt)
+	if err != nil || !d.Restored {
+		t.Fatalf("%+v %v", d, err)
+	}
+	if got := sh(t, e.wt, "status", "--porcelain"); got != "D  old.txt" {
+		t.Fatalf("status %q", got)
+	}
+}
+
+// KIN-635: unmerged paths without a merge in progress: what the merge touched cannot be told, so nothing is put back.
+func TestSettleGuessesNothingWithoutAMergeHead(t *testing.T) {
+	t.Parallel()
+	e, admin, _, tip := mergeEnv(t, map[string]string{"README.md": "from dev\n"})
+	if _, err := e.git.Merge(t.Context(), admin, e.wt, tip); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(admin, "MERGE_HEAD")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(e.wt, "old.txt"), "edited\n")
+	d, err := e.git.Settle(t.Context(), admin, e.wt)
+	if err != nil || d.Ref == "" || d.Restored {
+		t.Fatalf("%+v %v", d, err)
+	}
+	if got := sh(t, e.wt, "status", "--porcelain"); got != "" {
+		t.Fatalf("status %q", got)
+	}
+	if got := sh(t, e.mirror, "show", d.Ref+":old.txt"); got != "edited" {
+		t.Fatalf("rescued %q", got)
+	}
+}
+
+// KIN-635: a changed tracked file git cannot read would be overwritten unsaved: nothing is dropped.
+func TestSettleDropsNothingWhenATrackedFileCannotBeKept(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	e, admin, _, tip := mergeEnv(t, map[string]string{"README.md": "from dev\n"})
+	if _, err := e.git.Merge(t.Context(), admin, e.wt, tip); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(e.wt, "old.txt")
+	write(t, p, "edited\n")
+	if err := os.Chmod(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(p, 0o600) })
+	d, err := e.git.Settle(t.Context(), admin, e.wt)
+	if err == nil || d.Ref != "" || !e.git.Merging(t.Context(), admin) {
+		t.Fatalf("%+v %v", d, err)
 	}
 }

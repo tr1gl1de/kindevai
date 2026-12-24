@@ -1,4 +1,4 @@
-# Машины: все варианты
+# Машины: все варианты { #machines-every-option }
 
 [Пошаговое руководство](runners.md) подключает машину одной командой. Здесь — другие способы, требования песочницы и все
 флаги. В панели это **машина**; программа на ней и её команды называются **раннер** (`ai-runner`).
@@ -206,7 +206,7 @@ curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh |
     # системный сервис: ... | sudo sh -s -- runner --upgrade   опции: --version X.Y.Z --dry-run --yes --verify-attestation
     ```
 
-## Полезные флаги `ai-runner run`
+## Полезные флаги `ai-runner run` { #useful-ai-runner-run-flags }
 
 | Флаг | Что делает |
 |---|---|

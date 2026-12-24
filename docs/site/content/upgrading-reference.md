@@ -221,22 +221,37 @@ is on GitHub stays.
 
 **Docker:** the commands under [Automatic backup before migrations](#pre-migration-backup), then the old `KINDEV_IMAGE_TAG`.
 
-**Installer**, here from v0.5.0 to v0.4.1. The file's name says the schema the old version knows: `v0083` is v0.4.0 and v0.4.1,
-`v0081` v0.3.0 to v0.3.2, `v0069` v0.2.0 and v0.2.1. Take the oldest file of the update you undo.
+**Installer.** A backup's name, `pre-migration-<time>-v<old>-to-v<new>.db`, says which schema it holds: the first number is
+the one the version you go back to understands.
+
+| Number after `pre-migration-<time>-` | Versions |
+|---|---|
+| `v0069` | v0.2.0, v0.2.1 |
+| `v0081` | v0.3.0, v0.3.1 |
+| `v0083` | v0.4.0, v0.4.1 |
+| `v0091` | v0.5.0, v0.5.1 |
+| `v0100` | v0.6.0 |
+| `v0105` | v0.6.1 |
+| `v0108` | v0.6.2 |
+| `v0113` | v0.6.3 |
+| `v0120` | v0.6.4, v0.6.5 |
+
+Versions in one row share a schema: going back between them needs no restore. Otherwise take the oldest file of the update you
+undo. Here from v0.6.5 to v0.6.3:
 
 ```bash
 sudo -i                                   # a system service; without root see below
 d=/var/lib/kindevai
 ls $d/backups
-b=$d/backups/pre-migration-20261216T090000Z-v0083-to-v0091.db
+b=$d/backups/pre-migration-20261224T090000Z-v0113-to-v0120.db
 systemctl stop kindevai
 cp -p "$b" $d/db/platform.db && rm -f $d/db/platform.db-wal $d/db/platform.db-shm
-curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --upgrade --version 0.4.1
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --upgrade --version 0.6.3
 ```
 
 Installed without root? Then `d=~/.local/share/kindevai`, no `sudo -i`, and `systemctl --user stop kindevai`.
 
-Runners may stay on the newer version: a v0.5.0 runner works with a v0.4 panel. It reconnects within about a minute.
+Runners may stay on the newer version: for example, a v0.5.0 runner works with a v0.4 panel. It reconnects within about a minute.
 
 ## Restore or move to a new host { #restore }
 

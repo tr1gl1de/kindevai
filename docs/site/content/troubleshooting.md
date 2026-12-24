@@ -15,6 +15,7 @@ that stands still, open [Blockers & queue](blockers.md).
 | The machine is online but does nothing | [The machine gets no work](#no-work) |
 | "Not found" next to claude or codex | [The program is not found](#cli-missing) |
 | GitHub answers with an error | [GitHub does not connect](#github) |
+| The project chat does not answer | [The chat does not answer](#chat) |
 | A task stopped | [A task stands still](#task) |
 | A check waits forever on GitHub | [GitHub Actions runners do not start](#github-actions-runners) |
 | A code such as `409 oversubscribed` | [All messages and codes](#codes) |
@@ -134,6 +135,19 @@ it looks in fewer folders than your terminal.
 | "The Kindevai server could not open GitHub…" | The panel's computer has no way to `api.github.com` |
 | "No webhook received yet." | On your own computer this is normal. On a server check the webhook address and that the secret is the same in both places |
 
+## The project chat does not answer { #chat }
+
+The chat itself says why. It is answered by an [AI program on one of the project's machines](orchestrator.md#who-answers).
+
+| The chat says | What to do |
+|---|---|
+| "Waiting for a machine: no machine of the project can answer now" | Is a machine **Online** and allowed for this project? See [The machine gets no work](#no-work) |
+| "Waiting in line: all machines are busy" | Nothing: it starts when a step ends |
+| "Waiting for an AI program: none can answer now…" | [Sign in](cli-login.md) on a machine, switch the program on under **Agents**, or wait for the limit to reset |
+| "No machine took the request in time." | The same as above, then write again |
+
+The answer never comes on v0.6.4 or older? Update the panel: see [older versions](v0-2-0.md#not-in-v0-6-4).
+
 ## A task stands still { #task }
 
 Open **Waiting for you → Blockers** and read the bold line. [The most frequent reasons](blockers.md) are explained there.
@@ -187,7 +201,7 @@ last 30 lines of the log. **Remove tokens, passwords and addresses first**: ever
     required GitHub ruleset stops even a leaked token.
 
 ??? question "Do I need YouTrack?"
-    No. Tasks can be created in the Dashboard. YouTrack adds intake by tag, write-back comments and Knowledge Base
+    No. Tasks can be created in the panel. YouTrack adds intake by tag, write-back comments and Knowledge Base
     context.
 
 ??? question "Can a machine be a laptop or WSL2?"

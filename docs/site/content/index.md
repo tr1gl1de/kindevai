@@ -1,5 +1,4 @@
 ---
-title: Kindevai
 hide:
   - navigation
   - toc
@@ -56,5 +55,5 @@ You approve the risky steps, and nothing ever goes to `main` without you.
     - **CI**: the automatic checks GitHub runs on a pull request.
 
 !!! note "This site is ahead of the latest release"
-    It describes the `dev` branch. If you do not see a button from a picture, your version is older: look for the manual
-    way on the same page, or [update](upgrading.md).
+    It describes the `dev` branch: the latest release, v{{version}}, and what is not released yet. If you do not see a button
+    from a picture, your version may be older: see [what differs there](v0-2-0.md), or [update](upgrading.md).

@@ -4,16 +4,21 @@
                                       site's theme, the language follows the page; select it to enlarge (assets/zoom.js)
 ![What it shows](scheme:github-key)   a drawing of a page that is not ours (GitHub, BotFather): docs/site/schemes/<name>.html
 
-A picture that does not exist fails the build.
+A picture that does not exist fails the build, and so does a version written by hand. {{version}} on a page is the latest
+release (version_check.py).
 """
 
 import html
 import re
+import sys
 from pathlib import Path
 
 from mkdocs.exceptions import PluginError
 
 HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+import version_check  # noqa: E402  (next to this file, which mkdocs loads by path)
+
 SCREENS = HERE / "content" / "assets" / "screens"
 SCHEMES = HERE / "schemes"
 SCALE = 1.5  # deviceScaleFactor of web/e2e/docs/guide.shots.ts
@@ -48,6 +53,17 @@ def scheme(alt: str, key: str, page: str) -> str:
     return f'<div class="kv-scheme" role="img" aria-label="{html.escape(alt)}">{drawing}</div>'
 
 
+def on_config(config):
+    found = version_check.hand_written(HERE)
+    if found:
+        raise PluginError("\n".join(found))
+    version, warning = version_check.site_version(version_check.release_tags(HERE), str(config.extra.get("version", "")))
+    if warning:
+        print(f"WARNING -  {warning}", file=sys.stderr)  # not through mkdocs' logger: --strict would fail on it
+    config.extra["version"] = version
+    return config
+
+
 def on_page_markdown(markdown: str, page, config, files) -> str:
     lang = "ru" if page.file.src_uri.endswith(".ru.md") else "en"
 
@@ -55,4 +71,4 @@ def on_page_markdown(markdown: str, page, config, files) -> str:
         alt, kind, key = m.groups()
         return shot(alt, key, lang, page.file.src_uri) if kind == "shot" else scheme(alt, key, page.file.src_uri)
 
-    return PICTURE.sub(picture, markdown)
+    return PICTURE.sub(picture, markdown).replace(version_check.PLACEHOLDER, str(config.extra["version"]))

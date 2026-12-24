@@ -65,7 +65,7 @@ No version of Claude Code or Codex? Go on: the panel [installs one for you](cli-
 2. Open `http://127.0.0.1:8080` in the browser.
 3. Fill in the form. The numbers are the same in the picture and in the table.
 
-![The first-run form with six numbered places: setup token, login, password, repeat, platform name and the button](shot:setup-owner)
+![The first-run form with five numbered places: setup token, login, password, platform name and the button](shot:setup-owner)
 
 | | Field | What to enter | Example | Where to get it |
 |---|---|---|---|---|

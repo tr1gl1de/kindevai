@@ -433,6 +433,7 @@ function JobWizard({ id }: { id: string }) {
 
 function ReviewStep({ job: j }: { job: ProvisioningJob }) {
   const { t, i18n } = useTranslation();
+  const blockedHintId = useId();
   const lng = i18n.language;
   const qc = useQueryClient();
   const [allow, setAllow] = useState(false);
@@ -566,14 +567,14 @@ function ReviewStep({ job: j }: { job: ProvisioningJob }) {
         </Checkbox>
       )}
       <div className="form-actions">
-        <Button variant="primary" disabled={blocked} loading={busy} loadingText={t("form.submitting")} onClick={() => void install()}>
+        <Button variant="primary" disabled={blocked} aria-describedby={blocked ? blockedHintId : undefined} loading={busy} loadingText={t("form.submitting")} onClick={() => void install()}>
           {t("provision.install")}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={() => void cancel()}>
           {t("provision.cancel")}
         </Button>
       </div>
-      {blocked && <p className="field-hint">{t("provision.blockedHint")}</p>}
+      {blocked && <p id={blockedHintId} className="field-hint">{t("provision.blockedHint")}</p>}
     </StepPanel>
   );
 }

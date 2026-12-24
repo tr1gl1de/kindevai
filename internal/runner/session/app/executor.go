@@ -168,6 +168,10 @@ const (
 // DefaultGrace is how long a cancelled process group has between SIGTERM and SIGKILL.
 const DefaultGrace = 5 * time.Second
 
+// DefaultOlderWait bounds how long an assignment waits for an older attempt of its step to end. It waits in the
+// channel's read loop, where pongs are not read either: it stays below the channel's pong timeout (15 s).
+const DefaultOlderWait = 10 * time.Second
+
 // Executor runs assignments (session context).
 type Executor struct {
 	// Identity chooses an attempt's commit identity from the GitHub App's bot the assignment names (KIN-438): the
@@ -187,6 +191,8 @@ type Executor struct {
 	// Agents runs the AI CLIs (KIN-79); without it a CLI assignment fails.
 	Agents Agents
 	Grace  time.Duration // DefaultGrace when zero
+	// OlderWait is how long Assign waits for an older attempt it stopped (DefaultOlderWait when zero, KIN-635).
+	OlderWait time.Duration
 	// ChangesEvery is how often a running attempt's worktree changes are reported (KIN-51; only when they differ
 	// from the last report); zero reports them only at the attempt's end.
 	ChangesEvery time.Duration
@@ -320,6 +326,13 @@ func (x *Executor) grace() time.Duration {
 	return DefaultGrace
 }
 
+func (x *Executor) olderWait() time.Duration {
+	if x.OlderWait > 0 {
+		return x.OlderWait
+	}
+	return DefaultOlderWait
+}
+
 func (x *Executor) lifetime() context.Context {
 	x.lifeOnce.Do(func() { x.life, x.stopLife = context.WithCancel(context.Background()) })
 	return x.life
@@ -425,7 +438,8 @@ func (x *Executor) known(k key) (bool, error) {
 
 // Assign runs the attempt unless it is already running or known (an assignment is applied at most once: a
 // repeated command never starts a second process). An assignment the runner's policy refuses fails at once. An
-// older attempt of the same step still running here is stopped (and waited for) before the new one starts.
+// older attempt of the same step still running here is stopped before the new one starts: waited for at most OlderWait,
+// after that the error makes the Control Plane re-send the command.
 func (x *Executor) Assign(ctx context.Context, a domain.Assignment) error {
 	x.mu.Lock()
 	x.init()
@@ -437,6 +451,8 @@ func (x *Executor) Assign(ctx context.Context, a domain.Assignment) error {
 	}
 	x.mu.Unlock()
 	if len(older) > 0 && domain.CheckAssignment(a, x.Policy) == nil {
+		wait := time.NewTimer(x.olderWait())
+		defer wait.Stop()
 		for _, r := range older {
 			x.mu.Lock()
 			x.terminate(r, protocol.CancelStaleFence)
@@ -445,6 +461,8 @@ func (x *Executor) Assign(ctx context.Context, a domain.Assignment) error {
 			case <-r.done:
 			case <-ctx.Done():
 				return ctx.Err()
+			case <-wait.C:
+				return fmt.Errorf("an older attempt of step %s is still ending", a.Step) // re-sent later
 			}
 		}
 	}

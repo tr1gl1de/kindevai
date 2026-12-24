@@ -543,7 +543,7 @@ describe("the overview's blocks", () => {
     signedIn();
     serve();
     const { container } = await renderApp("/");
-    expect(await head("Key metrics")).toHaveAccessibleDescription("7 days 12 tasks done 4 pull requests merged");
+    expect(await head("Key metrics")).toHaveAccessibleDescription("7 days Tasks done: 12 Pull requests merged: 4");
     // What is needed at once is there without a click: these blocks do not fold.
     for (const name of [/^Waiting for you/, /^Working now/]) {
       const region = screen.getByRole("region", { name });
@@ -552,8 +552,8 @@ describe("the overview's blocks", () => {
     }
     expect(isOpen(await head("Agent hours per day"))).toBe(false);
     expect(await head("Agent hours per day")).toHaveAccessibleDescription("12.5 hr");
-    expect(await head("Tasks by state")).toHaveAccessibleDescription("16 tasks Failed: 1");
-    expect(await head("Recent activity")).toHaveAccessibleDescription("3 events");
+    expect(await head("Tasks by state")).toHaveAccessibleDescription("Total: 16 Failed: 1");
+    expect(await head("Recent activity")).toHaveAccessibleDescription("Events: 3");
     for (const name of FOLDED.filter((n) => n !== "Capacity")) expect(isOpen(await head(name))).toBe(false);
     expect(screen.queryByRole("article", { name: "Tasks done" })).not.toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Tasks by state" })).not.toBeInTheDocument();
@@ -584,7 +584,7 @@ describe("the overview's blocks", () => {
     await renderApp("/");
     const capacity = await head("Capacity");
     await waitFor(() => expect(isOpen(capacity)).toBe(true));
-    expect(capacity).toHaveAccessibleDescription(/No machines/);
+    expect(capacity).toHaveAccessibleDescription(/Machines online: 0 of 0/);
   });
 
   it("keeps saying so when the person has shut it", async () => {
@@ -594,7 +594,7 @@ describe("the overview's blocks", () => {
     server.use(http.get("/api/runners", () => json([])));
     await renderApp("/");
     const capacity = await head("Capacity");
-    await waitFor(() => expect(capacity).toHaveAccessibleDescription(/No machines/));
+    await waitFor(() => expect(capacity).toHaveAccessibleDescription(/Machines online: 0 of 0/));
     expect(isOpen(capacity)).toBe(false);
   });
 
@@ -607,12 +607,12 @@ describe("the overview's blocks", () => {
     expect(metrics).toHaveAccessibleDescription("Could not load");
   });
 
-  it("counts in Russian by its plural forms", async () => {
+  it("has the summaries in Russian, the days in their plural form", async () => {
     signedIn();
     serve({ ...busy, tasksCompleted: { current: 21, previous: 9 }, prsMerged: { current: 2, previous: 6 } });
     await renderApp("/", "ru");
-    expect(await head("Ключевые показатели")).toHaveAccessibleDescription("7 дней 21 задача готова 2 пул-реквеста слито");
-    expect(await head("Задачи по состояниям")).toHaveAccessibleDescription("16 задач С ошибкой: 1");
-    expect(await head("Последние события")).toHaveAccessibleDescription("3 события");
+    expect(await head("Ключевые показатели")).toHaveAccessibleDescription("7 дней Готовых задач: 21 Слито пул-реквестов: 2");
+    expect(await head("Задачи по состояниям")).toHaveAccessibleDescription("Всего: 16 С ошибкой: 1");
+    expect(await head("Последние события")).toHaveAccessibleDescription("Событий: 3");
   });
 });

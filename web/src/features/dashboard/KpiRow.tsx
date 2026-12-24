@@ -42,14 +42,15 @@ export function KpiCard({ period, onPeriod, busy, o, failed, fold, children }: {
   children: ReactNode;
 }) {
   const { t } = useTranslation();
+  const figure = (label: string, n: number) => <span>{label}: {n}</span>;
   const summary = failed ? (
-    <Badge tone={o ? "warning" : "danger"}>{t(o ? "overview.summaryOutOfDate" : "overview.integration_unknown")}</Badge>
+    <Badge tone={o ? "warning" : "danger"}>{t("overview.integration_unknown")}</Badge>
   ) : (
     o && (
       <>
         <span>{t("overview.days", { count: o.agentSecondsByDay.length })}</span>{" "}
-        <span>{t("overview.summaryTasksDone", { count: o.tasksCompleted.current })}</span>{" "}
-        <span>{t("overview.summaryPrsMerged", { count: o.prsMerged.current })}</span>
+        {figure(t("overview.tasksCompleted"), o.tasksCompleted.current)}{" "}
+        {figure(t("overview.prsMerged"), o.prsMerged.current)}
       </>
     )
   );

@@ -20,15 +20,14 @@ function read(name: string | undefined): boolean | undefined {
  * shut a block under the reader.
  */
 export function useKeptOpen(name: string | undefined, initially: boolean): [open: boolean, toggle: () => void] {
-  const [chosen, setChosen] = useState(() => ({ name, open: read(name) }));
+  const [chosen, setChosen] = useState(() => read(name));
   const [opened, setOpened] = useState(initially);
-  if (chosen.name !== name) setChosen({ name, open: read(name) });
   if (initially && !opened) setOpened(true);
-  const open = chosen.open ?? (opened || initially);
+  const open = chosen ?? (opened || initially);
   return [
     open,
     () => {
-      setChosen({ name, open: !open });
+      setChosen(!open);
       if (!name) return;
       try {
         window.localStorage.setItem(PREFIX + name, open ? "closed" : "open");

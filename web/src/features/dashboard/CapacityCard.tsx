@@ -134,9 +134,10 @@ export function CapacityCard({ onSettled, optional, fold }: { onSettled?: () => 
     <Badge tone="danger">{t("overview.integration_unknown")}</Badge>
   ) : queries.some((q) => q.isPending) ? undefined : (
     <>
-      {none && <Badge tone="warning">{t("overview.summaryNoMachines")}</Badge>}{" "}
+      {/* No machine at all is a problem of its own: the same words, as a warning. */}
+      {none && <Badge tone="warning">{t("overview.machinesOnline", { online: 0, total: 0 })}</Badge>}
       {approved.length > 0 && <span className="capacity-count">{t("overview.machinesOnline", { online, total: approved.length })}</span>}{" "}
-      {lines.length > 0 && <Badge tone={lines[0]!.urgency === 0 ? "danger" : "warning"}>{t("overview.summaryAttention", { count: lines.length })}</Badge>}
+      {lines.length > 0 && <Badge tone={lines[0]!.urgency === 0 ? "danger" : "warning"}>{t("overview.attention")}: {lines.length}</Badge>}
     </>
   );
   return (

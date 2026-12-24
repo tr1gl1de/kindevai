@@ -61,7 +61,7 @@ export function IntegrationsCard({ onSettled, part, fold }: {
   const missingCount = shown.filter((r) => r.status === "missing").length;
   const summary = shown.some((r) => r.status === null) ? undefined
     : demo ? t("demo.integration")
-    : missingCount > 0 ? t("overview.summaryNotSetUp", { count: missingCount })
+    : missingCount > 0 ? `${t("overview.integration_missing")}: ${missingCount}`
     : t("overview.summaryNoProblems");
   return (
     <Section

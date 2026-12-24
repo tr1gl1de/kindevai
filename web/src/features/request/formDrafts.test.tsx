@@ -11,11 +11,14 @@ import type { AgentDecision, AgentDecisions, ApprovalDetail, IssueComment, Issue
 import { createQueryClient } from "../../app/queryClient";
 import { createI18n, loadFullCatalogue } from "../../i18n";
 import { json, owner, server } from "../../test/msw";
-import { fill, renderApp } from "../../test/render";
+import { fill, renderApp, renderWithI18n } from "../../test/render";
 import { issueFixture, settingsFixture } from "../tracker/issue/fixtures";
 import { TaskFeed } from "../taskFeed/TaskFeed";
 import { InterruptDialog } from "../tasks/InterruptDialog";
 import { kept, TAIL } from "./forget";
+import { LeftDrafts } from "./LeftDrafts";
+import { writeText } from "./textDrafts";
+import { useLeftDrafts } from "./useLeftDrafts";
 
 vi.mock("../demo/build", () => ({ devBuild: vi.fn<() => boolean>(() => true) }));
 
@@ -167,11 +170,37 @@ describe("a card's comment (KIN-609)", () => {
     await openCard();
     const left = await screen.findByRole("region", { name: "Unsent text" });
     expect(left).toHaveTextContent("second");
+    const comment = left.closest("li")!;
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    onTestFinished(() => focus.mockRestore());
     await user.click(within(left).getByRole("button", { name: "Delete draft" }));
     expect(screen.queryByRole("region", { name: "Unsent text" })).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus()); // KIN-635: not on the body
+    // KIN-635: not on the body, and not away to the page's heading: the comment the draft stood in, without a scroll.
+    await waitFor(() => expect(comment).toHaveFocus());
+    expect(focus.mock.instances.at(-1)).toBe(comment);
+    expect(focus.mock.calls.at(-1)).toEqual([{ preventScroll: true }]);
     expect(stored()).toEqual([]);
     expect(writes).toEqual([]);
+  });
+});
+
+describe("deleting a draft whose card goes with it (KIN-635)", () => {
+  it("leaves the focus in the panel it was in, not at the page's heading", async () => {
+    writeText("u1/left/one", { text: "not sent", requestKey: "k".repeat(32) });
+    function Panel() {
+      const left = useLeftDrafts("u1/left");
+      return (
+        <>
+          <h1 tabIndex={-1}>Task</h1>
+          <aside aria-label="Talk">
+            {left.length > 0 && <section><LeftDrafts under="u1/left" /></section>}
+          </aside>
+        </>
+      );
+    }
+    await renderWithI18n(<Panel />);
+    await userEvent.click(screen.getByRole("button", { name: "Delete draft" }));
+    expect(screen.getByRole("complementary", { name: "Talk" })).toHaveFocus();
   });
 });
 

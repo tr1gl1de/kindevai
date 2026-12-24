@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { useKeepFocus } from "./show";
 
 function Page({ state, dialog }: { state: string; dialog?: boolean }) {
@@ -19,6 +19,14 @@ describe("the focus after the pressed button went away", () => {
     screen.getByRole("button").focus();
     rerender(<Page state="after" />);
     expect(screen.getByRole("heading")).toHaveFocus();
+  });
+
+  it("does not scroll the page to what it focuses (KIN-635)", () => {
+    const { rerender } = render(<Page state="before" />);
+    screen.getByRole("button").focus();
+    const focus = vi.spyOn(screen.getByRole("heading"), "focus");
+    rerender(<Page state="after" />);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
 
   it("stays out of the page while a dialog is open", () => {

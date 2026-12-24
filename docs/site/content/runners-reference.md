@@ -215,7 +215,7 @@ Keep runners on the Control Plane's release. **Machines** marks an older agent w
 | `--repo-seed owner/name=/abs/path` | fill a large repository's first mirror from a local checkout |
 | `--self-update=system\|user` | allow **Update the program** from the panel (set by `install.sh` with systemd; empty turns it off) |
 | `--cli-install=on\|off` | let the Owner [install Claude Code or Codex](#cli-install) here from the panel (on by default) |
-| `--allow-terminal` | let the Owner open a shell on this host from the Dashboard (off by default; **outside the sandbox**) |
+| `--allow-terminal` | let the Owner open a shell on this host from the panel (off by default; **outside the sandbox**) |
 | `--ci-workloads`, `--allow-host-socket`, `--dind-image-repos` | GitHub Actions runners, see [GitHub Actions runners](github-runners.md) |
 
 Full list: [Configuration reference](configuration.md#runner). A laptop that sleeps is fine: its attempts become

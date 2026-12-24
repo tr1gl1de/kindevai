@@ -17,11 +17,11 @@ Caddy or nginx already runs on the server? Then take [another variant](installat
 
 ## 1. Start the panel { #start }
 
-1. Find the newest version on the [releases page](https://github.com/tr1gl1de/kindevai/releases), for example `0.1.0`.
+1. Find the newest version on the [releases page](https://github.com/tr1gl1de/kindevai/releases), for example `{{version}}`.
 2. Sign in to the server and set three values. Put in your own version and address:
 
     ```bash
-    export KINDEV_IMAGE_TAG=0.1.0
+    export KINDEV_IMAGE_TAG={{version}}
     export DOMAIN=ai.example.com
     export KINDEV_PUBLIC_URL=https://ai.example.com
     ```
@@ -38,7 +38,7 @@ Caddy or nginx already runs on the server? Then take [another variant](installat
 
 | Value | What to enter | Example | Where to get it |
 |---|---|---|---|
-| `KINDEV_IMAGE_TAG` | Version without `v` | `0.1.0` | [Releases page](https://github.com/tr1gl1de/kindevai/releases) |
+| `KINDEV_IMAGE_TAG` | Version without `v` | `{{version}}` | [Releases page](https://github.com/tr1gl1de/kindevai/releases) |
 | `DOMAIN` | Your address without `https://` | `ai.example.com` | Your domain provider |
 | `KINDEV_PUBLIC_URL` | The same address with `https://` | `https://ai.example.com` | Machines and links use exactly this address |
 

@@ -358,3 +358,19 @@ jobs:
           subject-name: ghcr.io/${{ github.repository }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+
+  # KIN-642: the documentation site takes its version from the latest release tag, and a tag does not start docs.yml.
+  # A workflow_dispatch sent with GITHUB_TOKEN does create a run (one of GitHub's two exceptions). On dev it also
+  # publishes the site. It never fails the release: by hand it is "Actions -> Docs -> Run workflow" on dev.
+  docs-site:
+    needs: [binaries]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: write # start docs.yml
+    steps:
+      - name: Rebuild the documentation site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref dev

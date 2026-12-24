@@ -6,6 +6,7 @@ import { DEMO_NOW, pinLiveValues, type Ids } from "./demo";
 import { telegramTheme, type Variant } from "./matrix";
 import { PlannedRefusal } from "./refusals";
 import type { Screen } from "./screens";
+import { holdableMedia } from "./overviewLayout";
 
 // The visual suite's page fixtures (KIN-155), shared by visual.e2e.ts and terminal.e2e.ts.
 
@@ -55,6 +56,7 @@ export function miniAppFragment(v: Variant): string {
 
 export async function prepare(page: Page, v: Variant, s: Screen, delayMs = 0) {
   await page.clock.setFixedTime(new Date(DEMO_NOW));
+  await page.addInitScript(holdableMedia);
   if (s.gallery) await serveGallery(page);
   await page.addInitScript(([key, lang]) => window.localStorage.setItem(key!, lang!), [LOCALE_KEY, v.lang]);
   const refusal = new PlannedRefusal(s);

@@ -629,6 +629,22 @@ describe("the one chat of a task (KIN-435)", () => {
     expect(screen.getByRole("button", { name: "Show earlier messages" })).toBeInTheDocument();
   });
 
+  it("KIN-635: with more still to read, the focus goes to the list, not to the button above the view", async () => {
+    const q = (id: string, text: string, time: string) => ({ id, role: "user", author: "u1", text, createdAt: at(time) });
+    serve();
+    server.use(http.get("/api/tasks/t1/chat", ({ request }) => {
+      const before = new URL(request.url).searchParams.get("before");
+      const messages = before ? [q("q1", "An older one", "08:00")] : [q("q2", "The latest", "09:10")];
+      return json({ active: null, wait: null, canAsk: true, maxMessageChars: 4000, messages, earlier: true });
+    }));
+    await renderFeed();
+    await screen.findByText("The latest");
+    await userEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
+    expect(await screen.findByText("An older one")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show earlier messages" })).toBeInTheDocument();
+    await waitFor(async () => expect(await history()).toHaveFocus());
+  });
+
   it("takes over words begun in one of the former fields", async () => {
     serve({ talk: instruct });
     writeText("u1/chat/note/t1", { text: "begun before", requestKey: "k".repeat(32) });

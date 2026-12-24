@@ -81,18 +81,20 @@ export function ProjectChat({ projectId, userId, screen, decorate, tail = EMPTY 
     }
     was.current = working;
   }, [working, projectId, qc]);
-  // KIN-635: the button goes with the last older page; the focus stays in the log (as in the task's feed).
+  // KIN-635: the focus stays in the log (as in the task's feed). After a read the button is above what is being read, or
+  // gone with the last page, so the log itself takes it; after a failed read nothing moved and the button keeps it.
   const olderIn = useRef<HTMLElement>(null);
-  const { isFetchingNextPage: readingOlder, hasNextPage: olderLeft } = q;
+  const { isFetchingNextPage: readingOlder, hasNextPage: olderLeft, isFetchNextPageError: olderFailed } = q;
+  const olderPages = q.data?.pages.length; // a quick answer may come with no render in between that says "reading"
   useEffect(() => {
     const log = olderIn.current;
     if (readingOlder || !log) return;
     const button = log.querySelector<HTMLElement>(".project-chat-older");
     const at = document.activeElement;
     if (at && at !== document.body && at !== button) olderIn.current = null; // the person has gone on
-    else (button ?? log).focus({ preventScroll: true });
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `olderLeft` is the trigger: the button goes with it
-  }, [readingOlder, olderLeft]);
+    else ((olderFailed && button) || log).focus({ preventScroll: true });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `olderPages` and `olderLeft` are the triggers
+  }, [readingOlder, olderLeft, olderFailed, olderPages]);
   const headline = useNoticeHeadline();
   const runWords = useRunWords();
   const box = useRef<HTMLTextAreaElement>(null);

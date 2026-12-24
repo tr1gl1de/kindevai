@@ -49,6 +49,12 @@ export function TelegramLinkSection() {
     }
   }
 
+  /** KIN-635: a refusal to cancel is said, as for the other actions of the section. */
+  function onCancel(done?: () => void) {
+    setFormError(undefined);
+    cancel.mutate(undefined, { onSuccess: done, onError: (err) => setFormError(errorMessage(t, err)) });
+  }
+
   async function onComplete(ev: FormEvent) {
     ev.preventDefault();
     setFormError(undefined);
@@ -156,7 +162,7 @@ export function TelegramLinkSection() {
               <Button type="submit" variant="primary" loading={complete.isPending} loadingText={t("form.submitting")}>
                 {t("telegram.finishLink")}
               </Button>
-              <Button disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+              <Button disabled={cancel.isPending} onClick={() => onCancel()}>
                 {t("telegram.notMe")}
               </Button>
             </div>
@@ -170,7 +176,7 @@ export function TelegramLinkSection() {
           </p>
           <div className="form-actions">
             <CopyButton text={url} failedHint={t("telegram.copyFailed")} />
-            <Button disabled={cancel.isPending} onClick={() => cancel.mutate(undefined, { onSuccess: () => setUrl(undefined) })}>
+            <Button disabled={cancel.isPending} onClick={() => onCancel(() => setUrl(undefined))}>
               {t("telegram.cancelLink")}
             </Button>
           </div>

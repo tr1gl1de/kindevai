@@ -3,6 +3,8 @@ package github
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -113,7 +115,7 @@ func (c *Client) InstallationRepositories(ctx context.Context, creds app.AppCred
 		now := c.now()
 		var err error
 		if repos, err = c.listInstallationRepositories(ctx, creds, installationID); err != nil {
-			return nil, err
+			return nil, refusedInstallation(err)
 		}
 		c.mu.Lock()
 		if c.repos == nil || len(c.repos) >= maxCachedLists {
@@ -137,6 +139,21 @@ func (c *Client) ForgetRepositories() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	clear(c.repos)
+}
+
+// refusedInstallation reads GitHub's message of a 403, which alone tells an organisation's IP allow list from other
+// refusals, and a refusal from an answer that is not GitHub's (a proxy, a firewall): that is an outage (KIN-621).
+func refusedInstallation(err error) error {
+	var m *messagedFailure
+	switch {
+	case !errors.As(err, &m) || m.code != "forbidden":
+		return err
+	case m.message == "":
+		return &failure{"unavailable", "HTTP 403 without an answer from GitHub"}
+	case strings.Contains(m.message, "IP allow list"):
+		return fmt.Errorf("%w: %w", domain.ErrGitHubIPAllowList, err)
+	}
+	return err
 }
 
 func (c *Client) listInstallationRepositories(ctx context.Context, creds app.AppCredentials, installationID int64) ([]domain.InstalledRepository, error) {

@@ -15,6 +15,7 @@ import { useNotify } from "../../../ui/notify";
 import { isImportRunning, useImportAction, useRefreshBoard, useTrackerImport } from "./importApi";
 import { storedName } from "./model";
 import { useCategoryName } from "./useCategoryName";
+import { Disclosure } from "../../../ui/Disclosure";
 
 const TONES: Record<TrackerImport["state"], Tone> = {
   previewing: "info", ready: "info", importing: "info", linking: "info", completed: "success", failed: "danger", cancelled: "neutral",
@@ -253,8 +254,7 @@ function Skipped({ imp }: { imp: TrackerImport }) {
   if (imp.skipped.length === 0) return null;
   const more = imp.counts.skipped - imp.skipped.length;
   return (
-    <details>
-      <summary>{t("trackerImport.skippedList")}</summary>
+    <Disclosure title={t("trackerImport.skippedList")} meta={imp.counts.skipped}>
       <ul className="tracker-consequences">
         {imp.skipped.map((s) => (
           <li key={s.key}>
@@ -263,6 +263,6 @@ function Skipped({ imp }: { imp: TrackerImport }) {
         ))}
         {more > 0 && <li>{t("trackerImport.skippedMore", { count: more })}</li>}
       </ul>
-    </details>
+    </Disclosure>
   );
 }

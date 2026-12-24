@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import type { NodeMetrics, Runner } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
-import { Card } from "../../ui/Card";
+import { Section } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
 import { errorMessage } from "../../ui/errors";
 import { ErrorState } from "../../ui/feedback";
@@ -27,6 +27,7 @@ import { UsageMeter } from "../servers/NodeMeters";
 import type { MachineTab } from "./MachinePage";
 import { missing } from "./readiness";
 import { Approval, Setup } from "./Setup";
+import { waitLabel } from "../queues/QueueItems";
 import { useKeepFocus } from "./show";
 
 /**
@@ -64,7 +65,7 @@ export function Overview({ runner: r, metrics, checks, managed, onOpen }: {
           <Load q={metrics} />
           <div className="machine-columns">
             <Now runner={r} queues={queues} managed={managed} onOpen={onOpen} />
-            {r.status === "approved" && <CliSetupCard runner={r} />}
+            {r.status === "approved" && <CliSetupCard runner={r} flat />}
           </div>
         </>
       )}
@@ -92,20 +93,20 @@ function Load({ q }: { q: MetricsQuery }) {
         <p className="muted">{t("machines.noMetrics")}</p>
       ) : (
         <>
-          <ul className="plain-list machine-tiles card-rows">
-            <li className="card">
+          <ul className="plain-list machine-tiles">
+            <li>
               <UsageMeter label={t("servers.cpu")} percent={cpuPercent(m)} detail={m.cpu ? t("servers.coresCount", { count: m.cpu.cores }) : undefined} stale={d.stale} />
             </li>
-            <li className="card">
+            <li>
               <UsageMeter label={t("servers.memory")} percent={memoryPercent(m)} detail={mem ? t("machines.of", { total: formatBytes(mem.totalBytes, lng) }) : undefined} stale={d.stale} />
             </li>
             {mem && mem.swapTotalBytes > 0 && (
-              <li className="card">
+              <li>
                 <UsageMeter label={t("servers.swap")} percent={shareOf(mem.swapUsedBytes, mem.swapTotalBytes)} detail={t("machines.of", { total: formatBytes(mem.swapTotalBytes, lng) })} stale={d.stale} />
               </li>
             )}
             {shownDisks(d).map((f) => (
-              <li key={f.mount} className="card">
+              <li key={f.mount}>
                 <UsageMeter label={t("servers.diskMount", { mount: f.mount })} percent={filesystemPercent(f)} detail={t("machines.of", { total: formatBytes(f.totalBytes, lng) })} stale={d.stale} />
               </li>
             ))}
@@ -137,7 +138,7 @@ function Now({ runner: r, queues, managed, onOpen }: {
   const queued = work?.queued.length ?? 0;
   const failed = queues.isError && !queues.data ? queues : managed.isError && !managed.data ? managed : null;
   return (
-    <Card
+    <Section
       title={t("machines.nowTitle")}
       actions={
         <Button variant="ghost" size="sm" onClick={() => onOpen("work")}>
@@ -158,7 +159,7 @@ function Now({ runner: r, queues, managed, onOpen }: {
               </div>
               <Badge tone={it.waitReason ? "warning" : "info"}>
                 {it.waitReason
-                  ? t(`queues.wait_${it.waitReason}`)
+                  ? waitLabel(t, it.waitReason)
                   : it.startedAt
                     ? t("queues.elapsed", { duration: formatDuration(coarse(it.elapsedMs), i18n.language) })
                     : t("queues.starting")}
@@ -187,6 +188,6 @@ function Now({ runner: r, queues, managed, onOpen }: {
           {[more > 0 && t("machines.moreRunning", { count: more }), queued > 0 && t("machines.queued", { count: queued })].filter(Boolean).join(" · ")}
         </p>
       )}
-    </Card>
+    </Section>
   );
 }

@@ -82,7 +82,7 @@ describe("Waiting for you", () => {
     // The blocker and the alert of one task are under it.
     const stuck = await entry("Settle payouts");
     expect(within(stuck).getByRole("link", { name: /^Open CI status/ })).toHaveAttribute("href", "/tasks/t5#ci");
-    expect(within(stuck).getByRole("button", { name: /^Acknowledge/ })).toBeInTheDocument();
+    expect(within(stuck).getByRole("button", { name: /^Got it/ })).toBeInTheDocument();
     expect(within(menu()).getByRole("link", { name: "Waiting 3 items" })).toHaveAttribute("href", "/inbox");
     const filters = screen.getByRole("navigation", { name: "Show what waits" });
     expect(within(filters).getAllByRole("link").map((a) => a.textContent)).toEqual([
@@ -109,7 +109,7 @@ describe("Waiting for you", () => {
     expect(within(task).getByRole("link", { name: "Review and decide (Run the plan: Add billing tables)" })).toHaveAttribute("href", "/approvals/a1");
     expect(within(task).getByRole("link", { name: "Open (Merge into dev: Add billing tables)" })).toHaveAttribute("href", "/approvals/a2");
     expect(within(task).getByText("You can decide after CI and the review have passed.")).toBeInTheDocument();
-    expect(within(task).getAllByText(/plan revision 2/)).toHaveLength(2);
+    expect(within(task).getAllByText(/plan version 2/)).toHaveLength(2);
     expect(within(task).getAllByText("L2")).toHaveLength(2);
   });
 
@@ -121,8 +121,8 @@ describe("Waiting for you", () => {
     await user.click(within(row).getByRole("button", { name: /^More actions/ }));
     expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Resolve", "Dismiss"]);
     await user.keyboard("{Escape}");
-    await user.click(within(row).getByRole("button", { name: /^Acknowledge/ }));
-    await expectStatus("Alert acknowledged.");
+    await user.click(within(row).getByRole("button", { name: /^Got it/ }));
+    await expectStatus("Alert marked as seen.");
     expect(writes).toEqual(["/api/alerts/A1/acknowledge"]);
     expect(screen.queryByRole("article", { name: /Machine r1/ })).not.toBeInTheDocument();
     await waitFor(() => expect((document.activeElement as HTMLElement).textContent).toMatch(/^Platform.*Machine r2/));
@@ -137,7 +137,7 @@ describe("Waiting for you", () => {
     serve({ approvals: [], holds: [], alerts: [offline] });
     server.use(http.post("/api/alerts/A1/acknowledge", () => apiError(403, "forbidden")));
     await renderApp("/inbox");
-    await userEvent.setup().click(await screen.findByRole("button", { name: /^Acknowledge/ }));
+    await userEvent.setup().click(await screen.findByRole("button", { name: /^Got it/ }));
     expect(within(await entry(/Machine r1/)).getByRole("alert")).toHaveTextContent(/permission/i);
     const row = await entry(/Machine r1/);
     expect(row.closest("li")).not.toHaveAttribute("data-fresh"); // it is back, not new (KIN-341)
@@ -208,6 +208,79 @@ describe("Waiting for you", () => {
   });
 });
 
+// KIN-628: the blocker and the alert about one stop of one task are one entry.
+describe("one cause, one entry", () => {
+  const stuck = () => entry("Settle payouts");
+  const lines = (row: HTMLElement) => within(row).getAllByRole("listitem");
+
+  it("shows the blocker with its action and the alert's button, and the counters agree", async () => {
+    serve({ approvals: [], holds: [ci], alerts: [blocked] });
+    const { container } = await renderApp("/inbox");
+    const row = await stuck();
+    expect(lines(row)).toHaveLength(1);
+    expect(within(row).getByText("CI failed on the pull request")).toBeInTheDocument();
+    expect(within(row).getByText(/Blocker · Alert/)).toBeInTheDocument();
+    expect(within(row).getByRole("link", { name: /^Open CI status/ })).toHaveAttribute("href", "/tasks/t5#ci");
+    expect(within(row).getByRole("button", { name: /^Got it: .*Settle payouts/ })).toBeInTheDocument();
+    expect(within(menu()).getByRole("link", { name: "Waiting 1 item" })).toBeInTheDocument();
+    const filters = screen.getByRole("navigation", { name: "Show what waits" });
+    // Each filter counts its own page, and the alert is still in the Alert Center.
+    expect(within(filters).getAllByRole("link").map((a) => a.textContent)).toEqual(["All 11 item", "Decisions", "Blockers 11 item", "Alerts 11 item"]);
+    await expectAccessible(container);
+  });
+
+  it("acknowledges the alert from the joined entry; the blocker stays and keeps the focus", async () => {
+    const writes = serve({ approvals: [], holds: [ci], alerts: [blocked] });
+    await renderApp("/inbox");
+    const user = userEvent.setup();
+    await user.click(within(await stuck()).getByRole("button", { name: /^Got it/ }));
+    await expectStatus("Alert marked as seen.");
+    expect(writes).toEqual(["/api/alerts/A2/acknowledge"]);
+    const row = await stuck();
+    expect(within(row).queryByRole("button", { name: /^Got it/ })).not.toBeInTheDocument();
+    expect(within(row).getByRole("link", { name: /^Open CI status/ })).toBeInTheDocument();
+    await waitFor(() => expect(row.closest("li")!.contains(document.activeElement)).toBe(true));
+  });
+
+  it("says in the joined entry why the server refused", async () => {
+    serve({ approvals: [], holds: [ci], alerts: [blocked] });
+    server.use(http.post("/api/alerts/A2/acknowledge", () => apiError(403, "forbidden")));
+    await renderApp("/inbox");
+    await userEvent.setup().click(await screen.findByRole("button", { name: /^Got it/ }));
+    expect(within(await stuck()).getByRole("alert")).toHaveTextContent(/permission/i);
+    expect(lines(await stuck())).toHaveLength(1);
+  });
+
+  it.each([
+    ["blockers", "/api/blockers", /^Got it/],
+    ["alerts", "/api/alerts", /^Open CI status/],
+  ])("shows the other list in full when the %s do not load", async (_, path, name) => {
+    serve({ approvals: [], holds: [ci], alerts: [blocked] });
+    server.use(http.get(path, () => apiError(500, "internal")));
+    await renderApp("/inbox");
+    const row = await stuck();
+    expect(within(row).getByRole(path === "/api/blockers" ? "button" : "link", { name })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+
+  // A list that has been loaded may be stale, as the notice says; parting the rows would pull them from under the user.
+  it.each(["/api/blockers", "/api/alerts"])("keeps the entry, its open menu and the focus when a later load of %s fails", async (path) => {
+    serve({ approvals: [], holds: [ci], alerts: [blocked] });
+    const { client } = await renderApp("/inbox");
+    await userEvent.setup().click(within(await stuck()).getByRole("button", { name: /^More actions/ }));
+    const item = screen.getByRole("menuitem", { name: "Resolve" });
+    await waitFor(() => expect(screen.getAllByRole("menuitem")).toContain(document.activeElement));
+    const focused = document.activeElement;
+    server.use(http.get(path, () => apiError(500, "internal")));
+    await act(() => client.invalidateQueries());
+    expect(await screen.findByText(/^The list is incomplete/)).toBeInTheDocument();
+    expect(item).toBeInTheDocument();
+    expect(document.activeElement).toBe(focused);
+    expect(screen.getAllByRole("article", { hidden: true })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^Got it/, hidden: true })).toHaveLength(1);
+  });
+});
+
 // KIN-274: an approval is a security boundary. The list shows requests; only the request's own page decides.
 describe("deciding stays on the request's page", () => {
   it.each(["/inbox", "/approvals"])("%s has nothing that approves or rejects, whatever is pressed", async (route) => {
@@ -226,8 +299,8 @@ describe("deciding stays on the request's page", () => {
     const user = userEvent.setup();
     await renderApp("/inbox");
     await user.dblClick(await screen.findByRole("link", { name: /^Review and decide \(Run the plan/ }));
-    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
-    const request = within(screen.getByRole("region", { name: "Run plan revision 2" }));
+    const approve = await screen.findByRole("button", { name: "Approve version 2" });
+    const request = within(screen.getByRole("region", { name: "Run plan version 2" }));
     expect(request.getByText("Files the plan may change")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Details" })).getByText(HASH)).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Add billing tables" })).toBeInTheDocument();
@@ -269,10 +342,10 @@ describe("deciding stays on the request's page", () => {
       }),
     );
     await renderApp("/approvals/a1");
-    await screen.findByRole("button", { name: "Approve revision 2" });
+    await screen.findByRole("button", { name: "Approve version 2" });
     expect(await within(menu()).findByRole("link", { name: "Waiting 1 item" })).toBeInTheDocument();
     lookAtThePage();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Approve revision 2" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Approve version 2" }));
     expect(await within(menu()).findByRole("link", { name: "Waiting" })).toBeInTheDocument();
   });
 });

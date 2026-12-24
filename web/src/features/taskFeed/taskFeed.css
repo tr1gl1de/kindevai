@@ -1,0 +1,55 @@
+/* KIN-435: the one feed of a task. Layout comes from .chat-column; only what is its own is here. */
+.task-feed {
+  min-width: 0;
+}
+.task-feed > h2 {
+  margin: 0;
+}
+/* A tab of the classic page and a screen of its own: the column has the view's height (the screen measures it,
+   useFillView; this is the size before that), the history scrolls inside it and the field stands at its bottom. */
+.task-feed-tab,
+.task-feed-screen {
+  min-block-size: max(22rem, calc(100dvh - var(--page-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - 10rem));
+}
+.task-feed-panel > .message-list-frame,
+.task-feed-panel > .skeleton,
+.task-feed-tab > .message-list-frame,
+.task-feed-tab > .skeleton,
+.task-feed-screen > .message-list-frame,
+.task-feed-screen > .skeleton {
+  flex: 1 1 0;
+  min-block-size: 11rem;
+  max-block-size: none;
+}
+.task-feed-facts {
+  margin: 0;
+}
+/* The question an answer belongs to, over the answer in the person's own bubble. */
+.task-feed-asked {
+  display: block;
+}
+.task-feed-earlier {
+  align-self: center;
+}
+.task-feed-effect {
+  display: grid;
+  gap: var(--space-4);
+}
+.task-feed-effect p {
+  margin: 0;
+}
+/* KIN-422: the choice of what a message is spans the composer's head, from its edge to the edge of Send. */
+.task-feed-modes {
+  margin: 0 calc(-1 * var(--space-8));
+}
+/* The reason a closed mode was pressed for stands where the mode's line did: stronger, so the change is seen. */
+.task-feed-why {
+  font-weight: var(--weight-label);
+}
+.task-feed-stops {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.task-feed-changed {
+  font-weight: var(--weight-label);
+}

@@ -6,7 +6,7 @@ governor, schedules and every action.
 ```mermaid
 flowchart LR
   subgraph CP["Control Plane"]
-    W["Deploy wizard<br/>desired state"]
+    W["Deploy form<br/>desired state"]
   end
   subgraph Node["Your server (ai-runner --ci-workloads)"]
     A["Agent<br/>state.json, governor, schedules"]
@@ -66,10 +66,14 @@ The agent watches the whole server (CPU, available memory, PSI, free disk) every
 policy, **without the Control Plane**:
 
 - sustained load over the thresholds **suspends** managed runners one at a time — idle before busy, lower priority
-  first; a busy one finishes its job first (force-stopped only in a critical memory state if the policy allows);
+  first; a busy one gets **Wait on stop** to finish its job (force-stopped only in a critical memory state if the policy allows);
 - after the recovery window, suspended runners start again one at a time, `startupIntervalSec` apart;
 - a runner stopped by hand is never started by the governor; other applications are never touched;
 - every decision is logged to `<data dir>/workloads/governor-decisions.jsonl` and shown on the runner page.
+
+On the machine's policy page you set the CI budget, **Pause under load** and the schedule. The thresholds have no fields there: **Advanced**
+lists the stored ones that differ from the standard values and can restore them; other values are set through
+`PUT /api/runners/{id}/resource-policy`.
 
 ## Schedules and reboots
 
@@ -84,8 +88,8 @@ policy, **without the Control Plane**:
 
 | Action | Effect |
 |---|---|
-| **Start / Stop** | Stop lets the current job finish; the runner stays registered and stays stopped across reboots. |
-| **Drain** | takes no new jobs, keeps running until Start or Stop |
+| **Start / Stop** | Stop gives the running job up to **Wait on stop** to finish, then ends it; the runner stays registered and stays stopped across reboots. |
+| **Drain** | takes no new jobs; the running one gets **Wait on stop** (60 minutes by default) to finish, then is ended. The runner then stays on and takes nothing; **Restart** puts it back to work |
 | **Restart**, **Update image**, **Re-register** | Update drains, pulls the pinned image and recreates the containers, keeping the registration |
 | **Force stop** *(step-up)* | kills a running job |
 | **Remove** *(step-up)* | drains, unregisters from GitHub, deletes containers, volumes, network and slice |
@@ -93,7 +97,7 @@ policy, **without the Control Plane**:
 
 !!! note "Graceful stop has limits"
     GitHub's runner has no "finish the job, then exit" mode. Stop, Drain, governor suspensions and schedule windows
-    first remove the runner's labels on GitHub and wait for the job; after the drain timeout (default 1 h) the job is
+    first remove the runner's labels on GitHub and wait for the job; after the drain timeout (default 1 h, at least 1 min; **Force stop** ends a job at once) the job is
     killed (`job_force_terminated`). On a host shutdown running jobs are cancelled within 60 s.
 
 Runner images are pinned as `repo:tag@sha256:…` (`latest` is refused) and GitHub's self-update is off. To move to a

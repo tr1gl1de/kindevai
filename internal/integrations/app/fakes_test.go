@@ -27,9 +27,11 @@ type store struct {
 	mu       sync.Mutex
 	secrets  map[domain.SecretName]storedSecret
 	yt       *domain.YouTrackConnection
+	ytNew    *domain.YouTrackConnection
 	bindings map[string]string // project -> short name
 	repos    map[string]domain.Repository
 	gh       *domain.GitHubApp
+	ghNew    *domain.GitHubCandidate
 	ytList   domain.YouTrackProjectList
 	ytProj   []domain.YouTrackProject
 	reads    map[string]domain.ReadAccess
@@ -161,6 +163,29 @@ func (s *store) SaveYouTrack(_ context.Context, c domain.YouTrackConnection) err
 	return nil
 }
 
+func (s *store) YouTrackCandidate(context.Context) (domain.YouTrackConnection, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ytNew == nil {
+		return domain.YouTrackConnection{}, domain.ErrNotConfigured
+	}
+	return *s.ytNew, nil
+}
+
+func (s *store) SaveYouTrackCandidate(_ context.Context, c domain.YouTrackConnection) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ytNew = &c
+	return nil
+}
+
+func (s *store) DeleteYouTrackCandidate(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ytNew = nil
+	return nil
+}
+
 func (s *store) DeleteYouTrack(context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -273,6 +298,29 @@ func (s *store) DeleteGitHubApp(context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.gh = nil
+	return nil
+}
+
+func (s *store) GitHubCandidate(context.Context) (domain.GitHubCandidate, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ghNew == nil {
+		return domain.GitHubCandidate{}, domain.ErrNotConfigured
+	}
+	return *s.ghNew, nil
+}
+
+func (s *store) SaveGitHubCandidate(_ context.Context, c domain.GitHubCandidate) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ghNew = &c
+	return nil
+}
+
+func (s *store) DeleteGitHubCandidate(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ghNew = nil
 	return nil
 }
 

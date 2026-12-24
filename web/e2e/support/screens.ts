@@ -1,5 +1,6 @@
+import { DEMO_NOW } from "./demo";
 import { beyondThePlan, secondRevision } from "./approvals";
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import type { Ids } from "./demo";
 
 // KIN-155: the key screens. Add a screen here and run `make test-visual-update` (see .claude/rules/testing.md).
@@ -26,10 +27,54 @@ export interface Screen {
   expectRefusal?: boolean;
   /** KIN-456: a fixed WebAuthn API (PublicKeyCredential, navigator.credentials), whatever the test browser has. */
   webauthn?: boolean;
+  /** KIN-582: a part that stays busy on purpose (an answer under way): the page is settled around it. */
+  busy?: string;
   /** What to do after the page settled, e.g. open a dialog. */
   open?: (page: Page) => Promise<void>;
+  /** `open` leaves a menu open: the picture is of the window, and the menu must survive it. */
+  menu?: boolean;
   /** KIN-252: an API path (pathname, matched in full) the suite answers itself, for a state the demo does not have. */
   answer?: { path: RegExp; json: (get: (path: string) => Promise<unknown>, path: string) => Promise<unknown> };
+}
+
+/** KIN-586: the demo board with its cards rearranged, for states the demo does not have. */
+const board = (change: (b: DemoBoard) => DemoBoard): Screen["answer"] => ({
+  path: /^\/api\/projects\/[^/]+\/board$/,
+  json: async (get, path) => change((await get(path)) as DemoBoard),
+});
+interface DemoBoard {
+  columns: { id: string; category: string; count: number; wipLimit?: number }[];
+  issues: ({ id: string; key: string; columnId: string; title: string } & Record<string, unknown>)[];
+}
+const emptyBoard = board((b) => ({ ...b, columns: b.columns.map((c) => ({ ...c, count: 0 })), issues: [] }));
+/** Sixty cards in the second column: past the fifty it shows at once. */
+const longBoard = board((b) => {
+  const to = b.columns[1]!;
+  const extra = Array.from({ length: 60 }, (_, i) => ({ ...b.issues[i % b.issues.length]!, id: `long-${i}`, key: `PAY-${200 + i}`, columnId: to.id }));
+  return { ...b, columns: b.columns.map((c) => ({ ...c, count: c.id === to.id ? extra.length : 0 })), issues: extra };
+});
+/** Every way a card can be held: by a person (a plan, a question, a failure), by nothing but time, or just at work. */
+const waitsBoard = board((b) => {
+  const at = "2026-12-01T08:00:00Z";
+  const held = (kind: string, who: string, action: string) => [{ kind, since: at, who: { kind: who }, action }];
+  const states: Record<string, unknown>[] = [
+    { task: { id: "w1", state: "AWAITING_APPROVAL" }, blockers: held("approval_plan", "owner", "approve_plan") },
+    { task: { id: "w2", state: "RUNNING" }, blockers: undefined },
+    { task: { id: "w3", state: "BLOCKED", blockReason: "decision" }, blockers: held("decision", "task_worker", "answer_decision") },
+    { task: { id: "w4", state: "BLOCKED", blockReason: "cli_limit" }, blockers: held("cli_limit", "system", "wait") },
+    { task: { id: "w5", state: "FAILED" }, blockers: held("failed", "role", "retry_task") },
+  ];
+  return { ...b, issues: b.issues.map((c, i) => ({ ...c, ...states[i % states.length] })) };
+});
+
+/** The deploy form with a repository chosen and `count` runners (KIN-588). */
+async function deployForm(page: Page, count: number) {
+  await page.locator(".gh-deploy [role=combobox][aria-expanded]").click();
+  await page.locator(".combobox-option").first().click();
+  const exact = page.locator(".gh-deploy-fields input[type=number]").first();
+  await exact.fill(String(count));
+  await exact.press("Tab");
+  await page.locator(".gh-summary-panel").getByRole("progressbar").first().waitFor();
 }
 
 const thoughts = `The payout is computed in the account currency, so the conversion belongs in settle(), before the fee.
@@ -39,6 +84,167 @@ There are two callers: the nightly job and the manual payout. Both pass the merc
 **Checking the rounding**
 The tests expect half-up at two digits. JPY has none: read the digits from the currency table instead of a constant.
 `;
+
+const noNetwork = (route: Route) => route.abort("internetdisconnected");
+
+/** KIN-581: nothing gets through any more, and then the person sends a message in the chat on screen. */
+async function sendOffline(page: Page) {
+  await page.route("**/api/**", noNetwork);
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await page.locator(".notice").waitFor();
+  const composer = page.locator(".composer").filter({ visible: true }).first();
+  await composer.locator("textarea").fill("Сначала проверьте округление сумм в иенах, потом меняйте расчёт выплаты.");
+  await composer.locator(".composer-send").click();
+  await page.locator(".unsent").waitFor();
+  await composer.locator("textarea").blur(); // while it has the focus a phone's tab bar is away
+}
+
+/** KIN-587: a resource policy with own thresholds and the force stop on. `recovery` makes it one the server refuses. */
+function ownPolicy(recovery: { cpuBelowPercent?: number } = {}): Screen["answer"] {
+  return {
+    path: /^\/api\/runners\/[^/]+\/resource-policy$/,
+    json: async (get, path) => {
+      const view = (await get(path)) as { policy: Record<"suspend" | "critical" | "recovery" | "disk", Record<string, unknown>> };
+      const p = view.policy;
+      return {
+        ...view,
+        policy: {
+          ...p, suspend: { ...p.suspend, cpuAbovePercent: 70 }, critical: { ...p.critical, forceStop: true },
+          recovery: { ...p.recovery, ...recovery }, disk: { minFreeBytes: 20 * 2 ** 30 },
+        },
+      };
+    },
+  };
+}
+
+/** KIN-569: a choice the planner offers in the plan discussion (the demo's planner asks nothing). */
+const plannerAsks: Screen["answer"] = {
+  path: /^\/api\/tasks\/[^/]+\/decisions$/,
+  json: async () => ({
+    canAnswer: true,
+    decisions: [{
+      id: "demo-decision", stepId: "planner_demo", stepKey: "planner", fence: 1, kind: "choice", state: "open", recommended: "digest",
+      question: "How should the existing card fingerprints be moved to the encrypted column?",
+      options: [
+        { id: "digest", label: "Backfill in batches", detail: "The service keeps running; both columns are read until the backfill ends." },
+        { id: "window", label: "One migration in a maintenance window", detail: "Simpler, but payments stop for a few minutes." },
+      ],
+      createdAt: "2026-12-01T08:30:00Z", expiresAt: "2026-12-04T08:30:00Z",
+    }],
+  }),
+};
+
+/** KIN-422: a question asked while the agent works: it waits for a free machine, or is answered. */
+const askedDuringTheRun = (answered: boolean): Screen["answer"] => ({
+  path: /^\/api\/tasks\/[^/]+\/chat$/,
+  json: async () => {
+    const at = "2026-12-01T08:58:00Z";
+    const turn = { id: "demo-turn", state: answered ? "ANSWERED" : "QUEUED", number: 1, createdAt: at, updatedAt: at };
+    return {
+      canAsk: true, maxMessageChars: 4000, active: answered ? null : turn, wait: answered ? null : { code: "busy" },
+      messages: [
+        { id: "demo-q", role: "user", author: "u1", text: "Будет ли оплата работать в старых версиях Safari?", createdAt: at, turn },
+        ...(answered ? [{ id: "demo-a", role: "assistant", author: "agent/claude", agent: "claude", model: "sonnet", replyTo: "demo-q", createdAt: "2026-12-01T08:59:00Z", workMs: 21_000,
+          text: "Да. Кнопка появляется, только если браузер поддерживает Apple Pay. В остальных остаётся оплата картой, и этот путь **не меняется**." }] : []),
+      ],
+    };
+  },
+});
+/** KIN-422: chooses what the message is, by its place. */
+const chooseMode = (n: number) => async (page: Page) => {
+  await page.locator(".task-feed-modes label").nth(n).click({ force: true }); // a closed one is aria-disabled, which a plain click waits out
+  await page.mouse.move(0, 0);
+};
+
+/** KIN-435: a task that nobody has talked about and that has no plan yet. */
+const untalked: Screen["answer"] = {
+  path: /^\/api\/tasks\/[^/]+$/,
+  json: async (get, path) => {
+    const d = (await get(path)) as { task?: object };
+    return d.task ? { ...d, revision: null, planning: null, execution: null, pullRequests: [], task: { ...d.task, state: "CREATED", planRevision: 0 } } : d;
+  },
+};
+
+/** KIN-569: the task stands on its agent's question: the card and the header's "decision" blocker together. */
+const failedTask: Screen["answer"] = {
+  path: /^\/api\/(blockers|tasks\/[^/]+)$/,
+  json: async (get, path) => {
+    const { tasks } = (await get("/api/tasks")) as { tasks: { id: string; title: string }[] };
+    const task = tasks.find((t) => t.title === "Settle payouts in the merchant's currency")!;
+    if (path !== "/api/blockers") {
+      const d = (await get(path)) as { task?: { id: string; state: string }; execution?: { steps: { state: string; attempts: { number: number }[] }[] } };
+      if (d.task?.id !== task.id) return d;
+      // A later attempt of its first step failed on the tests, after the one the handoff is about (as the server has it).
+      const steps = (d.execution?.steps ?? []).map((step, i) => {
+        if (i > 0) return step;
+        const last = step.attempts.at(-1)!;
+        return { ...step, state: "FAILED", attempts: [...step.attempts, { ...last, number: last.number + 1, state: "FAILED", role: "implementer", testStatus: "failed" }] };
+      });
+      return { ...d, execution: { ...d.execution, steps }, task: { ...d.task, state: "FAILED", blockReason: undefined, reason: "exit status 1: the test command failed\nFAIL settle_test.go:41: rounding of JPY" } };
+    }
+    const list = (await get(path)) as { blockers: { taskId?: string }[] };
+    return {
+      ...list,
+      blockers: [
+        { id: `failed/${task.id}`, kind: "failed", projectName: "Acme Payments", title: task.title, taskId: task.id, taskState: "FAILED",
+          who: { kind: "role", id: "project_admin" }, action: "retry_task", where: { href: `/tasks/${task.id}` }, since: "2026-12-01T08:30:00Z", impact: 0, actionable: true, mine: true },
+        ...list.blockers.filter((b) => b.taskId !== task.id),
+      ],
+    };
+  },
+};
+
+/** KIN-528: the merge was refused: a conflict the agent stopped on, its files named. */
+const refusedMerge: Screen["answer"] = {
+  path: /^\/api\/(blockers|tasks\/[^/]+)$/,
+  json: async (get, path) => {
+    const { tasks } = (await get("/api/tasks")) as { tasks: { id: string; title: string }[] };
+    const task = tasks.find((t) => t.title === "Settle payouts in the merchant's currency")!;
+    const why = "the merge of acme/billing (feature/payouts) failed: merge conflict with dev: the conflict is too large";
+    if (path !== "/api/blockers") {
+      const d = (await get(path)) as { task?: { id: string } };
+      if (d.task?.id !== task.id) return d;
+      const pr = { repository: "acme/billing", branch: "feature/payouts", headSha: "3f9a1c07d2b84e6a5c0d91b7e4a28f6153cde7b0", state: "open",
+        number: 41, url: "https://github.com/acme/billing/pull/41", base: "dev", ci: "passed", current: true, merge: "failed", mergeError: why,
+        mergeCause: "conflict", mergeConflicts: ["internal/payouts/fx.go", "internal/payouts/settle.go", "internal/payouts/testdata/rates.json"],
+        mergeConflictsTotal: 11, agentOnRetry: true, updatedAt: "2026-12-01T08:30:00Z" };
+      return { ...d, pullRequests: [pr], task: { ...d.task, state: "BLOCKED", blockReason: "ci", reason: why } };
+    }
+    const list = (await get(path)) as { blockers: { taskId?: string }[] };
+    return {
+      ...list,
+      blockers: [
+        { id: `merge/${task.id}`, kind: "merge_failed", projectName: "Acme Payments", title: task.title, taskId: task.id, taskState: "BLOCKED",
+          who: { kind: "role", id: "project_admin" }, action: "retry_merge", where: { href: `/tasks/${task.id}#ci` }, detail: why,
+          since: "2026-12-01T08:30:00Z", impact: 1, actionable: true, mine: true },
+        ...list.blockers.filter((b) => b.taskId !== task.id),
+      ],
+    };
+  },
+};
+
+const blockedOnQuestion: Screen["answer"] = {
+  path: /^\/api\/(blockers|tasks\/[^/]+(\/decisions)?)$/,
+  json: async (get, path) => {
+    if (path.endsWith("/decisions")) return plannerAsks!.json(get, path);
+    if (path !== "/api/blockers") {
+      const d = (await get(path)) as { task?: { state: string } };
+      return d.task ? { ...d, task: { ...d.task, state: "BLOCKED" } } : d;
+    }
+    const list = (await get(path)) as { blockers: { taskId?: string; title: string }[] };
+    const { tasks } = (await get("/api/tasks")) as { tasks: { id: string; title: string }[] };
+    const task = tasks.find((t) => t.title === "Settle payouts in the merchant's currency")!;
+    return {
+      ...list,
+      blockers: [
+        { id: `decision/${task.id}`, kind: "decision", projectName: "Acme Payments", title: task.title, taskId: task.id, taskState: "BLOCKED",
+          who: { kind: "owner" }, action: "answer_decision", where: { href: `/tasks/${task.id}` }, since: "2026-12-01T08:30:00Z",
+          actionable: true, mine: true, detail: "How should the existing card fingerprints be moved to the encrypted column?" },
+        ...list.blockers.filter((b) => b.taskId !== task.id),
+      ],
+    };
+  },
+};
 
 /** KIN-252: the preview of a YouTrack import (the demo is not connected to a YouTrack). */
 const importPreview = (project: (get: (path: string) => Promise<unknown>) => Promise<string>): Screen["answer"] => ({
@@ -68,6 +274,21 @@ const githubApp = (installations: unknown[]) => ({
     updatedAt: at, check: { status: "ok", detail: "kindevai-4f2k9q", requestedAt: at, checkedAt: at }, lastDeliveryAt: null, installations },
 });
 const manifest = (flow: unknown = null) => ({ "/api/integrations/github/manifest": { available: true, webhook: true, flow } });
+
+/** KIN-613: a connected App with a new one that is not in use. */
+const newGitHubApp = (candidate: object) => {
+  const { github } = githubApp([{ account: "acme", url: "https://github.com/organizations/acme/settings/installations/7", suspended: false, missing: [], runners: true }]);
+  return { "/api/integrations": { youtrack: null, github: { ...github, candidate: { webhookSecret: false, ...candidate } } }, ...manifest() };
+};
+const waitingGitHubApp = {
+  appId: 2230981, slug: "kindevai-8h3m1c", state: "waiting", check: { status: "ok", detail: "kindevai-8h3m1c", requestedAt: at, checkedAt: at }, waitsUntil: "2026-12-02T08:30:00Z",
+  losing: [
+    { fullName: "acme/orders", project: "Online shop", reason: "not_installed" },
+    { fullName: "acme/payments", project: "Online shop", reason: "not_installed" },
+    { fullName: "acme/web", project: "Platform", reason: "permission_missing", missing: ["pull_requests", "checks"] },
+    { fullName: "acme/build-images", reason: "runners" },
+  ],
+};
 
 /** KIN-322: what the YouTrack of `connectedSystems` has to link. */
 const youtrackProjects = {
@@ -156,6 +377,21 @@ const youtrack = (status: object = {}): Screen["answer"] => ({
   },
 });
 
+/** KIN-568: the demo has no open question, so the suite answers: the first demo task's agent asks one. */
+const asks: Screen["answer"] = {
+  path: /^\/api\/blockers$/,
+  json: async (get, path) => {
+    const body = (await get(path)) as { blockers: { taskId?: string; title: string }[] };
+    const first = body.blockers.find((b) => b.taskId)!;
+    const question = {
+      ...first, id: "decision/demo", kind: "decision", taskState: "BLOCKED", who: { kind: "task_worker" }, action: "answer_decision", actionable: true, mine: true,
+      where: { href: `/tasks/${first.taskId}` }, since: "2026-12-01T08:20:00Z", impact: 1,
+      detail: "Хранить токен карты у нас или только у провайдера? От этого зависит миграция базы данных и срок выпуска оплаты в мобильном приложении.",
+    };
+    return { ...body, blockers: [question, ...body.blockers.filter((b) => b.taskId !== first.taskId)] };
+  },
+};
+
 /** Opens a dialog with the first button of a selector and waits for it. */
 async function openDialog(page: Page, button: string) {
   await page.locator(button).first().click();
@@ -209,6 +445,38 @@ const connectedSystems = {
   },
 };
 
+/** KIN-589: a project linked to YouTrack, for its Tracker tab. */
+const linkedYouTrack: Screen["answer"] = {
+  path: /^\/api\/projects\/[^/]+\/(integrations|youtrack|tracker\/import)$/,
+  json: async (_get, path) =>
+    path.endsWith("/integrations") ? { projectId: "shop", youtrackProject: "SHOP", youtrackLink: "found", boardAccess: "members", repositories: [] }
+    : path.endsWith("/import") ? { available: true, sourceProject: "SHOP", import: null }
+    : { connected: true, binding: { shortName: "SHOP", triggerTag: "kindevai", autoPlan: true, states: { RUNNING: "In Progress", COMPLETED: "Done" } }, status: "ok", lastPolledAt: at, recent: [] },
+};
+
+const refusedYouTrack = {
+  ...connectedSystems,
+  "/api/integrations": {
+    ...connectedSystems["/api/integrations"],
+    youtrack: {
+      ...connectedSystems["/api/integrations"].youtrack,
+      candidate: { baseUrl: "https://acme-new.youtrack.cloud", check: { status: "failed", code: "unauthorized", detail: "HTTP 401", requestedAt: at, checkedAt: at } },
+      projects: [{ id: "p1", name: "Online shop", shortName: "SHOP" }, { id: "p2", name: "Platform", shortName: "OPS" }],
+    },
+  },
+};
+
+/** What a machine that can check its address reports about it. */
+const measured = {
+  decidedAt: "2026-12-01T08:00:00Z", supported: true, strict: false, expectedIpv6: "", checkedAt: "2026-12-01T08:59:00Z",
+  routes: [{ clis: ["claude", "codex"], ipv4: "203.0.113.10", ipv6: "", ipv6Open: false, confirmIpv6: "", code: "", verdict: "" }],
+};
+/** The demo's machines with this IPv4 check instead of their own. */
+const ipv4Check = (check: object): Screen["answer"] => ({
+  path: /^\/api\/network\/runner-checks$/,
+  json: async (get, path) => ((await get(path)) as object[]).map((c) => ({ ...c, ...measured, ...check })),
+});
+
 // KIN-282: a panel on its way to the first task, step by step: the demo's own setup is finished and its guide hidden.
 const firstRun = (upTo: "github" | "project" | "machine" | "cli" | "task", guide: object = {}): Record<string, unknown> => {
   const done = (step: string) => ["github", "project", "machine", "cli", "task"].indexOf(step) < ["github", "project", "machine", "cli", "task"].indexOf(upTo);
@@ -252,10 +520,86 @@ async function fillRequest(page: Page) {
   await form.locator(".dialog-head h2").focus();
 }
 
+/** KIN-593: paths stored before the server checked them: only such ones, one beside a good one, one in a category that is off. */
+const suspectPaths: Screen["answer"] = {
+  path: /^\/api\/projects\/[^/]+\/risk-policy$/,
+  json: async () => ({ custom: true, rules: [
+    { category: "paths", risk: "L2", patterns: ["{deploy,infra}/**"], suspect: [{ pattern: "{deploy,infra}/**", code: "pattern_braces" }] },
+    { category: "migrations", risk: "L2", patterns: ["**/migrations/**", "db/**.sql"], suspect: [{ pattern: "db/**.sql", code: "pattern_stars" }] },
+    { category: "security", risk: "L3", patterns: ["**/auth/**"] },
+    { category: "db_schema", risk: "L0", patterns: ["a/**, b/**"], suspect: [{ pattern: "a/**, b/**", code: "pattern_comma" }] },
+  ], defaults: [], version: "v1", maxPatterns: 32, defaultsVersion: "d1" }),
+};
+
+async function openProjectSide(page: Page) {
+  if (page.viewportSize()!.width < 1024) return;
+  await page.locator(".wb-talk-head label").first().click();
+  await page.locator(".project-chat textarea").waitFor();
+  await page.mouse.move(0, 0);
+}
+
+/** KIN-584: leaves a visit of a month ago in the browser and opens the page again. */
+async function lastVisit(page: Page) {
+  const { user } = (await (await page.request.get("/api/auth/session")).json()) as { user: { id: string } };
+  const look = new Date(Date.parse(DEMO_NOW) - 30 * 24 * 3600_000).toISOString();
+  await page.evaluate(([key, visit]) => window.localStorage.setItem(key!, visit!),
+    [`kindevai.visit.${user.id}`, JSON.stringify({ look, at: Date.parse(look) })]);
+  await page.reload();
+}
+
+/** KIN-582: a project chat with work in it: the demo has no orchestrator runner, so the suite answers. */
+function projectChat(run?: "running" | "waiting"): Screen["answer"] {
+  const ago = (min: number) => new Date(Date.parse(DEMO_NOW) - min * 60_000).toISOString();
+  const task = (id: string, title: string, state: string) => ({ id, title, state });
+  const act = (id: string, cursor: number, messageId: string, over: object) =>
+    ({ id, cursor, type: "create_task", status: "applied", payloadHash: "h", payload: "{}", tasks: [], messageId, createdAt: ago(20), ...over });
+  const line = (id: string, cursor: number, over: object) => ({ id, cursor, role: "assistant", text: "", createdAt: ago(30 - cursor), ...over });
+  return {
+    path: /^\/api\/projects\/[^/]+\/orchestrator\/(messages|actions|live)$/,
+    json: async (_get, path) => {
+      if (path.endsWith("/live")) return run ? { runId: "r1", state: run, wait: run === "waiting" ? "runners_busy" : undefined, running: run === "running", toolsNext: 0 } : { running: false, toolsNext: 0 };
+      if (path.endsWith("/actions")) return { nextBefore: 0, actions: [
+        act("a1", 1, "m2", { tasks: [task("t-receipt", "Ссылка на чек после оплаты", "VERIFYING")] }),
+        act("a2", 2, "m2", { tasks: [task("t-retry", "Повтор списания при сбое сети", "RUNNING")] }),
+        act("a3", 3, "m4", { type: "note_task", tasks: [task("t-receipt", "Ссылка на чек после оплаты", "VERIFYING")], proposal: { text: "Чек пусть открывается в новой вкладке" } }),
+        act("a4", 4, "m4", { type: "cancel_task", status: "pending_confirmation", tasks: [task("t-csv", "Удалить старый экспорт CSV", "READY")], proposal: {} }),
+        act("a5", 5, "m4", { type: "revise_plan", status: "pending_confirmation", tasks: [task("t-retry", "Повтор списания при сбое сети", "RUNNING")], proposal: { planRevision: 2,
+          steps: [
+            { key: "retry", title: "Повторять списание с паузами", repository: "acme/payments-api", scope: ["internal/capture/**"], change: "changed", changed: ["scope"] },
+            { key: "tests", title: "Тесты на повтор", repository: "acme/payments-api", scope: ["internal/capture/*_test.go"], dependsOn: ["retry"], change: "added" },
+          ],
+          removed: [{ key: "alert", title: "Оповещение дежурному" }] } }),
+      ] };
+      return { nextBefore: 0, messages: [
+        line("m1", 1, { role: "user", authorId: "someone", text: "Добавь ссылку на чек после оплаты. И почини повторное списание, если сеть моргнула" }),
+        line("m2", 2, { text: "Это две независимые задачи, поэтому делаю их одновременно." }),
+        line("m3", 3, { role: "user", authorId: "someone", text: "Чек пусть открывается в новой вкладке. И экспорт CSV нам, кажется, больше не нужен" }),
+        line("m4", 4, { text: "Передал агенту. Отмену экспорта подтвердите сами." }),
+        line("m5", 5, { role: "system", text: "x", code: "task_merged", params: { taskId: "t-journal", pullRequest: 41, untrusted: { title: "Экспорт журнала", summary: "Добавил выгрузку журнала в CSV и тесты на неё." } } }),
+        line("m6", 6, { role: "system", text: "x", code: "task_failed", params: { taskId: "t-py", untrusted: { title: "Python 3.13 в планировщике", summary: "Два теста планировщика падают: модуль distutils удалён." } } }),
+        ...(run ? [line("m7", 7, { role: "user", authorId: "someone", text: "Сначала почини списание", createdAt: ago(0) })] : []),
+      ].reverse() };
+    },
+  };
+}
+
 export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
   { name: "setup-wizard", path: () => "/", signedOut: true, setupRequired: true, noMiniApp: true },
   { name: "overview", path: () => "/" },
+  // KIN-584: the person was last here a month before the demo's "now".
+  { name: "overview-since", path: () => "/", open: lastVisit },
+  // KIN-575: who manages several projects picks the chat from a menu; with one project the heading links to it.
+  {
+    name: "overview-chat-menu",
+    path: () => "/",
+    menu: true,
+    open: async (page) => {
+      await page.locator(".page-head .menu-wrap button").click();
+      await page.getByRole("menu").waitFor();
+    },
+  },
+  { name: "overview-chat-one", path: () => "/", answers: { "/api/projects": [{ id: "shop", name: "Online shop", slug: "online-shop", myRole: "owner", createdAt: "2026-12-01T08:30:00Z" }] } },
   // KIN-271: "More" in the tab bar, and the settings hub
   {
     name: "menu-more",
@@ -306,13 +650,64 @@ export const screens: Screen[] = [
       await page.locator(".add-runner-token").waitFor();
     },
   },
+  // KIN-571: the address card comes only while a check that is on does not pass.
+  {
+    name: "setup-machine-ipv4",
+    path: () => "/setup?step=machine",
+    answers: { ...firstRun("cli"), "/api/network/runner-checks": [{ runnerId: "box", ...measured, mode: "check", expectedIpv4: "198.51.100.1", state: "failed", code: "egress_ip_mismatch" }] },
+  },
+  {
+    name: "setup-machine-ipv4-waiting",
+    path: () => "/setup?step=machine",
+    answers: { ...firstRun("cli"), "/api/network/runner-checks": [{ runnerId: "box", ...measured, mode: "check", expectedIpv4: "203.0.113.10", state: "unknown", code: "", routes: [], checkedAt: null }] },
+  },
   { name: "setup-cli", path: () => "/setup", answers: firstRun("cli") },
   { name: "setup-task", path: () => "/setup", answers: firstRun("task") },
   { name: "setup-done", path: () => "/setup", answers: firstRun("task", { hasPullRequest: true }) },
   { name: "projects", path: () => "/projects" },
   { name: "project", path: (ids) => `/projects/${ids.project}` },
   // KIN-245: the kanban board (demo cards in every column, a WIP warning, a blocker)
+  // KIN-582: the project's chat: empty (the demo as it is), with cards, busy, and without a network.
+  { name: "orchestrator-chat", path: (ids) => `/projects/${ids.project}/chat` },
+  { name: "orchestrator-chat-cards", path: (ids) => `/projects/${ids.project}/chat`, answer: projectChat() },
+  {
+    name: "orchestrator-chat-cards-top",
+    path: (ids) => `/projects/${ids.project}/chat`,
+    answer: projectChat(),
+    open: async (page) => page.locator(".project-chat .message-list").evaluate((el) => el.scrollTo(0, 0)),
+  },
+  {
+    name: "orchestrator-chat-pending",
+    path: (ids) => `/projects/${ids.project}/chat`,
+    answer: projectChat(),
+    open: async (page) => page.locator(".project-chat .action-line").evaluate((el) => el.scrollIntoView({ block: "start" })),
+  },
+  {
+    name: "orchestrator-chat-plan",
+    path: (ids) => `/projects/${ids.project}/chat`,
+    answer: projectChat(),
+    open: async (page) => {
+      const card = page.locator(".project-chat .action-card").last();
+      await card.locator("summary").first().click();
+      await card.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    },
+  },
+  { name: "orchestrator-chat-busy", path: (ids) => `/projects/${ids.project}/chat`, answer: projectChat("running"), busy: ".project-chat .message" },
+  { name: "orchestrator-chat-waiting", path: (ids) => `/projects/${ids.project}/chat`, answer: projectChat("waiting"), busy: ".project-chat .message" },
+  { name: "orchestrator-chat-offline", path: (ids) => `/projects/${ids.project}/chat`, answer: projectChat(), open: sendOffline },
   { name: "board", path: (ids) => `/projects/${ids.project}/board` },
+  { name: "board-empty", path: (ids) => `/projects/${ids.project}/board`, answer: emptyBoard },
+  { name: "board-long", path: (ids) => `/projects/${ids.project}/board`, answer: longBoard },
+  { name: "board-waits", path: (ids) => `/projects/${ids.project}/board`, answer: waitsBoard },
+  {
+    name: "board-menu",
+    path: (ids) => `/projects/${ids.project}/board`,
+    menu: true,
+    open: async (page) => {
+      await page.locator(".board-card .menu-wrap button").filter({ visible: true }).first().click();
+      await page.getByRole("menu").waitFor();
+    },
+  },
   // KIN-246: the card page — a card with a story (previous run, comments, a file) and one blocked by an open card
   { name: "issue", path: () => "/issues/PAY-5" },
   { name: "issue-blocked", path: () => "/issues/PAY-4" },
@@ -360,9 +755,11 @@ export const screens: Screen[] = [
     path: (ids) => `/projects/${ids.project}/autonomy`,
     open: async (page) => {
       await page.locator(".autonomy > .section-head button").click();
-      const box = page.getByRole("dialog").getByRole("checkbox", { name: /Full autonomy|Полная автономность/ });
+      await page.getByRole("dialog").locator(".disclosure > summary").click();
+      const box = page.getByRole("dialog").getByRole("checkbox", { name: /No permission prompts|Без запросов разрешений/ });
       await box.click();
-      await box.scrollIntoViewIfNeeded();
+      // The end of what the mode means, so the warning above it is in view too.
+      await page.getByRole("dialog").locator(".autonomy-bypass-means li").last().scrollIntoViewIfNeeded();
     },
   },
   // KIN-482: when the agent asks to decide, the agent's recommended option is taken; what still waits is said under it.
@@ -371,12 +768,84 @@ export const screens: Screen[] = [
     path: (ids) => `/projects/${ids.project}/autonomy`,
     open: async (page) => {
       await page.locator(".autonomy > .section-head button").click();
+      await page.getByRole("dialog").locator(".disclosure > summary").click();
       const take = page.getByRole("dialog").getByRole("radio", { name: /recommends|советует агент/ });
       await take.click();
       await take.scrollIntoViewIfNeeded();
     },
   },
   { name: "project-risk-policy", path: (ids) => `/projects/${ids.project}/risk-policy` },
+  // KIN-570: one switch per category.
+  {
+    name: "project-risk-policy-change",
+    path: (ids) => `/projects/${ids.project}/risk-policy`,
+    open: async (page) => {
+      await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
+      await page.getByRole("dialog").getByRole("checkbox").first().waitFor();
+    },
+  },
+  // KIN-570, KIN-593: categories without paths never match, so they are not waiting until they get paths again: here one
+  // with the recommended ones, one with its own (unfolded), two without.
+  {
+    name: "project-risk-policy-unset",
+    path: (ids) => `/projects/${ids.project}/risk-policy`,
+    answer: {
+      path: /^\/api\/projects\/[^/]+\/risk-policy$/,
+      json: async () => ({ custom: true, rules: [
+        { category: "paths", risk: "L2", patterns: [] },
+        { category: "migrations", risk: "L2", patterns: ["**/migrations/**"] },
+        { category: "security", risk: "L0", patterns: [] },
+        { category: "db_schema", risk: "L0", patterns: ["**/schema.*"] },
+      ], defaults: [
+        { category: "paths", risk: "L2", patterns: ["deploy/**"] },
+        { category: "migrations", risk: "L2", patterns: ["**/migrations/**"] },
+        { category: "security", risk: "L3", patterns: ["**/auth/**"] },
+        { category: "db_schema", risk: "L2", patterns: ["**/schema.*", "**/schema/**"] },
+      ], version: "v1", maxPatterns: 32, defaultsVersion: "d1" }),
+    },
+    open: async (page) => {
+      await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
+      await page.getByRole("dialog").getByRole("checkbox").first().waitFor();
+      await page.getByRole("dialog").locator(".disclosure > summary").last().click();
+      await page.getByRole("dialog").getByRole("textbox").last().scrollIntoViewIfNeeded();
+    },
+  },
+  // KIN-593: stored paths that do not work as written, as they are read and in the dialog.
+  { name: "project-risk-policy-suspect", path: (ids) => `/projects/${ids.project}/risk-policy`, answer: suspectPaths },
+  {
+    name: "project-risk-policy-suspect-change",
+    path: (ids) => `/projects/${ids.project}/risk-policy`,
+    answer: suspectPaths,
+    open: async (page) => {
+      await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
+      await page.getByRole("dialog").getByRole("checkbox").first().waitFor();
+      await page.getByRole("dialog").getByRole("group").first().evaluate((e) => e.scrollIntoView());
+    },
+  },
+  // KIN-597: what a return to the default rules changes, asked before it happens.
+  {
+    name: "project-risk-policy-reset",
+    path: (ids) => `/projects/${ids.project}/risk-policy`,
+    answer: {
+      path: /^\/api\/projects\/[^/]+\/risk-policy$/,
+      json: async () => ({ custom: true, rules: [
+        { category: "paths", risk: "L2", patterns: ["billing/**", "deploy/**"] },
+        { category: "migrations", risk: "L0", patterns: ["**/migrations/**"] },
+        { category: "security", risk: "L2", patterns: ["**/auth/**", "internal/crypto"] },
+        { category: "db_schema", risk: "L2", patterns: ["**/schema.*"] },
+      ], defaults: [
+        { category: "paths", risk: "L2", patterns: [".github/workflows/**", "**/Dockerfile", "deploy/**", "**/*.tf"] },
+        { category: "migrations", risk: "L2", patterns: ["**/migrations/**", "**/*.sql"] },
+        { category: "security", risk: "L3", patterns: ["**/auth/**", "**/crypto/**", "**/secrets/**"] },
+        { category: "db_schema", risk: "L2", patterns: ["**/schema.*"] },
+      ], version: "v1", maxPatterns: 32, defaultsVersion: "d1" }),
+    },
+    open: async (page) => {
+      await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
+      await page.getByRole("dialog").locator(".dialog-actions button").first().click();
+      await page.getByRole("alertdialog").waitFor();
+    },
+  },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
   // KIN-284: lists with buttons in their rows.
   { name: "project-members", path: (ids) => `/projects/${ids.project}/members` },
@@ -394,15 +863,30 @@ export const screens: Screen[] = [
   },
   {
     name: "project-youtrack-link",
-    path: (ids) => `/projects/${ids.project}/repositories`,
+    path: (ids) => `/projects/${ids.project}/tracker`,
+    answer: { path: /^\/api\/projects\/[^/]+\/youtrack$/, json: async () => ({ connected: true, binding: null, status: "ok", lastPolledAt: null, recent: [] }) },
     answers: { "/api/integrations/youtrack/projects": youtrackProjects },
     write: { method: "POST", path: "/api/integrations/youtrack/projects/refresh", status: 202, json: youtrackProjects },
     open: async (page) => {
-      await page.getByRole("region", { name: "YouTrack" }).locator(".system-row button").first().click();
+      await page.locator("#youtrack .system-row button").first().click();
       await page.locator("dialog .choice-list-items [role=radio], dialog .choice-list-items [role=checkbox]").first().check();
     },
   },
   { name: "project-tracker", path: (ids) => `/projects/${ids.project}/tracker` },
+  {
+    name: "project-tracker-board",
+    path: (ids) => `/projects/${ids.project}/tracker`,
+    open: async (page) => {
+      await page.locator(".tracker-board > summary").click();
+      await page.locator(".tracker-column summary").nth(2).click();
+    },
+  },
+  // KIN-589: everything about the project's YouTrack on one tab, in the order it is set up.
+  {
+    name: "project-tracker-youtrack",
+    path: (ids) => `/projects/${ids.project}/tracker#youtrack`,
+    answer: linkedYouTrack,
+  },
   {
     name: "project-tracker-import",
     path: (ids) => `/projects/${ids.project}/tracker`,
@@ -421,12 +905,82 @@ export const screens: Screen[] = [
     },
   },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
+  // KIN-435: the task's one chat as a phone's screen (beside the task elsewhere): empty, with a question of the agent, while
+  // the agent works, with a merge that waits.
+  { name: "talk-empty", path: (ids) => `/tasks/${ids.doneTask}/talk`, tabBar: true, answer: untalked },
+  { name: "talk-question", path: (ids) => `/tasks/${ids.chatTask}/talk`, tabBar: true, answer: plannerAsks },
+  { name: "talk-running", path: (ids) => `/tasks/${ids.runningTask}/talk`, tabBar: true, busy: ".message" },
+  // KIN-422: what a message is, chosen: a question, an interrupt with its confirmation, a mode that is closed; a question
+  // asked during the run, waiting and answered.
+  { name: "talk-mode-plan", path: (ids) => `/tasks/${ids.chatTask}/talk` },
+  { name: "talk-mode-ask", path: (ids) => `/tasks/${ids.runningTask}/talk`, busy: ".message", open: chooseMode(0) },
+  { name: "talk-mode-interrupt", path: (ids) => `/tasks/${ids.runningTask}/talk`, busy: ".message", open: chooseMode(2) },
+  {
+    name: "talk-interrupt-confirm", path: (ids) => `/tasks/${ids.runningTask}/talk`, busy: ".message",
+    open: async (page) => {
+      await chooseMode(2)(page);
+      await page.locator(".task-feed .composer textarea").fill("Остановись: сначала проверь сумму на сервере.");
+      await page.locator(".task-feed .composer-send").click();
+      await page.getByRole("alertdialog").waitFor();
+    },
+  },
+  { name: "talk-mode-closed", path: (ids) => `/tasks/${ids.blockedTask}/talk`, open: chooseMode(2) },
+  { name: "talk-asked", path: (ids) => `/tasks/${ids.runningTask}/talk`, busy: ".message", answer: askedDuringTheRun(false) },
+  { name: "talk-asked-answer", path: (ids) => `/tasks/${ids.runningTask}/talk`, busy: ".message", answer: askedDuringTheRun(true) },
+  { name: "talk-merge", path: (ids) => `/tasks/${ids.mergeTask}/talk`, tabBar: true },
+  { name: "talk-merge-refused", path: (ids) => `/tasks/${ids.blockedTask}/talk`, tabBar: true, answer: refusedMerge },
+  // KIN-581: no network: the notice, a message that waits in the chat, and one that did not go by itself because the chat
+  // went on meanwhile.
+  { name: "talk-offline", path: (ids) => `/tasks/${ids.chatTask}/talk`, open: sendOffline },
+  {
+    name: "talk-unsent", path: (ids) => `/tasks/${ids.chatTask}/talk`,
+    open: async (page) => {
+      await sendOffline(page);
+      await page.unroute("**/api/**", noNetwork);
+      await page.route(/\/api\/tasks\/[^/]+\/discussion$/, async (route) => {
+        const res = await route.fetch();
+        const th = (await res.json()) as { messages: { id: string }[] };
+        await route.fulfill({ response: res, json: { ...th, messages: [...th.messages, { ...th.messages.at(-1), id: "later" }] } });
+      });
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await page.locator(".unsent .button").nth(1).waitFor();
+    },
+  },
+  // KIN-579: beside a task the manager switches the right panel to the project's chat (a phone has no right panel); with
+  // the planner's question open it is counted on "This task".
+  { name: "task-project-chat", path: (ids) => `/tasks/${ids.chatTask}`, open: openProjectSide },
+  { name: "task-project-chat-decision", path: (ids) => `/tasks/${ids.chatTask}`, answer: plannerAsks, open: openProjectSide },
+  // KIN-567: the left panel's second view, with the open task selected in the tree (a phone has no left panel).
+  {
+    name: "workbench-projects", path: (ids) => `/tasks/${ids.chatTask}`,
+    open: async (page) => {
+      if (page.viewportSize()!.width < 1024) return;
+      await page.locator(".wb-views label").nth(1).click();
+      await page.locator("#wb-left [role=tree]").waitFor();
+    },
+  },
+  // KIN-569: the planner asks: the card above the tabs, a line in the chat; and the page when the requests cannot be read.
+  { name: "task-decision", path: (ids) => `/tasks/${ids.chatTask}`, answer: plannerAsks },
+  // KIN-569: the same question while the task stands on it (the decision blocker of KIN-568).
+  { name: "task-decision-blocked", path: (ids) => `/tasks/${ids.blockedTask}`, answer: blockedOnQuestion },
+  { name: "task-decision-failed", path: (ids) => `/tasks/${ids.chatTask}`, fail: /^\/api\/tasks\/[^/]+\/decisions$/ },
+  // KIN-563: the task page while the agent works, and after it is done.
+  // The talk's streaming message is busy by design while the agent works.
+  { name: "task-running", path: (ids) => `/tasks/${ids.runningTask}`, busy: ".message" },
+  { name: "task-done", path: (ids) => `/tasks/${ids.doneTask}` },
+  // KIN-583: the merge that waits, decided on the task page; and a task the agent could not finish.
+  { name: "task-merge", path: (ids) => `/tasks/${ids.mergeTask}` },
+  { name: "task-failed", path: (ids) => `/tasks/${ids.blockedTask}`, answer: failedTask },
+  { name: "task-merge-refused", path: (ids) => `/tasks/${ids.blockedTask}`, answer: refusedMerge },
   // KIN-277: a task that stopped on CI, its steps with an attempt opened, and the request to run a plan.
   { name: "task-blocked", path: (ids) => `/tasks/${ids.blockedTask}` },
   {
     name: "task-steps",
     path: (ids) => `/tasks/${ids.blockedTask}?tab=steps`,
     open: async (page) => {
+      // KIN-563: a step that is done keeps its attempts folded under "how it was done".
+      const how = page.locator(".feed-how").first();
+      if (!(await how.evaluate((el) => (el as HTMLDetailsElement).open))) await how.locator(":scope > summary").click();
       await page.locator(".attempt-list summary").first().click();
       await page.locator(".attempt-body .attempt-workspace, .attempt-body .attempt-log").first().waitFor();
       await page.evaluate(() => window.scrollTo(0, 0)); // the sticky header and menu stand at the top of the picture
@@ -459,6 +1013,7 @@ export const screens: Screen[] = [
   // KIN-371: an attempt that runs now, and what its agent thinks (the demo's agents do not think).
   {
     name: "task-thinking",
+    busy: ".message",
     path: (ids) => `/tasks/${ids.blockedTask}?tab=steps`,
     answer: {
       path: /^\/api\/tasks\/[^/]+(\/steps\/[^/]+\/attempts\/\d+\/thinking)?$/,
@@ -491,6 +1046,10 @@ export const screens: Screen[] = [
   { name: "inbox", path: () => "/inbox" },
   // KIN-247: who and where blocks which task; the agents' queue in start order and per runner.
   { name: "blockers", path: () => "/blockers" },
+  // KIN-568: an agent's question among what waits: the page, the Owner's inbox and the panel's "Waiting for you".
+  { name: "blockers-decision", path: () => "/blockers", answer: asks },
+  { name: "inbox-decision", path: () => "/inbox", answer: asks },
+  { name: "overview-decision", path: () => "/", answer: asks },
   { name: "queues", path: () => "/queues" },
   { name: "queues-runners", path: () => "/queues?view=runners" },
   { name: "approvals", path: () => "/approvals" },
@@ -508,7 +1067,7 @@ export const screens: Screen[] = [
     },
   },
   { name: "machine", path: (ids) => `/machines/${ids.runner}` },
-  // Online and approved, but nothing decided about its IPv4 and no CLI signed in: the steps that are left.
+  // Online and approved, the IPv4 check off and no CLI signed in: only the CLI step is left.
   {
     name: "machine-setup",
     path: (ids) => `/machines/${ids.runner}`,
@@ -524,6 +1083,22 @@ export const screens: Screen[] = [
           ...c, mode: "undecided", decidedAt: null, supported: true, strict: false, expectedIpv4: "", expectedIpv6: "", state: "unknown", code: "",
           routes: [{ clis: ["claude", "codex"], ipv4: "203.0.113.10", ipv6: "", ipv6Open: false, confirmIpv6: "", code: "", verdict: "" }], checkedAt: "2026-12-01T08:59:00Z",
         }));
+      },
+    },
+  },
+  // KIN-571: the check is optional. Off: what it is for and a button; on and failing: the step and the card on the first tab.
+  { name: "machine-ipv4-off", path: (ids) => `/machines/${ids.runner}?tab=access`, answer: ipv4Check({ mode: "undecided", expectedIpv4: "", state: "unknown", code: "" }) },
+  { name: "machine-ipv4-failed", path: (ids) => `/machines/${ids.runner}`, answer: ipv4Check({ mode: "check", expectedIpv4: "198.51.100.1", state: "failed", code: "egress_ip_mismatch" }) },
+  { name: "machine-ipv4-waiting", path: (ids) => `/machines/${ids.runner}`, answer: ipv4Check({ mode: "check", expectedIpv4: "203.0.113.10", state: "unknown", code: "", routes: [], checkedAt: null }) },
+  // Waits for approval: the server sends no IPv4 check for it, and the list has no such step.
+  {
+    name: "machine-pending",
+    path: (ids) => `/machines/${ids.runner}`,
+    answer: {
+      path: /^\/api\/(network\/runner-checks|runners\/[^/]+)$/,
+      json: async (get, path) => {
+        const now = await get(path);
+        return Array.isArray(now) ? [] : { ...(now as object), status: "pending", availability: "never_connected", approvedAt: null, projects: [] };
       },
     },
   },
@@ -576,6 +1151,9 @@ export const screens: Screen[] = [
   { name: "network", path: () => "/network", ...network },
   { name: "network-profile", path: () => "/network", ...network, open: (page) => openDialog(page, "main .row-actions button") },
   { name: "integrations", path: () => "/integrations", answers: connectedSystems },
+  // KIN-589: new YouTrack settings were refused, the old ones work on; the form names the projects a change touches.
+  { name: "integrations-youtrack-refused", path: () => "/integrations", answers: refusedYouTrack },
+  { name: "integrations-youtrack-change", path: () => "/integrations", answers: refusedYouTrack, open: (page) => openDialog(page, "#youtrack-title .button:nth-of-type(2)") },
   { name: "integrations-github-connect", path: () => "/integrations", answers: { "/api/integrations": { youtrack: null, github: null }, ...manifest() }, open: (page) => openDialog(page, "#github-title .button.primary") },
   { name: "users", path: () => "/users" },
   { name: "users-invite", path: () => "/users", open: (page) => openDialog(page, ".page-head .button.primary") },
@@ -583,6 +1161,12 @@ export const screens: Screen[] = [
   { name: "maintenance", path: () => "/settings/maintenance" },
   // KIN-219: GitHub runners — the list and a runner the governor suspended (reason, recovery, decisions).
   { name: "github-runners", path: () => "/github-runners" },
+  // KIN-589: the App lacks the permission to register runners.
+  {
+    name: "github-runners-no-right",
+    path: () => "/github-runners",
+    answers: { "/api/integrations": githubApp([{ account: "acme", url: "https://github.com/organizations/acme/settings/installations/7", suspended: false, missing: [], runners: false }]) },
+  },
   // KIN-276: runners are selected (the bar with the bulk actions) and one of them is opened.
   {
     name: "github-runners-selected",
@@ -594,17 +1178,79 @@ export const screens: Screen[] = [
     },
   },
   { name: "github-runner", path: () => "/github-runners/demoghbuild2aaae" },
-  // KIN-220: the deploy wizard's first step on build-01 (size, load, allocation, budget) and its policy editor.
+  // KIN-588: the deploy form on build-01 as it opens, filled, with a plan that does not fit, with "Advanced" open on the
+  // machine's Docker without the trust it needs, and the progress after a start (answered here: nothing is created).
   { name: "github-runners-deploy", path: (ids) => `/github-runners/new?server=${ids.runner}` },
-  { name: "server-policy", path: (ids) => `/machines/${ids.runner}/policy` },
-  // KIN-276: the thresholds are open and one of them is changed: the save bar is there.
+  // KIN-621, KIN-631: accounts GitHub gives the App nothing of. A line under the picker leads to the note about them, which
+  // stands after the start button, so the button is on the first screen (900 px).
   {
-    name: "server-policy-tuning",
-    path: (ids) => `/machines/${ids.runner}/policy`,
+    name: "github-runners-deploy-accounts",
+    path: (ids) => `/github-runners/new?server=${ids.runner}`,
+    answer: {
+      path: /^\/api\/github\/repositories$/,
+      json: async (get) => ({
+        ...((await get("/api/github/repositories?query=")) as object),
+        installations: [{ account: "acme-labs", reason: "ip_allow_list" }, { account: "nimbus-data", reason: "suspended" }],
+      }),
+    },
+  },
+  { name: "github-runners-deploy-filled", path: (ids) => `/github-runners/new?server=${ids.runner}`, open: (page) => deployForm(page, 3) },
+  { name: "github-runners-deploy-over", path: (ids) => `/github-runners/new?server=${ids.runner}`, open: (page) => deployForm(page, 16) },
+  {
+    name: "github-runners-deploy-refused",
+    path: (ids) => `/github-runners/new?server=${ids.runner}`,
     open: async (page) => {
-      await page.locator(".gh-tuning > summary").click();
-      await page.locator(".gh-tuning input").first().fill("80");
-      await page.locator(".form-footer.sticky").waitFor();
+      await deployForm(page, 1);
+      await page.locator(".gh-advanced > summary").click();
+      await page.locator(".gh-advanced [role=radio][value=host-socket]").click();
+      await page.locator(".gh-deploy-actions button[type=submit]").click();
+      await page.locator(".gh-host-socket [aria-invalid=true]").waitFor();
+    },
+  },
+  {
+    name: "github-runners-deploy-progress",
+    path: (ids) => `/github-runners/new?server=${ids.runner}`,
+    open: async (page) => {
+      await page.route("**/api/ghrunners", async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        await route.fulfill({ status: 201, json: { runners: [{ id: "demoghbuild2aaab" }, { id: "demoghbuild2aaac" }] } });
+      });
+      await deployForm(page, 2);
+      await page.locator(".gh-deploy-actions button[type=submit]").click();
+      await page.locator(".gh-progress-list li").first().waitFor();
+    },
+  },
+  { name: "server-policy", path: (ids) => `/machines/${ids.runner}/policy` },
+  // KIN-587: thresholds someone set before (the demo has the standard ones): "Advanced" open, then what it asks before
+  // returning the standard ones, and a save that a stored value holds back.
+  {
+    name: "server-policy-advanced",
+    path: (ids) => `/machines/${ids.runner}/policy`,
+    answer: ownPolicy(),
+    open: async (page) => {
+      await page.locator(".gh-advanced-policy > summary").click();
+      await page.locator(".gh-advanced-policy ul").waitFor();
+    },
+  },
+  {
+    name: "server-policy-restore",
+    path: (ids) => `/machines/${ids.runner}/policy`,
+    answer: ownPolicy(),
+    open: async (page) => {
+      await page.locator(".gh-advanced-policy > summary").click();
+      await page.locator(".gh-advanced-policy button").click();
+      await page.locator("dialog[open]").waitFor();
+    },
+  },
+  {
+    name: "server-policy-refused",
+    path: (ids) => `/machines/${ids.runner}/policy`,
+    answer: ownPolicy({ cpuBelowPercent: 90 }),
+    open: async (page) => {
+      await page.locator(".gh-policy input[type=number]").first().fill("6");
+      await page.keyboard.press("Tab");
+      await page.locator(".form-footer button[type=submit]").click();
+      await page.locator(".gh-policy .form-alert").waitFor();
     },
   },
   // KIN-280: the GitHub App in one click — nothing connected, created but not installed, installed with a permission that
@@ -622,6 +1268,14 @@ export const screens: Screen[] = [
       ...manifest(),
     },
   },
+  // KIN-613: a new App beside the one in use: refused, and waiting because repositories would lose access.
+  { name: "integrations-github-key-refused", path: () => "/integrations", answers: newGitHubApp({ appId: 2104417, state: "refused", check: { status: "failed", code: "unauthorized", detail: "HTTP 401", requestedAt: at, checkedAt: at }, losing: [] }) },
+  { name: "integrations-github-waiting", path: () => "/integrations", answers: newGitHubApp(waitingGitHubApp) },
+  {
+    name: "integrations-github-changed", path: () => "/integrations",
+    answers: newGitHubApp({ ...waitingGitHubApp, changed: true, losing: waitingGitHubApp.losing.map((r) => ({ ...r, new: r.fullName === "acme/web" })) }),
+  },
+  { name: "integrations-github-use", path: () => "/integrations", answers: newGitHubApp(waitingGitHubApp), open: (page) => openDialog(page, ".github-candidate .form-actions .button:nth-of-type(2)") },
   { name: "integrations-github-refused", path: () => "/integrations/github/callback" },
   // KIN-284: the pages of the user menu, and an Owner's page opened by somebody else. The sign-ins are the suite's own.
   {

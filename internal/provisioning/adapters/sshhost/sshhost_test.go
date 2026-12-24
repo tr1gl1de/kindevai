@@ -2,11 +2,14 @@ package sshhost_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
 	"errors"
+	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -202,3 +205,61 @@ func TestQuote(t *testing.T) {
 }
 
 var testNow = time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+
+// lostConn is a connection to a server that vanishes without closing it: once lost, nothing sent arrives, so nothing
+// more comes back.
+type lostConn struct {
+	net.Conn
+	lost *atomic.Bool
+}
+
+func (c lostConn) Write(p []byte) (int, error) {
+	if c.lost.Load() {
+		return len(p), nil
+	}
+	return c.Conn.Write(p)
+}
+
+// KIN-635: cancelling (or timing out) a job ends the command also when the server no longer answers, instead of
+// waiting for TCP to give up with the job's slot and credentials held.
+func TestCancelReturnsWhenTheServerStopsAnswering(t *testing.T) {
+	t.Parallel()
+	var lost atomic.Bool
+	running, release := make(chan struct{}), make(chan struct{})
+	s := sshtest.New(t, "deploy", "login-pw", nil, func(string, []byte) (string, uint32) {
+		lost.Store(true)
+		close(running)
+		<-release
+		return "", 0
+	})
+	t.Cleanup(func() { close(release) }) // before the server's cleanup waits for its handlers
+	conn := sshhost.Connector{Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		var d net.Dialer
+		c, err := d.DialContext(ctx, network, addr)
+		return lostConn{c, &lost}, err
+	}}
+	cr, _ := domain.NewCredentials(domain.AuthPassword, "login-pw", "", "", "")
+	h, err := conn.Connect(t.Context(), target(t, s, "deploy"), cr, known(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.Close() })
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.Privilege(ctx)
+		done <- err
+	}()
+	<-running
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		_ = h.Close()
+		t.Fatal("the command still waits for a server that is gone")
+	}
+}

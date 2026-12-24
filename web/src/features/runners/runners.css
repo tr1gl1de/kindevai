@@ -55,11 +55,11 @@ table.compact {
 }
 table.compact caption {
   text-align: left;
-  font-weight: 600;
+  font-weight: var(--weight-label);
   padding: var(--space-4) 0;
 }
 table.compact caption span {
-  font-weight: normal;
+  font-weight: var(--weight-text);
 }
 table.compact th,
 table.compact td {
@@ -118,7 +118,7 @@ table.compact td {
   border-radius: var(--radius);
 }
 .terminal-screen:focus-within {
-  outline: 2px solid var(--focus);
+  outline: var(--focus-ring) solid var(--focus);
   outline-offset: 2px;
 }
 .extra-keys {
@@ -173,7 +173,7 @@ table.compact td {
   gap: var(--space-4) var(--space-8);
 }
 .usage-cli-name {
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 /* Stale data is greyed: muted bars (set by the component) and dimmed figures. */
 .usage-cli.stale .meter-value {
@@ -218,14 +218,6 @@ table.compact td {
 .add-runner .add-runner-options {
   margin-block: 0;
 }
-.add-runner-options > summary {
-  padding-block: var(--space-4); /* a 24 px target next to the Copy button (WCAG 2.5.8); phones get 44 px from .learn-more */
-}
-@media (pointer: coarse), (max-width: 767.98px) {
-  .add-runner-options > summary {
-    padding-block: calc((var(--tap) - var(--leading-compact)) / 2);
-  }
-}
 .add-runner-options .segmented {
   margin-top: calc(var(--space-16) / 2);
 }
@@ -235,14 +227,14 @@ table.compact td {
   gap: var(--space-8);
   min-height: var(--leading-body);
   margin-bottom: var(--space-16);
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .add-runner > h3:focus,
 .add-runner-status:focus {
   outline: none;
 }
 
-/* Public IPv4 check (KIN-289): .learn-more sits tight under a page intro; here it follows buttons and hints. */
-.learn-more.egress-more {
+/* Public IPv4 check (KIN-289): these folds follow buttons and hints. */
+.egress-more {
   margin-block: var(--space-12) var(--space-16);
 }

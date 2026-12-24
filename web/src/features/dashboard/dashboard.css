@@ -4,7 +4,7 @@
 .overview-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-16);
+  gap: var(--gap-section);
 }
 .overview {
   container: overview / inline-size;
@@ -13,16 +13,18 @@
 .overview[hidden] {
   display: none;
 }
-/* The grid's gap is the only room between the blocks. */
-.overview > :is(section, div) {
+/* The grid's gap is the only room between the blocks: sections under a line each, not cards (KIN-486). */
+.overview > :is(section, div),
+.overview .page-section {
   margin-block: 0;
+  min-width: 0;
 }
 .overview-now,
 .overview-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
 }
 
-.overview .card-header {
+.overview .section-head {
   gap: 0 var(--space-8);
 }
 .overview-grid .activity-card {
@@ -64,13 +66,16 @@
   padding: var(--space-8) 0;
   border-top: 1px solid var(--border);
 }
+.overview-list > li:first-child {
+  border-top: 0; /* the section's line stands there */
+}
 .overview-list > li:last-child {
   padding-bottom: 0;
 }
 /* A title takes its whole line; the button or the badge stands beside the facts. */
 .overview-list-title {
   grid-column: 1 / -1;
-  font-weight: 600;
+  font-weight: var(--weight-label);
   overflow-wrap: anywhere;
 }
 .overview-list p {
@@ -111,10 +116,84 @@ p.overview-facts {
   }
 }
 
-/* Capacity: what limits the work side by side, then a line per machine that needs attention. */
-.capacity-card .card-body {
+/* KIN-584: since the last visit. Parts of one card: a hairline between them, never a card in a card. */
+.since-card {
+  container: since / inline-size;
+}
+.waiting-new {
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+.since-card,
+.since-ended {
   display: grid;
-  gap: var(--space-12);
+  gap: var(--gap-text);
+}
+.since-card :is(h3, p) {
+  margin: 0;
+}
+.since-card h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-head);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.since-failed h3 svg {
+  color: var(--danger);
+}
+.since-done h3 svg {
+  color: var(--success);
+}
+.since-ended > div {
+  display: grid;
+  gap: var(--gap-head);
+  align-content: start;
+}
+.since-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-head);
+}
+/* The rows as in the lists around: a hairline over each and the same room above and below a title of any length. */
+.since-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-text);
+  padding: var(--space-8) 0;
+  border-top: 1px solid var(--border);
+}
+.since-list li:last-child {
+  padding-bottom: 0;
+}
+.since-list a {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-h); /* a row is a target of its own (WCAG 2.5.8) */
+  min-width: 0;
+  color: var(--text);
+  font-weight: var(--weight-label);
+  overflow-wrap: anywhere;
+}
+.since-list a:not(:hover, :focus-visible) {
+  text-decoration: none;
+}
+.since-list time {
+  flex: none;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+@container since (min-width: 640px) {
+  .since-ended:has(> .since-failed + .since-done) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-32);
+  }
+}
+
+/* Capacity: what limits the work side by side, then a line per machine that needs attention. */
+.capacity-card .section-head {
+  margin-bottom: 0;
 }
 .capacity-card p {
   margin: 0;
@@ -127,6 +206,9 @@ p.overview-facts {
 /* KIN-557: three meters in a row once the card is wide enough for a label and its value (Claude Code 96%), in the
    hybrid shell's half-width card as well; narrower, as many as fit 9 rem. */
 .capacity-card {
+  display: grid;
+  align-content: start;
+  gap: var(--space-12);
   container: capacity / inline-size;
 }
 @container capacity (min-width: 24rem) {
@@ -192,12 +274,14 @@ p.overview-facts {
 }
 .state-count {
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  text-align: end;
 }
 .state-track {
+  --meter-track: color-mix(in srgb, var(--chart) 8%, var(--surface)); /* as in ui/Meter */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--chart) 45%, var(--surface));
   height: 8px;
   border-radius: var(--radius-full);
-  background: var(--border);
+  background: var(--meter-track);
   overflow: hidden;
 }
 .state-bar {
@@ -205,17 +289,23 @@ p.overview-facts {
   height: 100%;
   min-width: 4px;
   border-radius: var(--radius-full);
-  background: var(--accent);
+  background: var(--chart);
+}
+@media (forced-colors: active) {
+  .state-track {
+    outline: 1px solid CanvasText;
+  }
+  .state-bar {
+    background: CanvasText;
+  }
 }
 
 /* Agent hours per day: columns in the accent hue on a baseline, 2 px surface gaps between them. KIN-185: the plot
    grows to the height of the card beside it, so no blank area is left under the chart. */
-.agent-hours,
-.agent-hours .card-body {
+.agent-hours {
   display: flex;
   flex-direction: column;
 }
-.agent-hours .card-body,
 .agent-hours .chart {
   flex: 1 1 auto;
 }
@@ -258,7 +348,7 @@ p.overview-facts {
   background: var(--danger);
 }
 .activity-approval_requested .activity-dot {
-  background: var(--warn-border);
+  background: var(--primary); /* a decoration: the words beside it name the event */
 }
 .activity-subject {
   grid-column: 1 / -1;
@@ -364,8 +454,7 @@ p.overview-facts {
 
 /* A mouse on a wide screen needs no 44 px pills; the metrics fit the first screen. */
 @media (min-width: 1024px) and (pointer: fine) {
-  .kpi-section .segmented label,
-  .kpi-section .segmented input {
+  .kpi-section .segmented label {
     min-height: 32px;
   }
 }
@@ -375,11 +464,7 @@ p.overview-facts {
   .overview,
   .overview-now,
   .overview-grid {
-    gap: var(--space-12);
-  }
-  .overview > :not(.overview-now, .overview-grid),
-  .overview :is(.overview-now, .overview-grid) > * {
-    padding-block: var(--space-12);
+    gap: var(--space-16);
   }
   /* The 44 px links bring their own room. */
   .overview-list > .working-row,
@@ -398,8 +483,8 @@ p.overview-facts {
     display: none;
   }
   .agent-hours .chart-plot {
-    min-height: 96px;
-    flex-basis: 96px;
+    min-height: 80px; /* KIN-594: the page stays within its phone budget */
+    flex-basis: 80px;
   }
 }
 
@@ -416,4 +501,11 @@ p.overview-facts {
 }
 .kept-files li {
   overflow-wrap: anywhere;
+}
+
+/* KIN-486: on a phone, what is wrong in one short line each. */
+.capacity-short {
+  display: grid;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
 }

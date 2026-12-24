@@ -387,7 +387,7 @@ func TestNotifyMergeApproval(t *testing.T) {
 		Reason: "plan", Scope: "integrate_dev"}); err != nil {
 		t.Fatal(err)
 	}
-	if s := f.out.sent(t); len(s) != 1 || !strings.Contains(s[0].Text, "мерж в dev") || s[0].StartParam != "approval_AP3" {
+	if s := f.out.sent(t); len(s) != 1 || !strings.Contains(s[0].Text, "слияние в dev") || s[0].StartParam != "approval_AP3" {
 		t.Fatalf("merge approval sent = %+v", s)
 	}
 }
@@ -467,7 +467,7 @@ func TestNotifyTaskReachesItsAudienceOnce(t *testing.T) {
 		t.Fatalf("sent = %+v", sent)
 	}
 	ru := chats[300]
-	if ru.StartParam != "task_T1" || ru.Button != "Открыть задачу" || !strings.Contains(ru.Text, "ошибкой") ||
+	if ru.StartParam != "work_T1" || ru.Button != "Открыть задачу" || !strings.Contains(ru.Text, "Не получилось") ||
 		!strings.Contains(ru.Text, "Shop") || !strings.Contains(ru.Text, "Fix login") {
 		t.Fatalf("member message = %+v", ru)
 	}

@@ -6,6 +6,7 @@ import { Button } from "./Button";
 import { CliText } from "./CliText";
 import { Icon, type IconNode } from "./Icon";
 import { Kibi, type KibiMood } from "./Kibi";
+import { personHoldsFocus } from "./pageFocus";
 import { Skeleton } from "./Skeleton";
 import { Spinner } from "./Spinner";
 
@@ -16,14 +17,17 @@ import { Spinner } from "./Spinner";
 export const PlaceContext = createContext<IconNode | undefined>(undefined);
 
 /**
- * Page heading that receives focus on mount, so route changes are announced and keyboard focus resets. Before it stands the
- * icon of its section, the one of the menu (KIN-375); `icon` names another, null none.
+ * Page heading that receives focus on mount, so route changes are announced and keyboard focus resets — unless
+ * the person has put the focus somewhere since the page changed (KIN-595, ./pageFocus). Before it stands the icon of its
+ * section, the one of the menu (KIN-375); `icon` names another, null none.
  */
 export function PageHeading({ icon, children }: { icon?: IconNode | null; children: ReactNode }) {
   const here = use(PlaceContext);
   const shown = icon === undefined ? here : icon;
   const ref = useRef<HTMLHeadingElement>(null);
-  useEffect(() => ref.current?.focus(), []);
+  useEffect(() => {
+    if (!personHoldsFocus()) ref.current?.focus();
+  }, []);
   return (
     <h1 ref={ref} tabIndex={-1} className="page-heading">
       {shown && <Icon of={shown} size={24} className="place-icon" />}
@@ -64,12 +68,15 @@ export function ErrorState({
   message,
   title,
   onRetry,
+  retrying,
   back,
 }: {
   message: string;
   /** What failed, in a few words; defaults to "This could not be loaded". */
   title?: string;
   onRetry?: () => void;
+  /** Said by the "Try again" button while it runs; undefined while it is not running. */
+  retrying?: string;
   back?: BackLink;
 }) {
   const { t } = useTranslation();
@@ -86,7 +93,7 @@ export function ErrorState({
         {(onRetry || back) && (
           <div className="error-state-actions">
             {onRetry && (
-              <Button onClick={onRetry}>{t("app.retry")}</Button>
+              <Button loading={retrying !== undefined} loadingText={retrying} onClick={onRetry}>{t("app.retry")}</Button>
             )}
             {back && (
               <Link className="button ghost" to={back.to}>
@@ -166,7 +173,7 @@ export function EmptyState({
 }) {
   const Heading = `h${level}` as const;
   return (
-    <section className="empty-state" aria-label={title}>
+    <section className={mood === "none" ? "empty-state empty-state-inline" : "empty-state"} aria-label={title}>
       {mood !== "none" && <Kibi mood={mood} />}
       <Heading>{title}</Heading>
       {children}

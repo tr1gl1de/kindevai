@@ -16,7 +16,7 @@
 }
 .server-allocation-source {
   margin: 0 0 var(--space-8);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 .server-live {
   margin-top: var(--space-12);
@@ -34,7 +34,7 @@
 }
 .server-ok {
   color: var(--success);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 
 .server-form {
@@ -51,7 +51,7 @@
   gap: var(--space-8);
 }
 .server-plan-name {
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .server-plan li:not([data-run]) .server-plan-name {
   color: var(--muted);

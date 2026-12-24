@@ -12,10 +12,15 @@ export interface Ids {
   chatTask: string;
   /** A task that stopped on CI and waits for a person. */
   blockedTask: string;
+  /** A task whose agent works now, and one that is done (KIN-563). */
+  runningTask: string;
+  doneTask: string;
   /** The pending request to run chatTask's plan. */
   approval: string;
   /** KIN-370: a merge into dev that can be decided now. */
   mergeApproval: string;
+  /** KIN-583: the task of that merge: its page shows the review card. */
+  mergeTask: string;
   /** An approved runner that is online (kept online by the demo's own heartbeats). */
   runner: string;
 }
@@ -34,13 +39,16 @@ export function findIds(data: { projects: unknown; tasks: unknown; runners: unkn
   const projects = data.projects as (Named & { name: string })[];
   const tasks = (data.tasks as { tasks: (Named & { title: string })[] }).tasks;
   const runners = data.runners as (Named & { hostname: string })[];
-  const approvals = data.approvals as (Named & { taskTitle: string; scope: string })[];
+  const approvals = data.approvals as (Named & { taskId: string; taskTitle: string; scope: string })[];
   return {
     project: pick(projects, "project Acme Payments", (p) => p.name === "Acme Payments"),
     chatTask: pick(tasks, "task with a plan discussion", (t) => t.title === "Encrypt card fingerprints at rest"),
     blockedTask: pick(tasks, "task stopped on CI", (t) => t.title === "Settle payouts in the merchant's currency"),
+    runningTask: pick(tasks, "task with a working agent", (t) => t.title === "Add Apple Pay to checkout"),
+    doneTask: pick(tasks, "finished task", (t) => t.title === "Save cards for returning customers"),
     approval: pick(approvals, "plan waiting for approval", (a) => a.taskTitle === "Encrypt card fingerprints at rest" && a.scope === "execute"),
     mergeApproval: pick(approvals, "merge waiting for approval", (a) => a.taskTitle === "Biometric sign-in on Android" && a.scope === "integrate_dev"),
+    mergeTask: approvals.find((a) => a.taskTitle === "Biometric sign-in on Android" && a.scope === "integrate_dev")!.taskId,
     runner: pick(runners, "runner build-01", (r) => r.hostname === "build-01"),
   };
 }
@@ -49,6 +57,9 @@ export function findIds(data: { projects: unknown; tasks: unknown; runners: unkn
 const LIVE_WINDOW_MS = 6 * 60 * 60 * 1000;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const MINUTE = 60_000;
+/** The most one running period counts (domain.MaxWorkPeriod), and how long the seeded running step has worked (demoNextStepFor). */
+const WORK_CAP = 24 * 60 * MINUTE;
+const RUNNING_FOR = 14 * MINUTE;
 const GiB = 1024 ** 3;
 
 /** A fixed Control Plane data volume: 512 GiB, 25% used. */
@@ -78,6 +89,11 @@ const CP_USED = CP_DISK.totalBytes - CP_DISK.availableBytes;
 export function pinLiveValues(json: string, wallClock: number = Date.now()): string {
   const now = Date.parse(DEMO_NOW);
   const shift = (ms: number) => Math.max(0, Math.round((ms - (wallClock - now)) / MINUTE) * MINUTE);
+  // A period at the cap no longer says when it began: each capped one reads as the seed's running step.
+  const running = (ms: number) => {
+    const capped = ms < wallClock - now ? Math.floor(ms / WORK_CAP) : 0; // longer than since "now": a real period
+    return capped > 0 ? ms - capped * (WORK_CAP - RUNNING_FOR) : shift(ms);
+  };
   const isLive = (t: number) => t > now && Math.abs(t - wallClock) <= LIVE_WINDOW_MS;
   // anchor: when the enclosing record was written live (its latest live, not future, timestamp), if any.
   const walk = (v: unknown, anchor?: number): unknown => {
@@ -96,7 +112,9 @@ export function pinLiveValues(json: string, wallClock: number = Date.now()): str
       const here = own.length > 0 ? Math.max(...own) : anchor;
       const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, here)]));
       if (o.running === true && typeof o.calendarMs === "number") o.calendarMs = shift(o.calendarMs);
-      if (o.agentStatus === "running" && typeof o.agentMs === "number") o.agentMs = shift(o.agentMs);
+      if (o.agentStatus === "running" && typeof o.agentMs === "number") o.agentMs = running(o.agentMs);
+      if (o.status === "running" && typeof o.ms === "number") o.ms = running(o.ms);
+      if (o.workStatus === "running" && typeof o.workMs === "number") o.workMs = running(o.workMs);
       if (o.kind === "control_plane" && Array.isArray(o.volumes)) {
         o.volumes = o.volumes.map((vol) => (vol !== null && typeof vol === "object" ? { ...vol, ...CP_DISK } : vol));
       }

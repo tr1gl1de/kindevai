@@ -13,7 +13,56 @@
 }
 .request-restored {
   padding: var(--space-8) var(--space-12);
-  border-left: 4px solid var(--accent);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+/* KIN-580: a line over a chat field about its draft. Empty, it takes no room and no gap of the column it stands in. */
+.draft-notices:empty {
+  position: absolute;
+}
+.draft-notice {
+  flex-wrap: nowrap;
+  margin: 0;
+  color: var(--muted);
+}
+/* KIN-609: words whose field is gone: set apart from what is shown as sent, quiet, as long as they need to be. */
+.draft-left {
+  display: grid;
+  gap: var(--gap-text);
+  margin: 0;
+  padding: var(--space-12);
+  border: 1px dashed var(--field-edge);
+  border-radius: var(--radius);
+}
+.draft-left > p {
+  margin: 0;
+}
+.draft-left-why {
+  color: var(--muted);
+}
+.draft-left-text {
+  max-height: 10lh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* KIN-581: under a message that waits for the network, on its side of the list: why, and what can be done about it. */
+.unsent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4) var(--space-8);
+  max-width: min(85%, var(--width-text));
+}
+.unsent p {
+  display: flex;
+  gap: var(--space-8);
+  margin: 0;
+}
+.unsent svg {
+  flex: none;
+  height: 1lh; /* in the middle of the first line */
 }
 .request-what {
   position: relative;
@@ -43,7 +92,7 @@
 }
 .request-label {
   margin: 0 0 var(--space-4);
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .request-preview {
   min-height: 13rem;
@@ -66,4 +115,8 @@
   gap: var(--space-8) var(--space-24);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   margin-top: var(--space-12);
+}
+/* Side by side: the grid parts them, both start on one line. */
+.request-gauges > .meter {
+  margin-block-start: 0;
 }

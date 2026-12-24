@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
@@ -54,66 +53,6 @@ func (s *Service) mayManage(ctx context.Context, p auth.Principal, projectID str
 	return ErrForbidden
 }
 
-// TaskQuery filters the task list: one project (empty: every visible one) and states (empty: all).
-type TaskQuery struct {
-	ProjectID string
-	States    []domain.TaskState
-}
-
-// TaskListItem is a task in the list with its time.
-type TaskListItem struct {
-	Task domain.Task
-	Time TaskTime
-}
-
-// TaskList is the task list: at most MaxTaskList tasks, newest first, and the agent time of every task the query
-// selects (also beyond the limit).
-type TaskList struct {
-	Tasks []TaskListItem
-	Total domain.AgentTime
-}
-
-// ListTasks returns the tasks p may see, newest first, with their agent time and the total for the query.
-func (s *Service) ListTasks(ctx context.Context, p auth.Principal, q TaskQuery) (TaskList, error) {
-	for _, st := range q.States {
-		if !st.Valid() {
-			return TaskList{}, &domain.ValidationError{Field: "state", Code: "state_unknown"}
-		}
-	}
-	v, err := s.visible(ctx, p)
-	if err != nil {
-		return TaskList{}, err
-	}
-	f := TaskFilter{States: q.States}
-	for id := range v {
-		if q.ProjectID == "" || id == q.ProjectID {
-			f.ProjectIDs = append(f.ProjectIDs, id)
-		}
-	}
-	out := TaskList{Tasks: []TaskListItem{}, Total: domain.AgentTime{Status: domain.WorkNone}}
-	if len(f.ProjectIDs) == 0 {
-		return out, nil
-	}
-	slices.Sort(f.ProjectIDs)
-	ts, err := s.Repo.ListTasks(ctx, f, MaxTaskList)
-	if err != nil {
-		return TaskList{}, err
-	}
-	ids := make([]string, 0, len(ts))
-	for _, t := range ts {
-		ids = append(ids, t.ID)
-	}
-	times, total, err := s.taskTimes(ctx, f, ids)
-	if err != nil {
-		return TaskList{}, err
-	}
-	for _, t := range ts {
-		out.Tasks = append(out.Tasks, TaskListItem{Task: t, Time: times[t.ID]})
-	}
-	out.Total = total
-	return out, nil
-}
-
 // TaskDetail is a task with its current plan revision and latest execution (nil when there is none).
 type TaskDetail struct {
 	Task      domain.Task
@@ -132,7 +71,9 @@ type TaskDetail struct {
 	StartedBy string
 	// CanMergeWithoutCI: p may approve a merge without CI checks (KIN-113: the platform Owner only).
 	CanMergeWithoutCI bool
-	Time              TaskTime // over all the task's executions
+	// AgentOnRetry: the steps whose refused conflict a retry hands to the agent at once (KIN-528).
+	AgentOnRetry map[string]bool
+	Time         TaskTime // over all the task's executions
 	// ChangeSet is the task's published branches and their pull requests (KIN-36), oldest first.
 	ChangeSet []domain.GitArtifact
 	// Publication is the task's YouTrack write-back (KIN-38; nil without an issue or a write-back), Docs the
@@ -215,6 +156,9 @@ func (s *Service) TaskDetail(ctx context.Context, p auth.Principal, id string) (
 	}
 	d.Time = times[t.ID]
 	if d.ChangeSet, err = s.TaskChangeSet(ctx, t.ID); err != nil {
+		return TaskDetail{}, err
+	}
+	if d.AgentOnRetry, err = s.agentOnRetry(ctx, t, d.Execution, d.ChangeSet); err != nil {
 		return TaskDetail{}, err
 	}
 	if s.IssueSync != nil && t.Issue().Provider == domain.IssueProviderYouTrack {
@@ -377,4 +321,24 @@ func (s *Service) RetryTask(ctx context.Context, p auth.Principal, taskID string
 		return domain.Task{}, err
 	}
 	return s.Repo.Task(ctx, taskID)
+}
+
+func (s *Service) agentOnRetry(ctx context.Context, t domain.Task, e *domain.Execution, arts []domain.GitArtifact) (map[string]bool, error) {
+	out := map[string]bool{}
+	if e == nil || t.State != domain.TaskBlocked || t.BlockReason != domain.WaitCI {
+		return out, nil
+	}
+	for _, a := range arts {
+		if a.ExecutionID != e.ID || a.State != domain.ArtifactOpen || !conflictRefused(e, a) {
+			continue
+		}
+		may, err := s.agentMayStart(ctx, t.ID, e, a)
+		if err != nil {
+			return nil, err
+		}
+		if may {
+			out[a.StepID] = true
+		}
+	}
+	return out, nil
 }

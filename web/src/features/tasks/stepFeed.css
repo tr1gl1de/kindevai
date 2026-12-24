@@ -1,0 +1,120 @@
+/* KIN-563: the steps of a task as one feed: a mark for where a step stands, a line down to the next one. */
+.step-feed {
+  display: grid;
+  gap: var(--gap-text);
+  min-width: 0;
+}
+.step-feed-summary {
+  margin: 0;
+  max-width: var(--width-text);
+  white-space: pre-line;
+  color: var(--muted);
+}
+.feed-list {
+  display: grid;
+  margin: 0;
+}
+.feed-step {
+  display: grid;
+  grid-template-columns: var(--feed-mark) minmax(0, 1fr);
+  column-gap: var(--space-12);
+}
+/* The line from a mark to the next one belongs to the step it leaves; the last step has none. */
+.feed-step:not(:last-child) {
+  background: linear-gradient(var(--border), var(--border)) no-repeat calc(var(--feed-mark) / 2 - 1px) calc(var(--feed-mark) + var(--space-4)) / 2px
+    calc(100% - var(--feed-mark) - var(--space-8));
+}
+/* :where, so the tone of a state (badges.css) paints over the neutral ground. */
+:where(.feed-mark) {
+  background: var(--action-fill);
+  color: var(--muted);
+}
+.feed-mark {
+  display: grid;
+  place-items: center;
+  width: var(--feed-mark);
+  height: var(--feed-mark);
+  border-radius: var(--radius-full);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  font-weight: var(--weight-strong);
+}
+.feed-mark svg {
+  color: inherit;
+}
+.feed-body {
+  display: grid;
+  gap: var(--space-8);
+  justify-items: start;
+  align-content: start;
+  min-width: 0;
+  padding-bottom: var(--gap-section);
+  overflow-wrap: anywhere;
+}
+.feed-body > p {
+  margin: 0;
+}
+.feed-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--feed-mark); /* level with the mark */
+  margin: 0;
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+}
+.feed-body .report {
+  max-width: var(--width-text);
+  white-space: pre-line;
+}
+.feed-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-8) var(--space-24);
+  margin: 0;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.feed-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+  min-height: var(--leading-ui);
+}
+.feed-facts dt {
+  color: var(--muted);
+}
+.feed-facts dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin: 0;
+  min-width: 0;
+}
+.feed-how {
+  justify-self: stretch;
+  min-width: 0;
+}
+.feed-how > .disclosure-body {
+  min-width: 0;
+}
+/* A folded list among the facts stays one line, as high as its neighbours; its target reaches past it. */
+.feed-facts .disclosure > summary {
+  flex-wrap: nowrap;
+  margin-block: calc((var(--leading-ui) - var(--control-h)) / 2);
+}
+.feed-facts .disclosure-title {
+  flex-basis: auto;
+}
+.feed-facts .disclosure[open] > summary {
+  margin-block-end: 0;
+}
+@media (pointer: coarse), (max-width: 767.98px) {
+  .feed-facts .disclosure > summary {
+    margin-block: calc((var(--leading-ui) - var(--tap)) / 2);
+  }
+}

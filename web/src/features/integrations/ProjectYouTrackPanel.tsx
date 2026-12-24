@@ -1,23 +1,22 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Project } from "../../api/types";
 import { Button } from "../../ui/Button";
-import { Section } from "../../ui/Card";
 import { Checkbox } from "../../ui/Choice";
 import { TextField } from "../../ui/Field";
 import { FormDialog } from "../../ui/FormDialog";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
-import { useTrackerSettings } from "../tracker/settings/api";
 import { fieldError } from "./fieldError";
 import { useProjectIntegrations } from "./api";
 import { YouTrackBinding } from "./YouTrackBinding";
 import { StateText } from "./IntakeSettingsSection";
+import { YOUTRACK_ANCHOR } from "./youtrackPlace";
 import {
   TASK_STATES,
   useProjectYouTrack,
@@ -34,76 +33,167 @@ import "./integrations.css";
 
 const knownReasons = ["local_tracker", "unknown_user", "not_allowed", "tag_not_allowed", "issue_not_found", "other_project", "invalid_issue", "unavailable"];
 
-type Form = "project" | "tag" | "states" | "run";
+/** The project's YouTrack as its parts read it. KIN-574: a refused read leaves nothing of itself, its dialogs included. */
+function useBinding(projectId: string) {
+  const query = useProjectYouTrack(projectId);
+  const read = useShownData(query);
+  return { query, read, binding: read?.connected ? read.binding : null };
+}
+
+/** A dialog of a part; it closes for good once its ground is gone. */
+function useDialog<T extends string>(ground: unknown) {
+  const [open, setOpen] = useState<T>();
+  if (open && !ground) setOpen(undefined);
+  return [open, setOpen] as const;
+}
+
+const managesYouTrack = (project: Project, isOwner: boolean) => isOwner || project.myRole === "owner" || project.myRole === "project_admin";
+
+/** A part of the project's Tracker tab (KIN-589): a heading of its own under the tab's title. */
+export function TrackerPart({ title, id: anchor, children }: { title: string; id?: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section id={anchor} className="tracker-part" aria-labelledby={id}>
+      <h3 id={id}>{title}</h3>
+      {children}
+    </section>
+  );
+}
 
 /**
- * The project's YouTrack intake for its members: what is set, "run by issue ID" and why recent issues did (not) become
- * tasks. Each form opens from a button (KIN-315).
+ * Which YouTrack project this one is linked to and who sees its issues: first on the Tracker tab, and the only place where
+ * it is set. `unsaved`: the board form below holds changes, which a new link would drop with the form.
  */
-export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; isOwner: boolean }) {
-  const { t, i18n } = useTranslation();
-  const data = useProjectYouTrack(project.id);
+export function YouTrackProjectPart({ project, isOwner, unsaved }: { project: Project; isOwner: boolean; unsaved: boolean }) {
+  const { t } = useTranslation();
+  const { query, read, binding } = useBinding(project.id);
   const link = useProjectIntegrations(project.id, isOwner);
-  const [open, setOpen] = useState<Form>();
-  const close = () => setOpen(undefined);
-  const manages = isOwner || project.myRole === "owner" || project.myRole === "project_admin";
-  const change = (form: Form, label: string, text: string = t("intake.change")) => (
-    <Button size="sm" aria-label={label} onClick={() => setOpen(form)}>
-      {text}
-    </Button>
-  );
-  const binding = data.data?.connected ? data.data.binding : null;
+  const linked = useShownData(link);
+  const [open, setOpen] = useDialog<"project">(linked);
+  const waits = useId();
+  // An address that names this part (KIN-589): its content came later than the address.
+  const { hash } = useLocation();
+  const shown = !!read;
+  useEffect(() => {
+    if (shown && hash === `#${YOUTRACK_ANCHOR}`) document.getElementById(YOUTRACK_ANCHOR)?.scrollIntoView?.();
+  }, [shown, hash]);
   return (
-    <Section title={t("intake.projectTitle")}>
-      {(data.isPending || (isOwner && link.isPending)) && <Loading />}
-      {data.isError && <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />}
-      {isOwner && link.isError && <ErrorState message={errorMessage(t, link.error)} onRetry={() => void link.refetch()} />}
-      {data.isSuccess && !data.data.connected && <p className="muted">{t("intake.notConnected")}</p>}
-      {data.isSuccess && data.data.connected && !binding && <p className="muted">{t("intake.notBound")}</p>}
-      {binding && <LocalTrackerNote project={project} />}
-      {binding && <WaitingNote waiting={data.data?.waiting} binding={binding} />}
+    <TrackerPart id={YOUTRACK_ANCHOR} title={t("integrations.youtrackProject")}>
+      {(query.isPending || (isOwner && link.isPending)) && <Loading />}
+      {query.isError && !read && <ErrorState message={errorMessage(t, query.error)} onRetry={() => void query.refetch()} />}
+      {isOwner && link.isError && !linked && <ErrorState message={errorMessage(t, link.error)} onRetry={() => void link.refetch()} />}
+      {read && !read.connected && (
+        <p className="muted">
+          {isOwner ? t("intake.connectFirst") : t("intake.notConnected")} {isOwner && <Link to="/integrations#youtrack-title">{t("intake.openConnection")}</Link>}
+        </p>
+      )}
+      {isOwner && linked && (linked.youtrackProject || !read || read.connected) ? (
+        <div className="system-rows">
+          <div className="system-row">
+            <div>
+              <p>{linked.youtrackProject ? <strong>{linked.youtrackProject}</strong> : t("intake.notLinkedOwner")}</p>
+              {linked.youtrackProject && linked.boardAccess && (
+                <p className="muted small">
+                  {t("integrations.boardAccess")}: {t(`integrations.boardAccess_${linked.boardAccess}`)}
+                </p>
+              )}
+              {linked.youtrackLink === "missing" && <p className="warning">{t("integrations.youtrackUnknown", { shortName: linked.youtrackProject })}</p>}
+              {unsaved && <p id={waits} className="small">{t("trackerSettings.saveBeforeLink")}</p>}
+            </div>
+            <Button size="sm" aria-label={t(linked.youtrackProject ? "integrations.changeYoutrackProject" : "integrations.youtrackOfferChoose")} disabled={unsaved} aria-describedby={unsaved ? waits : undefined} onClick={() => setOpen("project")}>
+              {t(linked.youtrackProject ? "intake.change" : "intake.choose")}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        !isOwner && read?.connected && (binding ? <p><strong>{binding.shortName}</strong></p> : <p className="muted">{t("intake.notBound")}</p>)
+      )}
+      {open && linked && <YouTrackBinding project={project} current={linked.youtrackProject} access={linked.youtrackProject ? linked.boardAccess || "owner" : undefined} onDone={() => setOpen(undefined)} />}
+    </TrackerPart>
+  );
+}
+
+/** How issues of the linked project become tasks: the tag, whether they come in, automatic planning, "run by issue ID". */
+export function YouTrackIntakePart({ project, isOwner }: { project: Project; isOwner: boolean }) {
+  const { t, i18n } = useTranslation();
+  const { read, binding } = useBinding(project.id);
+  const [open, setOpen] = useDialog<"tag" | "run">(binding);
+  const close = () => setOpen(undefined);
+  if (!read || !binding) return null;
+  return (
+    <TrackerPart title={t("intake.title")}>
+      <WaitingNote waiting={read.waiting} binding={binding} />
       <div className="system-rows">
-        {isOwner && link.isSuccess && (
-          <Row title={t("integrations.youtrackProject")} action={change("project", t("integrations.changeYoutrackProject"))}>
-            {link.data.youtrackProject || t("integrations.noYoutrackProject")}
-            {link.data.youtrackProject && link.data.boardAccess && <span className="muted"> · {t("integrations.boardAccess")}: {t(`integrations.boardAccess_${link.data.boardAccess}`)}</span>}
-            {link.data.youtrackLink === "missing" && <span className="warning"> {t("integrations.youtrackUnknown", { shortName: link.data.youtrackProject })}</span>}
-          </Row>
-        )}
-        {data.isSuccess && binding && (
-          <>
-            <Row title={t("intake.triggerTag")} action={isOwner && change("tag", t("intake.changeTag"))}>
-              {t("intake.boundTo", { shortName: binding.shortName, tag: binding.triggerTag })}
-            </Row>
-            <div className="system-row">
-              <p aria-live="polite">
-                {t("intake.statusTitle")}: {data.data.waiting && data.data.status === "ok" ? t(`intake.state_${data.data.waiting}`) : <StateText state={data.data.status} />}{" "}
-                <span className="muted">
-                  {data.data.lastPolledAt
-                    ? t("intake.lastPolled", { date: formatDateTime(data.data.lastPolledAt, i18n.language) })
-                    : t("intake.neverPolled")}
-                </span>
-              </p>
-            </div>
-            <div className="system-row">
-              <AutoPlan project={project} on={binding.autoPlan} canEdit={manages} />
-            </div>
-            <div className="system-row">
-              <States states={binding.states ?? {}} />
-              {manages && change("states", t("intake.changeStates"))}
-            </div>
-            <Row title={t("intake.runTitle")} action={change("run", t("intake.runTitle"), t("intake.run"))}>
-              {t("intake.runHint")}
-            </Row>
-          </>
-        )}
+        <Row title={t("intake.triggerTag")} action={isOwner && <Button size="sm" aria-label={t("intake.changeTag")} onClick={() => setOpen("tag")}>{t("intake.change")}</Button>}>
+          {t("intake.boundTo", { shortName: binding.shortName, tag: binding.triggerTag })}
+        </Row>
+        <div className="system-row">
+          <p aria-live="polite">
+            {t("intake.statusTitle")}: {read.waiting && read.status === "ok" ? t(`intake.state_${read.waiting}`) : <StateText state={read.status} />}{" "}
+            <span className="muted">
+              {read.lastPolledAt
+                ? t("intake.lastPolled", { date: formatDateTime(read.lastPolledAt, i18n.language) })
+                : t("intake.neverPolled")}
+            </span>
+          </p>
+        </div>
+        <div className="system-row">
+          <AutoPlan project={project} on={binding.autoPlan} canEdit={managesYouTrack(project, isOwner)} />
+        </div>
+        <Row title={t("intake.runTitle")} action={<Button size="sm" aria-label={t("intake.runTitle")} onClick={() => setOpen("run")}>{t("intake.run")}</Button>}>
+          {t("intake.runHint")}
+        </Row>
       </div>
-      {data.isSuccess && binding && <Recent data={data.data} />}
-      {open === "project" && link.isSuccess && <YouTrackBinding project={project} current={link.data.youtrackProject} access={link.data.youtrackProject ? link.data.boardAccess || "owner" : undefined} onDone={close} />}
-      {binding && open === "tag" && <TriggerTag project={project} current={binding.triggerTag} onDone={close} />}
-      {binding && open === "states" && <StateMap project={project} states={binding.states ?? {}} onDone={close} />}
-      {binding && open === "run" && <RunIssue project={project} shortName={binding.shortName} onDone={close} />}
-    </Section>
+      {open === "tag" && <TriggerTag project={project} current={binding.triggerTag} onDone={close} />}
+      {open === "run" && <RunIssue project={project} shortName={binding.shortName} onDone={close} />}
+    </TrackerPart>
+  );
+}
+
+/** Which YouTrack state a task's state is written as. */
+export function YouTrackStatesPart({ project, isOwner }: { project: Project; isOwner: boolean }) {
+  const { t } = useTranslation();
+  const { binding } = useBinding(project.id);
+  const [open, setOpen] = useDialog<"states">(binding);
+  if (!binding) return null;
+  const states = binding.states ?? {};
+  const mapped = TASK_STATES.filter((s) => states[s]);
+  return (
+    <TrackerPart title={t("intake.statesTitle")}>
+      <div className="system-rows">
+        <div className="system-row">
+          <div>
+            {mapped.length === 0 ? (
+              <p className="muted">{t("intake.statesNone")}</p>
+            ) : (
+              <ul className="plain-list">
+                {mapped.map((s) => (
+                  <li key={s}>{t("intake.stateMapped", { task: t(`tasks.state_${s}`), youtrack: states[s] ?? "" })}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+          {managesYouTrack(project, isOwner) && (
+            <Button size="sm" aria-label={t("intake.changeStates")} onClick={() => setOpen("states")}>
+              {t("intake.change")}
+            </Button>
+          )}
+        </div>
+      </div>
+      {open && <StateMap project={project} states={states} onDone={() => setOpen(undefined)} />}
+    </TrackerPart>
+  );
+}
+
+/** Why recent issues did (not) become tasks. */
+export function YouTrackRecentPart({ project }: { project: Project }) {
+  const { t } = useTranslation();
+  const { read, binding } = useBinding(project.id);
+  if (!read || !binding) return null;
+  return (
+    <TrackerPart title={t("intake.recentTitle")}>
+      <Recent data={read} />
+    </TrackerPart>
   );
 }
 
@@ -121,26 +211,6 @@ function Row({ title, action, children }: { title: string; action?: ReactNode; c
   );
 }
 
-/** Which YouTrack state a task's state is written as. */
-function States({ states }: { states: Record<string, string> }) {
-  const { t } = useTranslation();
-  const mapped = TASK_STATES.filter((s) => states[s]);
-  return (
-    <div>
-      <h3 className="system-row-title">{t("intake.statesTitle")}</h3>
-      {mapped.length === 0 ? (
-        <p className="muted small">{t("intake.statesNone")}</p>
-      ) : (
-        <ul className="plain-list muted small">
-          {mapped.map((s) => (
-            <li key={s}>{t("intake.stateMapped", { task: t(`tasks.state_${s}`), youtrack: states[s] ?? "" })}</li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 /** KIN-348: YouTrack knows no such tag or project, or hides it from the token's user. Nothing is broken; the text says what to do. */
 function WaitingNote({ waiting, binding }: { waiting: ProjectYouTrack["waiting"]; binding: Binding }) {
   const { t } = useTranslation();
@@ -150,21 +220,6 @@ function WaitingNote({ waiting, binding }: { waiting: ProjectYouTrack["waiting"]
     <div className="card warn">
       <p>{t(`intake.${waiting}`, names)}</p>
       <p>{t(`intake.${waiting}_how`, names)}</p>
-    </div>
-  );
-}
-
-/** KIN-248: a linked project on the built-in board creates no tasks from YouTrack. */
-function LocalTrackerNote({ project }: { project: Project }) {
-  const { t } = useTranslation();
-  const tracker = useTrackerSettings(project.id);
-  if (tracker.data?.provider !== "local") return null;
-  return (
-    <div className="card warn">
-      <p>{t("intake.localTracker")}</p>
-      <Link to={`/projects/${encodeURIComponent(project.id)}/tracker`} className="tap-link">
-        {t("intake.trackerSettings")}
-      </Link>
     </div>
   );
 }
@@ -395,7 +450,6 @@ function Recent({ data }: { data: ProjectYouTrack }) {
   const { t, i18n } = useTranslation();
   return (
     <>
-      <h3>{t("intake.recentTitle")}</h3>
       {data.recent.length === 0 ? (
         <p className="muted">{t("intake.noRecent")}</p>
       ) : (

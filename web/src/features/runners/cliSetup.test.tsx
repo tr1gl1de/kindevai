@@ -44,7 +44,7 @@ function serve(r: Partial<Runner>) {
   return cur;
 }
 
-const card = (name = "AI CLIs") => screen.findByRole("region", { name });
+const card = (name = "AI programs") => screen.findByRole("region", { name });
 
 describe("the AI CLIs of a runner (KIN-290)", () => {
   it("names each state", () => {
@@ -82,7 +82,7 @@ describe("the AI CLIs of a runner (KIN-290)", () => {
     const confirm = await screen.findByRole("alertdialog", { name: "Install Codex on build-01?" });
     expect(confirm).toHaveAccessibleDescription(/without root/);
     await user.click(within(confirm).getByRole("button", { name: "Install" }));
-    expect(await screen.findByRole("alertdialog", { name: "Confirm it’s you" })).toHaveAccessibleDescription(/Installing an AI CLI on a machine/);
+    expect(await screen.findByRole("alertdialog", { name: "Confirm it’s you" })).toHaveAccessibleDescription(/Installing an AI program on a machine/);
     await fill(user, screen.getByLabelText("Your password"), "correct horse battery");
     await user.click(screen.getByRole("button", { name: "Confirm with password" }));
     expect(await within(c).findByText("Codex: downloading…")).toBeInTheDocument();
@@ -102,7 +102,7 @@ describe("the AI CLIs of a runner (KIN-290)", () => {
   it("explains a failed install and lets one try again, in Russian too", async () => {
     serve({ cliInstall: { ...installing, phase: "failed", code: "proxy", finishedAt: "2026-12-12T10:01:00Z" } });
     await renderApp("/machines/r1", "ru");
-    const c = await card("ИИ-CLI");
+    const c = await card("Программы ИИ");
     expect(within(c).getByText(/Codex не установлен, ничего не изменилось/)).toHaveTextContent("Прокси сетевого профиля не пропустил загрузку");
     expect(within(c).getByRole("button", { name: "Установить Codex" })).toBeEnabled();
   });
@@ -122,18 +122,26 @@ describe("the AI CLIs of a runner (KIN-290)", () => {
     await renderApp("/machines/r1");
     const c = await card();
     expect(within(c).queryByRole("button", { name: "Install Codex" })).not.toBeInTheDocument();
-    expect(within(c).getByText(/does not install CLIs from the panel/)).toBeInTheDocument();
+    expect(within(c).getByText(/cannot be installed on this machine from the panel/)).toBeInTheDocument();
     expect(within(c).getByText("npm install -g @openai/codex")).toBeInTheDocument();
-    expect(within(c).getByText(/as the user of the runner's service/)).toBeInTheDocument();
+    expect(within(c).getByText(/as the user of the Kindevai service/)).toBeInTheDocument();
   });
 
   it("says how to make an installed CLI visible to the service", async () => {
     serve({ clis: [claude, { ...codexMissing, outsidePath: true }] });
     await renderApp("/machines/r1");
     const c = await card();
-    expect(within(c).getByText("Not visible to the runner")).toBeInTheDocument();
+    expect(within(c).getByText("Kindevai does not see it")).toBeInTheDocument();
     expect(within(c).getByRole("link", { name: "How to add it" })).toHaveAttribute("href", "https://tr1gl1de.github.io/kindevai/runners-reference/#cli-path");
     expect(within(c).getByRole("button", { name: "Install a separate copy" })).toBeEnabled();
+  });
+
+  it("KIN-635: says why an installed CLI cannot be updated while the machine is offline", async () => {
+    serve({ availability: "unreachable", clis: [claude, { ...codexSignedOut }] });
+    await renderApp("/machines/r1");
+    const button = within(await card()).getByRole("button", { name: "Update Codex" });
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(button).toHaveAccessibleDescription("Available when the machine is online.");
   });
 
   it("waits for an offline runner", async () => {

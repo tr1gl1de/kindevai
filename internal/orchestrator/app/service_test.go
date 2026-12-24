@@ -21,6 +21,8 @@ type fakeRepo struct {
 	sessions map[string]domain.Session
 	msgs     []domain.Message
 	acts     []domain.ActionRecord
+	// outcomeErr is what SetActionOutcome answers.
+	outcomeErr error
 }
 
 func (r *fakeRepo) SessionOf(_ context.Context, pid, id string, at time.Time) (domain.Session, error) {
@@ -43,6 +45,10 @@ func (r *fakeRepo) AddMessage(_ context.Context, m domain.Message) (domain.Messa
 	r.msgs = append(r.msgs, m)
 	return m, nil
 }
+func (r *fakeRepo) MessageByRequestKey(context.Context, string, string, string) (domain.Message, error) {
+	return domain.Message{}, domain.ErrNotFound
+}
+func (r *fakeRepo) ForgetRequestKey(context.Context, string) error { return nil }
 func (r *fakeRepo) Messages(_ context.Context, pid string, before int64, limit int) ([]domain.Message, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -61,12 +67,18 @@ func (r *fakeRepo) AddAction(_ context.Context, a domain.ActionRecord) (domain.A
 	r.acts = append(r.acts, a)
 	return a, nil
 }
-func (r *fakeRepo) SetActionOutcome(_ context.Context, id string, s domain.Status, reason, result string) error {
+func (r *fakeRepo) SetActionOutcome(ctx context.Context, id string, s domain.Status, reason string, o domain.Outcome) error {
+	if err := errors.Join(ctx.Err(), r.outcomeErr); err != nil {
+		return err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := range r.acts {
 		if r.acts[i].ID == id {
-			r.acts[i].Status, r.acts[i].Reason, r.acts[i].Result = s, reason, result
+			if r.acts[i].Status != domain.StatusAccepted {
+				return domain.ErrConflict
+			}
+			r.acts[i].Status, r.acts[i].Reason, r.acts[i].Result, r.acts[i].TaskID = s, reason, o.Text, o.TaskID
 		}
 	}
 	return nil
@@ -91,6 +103,28 @@ func (r *fakeRepo) ClaimAction(_ context.Context, id string, from, to domain.Sta
 		}
 	}
 	return false, nil
+}
+func (r *fakeRepo) ConfirmAction(ctx context.Context, id, userID string, at time.Time) (bool, error) {
+	ok, err := r.ClaimAction(ctx, id, domain.StatusPending, domain.StatusAccepted)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range r.acts {
+		if ok && r.acts[i].ID == id {
+			r.acts[i].ConfirmedBy, r.acts[i].ConfirmedAt = userID, at
+		}
+	}
+	return ok, err
+}
+func (r *fakeRepo) AcceptedActions(_ context.Context, after int64, limit int) ([]domain.ActionRecord, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []domain.ActionRecord
+	for _, a := range r.acts {
+		if a.Status == domain.StatusAccepted && a.Seq > after && len(out) < limit {
+			out = append(out, a)
+		}
+	}
+	return out, nil
 }
 func (r *fakeRepo) AnsweredUpTo(_ context.Context, pid string) (int64, error) {
 	r.mu.Lock()
@@ -152,9 +186,52 @@ func (a *fakeAudit) Record(_ context.Context, e auditapp.Entry) error {
 	return nil
 }
 
-type tx struct{}
+// tx stands in for the database's transactions: one at a time, a nested call joins the outer one, a cancelled context gets
+// none, and what waited for the commit is applied only after a good one.
+type tx struct {
+	one    sync.Mutex
+	begin  func()       // optional
+	commit func() error // optional: its error is a failed commit
+	undo   func()       // optional: called when the transaction did not commit
+}
 
-func (tx) InTx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
+type txUnit struct{ apply []func() }
+
+type txUnitKey struct{}
+
+func (x *tx) InTx(ctx context.Context, fn func(context.Context) error) error {
+	if ctx.Value(txUnitKey{}) != nil {
+		return fn(ctx)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	x.one.Lock()
+	defer x.one.Unlock()
+	if x.begin != nil {
+		x.begin()
+	}
+	u := &txUnit{}
+	err := fn(context.WithValue(ctx, txUnitKey{}, u))
+	if err == nil && x.commit != nil {
+		err = x.commit()
+	}
+	if err != nil {
+		if x.undo != nil {
+			x.undo()
+		}
+		return err
+	}
+	for _, apply := range u.apply {
+		apply()
+	}
+	return nil
+}
+
+func (x *tx) AtCommit(ctx context.Context, mu sync.Locker, apply func()) {
+	u := ctx.Value(txUnitKey{}).(*txUnit)
+	u.apply = append(u.apply, func() { mu.Lock(); defer mu.Unlock(); apply() })
+}
 
 type access map[string]bool // "project/user"
 
@@ -169,17 +246,27 @@ func (t tasks) ProjectOf(_ context.Context, id string) (string, error) {
 	return "", domain.ErrNotFound
 }
 
+func (t tasks) InProject(_ context.Context, project string, ids, _ []string) ([]domain.TaskRef, error) {
+	var out []domain.TaskRef
+	for _, id := range ids {
+		if t[id] == project {
+			out = append(out, domain.TaskRef{ID: id, Title: "Title " + id, State: "RUNNING"})
+		}
+	}
+	return out, nil
+}
+
 type exec struct {
 	hook   func()
 	mu     sync.Mutex
 	actors []string
-	result string
+	result domain.Outcome
 	ids    []string
 	got    []domain.Action
 	err    error
 }
 
-func (e *exec) Execute(_ context.Context, id, _ string, p auth.Principal, a domain.Action) (string, error) {
+func (e *exec) Execute(_ context.Context, id, _ string, p auth.Principal, a domain.Action) (domain.Outcome, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.ids = append(e.ids, id)
@@ -201,7 +288,7 @@ var (
 func newSvc(repo *fakeRepo, au *fakeAudit, ex app.Executor) *app.Service {
 	n := 0
 	s := &app.Service{
-		Repo: repo, Audit: au, Tx: tx{},
+		Repo: repo, Audit: au, Tx: &tx{},
 		Access: access{"p1/u-owner": true, "p2/u-owner": true},
 		Tasks:  tasks{"t1": "p1", "t-other": "p2"},
 		Now:    func() time.Time { return time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC) },

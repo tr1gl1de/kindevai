@@ -138,7 +138,7 @@ func TestNextMergeFollowsTheChangeSetOrderAndStopsOnFailure(t *testing.T) {
 	if next, _ = NextMerge([]GitArtifact{a, b}); next == nil || next.Repository != "o/web" {
 		t.Fatalf("after the first: %+v", next)
 	}
-	b.MergeFailed("not mergeable", t0)
+	b.MergeFailed(CauseUnknown, "not mergeable", t0)
 	if next, stop = NextMerge([]GitArtifact{a, b}); next != nil || !strings.Contains(stop, "o/web") {
 		t.Fatalf("after a failure: %+v %q", next, stop)
 	}
@@ -219,7 +219,7 @@ func TestARefusedMergeCanBeRetried(t *testing.T) {
 	if a.RetryMerge(t0) {
 		t.Fatal("retried a merge that was not refused")
 	}
-	a.MergeFailed("GitHub refused the merge", t0)
+	a.MergeFailed(CauseUnknown, "GitHub refused the merge", t0)
 	if !a.RetryMerge(t0) || a.Merge != "" || a.MergeError != "" {
 		t.Fatalf("after retry: %+v", a)
 	}

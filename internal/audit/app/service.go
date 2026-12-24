@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/audit/domain"
@@ -92,6 +93,36 @@ func AddList(d map[string]string, key string, items []string) {
 		}
 		d[at] = item
 	}
+}
+
+// ListValue is a list as the value of one detail: as many whole items as fit, and how many more there are.
+func ListValue(items []string) string {
+	const sep = "; "
+	more := func(n int) string { return " (+" + strconv.Itoa(n) + " more)" }
+	all := strings.Join(items, sep)
+	if len(all) <= domain.MaxDetailLen {
+		return all
+	}
+	room := domain.MaxDetailLen - len(more(len(items)))
+	out, n := "", 0
+	for _, item := range items {
+		if n > 0 {
+			item = sep + item
+		}
+		if len(out)+len(item) > room {
+			break
+		}
+		out += item
+		n++
+	}
+	if n == 0 { // one item longer than a detail: its beginning
+		const mark = "…"
+		out, n = strings.ToValidUTF8(items[0][:room-len(mark)], "")+mark, 1
+	}
+	if n == len(items) {
+		return out
+	}
+	return out + more(len(items)-n)
 }
 
 // Page is one page of events, newest first. Next is the cursor for the following page (0 when there is none).

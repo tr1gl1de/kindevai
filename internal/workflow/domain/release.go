@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // ReleaseEntry is a task whose merge the release pull request carries (KIN-292).
@@ -11,6 +13,8 @@ type ReleaseEntry struct {
 	PullRequest int
 	Issue       string // the tracker's key, "" for a task without one
 	Title       string
+	// Checked and Merged are set when it was merged on GitHub at another commit than the one the platform checked (KIN-611).
+	Checked, Merged string
 }
 
 // maxReleaseEntries bounds the tasks listed in the description.
@@ -36,6 +40,10 @@ func ReleaseText(head, base string, entries []ReleaseEntry, commits int, partial
 				fmt.Fprintf(&b, " %s", codeSpan(e.Issue))
 			}
 			fmt.Fprintf(&b, " %s\n", codeSpan(e.Title))
+			if e.Merged != "" {
+				fmt.Fprintf(&b, "  - Merged on GitHub at %s. Kindevai checked %s; commits after it were not checked by Kindevai.\n",
+					codeSpan(e.Merged), codeSpan(e.Checked))
+			}
 		}
 		b.WriteString("\n")
 	}
@@ -52,11 +60,11 @@ func codeSpan(s string) string {
 		switch {
 		case r == '`':
 			return '\''
-		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == ' ' || r == ' ':
+		case unicode.IsControl(r) || r == ' ' || r == ' ':
 			return ' '
 		}
 		return r
-	}, s)
+	}, plaintext.Clean(s))
 	s = strings.Join(strings.Fields(s), " ")
 	if r := []rune(s); len(r) > MaxTitleLen {
 		s = string(r[:MaxTitleLen]) + "…"

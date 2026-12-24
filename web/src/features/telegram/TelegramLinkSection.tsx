@@ -8,7 +8,8 @@ import { CopyButton } from "../../ui/CopyButton";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { TextField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
+import { closeWhenRefused } from "../../ui/refusal";
 import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
@@ -35,6 +36,8 @@ export function TelegramLinkSection() {
   const [formError, setFormError] = useState<string>();
   const [confirmUnlink, setConfirmUnlink] = useState(false);
   const { errors, show, clear, register } = useFieldErrors(fields);
+  const data = useShownData(status);
+  closeWhenRefused(status, confirmUnlink, () => setConfirmUnlink(false));
 
   async function onStart() {
     setFormError(undefined);
@@ -44,6 +47,12 @@ export function TelegramLinkSection() {
     } catch (err) {
       setFormError(errorMessage(t, err));
     }
+  }
+
+  /** KIN-635: a refusal to cancel is said, as for the other actions of the section. */
+  function onCancel(done?: () => void) {
+    setFormError(undefined);
+    cancel.mutate(undefined, { onSuccess: done, onError: (err) => setFormError(errorMessage(t, err)) });
   }
 
   async function onComplete(ev: FormEvent) {
@@ -77,14 +86,14 @@ export function TelegramLinkSection() {
         <Loading />
       </section>
     );
-  if (status.isError)
+  if (!data)
     return (
       <section className="card" aria-labelledby="tg-section">
         {heading}
         <ErrorState message={errorMessage(t, status.error)} onRetry={() => void status.refetch()} />
       </section>
     );
-  const { configured, identity, request } = status.data;
+  const { configured, identity, request } = data;
   const state = request?.state;
 
   return (
@@ -153,7 +162,7 @@ export function TelegramLinkSection() {
               <Button type="submit" variant="primary" loading={complete.isPending} loadingText={t("form.submitting")}>
                 {t("telegram.finishLink")}
               </Button>
-              <Button disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+              <Button disabled={cancel.isPending} onClick={() => onCancel()}>
                 {t("telegram.notMe")}
               </Button>
             </div>
@@ -167,7 +176,7 @@ export function TelegramLinkSection() {
           </p>
           <div className="form-actions">
             <CopyButton text={url} failedHint={t("telegram.copyFailed")} />
-            <Button disabled={cancel.isPending} onClick={() => cancel.mutate(undefined, { onSuccess: () => setUrl(undefined) })}>
+            <Button disabled={cancel.isPending} onClick={() => onCancel(() => setUrl(undefined))}>
               {t("telegram.cancelLink")}
             </Button>
           </div>

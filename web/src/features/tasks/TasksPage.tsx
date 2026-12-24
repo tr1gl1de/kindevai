@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { TaskList, TaskListItem, TaskState } from "../../api/types";
+import type { Blocker, TaskList, TaskListItem, WaitReason } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
 import { SelectField } from "../../ui/Field";
@@ -12,36 +12,47 @@ import { integrationsIcon, projectsIcon } from "../../ui/icons";
 import { Intro } from "../../ui/Intro";
 import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
+import { useCappedWait } from "../../ui/useCappedWait";
 import { useUrlParams } from "../../ui/useUrlParams";
+import { whatHolds } from "../blockers/who";
 import { useMe } from "../identity/api";
 import { useProjects } from "../projects/api";
 import { useRequestLimits } from "../request/api";
 import { RequestDialog } from "../request/RequestDialog";
-import { useTasks } from "./api";
+import { BY_HOLD, useTaskPages, useTasks } from "./api";
 import { AgentTimeValue, CalendarValue, TaskStateBadge } from "./badges";
+import { groupFromAddress, groupWord, inGroup, OWNER_STATES, ownerState } from "./ownerState";
+import { useHolds } from "./useHolds";
 import "./tasks.css";
 import { RelativeTime } from "../../ui/RelativeTime";
 
-export const taskStates: TaskState[] = ["CREATED", "ANALYZING", "READY", "AWAITING_APPROVAL", "RUNNING", "VERIFYING",
-  "BLOCKED", "COMPLETED", "FAILED", "CANCELLED"];
-
 /** KIN-277: what is not over — a failed task waits for someone to retry or cancel it, so it stays in view. */
-const ACTIVE = taskStates.filter((s) => s !== "COMPLETED" && s !== "CANCELLED").join(",");
+const ACTIVE = "CREATED,ANALYZING,READY,AWAITING_APPROVAL,BLOCKED,RUNNING,VERIFYING,FAILED";
 const ALL = "all";
 
 /**
  * Tasks & Executions: the visible projects' tasks, filtered by project and state (kept in the URL). Without a state in
- * the address the list shows the active ones.
+ * the address the list shows the active ones; a server state of an old address opens the group it belongs to.
  */
 export function TasksPage() {
   const { t } = useTranslation();
   const [params, changeParams] = useUrlParams();
   const projectId = params.get("projectId") ?? "";
   const rawState = params.get("state") ?? "";
-  const state = rawState === ALL || (taskStates as string[]).includes(rawState) ? (rawState as TaskState | typeof ALL) : "";
+  const state = rawState === ALL ? ALL : groupFromAddress(rawState);
   const projects = useProjects();
-  const list = useTasks({ projectId, state: state === ALL ? "" : state || ACTIVE });
+  // KIN-627: a group is picked by the server from every task, with what holds it.
+  const list = useTaskPages(state && state !== ALL ? { projectId, state: "", group: state } : { projectId, state: state === ALL ? "" : ACTIVE });
+  const { byTask: holds, loading: holdsLoading, known } = useHolds();
+  const byHold = BY_HOLD.includes(state); // what they hold is told by the blockers alone
+  // KIN-631: what holds a task is a second line in its row, and the projects name it: the rows come with both, or without
+  // the one that is late.
+  const late = useCappedWait(holdsLoading || (projects.isPending && projects.errorUpdateCount === 0));
+  const shown = list.data?.tasks ?? [];
+  // The next page's failure is said beside its button, not as a list that may be out of date.
+  const listFailed = useLoadFailed({ ...list, notApplied: list.isFetchNextPageError });
+  const older = useOlderPages(list, `${projectId} ${state}`);
   // No active task: is this the very first one, or are the others finished?
   const noActive = state === "" && list.data?.tasks.length === 0;
   const every = useTasks({ projectId, state: "" }, false, noActive);
@@ -109,21 +120,22 @@ export function TasksPage() {
         <SelectField label={t("tasks.filterState")} value={state} onChange={(e) => setFilter("state", e.target.value)}>
           <option value="">{t("tasks.activeStates")}</option>
           <option value={ALL}>{t("tasks.allStates")}</option>
-          {taskStates.map((s) => (
+          {OWNER_STATES.map((s) => (
             <option key={s} value={s}>
-              {t(`tasks.state_${s}`)}
+              {groupWord(t, s, owner)}
             </option>
           ))}
         </SelectField>
       </FilterBar>}
-      {list.isPending || (noActive && every.isLoading) ? (
+      {list.isPending || late || (byHold && holdsLoading) || (noActive && every.isLoading) ? (
         <Skeleton variant="table" columns={4} />
-      ) : list.isError ? (
+      ) : listFailed || !list.data ? (
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
       ) : (
         <>
           {!empty && <AgentTimeSummary total={list.data.total} />}
-          {list.data.tasks.length === 0 ? (
+          {byHold && !known && <p className="muted">{t("tasks.holdsUnknown")}</p>}
+          {shown.length === 0 ? (
             finished ? (
               <EmptyState title={t("tasks.emptyActive")} action={<Button onClick={() => setFilter("state", ALL)}>{t("tasks.showAll")}</Button>}>
                 <p>{t("tasks.emptyActiveText")}</p>
@@ -141,12 +153,58 @@ export function TasksPage() {
               </EmptyState>
             )
           ) : (
-            <TaskTable items={list.data.tasks} names={names} />
+            <div ref={older.listRef}>
+              <TaskTable items={shown} names={names} holds={holds} />
+            </div>
+          )}
+          <output className="visually-hidden">
+            {older.added > 0 ? t("tasks.added", { count: older.added }) : ""}
+          </output>
+          {list.hasNextPage && (
+            <div className="section stack">
+              <p className="muted">{t("tasks.truncated", { count: shown.length })}</p>
+              {older.error !== null && <ErrorState message={errorMessage(t, older.error)} />}
+              <div>
+                <Button loading={list.isFetchingNextPage} onClick={() => void older.more()}>
+                  {t("tasks.showMore")}
+                </Button>
+              </div>
+            </div>
           )}
         </>
       )}
     </>
   );
+}
+
+/**
+ * "Show older tasks" (KIN-627): the focus goes on to the first task it brought, the button may be gone; how many came
+ * is said. A failure stays until a retry succeeds or the filter changes: a poll of the first page does not put it away.
+ */
+function useOlderPages(list: ReturnType<typeof useTaskPages>, filter: string) {
+  const [last, setLast] = useState<{ filter: string; added: string[]; error: unknown }>({ filter, added: [], error: null });
+  const listRef = useRef<HTMLDivElement>(null);
+  const focusOn = useRef<string | null>(null);
+  if (last.filter !== filter) setLast({ filter, added: [], error: null }); // another filter: nothing of the old one is said
+  useLayoutEffect(() => {
+    if (!focusOn.current) return;
+    const link = listRef.current?.querySelector<HTMLElement>(`a[href$="/tasks/${encodeURIComponent(focusOn.current)}"]`);
+    if (!link) return; // not drawn yet
+    focusOn.current = null;
+    link.focus();
+  });
+  const more = async () => {
+    const before = new Set(list.data?.tasks.map((x) => x.id));
+    const r = await list.fetchNextPage();
+    if (r.isError) {
+      setLast({ filter, added: [], error: r.error });
+      return;
+    }
+    const added = (r.data?.tasks ?? []).map((x) => x.id).filter((id) => !before.has(id));
+    focusOn.current = added[0] ?? null;
+    setLast({ filter, added, error: null });
+  };
+  return { listRef, more, added: last.added.length, error: last.error };
 }
 
 /** KIN-182: the filter's agent time as a compact summary line above the list (it was a card that pushed the list down). */
@@ -168,7 +226,7 @@ function AgentTimeSummary({ total }: { total: TaskList["total"] }) {
   );
 }
 
-function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string, string> }) {
+function TaskTable({ items, names, holds }: { items: TaskListItem[]; names: Map<string, string>; holds: ReadonlyMap<string, Blocker[]> }) {
   const { t } = useTranslation();
   const columns: Column<TaskListItem>[] = [
     {
@@ -193,11 +251,11 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
       header: t("tasks.colState"),
       render: (task) => (
         <>
-          <TaskStateBadge state={task.state} />
-          {task.blockReason && <div className="muted small">{t(`tasks.block_${task.blockReason}`)}</div>}
+          <TaskStateBadge state={task.state} reason={task.blockReason} holds={holds.get(task.id)} group={task.group} />
+          <WhyWaits reason={task.blockReason} holds={holds.get(task.id)} />
         </>
       ),
-      sortValue: (task) => taskStates.indexOf(task.state),
+      sortValue: (task) => OWNER_STATES.indexOf(inGroup(ownerState(task.state, { reason: task.blockReason, holds: holds.get(task.id) }), task.group).state),
     },
     // KIN-182: beside the context panel (1440 px) and on a tablet the plan, created and calendar columns drop out first.
     { key: "revision", header: t("tasks.colRevision"), render: (task) => task.planRevision || "—", hideBelow: 1000, className: "cell-nowrap" },
@@ -231,6 +289,13 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
       />
     </div>
   );
+}
+
+/** What a task waits for, under its state: what holds it, or the reason alone. */
+function WhyWaits({ reason, holds }: { reason?: WaitReason; holds?: Blocker[] }) {
+  const { t } = useTranslation();
+  const what = whatHolds(t, holds).what || (reason && t(`tasks.block_${reason}`));
+  return what ? <div className="muted small">{what}</div> : null;
 }
 
 /** The empty task list's next steps (KIN-162): create a task here, connect YouTrack, or first create a project. */

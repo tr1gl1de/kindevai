@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
@@ -40,12 +42,71 @@ func failureCode(err error) string {
 	return protocol.TokenCodeGitHubUnavailable
 }
 
-// githubFailed audits a failed GitHub call for a runner (KIN-A-30 §16: GitHub API errors).
-func (s *Service) githubFailed(ctx context.Context, r domain.Runner, call, code string) error {
+// githubFailed audits a failed GitHub call for a runner (KIN-A-30 §16: GitHub API errors); a refusal (cause, nil:
+// none) of a suspended or refused installation says so.
+func (s *Service) githubFailed(ctx context.Context, r domain.Runner, call, code string, cause error) error {
+	details := map[string]string{"call": call, "code": code, "name": r.Name, "repository": r.Repo.FullName}
+	if errors.Is(cause, ErrGitHubPermission) {
+		switch x, held := s.Suspensions(ctx).Find(r.Repo); {
+		case errors.Is(cause, ErrGitHubSuspended):
+			details["reason"] = "installation_suspended"
+		case held:
+			details["reason"] = "installation_" + x.Reason()
+		case errors.Is(cause, ErrGitHubRefused):
+			details["reason"] = "installation_" + domain.RefusalForbidden
+		}
+	}
 	return s.Tx.InTx(ctx, func(ctx context.Context) error {
 		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindGitHubCallFailed, Subject: subject(r.ID),
-			Details: map[string]string{"call": call, "code": code, "name": r.Name, "repository": r.Repo.FullName}})
+			Details: details})
 	})
+}
+
+// Suspensions are the suspended or refused installations of the App in use: none when the syncs found them for another App.
+func (s *Service) Suspensions(ctx context.Context) domain.Suspensions {
+	s.mu.Lock()
+	found, of := slices.Clone(s.suspended), s.suspendedApp
+	s.mu.Unlock()
+	if len(found) == 0 {
+		return nil
+	}
+	if current, err := s.GitHub.App(ctx); err != nil || current != of {
+		return nil
+	}
+	return found
+}
+
+// Blocked is why the repository's runners cannot be registered or managed: its installation is suspended or refused
+// (domain.ErrInstallationSuspended, ErrInstallationRefused); nil: nothing blocks them.
+func (s *Service) Blocked(ctx context.Context, r domain.Repository) error {
+	if x, ok := s.Suspensions(ctx).Find(r); ok && !r.Gone {
+		return x.Err()
+	}
+	return nil
+}
+
+// setSuspended takes the whole list of a listing of the App appID.
+func (s *Service) setSuspended(appID int64, x domain.Suspensions) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.suspended, s.suspendedApp = x, appID
+}
+
+// addSuspended takes what a failed listing found: a part of the list, so it removes nothing of the same App's.
+func (s *Service) addSuspended(appID int64, found domain.Suspensions) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.suspendedApp != appID {
+		s.suspended, s.suspendedApp = nil, appID
+	}
+	for _, x := range found {
+		i := slices.IndexFunc(s.suspended, func(y domain.Suspension) bool { return y.InstallationID == x.InstallationID })
+		if i < 0 {
+			s.suspended = append(s.suspended, x)
+		} else {
+			s.suspended[i] = x // the reason may have changed
+		}
+	}
 }
 
 // HandleToken mints the registration or remove token the agent asked for and sends it on the agent's live session
@@ -71,7 +132,7 @@ func (s *Service) HandleToken(ctx context.Context, d messaging.Delivery) error {
 		tok, exp, err := s.GitHub.Token(ctx, r.Repo, p.Kind)
 		if err != nil {
 			answer.Code = failureCode(err)
-			if err := s.githubFailed(ctx, r, "token_"+p.Kind, answer.Code); err != nil {
+			if err := s.githubFailed(ctx, r, "token_"+p.Kind, answer.Code, err); err != nil {
 				return err
 			}
 		} else {
@@ -110,7 +171,7 @@ func (s *Service) HandleLabels(ctx context.Context, d messaging.Delivery) error 
 			if errors.Is(err, ErrGitHubNotFound) {
 				answer.Code = protocol.LabelsCodeRunnerNotFound
 			}
-			if err := s.githubFailed(ctx, r, "labels_"+p.Op, answer.Code); err != nil {
+			if err := s.githubFailed(ctx, r, "labels_"+p.Op, answer.Code, err); err != nil {
 				return err
 			}
 		}
@@ -142,18 +203,43 @@ func (s *Service) ownRegistration(ctx context.Context, r domain.Runner) error {
 // registered runner against its repository's runners on GitHub (one missing → registration_lost: the next apply
 // asks the agent to register it again). A rate limit or outage fails the delivery: the outbox retries it later.
 func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
-	repos, err := s.GitHub.Repositories(ctx)
+	appID, err := s.GitHub.App(ctx)
 	if errors.Is(err, ErrGitHubNotSetUp) {
 		return nil
-	}
-	if errors.Is(err, ErrGitHubPermission) {
-		return messaging.Permanent(err)
 	}
 	if err != nil {
 		return err
 	}
-	if err := s.syncRepositories(ctx, repos); err != nil {
+	repos, suspended, err := s.GitHub.Repositories(ctx)
+	if errors.Is(err, ErrGitHubNotSetUp) {
+		return nil
+	}
+	// Nothing to read is a complete listing all the same: it is stored, then reported (KIN-621).
+	var nothing error
+	if errors.Is(err, ErrGitHubNothingRead) {
+		nothing, err = err, nil
+	}
+	if err != nil {
+		// A restarted Control Plane learns of suspensions even while the listing fails.
+		if len(suspended) > 0 {
+			if current, appErr := s.GitHub.App(ctx); appErr == nil && current == appID {
+				s.addSuspended(appID, suspended)
+			}
+		}
+		if errors.Is(err, ErrGitHubPermission) {
+			return messaging.Permanent(err)
+		}
 		return err
+	}
+	if stale, err := s.syncRepositories(ctx, appID, repos, suspended); err != nil || stale {
+		return err
+	}
+	s.setSuspended(appID, suspended)
+	for _, x := range suspended {
+		if x.Refusal != "" {
+			s.logger().Warn("GitHub refuses an installation of the App; its repositories are left as they are",
+				"account", x.Account, "reason", x.Refusal)
+		}
 	}
 	rs, err := s.Repo.Runners(ctx, "")
 	if err != nil {
@@ -164,7 +250,7 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 	known := map[int64]map[string]int64{}
 	byRepo := map[int64]domain.Repository{}
 	for _, r := range rs {
-		if r.Registration != domain.RegistrationRegistered || r.Repo.Gone || r.Removed() {
+		if r.Registration != domain.RegistrationRegistered || r.Repo.Gone || r.Removed() || suspended.Holds(r.Repo) {
 			continue
 		}
 		if known[r.Repo.ID] == nil {
@@ -172,7 +258,9 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 		}
 		known[r.Repo.ID][r.ID] = r.GitHubRunnerID
 	}
+	// One error per cause: repositories that fail alike do not repeat it in the message's error.
 	var retry error
+	failed := map[string]bool{}
 	for _, id := range slices.Sorted(maps.Keys(known)) {
 		listed, err := s.GitHub.Runners(ctx, byRepo[id])
 		switch {
@@ -185,7 +273,9 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 			s.logger().Warn("a repository's runner list is larger than Kindevai reads", "repository", byRepo[id].FullName, "err", err)
 			continue
 		case err != nil:
-			retry = errors.Join(retry, err) // rate limit or outage: the rest go on, the outbox retries later
+			if cause := SyncCause(err.Error()); !failed[cause] { // rate limit or outage: the rest go on, the outbox retries later
+				failed[cause], retry = true, errors.Join(retry, err)
+			}
 			continue
 		}
 		if err := s.syncRegistrations(ctx, id, known[id], listed); err != nil {
@@ -195,11 +285,36 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 	if err := s.Repo.PurgeDecisions(ctx, s.Now().Add(-DecisionRetention)); err != nil {
 		return err
 	}
-	return retry
+	if retry != nil {
+		return retry
+	}
+	// The person sees it as a dead message; GitHub answered, so the circuit of the other calls stays closed.
+	return messaging.Permanent(nothing)
 }
 
-func (s *Service) syncRepositories(ctx context.Context, listed []domain.Repository) error {
-	return s.Tx.InTx(ctx, func(ctx context.Context) error {
+// waitHint is the time a rate limit asks to wait, different at every failure.
+var waitHint = regexp.MustCompile(`retry in \d+s`)
+
+// SyncCause is what of a failed sync's error text stays the same while the problem does (KIN-630): the distinct
+// lines of joined errors in a fixed order, without waiting times.
+func SyncCause(text string) string {
+	lines := strings.Split(waitHint.ReplaceAllString(text, "retry later"), "\n")
+	slices.Sort(lines)
+	return strings.Join(slices.Compact(lines), "\n")
+}
+
+// syncRepositories stores what the App appID listed. stale: another App took over meanwhile (KIN-613), so the listing says
+// nothing about the repositories any more; the switch queues a sync of its own. The repositories of a suspended or refused
+// installation are missing from the listing without saying anything about them: they stay as they are.
+func (s *Service) syncRepositories(ctx context.Context, appID int64, listed []domain.Repository, suspended domain.Suspensions) (stale bool, err error) {
+	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
+		current, err := s.GitHub.App(ctx)
+		if err != nil && !errors.Is(err, ErrGitHubNotSetUp) {
+			return err
+		}
+		if stale = err != nil || current != appID; stale {
+			return nil
+		}
 		now := s.Now()
 		// The privacy before this listing: a runner's repository privacy is read from the stored listing, which is
 		// about to change, and a change is what the runners react to (KIN-217 host-socket, KIN-223 dind).
@@ -224,7 +339,7 @@ func (s *Service) syncRepositories(ctx context.Context, listed []domain.Reposito
 			return err
 		}
 		for _, r := range known {
-			if _, ok := seen[r.ID]; !ok && !r.Gone {
+			if _, ok := seen[r.ID]; !ok && !r.Gone && !suspended.Holds(r) {
 				r.Gone = true
 				seen[r.ID] = r
 				if err := s.Repo.SaveRepository(ctx, r); err != nil {
@@ -294,6 +409,7 @@ func (s *Service) syncRepositories(ctx context.Context, listed []domain.Reposito
 		}
 		return s.applyAll(ctx, nodes)
 	})
+	return stale, err
 }
 
 // publicDindChanged warns the Owner that a dind runner's repository turned public (its privileged sidecar is
@@ -376,14 +492,23 @@ const SyncInterval = 5 * time.Minute
 // ScheduleSync queues the periodic sync of the current 5-minute slot (once per slot, whoever asks).
 func (s *Service) ScheduleSync(ctx context.Context) error {
 	slot := s.Now().Unix() / int64(SyncInterval/time.Second)
-	return s.enqueueGitHub(ctx, TopicSync, "ghrunners-sync/"+strconv.FormatInt(slot, 10),
-		map[string]string{"reason": "periodic"})
+	return s.enqueueSync(ctx, "ghrunners-sync/"+strconv.FormatInt(slot, 10), "periodic")
 }
 
-// RunSync queues a sync now and every SyncInterval (with up to 30 s of jitter) until ctx ends.
+// enqueueSync queues a sync. All share one ordering key: an older sync never runs beside or after a newer one, so it
+// cannot restore what the newer one corrected.
+func (s *Service) enqueueSync(ctx context.Context, key, reason string) error {
+	return s.enqueueOrdered(ctx, AdapterGitHub, TopicSync, key, syncOrder, map[string]string{"reason": reason})
+}
+
+const syncOrder = "ghrunners-sync"
+
+// RunSync queues a sync now and every SyncInterval (with up to 30 s of jitter) until ctx ends. The first has no key, so
+// it is never dropped as a duplicate of the slot's: a restarted process has to learn what only GitHub knows (KIN-619).
 func (s *Service) RunSync(ctx context.Context) {
+	err := s.enqueueSync(ctx, "", "start")
 	for {
-		if err := s.ScheduleSync(ctx); err != nil && ctx.Err() == nil {
+		if err != nil && ctx.Err() == nil {
 			s.logger().Warn("scheduling the GitHub runners sync", "err", err)
 		}
 		jitter := time.Duration(rand.Int64N(int64(30 * time.Second))) //nolint:gosec // G404: spreading load, not security
@@ -394,5 +519,6 @@ func (s *Service) RunSync(ctx context.Context) {
 			return
 		case <-t.C:
 		}
+		err = s.ScheduleSync(ctx)
 	}
 }

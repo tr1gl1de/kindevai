@@ -16,11 +16,12 @@ import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useRecheckRunner, useRunnerChecks, useSetRunnerCheck } from "../network/runnerChecks";
+import { Disclosure } from "../../ui/Disclosure";
 
 type State = "undecided" | "legacy" | "skip" | "passed" | "failed" | "unknown";
 const stateOf = (c: RunnerCheck): State => (c.mode === "check" ? c.state : c.mode);
 const tones: Record<State, Tone> = {
-  undecided: "warning", legacy: "warning", skip: "neutral", passed: "success", failed: "danger", unknown: "neutral",
+  undecided: "neutral", legacy: "warning", skip: "neutral", passed: "success", failed: "danger", unknown: "neutral",
 };
 
 const codes = new Set(["egress_ip_mismatch", "egress_ip_unverified", "egress_ipv6_open", "egress_ip_not_set"]);
@@ -30,8 +31,8 @@ const join = (values: string[]) => [...new Set(values.filter(Boolean))].join(", 
 const spaced = (list: string) => list.split(",").join(", ");
 
 /**
- * The public IPv4 a runner's AI CLIs may leave from (KIN-289, Owner): what the machine has now, the address to confirm,
- * or the explicit "skip the check". Until one of the two is chosen a new runner gets no AI work.
+ * The public IPv4 a runner's AI CLIs may leave from (KIN-289, Owner): what the machine has now and the address to confirm.
+ * The check is optional (KIN-513): while it is off, the card says why one would turn it on and offers to.
  */
 export function EgressCheckSection({ runner, headingLevel }: { runner: Runner; headingLevel?: 2 | 3 }) {
   const { t } = useTranslation();
@@ -39,7 +40,7 @@ export function EgressCheckSection({ runner, headingLevel }: { runner: Runner; h
   const check = checks.data?.find((c) => c.runnerId === runner.id);
   return (
     <Card title={t("egressCheck.title")} headingLevel={headingLevel} id="machine-ipv4" className="page-section">
-      <p className="muted">{t("egressCheck.hint")}</p>
+      {check?.mode !== "undecided" && <p className="muted">{t("egressCheck.hint")}</p>}
       {checks.isPending ? (
         <Loading />
       ) : check ? (
@@ -59,6 +60,7 @@ function Check({ runner, check: c }: { runner: Runner; check: RunnerCheck }) {
   const [confirmSkip, setConfirmSkip] = useState(false);
   const [error, setError] = useState<string>();
   const state = stateOf(c);
+  const off = c.mode === "undecided";
   const name = runner.hostname;
   const ipv4 = join(c.routes.map((r) => r.ipv4));
   const ipv6 = join(c.routes.map((r) => r.confirmIpv6));
@@ -101,10 +103,10 @@ function Check({ runner, check: c }: { runner: Runner; check: RunnerCheck }) {
         <Badge tone={tones[state]}>{t(`egressCheck.state_${state}`)}</Badge>{" "}
         <span>{state === "failed" && codes.has(c.code) ? t(`egressCheck.code_${c.code}` as "egressCheck.code_egress_ip_mismatch") : t(`egressCheck.text_${state}`)}</span>
       </p>
-      {!c.supported && c.mode !== "skip" && <p className="warning">{t("egressCheck.outdated")}</p>}
+      {!c.supported && c.mode !== "skip" && <p className="warning">{t(off ? "egressCheck.outdatedOff" : "egressCheck.outdated")}</p>}
       <DescriptionList
         items={[
-          { label: t("egressCheck.allowed"), value: c.expectedIpv4 ? <code>{join([spaced(c.expectedIpv4), spaced(c.expectedIpv6)])}</code> : "—" },
+          ...(off ? [] : [{ label: t("egressCheck.allowed"), value: c.expectedIpv4 ? <code>{join([spaced(c.expectedIpv4), spaced(c.expectedIpv6)])}</code> : "—" }]),
           ...(c.routes.length === 0
             ? [{ label: t("egressCheck.current"), value: t("egressCheck.notMeasured") }]
             : c.routes.map((r) => ({
@@ -129,12 +131,12 @@ function Check({ runner, check: c }: { runner: Runner; check: RunnerCheck }) {
       <div className="form-actions">
         {confirmable && (
           <Button
-            variant="primary"
+            variant={off ? undefined : "primary"}
             loading={set.isPending}
             loadingText={t("form.submitting")}
             onClick={() => void save({ mode: "check", ipv4, ipv6 })}
           >
-            {t("egressCheck.confirm", { ip: ipv4 })}
+            {t(off ? "egressCheck.turnOn" : "egressCheck.confirm", { ip: ipv4 })}
           </Button>
         )}
         {c.supported && (
@@ -147,20 +149,21 @@ function Check({ runner, check: c }: { runner: Runner; check: RunnerCheck }) {
       {c.supported && (
         <Addresses key={`${c.expectedIpv4}|${c.expectedIpv6}`} check={c} busy={set.isPending} onSave={save} />
       )}
-      <Checkbox
-        checked={c.mode === "skip"}
-        disabled={set.isPending}
-        onCheckedChange={(on) => (on ? setConfirmSkip(true) : void save({ mode: c.supported && c.expectedIpv4 ? "check" : "undecided" }))}
-        hint={t("egressCheck.skipHint")}
-      >
-        {t("egressCheck.skip")}
-      </Checkbox>
-      <details className="learn-more egress-more">
-        <summary>{t("egressCheck.moreTitle")}</summary>
+      {!off && (
+        <Checkbox
+          checked={c.mode === "skip"}
+          disabled={set.isPending}
+          onCheckedChange={(on) => (on ? setConfirmSkip(true) : void save({ mode: c.supported && c.expectedIpv4 ? "check" : "undecided" }))}
+          hint={t("egressCheck.skipHint")}
+        >
+          {t("egressCheck.skip")}
+        </Checkbox>
+      )}
+      <Disclosure className="egress-more" title={t("egressCheck.moreTitle")}>
         <p>{t("egressCheck.more")}</p>
         <p>{t("egressCheck.moreLimits")}</p>
         <p>{t("egressCheck.moreGitHub")}</p>
-      </details>
+      </Disclosure>
       {confirmSkip && (
         <ConfirmDialog
           title={t("egressCheck.skipTitle", { name })}
@@ -188,8 +191,7 @@ function Addresses({ check, busy, onSave }: { check: RunnerCheck; busy: boolean;
     else void onSave({ mode: "check", ipv4: ipv4.trim(), ipv6: ipv6.trim() });
   };
   return (
-    <details className="learn-more egress-more">
-      <summary>{t("egressCheck.manual")}</summary>
+    <Disclosure className="egress-more" title={t("egressCheck.manual")}>
       <form noValidate onSubmit={submit}>
         <TextField
           label={t("network.expectedIpv4")}
@@ -210,15 +212,15 @@ function Addresses({ check, busy, onSave }: { check: RunnerCheck; busy: boolean;
           </Button>
         </div>
       </form>
-    </details>
+    </Disclosure>
   );
 }
 
-/** Runners that wait for the Owner's choice or fail the check, with a link to each; nothing when all is well. */
+/** Runners that fail the check or still work from before it, with a link to each; nothing when all is well. */
 export function EgressCheckNotice({ runners }: { runners: Runner[] }) {
   const { t } = useTranslation();
   const checks = useRunnerChecks(30_000);
-  const groups = (["failed", "undecided", "legacy"] as const).flatMap((state) => {
+  const groups = (["failed", "legacy"] as const).flatMap((state) => {
     const list = runners.filter((r) => r.status === "approved" && checks.data?.some((c) => c.runnerId === r.id && stateOf(c) === state));
     return list.length > 0 ? [{ state, list }] : [];
   });

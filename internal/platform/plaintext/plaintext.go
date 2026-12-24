@@ -1,5 +1,6 @@
-// Package plaintext makes untrusted model text safe to show as plain words where a client would turn parts of it
-// into links (Telegram autolinks bare domains, mentions and mailto:). It is infrastructure: no business rules.
+// Package plaintext makes untrusted text safe to show as plain words: Clean drops what a person cannot see, Defang
+// what a client would turn into links (Telegram autolinks bare domains, mentions and mailto:). It is infrastructure:
+// no business rules.
 package plaintext
 
 import (

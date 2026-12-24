@@ -18,9 +18,9 @@ input:where([type="checkbox"], [type="radio"]) {
   margin: 0;
   padding: 0;
   font: inherit;
-  border: 2px solid var(--border-strong);
-  background: var(--bg);
-  color: var(--bg);
+  border: 2px solid var(--field-edge);
+  background: var(--surface);
+  color: var(--surface);
   cursor: inherit;
   transition:
     background-color var(--motion-fast) var(--ease-enter),
@@ -30,12 +30,10 @@ input:where([type="checkbox"], [type="radio"]) {
 :is(.check, .switch):hover :is(.checkbox, .radio):not(:disabled, [data-state="checked"], [aria-invalid="true"]) {
   border-color: var(--text);
 }
-/* KIN-485: a box is a small well, as a field is. */
 .checkbox,
 .radio {
   width: 20px;
   height: 20px;
-  box-shadow: var(--shadow-well);
 }
 /* The smallest control: the smallest radius (KIN-470). */
 .checkbox {
@@ -91,7 +89,7 @@ input:where([type="checkbox"], [type="radio"]) {
   }
 }
 :is(.checkbox, .radio, .switch-track):disabled {
-  opacity: 0.6;
+  opacity: var(--disabled-opacity);
 }
 :is(.checkbox, .radio, .switch-track)[aria-invalid="true"]:not(:focus-visible) {
   outline: 2px solid var(--danger);
@@ -170,7 +168,7 @@ input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-v
   height: 24px;
   border: 0;
   border-radius: var(--radius-full);
-  background: var(--border-strong);
+  background: var(--field-edge);
   justify-items: start;
   transition: background-color var(--motion-fast) var(--ease-move);
 }
@@ -180,8 +178,8 @@ input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-v
   height: 20px;
   margin-left: var(--hairline);
   border-radius: var(--radius-full);
-  background: var(--bg);
-  box-shadow: var(--shadow-lip);
+  background: var(--surface);
+  box-shadow: var(--shadow-thumb);
   transition: transform var(--motion-fast) var(--ease-move);
 }
 .switch-track[data-state="checked"] {
@@ -208,13 +206,13 @@ input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-v
   flex: none;
   width: 32px;
   height: 32px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid transparent; /* forced colours draw it */
   border-radius: var(--radius-full);
-  background: var(--bg);
+  background: var(--state-press);
   color: var(--text);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
-  font-weight: 800;
+  font-weight: var(--weight-heading);
   letter-spacing: 0.02em;
 }
 .avatar-sm {

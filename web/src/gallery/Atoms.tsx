@@ -9,6 +9,7 @@ import { Checkbox, Radio, RadioGroup, Switch } from "../ui/Choice";
 import { CliText, Name } from "../ui/CliText";
 import { Comb } from "../ui/Comb";
 import { ExternalLink } from "../ui/ExternalLink";
+import { FieldError } from "../ui/FieldError";
 import { Figure } from "../ui/Figure";
 import { Icon } from "../ui/Icon";
 import { boardIcon, warningIcon } from "../ui/icons";
@@ -22,6 +23,9 @@ import { Tag } from "../ui/Tag";
 import { Tooltip } from "../ui/Tooltip";
 import { Group, nothing, Part, Refresh, SHOWN, Specimen } from "./parts";
 import type { Strings } from "./strings";
+
+/** The states of a row and of a segment: its label in strings.ts, whether it is the chosen one, what is drawn on it. */
+const PLACES = [["rest", false, undefined], ["hover", false, "hover"], ["focus", false, "focus-visible"], ["chosen", true, undefined], ["chosenHover", true, "hover"], ["chosenFocus", true, "focus-visible"]] as const;
 
 const VARIANTS: readonly ButtonVariant[] = ["primary", "secondary", "ghost", "danger"];
 /** Every atom of web/src/ui in every state (KIN-333). */
@@ -63,6 +67,20 @@ export function Atoms({ s }: { s: Strings }) {
             <Button icon={<Refresh />} done={done} onClick={() => setDone(!done)}>{s.copy}</Button>
           </Specimen>
         </Part>
+        <Part name="Button ghost, aria-pressed">
+          <Specimen label={s.inText}>
+            <span className="row"><span>{s.cardText}</span><Button variant="ghost" size="sm">{s.refresh}</Button></span>
+          </Specimen>
+          <Specimen label={s.off}>
+            <Button aria-pressed={false}>{s.view}</Button>
+          </Specimen>
+          <Specimen label={s.on}>
+            <Button aria-pressed>{s.view}</Button>
+          </Specimen>
+          <Specimen label={s.on}>
+            <IconButton label={s.view} icon={<Icon of={boardIcon} />} aria-pressed />
+          </Specimen>
+        </Part>
         <Part name="IconButton">
           {SHOWN.map(([label, show]) => (
             <Specimen key={label} label={s[label]}>
@@ -97,6 +115,30 @@ export function Atoms({ s }: { s: Strings }) {
       </Group>
 
       <Group title={s.groups.choice}>
+        <Part name="Segmented">
+          {PLACES.map(([label, chosen, show]) => (
+            <Specimen key={label} label={s[label]}>
+              <SegmentSpecimen chosen={chosen} show={show} name={s[label]} words={[s.option, s.mute]} />
+            </Specimen>
+          ))}
+          <Specimen label={s.disabled}>
+            <SegmentSpecimen chosen={false} disabled name={s.disabled} words={[s.option, s.mute]} />
+          </Specimen>
+        </Part>
+        <Part name="Row of a list (.nav-list)">
+          {PLACES.map(([label, chosen, show]) => (
+            <Specimen key={label} wide label={s[label]}>
+              <ul className="nav-list gallery-rows">
+                <li>
+                  <a href="#row" aria-current={chosen ? "location" : undefined} data-show={show}>
+                    <span>{s.option}</span>
+                    <span className="tiny muted">{s.value}</span>
+                  </a>
+                </li>
+              </ul>
+            </Specimen>
+          ))}
+        </Part>
         {(["Checkbox", "Radio"] as const).map((name) => {
           return (
             <Part key={name} name={name}>
@@ -162,6 +204,9 @@ export function Atoms({ s }: { s: Strings }) {
           <Specimen wide label={s.filled}>
             <Input aria-label={s.name} defaultValue={s.value} />
           </Specimen>
+          <Specimen wide label={s.hover}>
+            <Input aria-label={s.name} defaultValue={s.value} data-show="hover" />
+          </Specimen>
           <Specimen wide label={s.focus}>
             <Input aria-label={s.name} defaultValue={s.value} data-show="focus-visible" />
           </Specimen>
@@ -170,6 +215,11 @@ export function Atoms({ s }: { s: Strings }) {
           </Specimen>
           <Specimen wide label={s.invalid}>
             <Input aria-label={s.name} invalid />
+          </Specimen>
+        </Part>
+        <Part name="FieldError">
+          <Specimen wide label={s.invalid}>
+            <FieldError>{s.optionError}</FieldError>
           </Specimen>
         </Part>
         <Part name="Select">
@@ -365,6 +415,22 @@ export function Atoms({ s }: { s: Strings }) {
     </>
   );
 }
+
+/** One place of ui/Segmented in a state a pointer or a keyboard brings about; its label is what is hovered. */
+const SegmentSpecimen = ({ chosen, show, disabled, name, words }: { chosen: boolean; show?: string; disabled?: boolean; name: string; words: [string, string] }) => (
+  <fieldset className="segmented gallery-segmented">
+    <legend className="visually-hidden">{name}</legend>
+    <div className="segments">
+      {words.map((word, i) => (
+        <label key={word} data-show={i === 0 && show === "hover" ? show : undefined}>
+          <Input type="radio" className="visually-hidden" name={name} checked={(i === 0) === chosen} disabled={disabled} onChange={nothing}
+            data-show={i === 0 && show === "focus-visible" ? show : undefined} />
+          {word}
+        </label>
+      ))}
+    </div>
+  </fieldset>
+);
 
 type SpecimenProps = { checked: boolean; children: ReactNode; disabled?: boolean; busy?: boolean; hint?: string; error?: string; note?: string; "data-show"?: string };
 

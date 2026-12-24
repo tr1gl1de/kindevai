@@ -58,6 +58,9 @@
   padding: var(--space-12);
   background: var(--surface);
   color: var(--text);
+  /* KIN-573: in the body it would keep the body's size: it takes the one of the density it carries. */
+  font-size: var(--size-ui);
+  line-height: var(--leading-ui);
   border: 1px solid var(--float-edge);
   /* A large surface: the large tier (KIN-470). */
   border-radius: var(--radius-lg);
@@ -89,21 +92,20 @@
   gap: var(--space-8);
   width: 100%;
   min-height: var(--control-h);
-  padding: var(--control-pad-y) var(--space-16);
+  padding: var(--control-pad-y) var(--space-12);
   font: inherit;
   font-size: var(--size-control);
   line-height: var(--leading-control);
   text-align: left;
   color: var(--text);
-  background: var(--bg);
-  border: var(--control-border) solid var(--border-strong);
-  border-radius: var(--radius-full); /* a one-line field: a pill, as input and select are (forms.css) */
-  box-shadow: var(--shadow-well);
+  background: var(--surface);
+  border: var(--control-border) solid var(--field-edge);
+  border-radius: var(--radius-field); /* a field, as input and select are (forms.css) */
   cursor: pointer;
   transition: border-color var(--motion-fast) var(--ease-enter);
 }
 .combobox-trigger:hover:not(:disabled, [aria-invalid="true"]) {
-  border-color: var(--text);
+  border-color: var(--muted);
 }
 /* A long name is cut at the end, the chevron stays. */
 .combobox-trigger > span {
@@ -147,8 +149,8 @@
 }
 .combobox-option[data-selected="true"] {
   background-image: var(--state-hover-layer);
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline: var(--focus-ring) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-ring));
 }
 .combobox-option[data-disabled="true"] {
   color: var(--muted);

@@ -4,6 +4,7 @@ package cliagent
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -212,5 +213,32 @@ func TestShowThinkingArgs(t *testing.T) {
 		if got, want := (Codex{}).Args(r, p), (Codex{}).Args(domain.AgentRequest{Model: "opus"}, p); !slices.Equal(got, want) {
 			t.Fatalf("codex args %q, want %q", got, want)
 		}
+	}
+}
+
+// failOnce fails its first write.
+type failOnce struct {
+	bytes.Buffer
+	failed bool
+}
+
+func (w *failOnce) Write(p []byte) (int, error) {
+	if !w.failed {
+		w.failed = true
+		return 0, errors.New("spool error")
+	}
+	return w.Buffer.Write(p)
+}
+
+// KIN-635: a write that fails downstream loses only itself (the spool counts it): the chunk's other lines still go on.
+func TestSplitterPassesTheRestOfAChunkAfterAFailedWrite(t *testing.T) {
+	t.Parallel()
+	out := &failOnce{}
+	s := &splitter{next: out, max: 100}
+	if _, err := s.Write([]byte("one\ntwo\nthree\n")); err == nil {
+		t.Fatal("the error is not returned")
+	}
+	if got := out.String(); got != "two\nthree\n" {
+		t.Fatalf("passed on %q", got)
 	}
 }

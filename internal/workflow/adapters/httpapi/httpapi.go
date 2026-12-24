@@ -15,6 +15,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
@@ -218,7 +219,7 @@ func reviewLoopView(s domain.Step) *ReviewLoopView {
 	if a, ok := s.LastImplementation(); ok {
 		h := domain.ParseHandoff(a.Report.Result)
 		v.Handoff = &HandoffView{Attempt: a.Number, Agent: a.Agent, Summary: h.Summary, Docs: orEmpty(h.Docs),
-			OpenQuestions: orEmpty(h.OpenQuestions), BaseSHA: a.BaseSHA, HeadSHA: a.HeadSHA, Files: orEmpty(a.Files),
+			OpenQuestions: orEmpty(h.OpenQuestions), BaseSHA: a.BaseSHA, HeadSHA: a.HeadSHA, Files: plaintext.ShownPaths(a.Files),
 			FilesTotal: a.FilesTotal, TestStatus: a.TestStatus()}
 		if t := a.Tests; t != nil {
 			v.Handoff.Tests = &TestRunView{Command: t.Command, ExitCode: t.ExitCode, TimedOut: t.TimedOut,
@@ -504,12 +505,23 @@ type PullRequestView struct {
 	CINoChecksMergeMinutes int `json:"ciNoChecksMergeMinutes"`
 	// CIWaived: this head is merged without CI (the Owner's, KIN-113, or the project's setting, KIN-436); it holds while
 	// the head has no check run. CIWaivedReason "no_ci_checks": by the setting, as no CI checks are configured.
-	CIWaived       bool      `json:"ciWaived,omitempty"`
-	CIWaivedReason string    `json:"ciWaivedReason,omitempty"`
-	Merge          string    `json:"merge,omitempty"`
-	MergeSHA       string    `json:"mergeSha,omitempty"`
-	MergeError     string    `json:"mergeError,omitempty"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	CIWaived       bool   `json:"ciWaived,omitempty"`
+	CIWaivedReason string `json:"ciWaivedReason,omitempty"`
+	Merge          string `json:"merge,omitempty"`
+	MergeSHA       string `json:"mergeSha,omitempty"`
+	// MergedHead is the commit somebody merged on GitHub when it is not HeadSHA, the checked one (KIN-611).
+	MergedHead string `json:"mergedHead,omitempty"`
+	MergeError string `json:"mergeError,omitempty"`
+	// MergeCause says why a refused merge was refused (KIN-528); for a conflict the agent stopped on, MergeConflicts are
+	// the first of the MergeConflictsTotal conflicting files (the runner's paths: untrusted).
+	MergeCause     string   `json:"mergeCause,omitempty"`
+	MergeConflicts []string `json:"mergeConflicts,omitempty"`
+	// AgentOnRetry: retrying this refused conflict hands it to the agent at once; the button may say so.
+	AgentOnRetry        bool `json:"agentOnRetry,omitempty"`
+	MergeConflictsTotal int  `json:"mergeConflictsTotal,omitempty"`
+	// MergeConflictsAtLeast: the kept list was full, so the total is a lower bound.
+	MergeConflictsAtLeast bool      `json:"mergeConflictsAtLeast,omitempty"`
+	UpdatedAt             time.Time `json:"updatedAt"`
 }
 
 // inMergeOrder puts the pull requests of the current run in the order they are merged, after those of earlier runs.
@@ -528,12 +540,15 @@ func inMergeOrder(arts []domain.GitArtifact, e *domain.Execution) []domain.GitAr
 	return append(earlier, domain.MergeOrder(*e, current)...)
 }
 
-func pullRequestViews(arts []domain.GitArtifact, e *domain.Execution) []PullRequestView {
+// maxViewConflicts bounds the conflicting files a pull request names.
+const maxViewConflicts = 8
+
+func pullRequestViews(arts []domain.GitArtifact, e *domain.Execution, agent map[string]bool) []PullRequestView {
 	out := make([]PullRequestView, 0, len(arts))
 	for _, a := range inMergeOrder(arts, e) {
 		v := PullRequestView{Repository: a.Repository, Branch: a.Branch, HeadSHA: a.HeadSHA, State: string(a.State),
 			Number: a.PRNumber, Base: a.PRBase, Error: a.Error, CI: string(a.CI), CIDetail: a.CIDetail,
-			CIMaxRounds: domain.MaxCIFixRounds, Merge: string(a.Merge), MergeSHA: a.MergeSHA, MergeError: a.MergeError,
+			CIMaxRounds: domain.MaxCIFixRounds, Merge: string(a.Merge), MergeSHA: a.MergeSHA, MergedHead: a.MergedHead, MergeError: a.MergeError,
 			CINoChecksBlockMinutes: int(domain.NoCIBlockAfter / time.Minute), CIWaived: a.CIWaivedOnHead(),
 			CINoChecksMergeMinutes: int(domain.NoCIMergeAfter / time.Minute),
 			UpdatedAt:              a.UpdatedAt, Current: e != nil && e.ID == a.ExecutionID,
@@ -546,9 +561,18 @@ func pullRequestViews(arts []domain.GitArtifact, e *domain.Execution) []PullRequ
 		} else if since := a.NoChecksSince; !since.IsZero() && a.CI == domain.CIPending {
 			v.CINoChecksSince = &since
 		}
+		if a.Merge == domain.MergeFailed {
+			v.MergeCause = string(a.MergeCause)
+		}
 		if e != nil && e.ID == a.ExecutionID {
 			if s := e.Step(a.StepID); s != nil {
 				v.CIRound = s.CIRound
+				v.AgentOnRetry = a.Merge == domain.MergeFailed && agent[a.StepID]
+				// A round that never started for want of rounds left only the previous one's files: not this refusal's.
+				if v.MergeCause == string(domain.CauseConflict) && s.ConflictStop != "" && s.ConflictStop != domain.ConflictStopRounds {
+					v.MergeConflicts, v.MergeConflictsTotal = plaintext.ShownPaths(s.Conflicts[:min(len(s.Conflicts), maxViewConflicts)]), len(s.Conflicts)
+					v.MergeConflictsAtLeast = len(s.Conflicts) == domain.MaxConflictPaths
+				}
 			}
 		}
 		if strings.HasPrefix(a.PRURL, "https://") {
@@ -563,13 +587,19 @@ func pullRequestViews(arts []domain.GitArtifact, e *domain.Execution) []PullRequ
 type ListItemView struct {
 	TaskView
 	Time TimeView `json:"time"`
+	// Group is the task's group of the owner's states, told with group= and counts=1 (KIN-627).
+	Group string `json:"group,omitempty"`
 }
 
-// ListView is GET /api/tasks: at most app.MaxTaskList tasks, newest first, and the agent time of every task the
-// filter selects.
+// ListView is GET /api/tasks: a page of at most app.MaxTaskList tasks, newest first, and the agent time of every task
+// the filter selects. Truncated: more tasks follow, the next page is asked with cursor=next. Counts (counts=1) are the
+// owner's groups' sizes over every task of the projects in scope (KIN-627).
 type ListView struct {
-	Tasks []ListItemView `json:"tasks"`
-	Total AgentTimeView  `json:"total"`
+	Tasks     []ListItemView `json:"tasks"`
+	Total     AgentTimeView  `json:"total"`
+	Truncated bool           `json:"truncated"`
+	Next      string         `json:"next,omitempty"`
+	Counts    map[string]int `json:"counts,omitzero"`
 }
 
 // EventView is one recorded runner event of an attempt. Data is the process's output as text, never markup.
@@ -699,6 +729,7 @@ func (h *Handler) Register(mux httpx.Router) {
 	h.registerAgentNotes(mux)     // KIN-398
 	h.registerInterrupt(mux)      // KIN-532
 	h.registerTaskChat(mux)       // KIN-417
+	h.registerTalk(mux)           // KIN-435
 	h.registerDecisions(mux)      // KIN-480
 	h.registerTrackerActions(mux) // KIN-487
 	h.registerAttachments(mux)
@@ -743,6 +774,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusConflict, "invalid_state", "the task's state does not allow this")
 	case errors.As(err, &ve):
 		httpx.WriteJSON(w, http.StatusUnprocessableEntity, httpx.ErrorBody{Error: "validation", Message: ve.Code, Field: ve.Field})
+	case errors.Is(err, app.ErrRequestKeyUsed): // KIN-435
+		httpx.WriteError(w, http.StatusConflict, "request_key_used", "these words were stored already, as a message of another kind")
 	case errors.Is(err, app.ErrBoardFull):
 		httpx.WriteError(w, http.StatusConflict, "too_many_issues", "the project has too many cards")
 	case errors.Is(err, app.ErrPlannerUnavailable):
@@ -808,7 +841,9 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	q := app.TaskQuery{ProjectID: r.URL.Query().Get("projectId")}
+	v := r.URL.Query()
+	q := app.TaskQuery{ProjectID: v.Get("projectId"), Group: domain.OwnerState(v.Get("group")), Cursor: v.Get("cursor"),
+		Counts: v.Get("counts") == "1" || v.Get("counts") == "true"}
 	for _, v := range r.URL.Query()["state"] {
 		for st := range strings.SplitSeq(v, ",") {
 			if st != "" {
@@ -821,9 +856,15 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	out := ListView{Tasks: make([]ListItemView, 0, len(l.Tasks)), Total: agentTimeView(l.Total)}
+	out := ListView{Tasks: make([]ListItemView, 0, len(l.Tasks)), Total: agentTimeView(l.Total), Truncated: l.Truncated, Next: l.Next}
+	if l.Counts != nil {
+		out.Counts = map[string]int{}
+		for g, n := range l.Counts {
+			out.Counts[string(g)] = n
+		}
+	}
 	for _, it := range l.Tasks {
-		out.Tasks = append(out.Tasks, ListItemView{TaskView: taskView(it.Task), Time: timeView(it.Time)})
+		out.Tasks = append(out.Tasks, ListItemView{TaskView: taskView(it.Task), Time: timeView(it.Time), Group: string(it.Group)})
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
@@ -836,7 +877,7 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, p auth.Principa
 	}
 	v := DetailView{Task: taskView(d.Task), CanManage: d.CanManage, CanWork: d.CanWork, CanStop: d.CanStop, WhyNot: string(d.WhyNot),
 		StartedBy: d.StartedBy, CanMergeWithoutCI: d.CanMergeWithoutCI, Time: timeView(d.Time),
-		PullRequests: pullRequestViews(d.ChangeSet, d.Execution), Publication: publicationView(d.Publication),
+		PullRequests: pullRequestViews(d.ChangeSet, d.Execution, d.AgentOnRetry), Publication: publicationView(d.Publication),
 		Docs: docsView(d.Docs), Artifacts: artifactViews(d.Artifacts), Description: d.Description,
 		Files: attachmentViews(d.Files, h.now()), CanAddFiles: d.CanAddFiles}
 	if d.Revision != nil {
@@ -1136,10 +1177,14 @@ func workspaceView(ws app.AttemptWorkspace) WorkspaceView {
 			Files: make([]ChangedFileView, 0, len(c.Files)), FilesTotal: c.FilesTotal, Truncated: c.Truncated,
 			InstructionsChanged: make([]InstructionChangeView, 0, len(c.InstructionsChanged))}
 		for _, f := range c.Files {
-			v.Files = append(v.Files, ChangedFileView(f))
+			cf := ChangedFileView(f)
+			cf.Path = plaintext.ShownPath(cf.Path)
+			v.Files = append(v.Files, cf)
 		}
 		for _, f := range c.InstructionsChanged {
-			v.InstructionsChanged = append(v.InstructionsChanged, InstructionChangeView(f))
+			ic := InstructionChangeView(f)
+			ic.Path = plaintext.ShownPath(ic.Path)
+			v.InstructionsChanged = append(v.InstructionsChanged, ic)
 		}
 		out.Changes = v
 	}

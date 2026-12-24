@@ -45,7 +45,7 @@ describe("CLI limits on the runner page (KIN-143)", () => {
   it("shows a card per CLI with an accessible bar per window, reset time, badge, source and age", async () => {
     ownerServer([claude, codex]);
     const { container } = await renderApp("/machines/r1?tab=limits");
-    const card = await screen.findByRole("region", { name: "CLI limits" });
+    const card = await screen.findByRole("region", { name: "Limits of AI programs" });
     const cc = await within(card).findByRole("region", { name: "Claude Code" });
     const five = within(cc).getByRole("progressbar", { name: "5-hour" });
     expect(five).toHaveAttribute("value", "68");
@@ -71,7 +71,7 @@ describe("CLI limits on the runner page (KIN-143)", () => {
   it("explains an empty state", async () => {
     ownerServer([]);
     await renderApp("/machines/r1?tab=limits");
-    const card = await screen.findByRole("region", { name: "CLI limits" });
+    const card = await screen.findByRole("region", { name: "Limits of AI programs" });
     expect(await within(card).findByRole("heading", { name: "No limit data yet — it appears after the next run" })).toBeInTheDocument();
   });
 
@@ -87,7 +87,7 @@ describe("CLI limits on the runner page (KIN-143)", () => {
     await renderApp("/machines/r1?tab=limits");
     const user = userEvent.setup();
     const button = await screen.findByRole("button", { name: "Refresh" });
-    expect(button).toHaveAccessibleDescription("Asks the machine for fresh numbers, at most once in 5 min per CLI.");
+    expect(button).toHaveAccessibleDescription("Asks the machine for fresh numbers, at most once in 5 min per program.");
     await user.click(button);
     await expectStatus("Refresh requested. New numbers arrive with the machine's next heartbeat.");
     expect(await screen.findByText("Refresh available in 5 min")).toBeInTheDocument();
@@ -112,7 +112,7 @@ describe("CLI limits on the runner page (KIN-143)", () => {
   it("speaks Russian", async () => {
     ownerServer([claude]);
     await renderApp("/machines/r1?tab=limits", "ru");
-    const card = await screen.findByRole("region", { name: "Лимиты CLI" });
+    const card = await screen.findByRole("region", { name: "Лимиты программ ИИ" });
     expect(await within(card).findByRole("progressbar", { name: "5 часов" })).toHaveAttribute("aria-valuetext", expect.stringMatching(/^68\s%$/));
     expect(within(card).getByText("Почти исчерпан")).toBeInTheDocument();
     expect(within(card).getByText(/^сброс через 2 ч 1[34] мин \(.+\)$/)).toBeInTheDocument();
@@ -133,7 +133,7 @@ describe("CLI limits in the machines list (KIN-143)", () => {
     await screen.findByRole("heading", { level: 1, name: "Machines" });
     const main = screen.getByRole("main");
     const row = (await within(main).findByRole("link", { name: "wsl-box" })).closest("tr")!;
-    const bar = within(row).getByRole("progressbar", { name: "Highest CLI limit: Weekly · Opus of Claude Code" });
+    const bar = within(row).getByRole("progressbar", { name: "Highest limit of an AI program: Weekly · Opus of Claude Code" });
     expect(bar).toHaveAttribute("aria-valuetext", "96%");
     expect(within(row).getByText("96%")).toBeInTheDocument();
     const mac = within(main).getByRole("link", { name: "mac-mini" }).closest("tr")!;

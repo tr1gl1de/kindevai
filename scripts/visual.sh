@@ -5,8 +5,9 @@
 #   SCREENS="overview board"  only these screens (names from web/e2e/support/screens.ts, or just "terminal")
 #   VARIANTS="desktop-light-en mobile-dark-ru"  only these variants (default: all)
 #   VISUAL_CPUS (4), VISUAL_WORKERS (2, CI 3)  limits, so several worktrees can run at once
-#   VISUAL_TIMEOUT (1500)  seconds the whole run may take inside the container (KIN-560); CI runs one shard of the
-#                          variants per job (.github/workflows/visual.yml), a laptop all of them (about 23 min)
+#   VISUAL_TIMEOUT  seconds the whole run may take inside the container (KIN-560): 1500 with SCREENS or VARIANTS, 5400 for
+#                   everything (KIN-631: an hour with 2 workers when many screens differ). CI runs one shard of the
+#                   variants per job (.github/workflows/visual.yml) with its own limit.
 # The container has no network, its own port and its own data directory in memory: parallel runs never meet. It sees
 # only web/ and the built binary, not the rest of the checkout (.env).
 set -euo pipefail
@@ -51,7 +52,8 @@ cpus=${VISUAL_CPUS:-4}
 # --init + timeout: a killed or stuck run never leaves browsers behind. --ipc=host: Chromium needs more than Docker's
 # 64 MB of shared memory. Not exec: exit 124 (the timeout) gets its own message, and what was recorded so far stays in
 # web/e2e/__screenshots__ for the workflow to upload.
-limit=${VISUAL_TIMEOUT:-1500}
+narrowed=${screens[*]-}${variants[*]-}
+limit=${VISUAL_TIMEOUT:-$([ -n "$narrowed" ] && echo 1500 || echo 5400)}
 [[ $limit =~ ^[1-9][0-9]*$ ]] || die "VISUAL_TIMEOUT must be a number of seconds, got '$limit'"
 marker="$root/web/e2e/__screenshots__/INCOMPLETE"
 rm -f "$marker" # of an earlier stopped run
@@ -65,5 +67,12 @@ if [ "$rc" = 124 ]; then
   echo "visual: the run did not finish in ${limit}s and was stopped (not a screenshot difference): narrow it with VARIANTS/SCREENS, or raise VISUAL_TIMEOUT. What was recorded so far is kept." >&2
   # The marker travels with the uploaded baselines: `make test-visual-pull` refuses a partial set (FORCE=1 overrides).
   mkdir -p "$(dirname "$marker")" && echo "stopped by VISUAL_TIMEOUT=${limit}s" >"$marker"
+fi
+# KIN-561: what was recorded is compressed without losing a pixel, and a picture with the committed pixels goes back.
+if [ "$mode" = update ]; then
+  node "$root/web/tooling/tidyBaselines.ts" || {
+    echo "visual: the recorded pictures could not be compressed" >&2
+    [ "$rc" != 0 ] || rc=1 # the run's own code says more (124: stopped by the timeout)
+  }
 fi
 exit "$rc"

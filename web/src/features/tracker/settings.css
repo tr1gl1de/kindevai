@@ -41,32 +41,43 @@
   justify-items: start;
 }
 .tracker-columns {
-  display: grid;
-  gap: var(--space-12);
-  container-type: inline-size;
+  border-block: 1px solid var(--border);
 }
+/* The row's buttons stand beside its summary; what opens below takes the whole width. */
 .tracker-column {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 7.75rem;
-  gap: var(--space-12);
-  padding: var(--space-12);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
 }
-.tracker-column > :first-child,
-.tracker-column-side {
-  grid-column: 1 / -1;
+.tracker-column > * {
+  grid-area: 1 / 1;
+}
+.tracker-column + .tracker-column {
+  border-top: 1px solid var(--border);
+}
+.tracker-column > .disclosure > summary {
+  margin-inline-end: calc(3 * var(--tap) + var(--space-16));
 }
 .tracker-column-side {
+  place-self: start end;
   display: flex;
   align-items: center;
   gap: var(--space-4);
+  height: var(--tap);
 }
-.tracker-column-count {
-  flex: 1;
-  white-space: nowrap;
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
+@media (max-width: 767.98px) {
+  /* The name keeps its line with the chevron, the summary stands under it. */
+  .tracker-column .disclosure-title {
+    flex-basis: calc(100% - var(--space-24));
+  }
+  .tracker-column .disclosure-meta {
+    margin-inline-start: var(--space-24);
+  }
+}
+.tracker-column-fields {
+  display: grid;
+  gap: var(--space-12);
+}
+.tracker-board > .disclosure-body {
+  padding-inline-start: 0;
 }
 .tracker-add {
   display: flex;
@@ -86,34 +97,6 @@
   }
 }
 
-/* With room for one line per column, the list reads as a table: the first row's labels are its header. */
-@container (min-width: 44rem) {
-  .tracker-column {
-    grid-template-columns: minmax(0, 1fr) 11rem 7.75rem 14.5rem;
-    align-items: start;
-    padding: 0;
-    border: 0;
-  }
-  .tracker-column > :first-child,
-  .tracker-column-side {
-    grid-column: auto;
-  }
-  .tracker-column-side {
-    min-height: var(--tap);
-  }
-  .tracker-column:first-child .tracker-column-side {
-    margin-top: calc(var(--leading-body) + var(--space-4));
-  }
-  .tracker-column:not(:first-child) label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-
 /* KIN-252: the import of open YouTrack issues. */
 .tracker-import {
   margin: var(--space-16) 0;
@@ -128,9 +111,4 @@
 }
 .tracker-import h4 {
   margin: 0 0 var(--space-8);
-}
-.tracker-import summary {
-  min-height: var(--tap);
-  align-content: center;
-  cursor: pointer;
 }

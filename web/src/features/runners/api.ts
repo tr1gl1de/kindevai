@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
+import { runnerChecksKey } from "../network/runnerChecks";
 import { runnersKey } from "./queries";
 import type {
   AgentUpdateBulkResult,
@@ -17,6 +18,7 @@ import type {
   TerminalSession,
   TerminalStatus,
 } from "../../api/types";
+import { useLastShown } from "../../ui/lastShown";
 
 export { useRunners, useStorageOverview } from "./queries";
 
@@ -174,12 +176,14 @@ export function useRunnerAction(id: string) {
     onSuccess: (r) => {
       qc.setQueryData(keys.runner(id), r);
       void qc.invalidateQueries({ queryKey: keys.runners, exact: true });
+      void qc.invalidateQueries({ queryKey: runnerChecksKey }); // an approval adds the machine to the checks
     },
   });
 }
 
 /** Infrastructure → Storage: one machine with its history window (7 or 30 days) and space consumers (KIN-55). */
-export const useStorageMachine = (id: string, days: 7 | 30) => useQuery(storageMachine(id, days));
+export const useStorageMachine = (id: string, days: 7 | 30) =>
+  useLastShown(useQuery({ ...storageMachine(id, days), meta: { scope: `storage machine ${id}` } }), id, String(days), true);
 
 const storageMachine = (id: string, days: 7 | 30) => ({
   queryKey: ["storage-machine", id, days] as const,

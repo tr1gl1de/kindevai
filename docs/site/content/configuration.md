@@ -43,7 +43,7 @@ the authoritative list of your version.
 | `--cli-usage-high-notice` | `KINDEV_CLI_USAGE_HIGH_NOTICE` | `false` | also notify at 90% of a CLI usage window |
 | `--live-thinking` | `KINDEV_LIVE_THINKING` | `true` | show live what the agent of a running attempt thinks; it is never stored. `false`: runners neither send it nor ask the CLI for it |
 | `--runner-slot-ceiling` | `KINDEV_RUNNER_SLOT_CEILING` | `6` | the most workflow steps a runner runs at once (1..64). A runner with no limit gets 6; `ai-runner run --max-parallel-steps` and the Owner's per-runner limit can lower it, never raise it above this ceiling. A set but non-numeric value stops the start |
-| `--live-answer` | `KINDEV_LIVE_ANSWER` | `true` | show a task chat answer while the AI CLI writes it, separately from the thinking; it is never stored, only the finished answer is. `false`: the answer appears when it is complete |
+| `--live-answer` | `KINDEV_LIVE_ANSWER` | `true` | show a task chat answer while the AI program writes it, separately from the thinking; it is never stored, only the finished answer is. `false`: the answer appears when it is complete |
 | `--terminal-recording` | `KINDEV_TERMINAL_RECORDING` | `false` | record runner terminal output (never input) as asciicast |
 | `--terminal-recording-retention-days` | `KINDEV_TERMINAL_RECORDING_RETENTION_DAYS` | `30` | days recordings are kept |
 
@@ -68,7 +68,7 @@ the authoritative list of your version.
 | `fingerprint` | print the key's `SHA256:` fingerprint to compare before approving |
 | `run` | the daemon |
 | `test-network` | egress check and whether strict egress is available here |
-| `cli-login claude\|codex\|status` | log the AI CLIs in for the runner (`--cli-home`, `--token-file`) |
+| `cli-login claude\|codex\|status` | log the AI programs in for the runner (`--cli-home`, `--token-file`) |
 | `cli-install claude\|codex` | install Claude Code or Codex for the runner, or update the copy installed this way (`--cli-home`, `--data-dir`) |
 | `version` | print the version |
 
@@ -112,4 +112,4 @@ Most behaviour is configured in the UI, stored in the database and audited:
 | **Agents** | CLIs enabled, role routing (planner / implementer / reviewer), emergency stop |
 | **Network** | proxy, expected egress IP, enforcement mode, DNS policy, allowlist |
 | **Settings → Telegram** | bot, Mini App |
-| **Machines** → the machine → **Limits and policy** | governor thresholds, CI budget, schedule, `onBoot` |
+| **Machines** → the machine → **Limits and policy** | CI budget, pause under load, schedule, `onBoot` (governor thresholds: API) |

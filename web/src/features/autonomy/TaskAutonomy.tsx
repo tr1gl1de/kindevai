@@ -19,7 +19,12 @@ const ended = (s: TaskState) => s === "COMPLETED" || s === "CANCELLED";
  * approval and who allowed it, what may still run so, and "Ask me about this task" — at once when turned on, after a
  * step-up when turned off.
  */
-export function TaskAutonomy({ taskId, state }: { taskId: string; state: TaskState }) {
+export function TaskAutonomy({ taskId, state, part }: {
+  taskId: string;
+  state: TaskState;
+  /** KIN-563, the desk: `notice` is what must be seen at once (why it waits, a failed read), `rest` the others; both by default. */
+  part?: "notice" | "rest";
+}) {
   const { t, i18n } = useTranslation();
   const notify = useNotify();
   const q = useTaskAutonomy(taskId, state);
@@ -38,19 +43,20 @@ export function TaskAutonomy({ taskId, state }: { taskId: string; state: TaskSta
   }
 
   // What ran without an approval must not go missing silently.
-  if (!a) return q.isError ? <ErrorState title={t("autonomy.taskUnknown")} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} /> : null;
+  if (!a) return q.isError && part !== "rest" ? <ErrorState title={t("autonomy.taskUnknown")} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} /> : null;
   const open = !ended(state);
   const waits = a.pause && (state === "READY" || state === "VERIFYING");
-  const alone = !a.askMe && !a.memberHeld && (a.inForce.start || a.inForce.merge);
-  if (a.actions.length === 0 && !waits && !open) return null;
+  const alone = !a.askMe && !a.memberHeld; // the agent starts on its own whatever is set (KIN-570)
+  const held = open && !!a.memberHeld; // a member started it: why the Owner is asked (KIN-570)
+  if (part === "notice" ? !waits && !held : a.actions.length === 0 && !waits && !open) return null;
   return (
     <div className="task-autonomy">
-      {waits && (
+      {waits && part !== "rest" && (
         <Card tone="warn">
           <p>{t("autonomy.taskPaused")}</p>
         </Card>
       )}
-      {a.actions.length > 0 && (
+      {part !== "notice" && a.actions.length > 0 && (
         <Card title={t("autonomy.doneTitle")}>
           <ul className="autonomy-done">
             {a.actions.map((x) => (
@@ -73,11 +79,14 @@ export function TaskAutonomy({ taskId, state }: { taskId: string; state: TaskSta
           </ul>
         </Card>
       )}
-      {open && (
+      {part === "notice" && held && a.member && <p>{t("autonomy.memberHeld", { member: a.member.by })}</p>}
+      {part !== "notice" && open && (
         <section aria-labelledby="task-autonomy">
           <h2 id="task-autonomy" className="visually-hidden">{t("autonomy.title")}</h2>
-          {alone && <p className="small">{resultKeys(a.inForce).map((k) => t(`autonomy.${k}`)).join(" ")}</p>}
-          {a.member && <p>{t(a.memberHeld ? "autonomy.memberHeld" : "autonomy.memberFollows", { member: a.member.by })}</p>}
+          {alone && (
+            <p className="small">{[...(a.pause ? (["whenResumed"] as const) : []), ...resultKeys(a.inForce)].map((k) => t(`autonomy.${k}`)).join(" ")}</p>
+          )}
+          {a.member && !(part === "rest" && a.memberHeld) && <p>{t(a.memberHeld ? "autonomy.memberHeld" : "autonomy.memberFollows", { member: a.member.by })}</p>}
           <FormAlert message={error} />
           {a.canEdit ? (
             <Checkbox checked={!!a.askMe} busy={ask.isPending} note={t("autonomy.askMeHint")} onCheckedChange={(on) => void set(on)}>

@@ -41,6 +41,9 @@ func TestCircuitMonitorReportsTransitions(t *testing.T) {
 	}
 	var topics, keys []string
 	for _, msg := range out.msgs {
+		if msg.OrderingKey != "integration/youtrack" { // KIN-635: delivered in order, so a closing is not overtaken
+			t.Errorf("%s: ordering key %q", msg.Topic, msg.OrderingKey)
+		}
 		topics, keys = append(topics, msg.Topic), append(keys, msg.Key)
 		var p struct{ Adapter string }
 		if err := json.Unmarshal(msg.Payload, &p); err != nil || p.Adapter != "youtrack" || msg.Adapter != "alerts" {

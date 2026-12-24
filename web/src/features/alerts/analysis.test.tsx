@@ -1,9 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Alert, AlertAnalysisPreview } from "../../api/types";
-import { json, owner, server } from "../../test/msw";
+import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, renderApp, fullText } from "../../test/render";
 
 const ci: Alert = {
@@ -177,5 +177,45 @@ describe("analysis task from an alert (KIN-61)", () => {
     expect(within(row).getByText(/YouTrack refused the analysis task \(SHOP: project not found\)/)).toBeInTheDocument();
     await userEvent.setup().click(within(row).getByRole("button", { name: /^More actions/ }));
     expect(screen.getByRole("menuitem", { name: "Suggest analysis task" })).toBeInTheDocument();
+  });
+});
+
+describe("a failed re-read of the draft (KIN-574)", () => {
+  const open = async () => {
+    let status = 200;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/alerts", () => json([ci])),
+      http.get("/api/alerts/C1/analysis-task", () => (status === 200 ? json(preview) : apiError(status, status === 500 ? "internal" : "forbidden"))),
+    );
+    const { client } = await renderApp("/alerts");
+    const user = userEvent.setup();
+    const row = (await screen.findByText(fullText("CI failed on acme/app dev (checks failed)"))).closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: /^More actions/ }));
+    await user.click(screen.getByRole("menuitem", { name: "Suggest analysis task" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await within(dialog).findByText(preview.summary);
+    return async (next: number) => {
+      status = next;
+      await act(() => client.invalidateQueries({ queryKey: ["alerts"] }));
+      await act(() => client.refetchQueries({ type: "active" }));
+      return dialog;
+    };
+  };
+
+  it("keeps the draft and the button, and says in the dialog that it may be out of date", async () => {
+    const fail = await open();
+    const dialog = await fail(500);
+    expect(await within(dialog).findByText("This may be out of date")).toBeInTheDocument();
+    expect(within(dialog).getByText(preview.summary)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Create task" })).toBeEnabled();
+  });
+
+  it("takes the draft away when the server refuses it", async () => {
+    const fail = await open();
+    const dialog = await fail(403);
+    await waitFor(() => expect(within(dialog).queryByText(preview.summary)).not.toBeInTheDocument());
+    expect(within(dialog).getByRole("alert")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Create task" })).toBeDisabled();
   });
 });

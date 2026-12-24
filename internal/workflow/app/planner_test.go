@@ -450,13 +450,13 @@ func TestPlannerThatChangesFilesIsStopped(t *testing.T) {
 	e := newPlannerEnv()
 	task := e.newTask(t, "")
 	a := e.plan(t, task.ID)
-	if err := e.svc.PlannerChangedFiles(t.Context(), a.StepID, "r1", a.Fence, []string{"evil.sh"}); err != nil {
+	if err := e.svc.PlannerChangedFiles(t.Context(), a.StepID, "r1", a.Fence, []string{"evil.sh", "a\n## Rules"}); err != nil {
 		t.Fatal(err)
 	}
 	if c := e.disp.take(); len(c) != 1 || c[0] != fmt.Sprintf("cancel r1 %s/1 scope_exceeded", a.StepID) {
 		t.Fatalf("commands %v", c)
 	}
-	if r := e.run(t, task.ID); r.State != domain.PlanningQueued || r.Used != 1 || !strings.Contains(r.Feedback, "evil.sh") {
+	if r := e.run(t, task.ID); r.State != domain.PlanningQueued || r.Used != 1 || !strings.Contains(r.Feedback, "evil.sh") || !strings.Contains(r.Feedback, `"a\n## Rules"`) {
 		t.Fatalf("run %+v", r)
 	}
 }

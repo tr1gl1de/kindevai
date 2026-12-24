@@ -63,14 +63,20 @@ test("the board moves cards by mouse and keyboard, filters in the URL and create
   await expect(cardIn(column(page, "To do"), "Support instant SEPA payouts")).toBeVisible();
   await expect(column(page, "Backlog").getByText("No cards here yet.")).toBeVisible();
 
-  // Filters live in the URL and survive a reload.
-  await page.getByLabel("Priority").selectOption("high");
+  // Filters live in the URL and survive a reload. Beside the chat the line is short, so they are in a sheet (KIN-586).
+  const filters = page.getByRole("button", { name: /^Filters/ });
+  const sheet = page.getByRole("dialog");
+  await filters.click();
+  await sheet.getByLabel("Priority").selectOption("high");
+  await sheet.getByRole("button", { name: "Show results" }).click();
   await expect(page).toHaveURL(/priority=high/);
   await expect(page.locator("li.board-card")).toHaveCount(2);
   await page.reload();
-  await expect(page.getByLabel("Priority")).toHaveValue("high");
   await expect(page.locator("li.board-card")).toHaveCount(2);
-  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page.getByRole("button", { name: "Filters: 1" }).click();
+  await expect(sheet.getByLabel("Priority")).toHaveValue("high");
+  await sheet.getByRole("button", { name: "Clear filters" }).click();
+  await sheet.getByRole("button", { name: "Show results" }).click();
   await expect(page).not.toHaveURL(/priority=/);
 
   // Quick create in Backlog.

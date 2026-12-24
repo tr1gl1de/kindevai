@@ -1,7 +1,8 @@
 .center {
   display: grid;
   place-items: center;
-  min-height: 100vh;
+  min-height: calc(100vh - var(--safe-top) - var(--safe-bottom));
+  min-height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
   padding: var(--space-16);
 }
 
@@ -43,7 +44,7 @@
 .place-icon {
   flex: none;
   height: var(--leading-h1);
-  color: var(--accent);
+  color: var(--muted);
 }
 .page-heading:focus {
   outline: none;
@@ -61,20 +62,4 @@
 .learn-more {
   /* sits under the help paragraph: half its bottom margin back */
   margin-block: calc(var(--space-16) / -2) var(--space-16);
-}
-.learn-more summary {
-  width: fit-content;
-  color: var(--link);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-  cursor: pointer;
-}
-.learn-more p {
-  margin-block: calc(var(--space-16) / 2) 0;
-}
-/* A 44 px touch target (WCAG 2.5.8) where the pointer is coarse or the screen narrow. */
-@media (pointer: coarse), (max-width: 767.98px) {
-  .learn-more summary {
-    padding-block: calc((var(--tap) - var(--leading-compact)) / 2);
-  }
 }

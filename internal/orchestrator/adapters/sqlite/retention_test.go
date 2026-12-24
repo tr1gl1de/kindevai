@@ -176,7 +176,7 @@ func TestExpireVersusConfirmOrdering(t *testing.T) {
 		t.Fatalf("%v %v", ok, err)
 	}
 	p := auth.Principal{UserID: "u1", Login: "owner", Owner: true}
-	if _, err := service(d, "y").Confirm(t.Context(), p, "p1", "b"); !errors.Is(err, domain.ErrConflict) {
+	if _, err := service(d, "y").Confirm(t.Context(), p, "p1", "b", app.Seen{}); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("confirm after expiry: %v", err)
 	}
 }

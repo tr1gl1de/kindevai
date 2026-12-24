@@ -123,7 +123,7 @@ describe("settings", () => {
     await renderApp("/users", "ru");
     const nav = await screen.findByRole("navigation", { name: "Настройки" });
     expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([
-      "Настройки", "Мастер настройки", "Интеграции", "Telegram", "Пользователи", "Сеть", "Хранилище", "Обслуживание", "Аудит",
+      "Настройки", "Настройка по шагам", "Интеграции", "Telegram", "Пользователи", "Сеть", "Хранилище", "Обслуживание", "Аудит",
     ]);
     expect(within(nav).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/settings", ...sections]);
     expect(within(nav).getByRole("link", { name: "Пользователи" })).toHaveAttribute("aria-current", "page");

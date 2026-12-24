@@ -19,6 +19,7 @@ import { useGitHubManifest, useSaveGitHub } from "./api";
 import { fieldError } from "./fieldError";
 import { AppInstallations, CreateApp, FlowNotice } from "./GitHubConnect";
 import { generateSecret } from "./secret";
+import { Disclosure } from "../../ui/Disclosure";
 import "./integrations.css";
 
 /** Failure codes of the GitHub client with their own message; others read as "unknown". */
@@ -91,8 +92,7 @@ function SetupGuide() {
   const { t } = useTranslation();
   const webhookUrl = `${window.location.origin}/api/webhooks/github`;
   return (
-    <details className="card github-guide">
-      <summary>{t("github.guideTitle")}</summary>
+    <Disclosure variant="section" className="card github-guide" title={t("github.guideTitle")}>
       <p>
         <strong>{t("github.guideOnGitHub")}</strong>{" "}
         <ExternalLink href="https://github.com/settings/apps">{t("github.privateKeyLink")}</ExternalLink>
@@ -110,6 +110,7 @@ function SetupGuide() {
             <li>{t("github.permContents")}</li>
             <li>{t("github.permPullRequests")}</li>
             <li>{t("github.permChecks")}</li>
+            <li>{t("github.permStatuses")}</li>
             <li>{t("github.permMetadata")}</li>
             <li>{t("github.permAdministration")}</li>
           </ul>
@@ -129,7 +130,7 @@ function SetupGuide() {
         <li>{t("github.guideRepo")}</li>
         <li>{t("github.guideRuleset")}</li>
       </ol>
-    </details>
+    </Disclosure>
   );
 }
 
@@ -176,10 +177,9 @@ export function GitHubSettings() {
       {manifest.isError || (m && !m.available) ? (
         manual
       ) : (
-        <details className="github-way">
-          <summary>{t("githubConnect.manualSummary")}</summary>
+        <Disclosure className="github-way" title={t("githubConnect.manualSummary")}>
           {manual}
-        </details>
+        </Disclosure>
       )}
     </>
   );
@@ -213,7 +213,7 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
       setWebhookSecret("");
       setGenerated(false);
       save.reset(); // drop the request (with the key) from the mutation cache
-      notify(t(saved.check.status === "none" ? "github.savedUntested" : "github.saved"));
+      notify(t(saved.candidate ? "githubCandidate.sent" : saved.check.status === "none" ? "github.savedUntested" : "github.saved"));
       onDone?.();
     } catch (err) {
       save.reset();
@@ -227,8 +227,10 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
     meta?.set ? t("github.secretSet", { date: meta.updatedAt ? formatDateTime(meta.updatedAt, i18n.language) : "" }) : unset;
 
   const error = count ? t("form.summary", { count }) : formError;
+  const otherApp = !!app && appId.trim() !== "" && appId.trim() !== String(app.appId);
   const fields = (
     <>
+      {app && <p className="muted">{t("githubCandidate.changeHint")}</p>}
       <TextField
         ref={register("appId")}
         label={t("github.appId")}
@@ -248,7 +250,7 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
         className="code-value"
         hint={
           <>
-            {app?.privateKey.set && <>{setHint(app.privateKey, "")} </>}
+            {app?.privateKey.set && !otherApp && <>{setHint(app.privateKey, "")} </>}
             {t("github.privateKeyHint")}
           </>
         }
@@ -267,7 +269,7 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
       <SecretField
         ref={register("webhookSecret")}
         label={t("github.webhookSecret")}
-        hint={generated ? t("github.generatedSecret") : setHint(app?.webhookSecret, t("github.webhookSecretHint"))}
+        hint={generated ? t("github.generatedSecret") : otherApp ? t("githubCandidate.otherWebhookSecret") : setHint(app?.webhookSecret, t("github.webhookSecretHint"))}
         keepHint
         error={errors.webhookSecret}
         revealed={generated}

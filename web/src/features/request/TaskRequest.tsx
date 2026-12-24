@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import type { TaskDetail } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { errorMessage } from "../../ui/errors";
 import { FilePicker, FileRow } from "../../ui/FilePicker";
 import { formatBytes } from "../../ui/format";
 import { Markdown } from "../../ui/Markdown";
@@ -12,6 +13,7 @@ import { limitBytes, MessageAttachments } from "../planDiscussion/Attachments";
 import { keys } from "../tasks/queries";
 import { uploadTaskFile, useRequestLimits } from "./api";
 import { admit, fileError, newItem, type FileItem } from "./files";
+import { Disclosure } from "../../ui/Disclosure";
 import "./request.css";
 
 /** So much text is read at once; more is folded once the task is under way. */
@@ -27,10 +29,9 @@ export function TaskRequest({ d }: { d: TaskDetail }) {
   return (
     <Card title={t("request.text")} className="page-section request-shown">
       {text && (d.description!.length > LONG && d.task.state !== "CREATED" ? (
-        <details>
-          <summary>{t("request.showText")}</summary>
+        <Disclosure title={t("request.showText")}>
           {text}
-        </details>
+        </Disclosure>
       ) : text)}
       {card && (
         <p className="muted small">
@@ -47,10 +48,19 @@ export function TaskRequest({ d }: { d: TaskDetail }) {
 function AddFiles({ d }: { d: TaskDetail }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
-  const limits = useRequestLimits().data;
+  const read = useRequestLimits();
+  const limits = read.data;
   const [items, setItems] = useState<FileItem[]>([]);
   const running = useRef<() => void>(undefined);
   useEffect(() => () => running.current?.(), []);
+  if (!limits && read.isError) {
+    return (
+      <div className="row">
+        <p className="request-limits">{t("request.filesUnknown", { reason: errorMessage(t, read.error) })}</p>
+        <Button size="sm" onClick={() => void read.refetch()}>{t("request.filesRetry")}</Button>
+      </div>
+    );
+  }
   if (!limits?.files) return null;
   const update = (key: string, patch: Partial<FileItem>) => setItems((list) => list.map((i) => (i.key === key ? { ...i, ...patch } : i)));
 

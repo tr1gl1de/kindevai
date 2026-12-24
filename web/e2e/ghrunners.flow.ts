@@ -1,9 +1,9 @@
-import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
 import { notice } from "./support/flow";
 
 // KIN-221: the GitHub runner screens of epic KIN-206 clicked through on a fresh `make demo` seed
-// (playwright.demo.config.ts): the deploy wizard (main path, the oversubscription confirmation, the Docker mode risks,
+// (playwright.demo.config.ts): the deploy form (main path, the oversubscription confirmation, the Docker mode risks,
 // the host-socket opt-in with its step-up), the server's policy and schedule editor, and the list's bulk actions.
 // In order: the bulk test removes what the deploy tests created.
 test.describe.configure({ mode: "serial" });
@@ -58,20 +58,20 @@ async function serverId(page: Page, host = SERVER): Promise<string> {
   return hit.id;
 }
 
-/** Opens the wizard and walks it to the runners step on build-01 with the given repository. */
-async function toRunnersStep(page: Page, repo = REPO) {
+const chooseRepo = async (page: Page, repo: string) => {
+  await page.getByRole("combobox", { name: "Repository" }).click();
+  await page.getByRole("option", { name: repo }).click();
+};
+
+/** Opens the form and chooses build-01 and the repository. */
+async function toForm(page: Page, repo = REPO) {
   await page.goto("/github-runners/new");
   await expect(page.getByRole("heading", { level: 1, name: "Deploy GitHub runners" })).toBeVisible();
   await page.getByRole("combobox", { name: "Machine" }).selectOption({ label: SERVER });
-  await expect(page.getByText(/^Free: /)).toBeVisible();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "Repository" })).toBeFocused();
-  await page.getByRole("radio", { name: repo }).check();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "Runners" })).toBeFocused();
+  await chooseRepo(page, repo);
 }
 
-/** The runners step's sliders (ui/Slider, KIN-409): the range by its exact name, set like a drag would. */
+/** The form's sliders (ui/Slider, KIN-409): the range by its exact name, set like a drag would. */
 async function fillRunners(page: Page, count: string, cpu: string, memory: string) {
   await page.getByRole("slider", { name: "Number of runners", exact: true }).fill(count);
   await page.getByRole("slider", { name: "CPU per runner", exact: true }).fill(cpu);
@@ -93,26 +93,19 @@ async function confirmStepUp(page: Page, wrongFirst = false) {
   await expect(dialog).toBeHidden();
 }
 
-test("the deploy wizard deploys a runner on a server, step by step", async ({ page }) => {
+test("the deploy form deploys a runner on a server from one page", async ({ page }) => {
   await signIn(page);
   const before = (await ghRunners(page)).length;
   await page.goto("/github-runners");
   await page.getByRole("link", { name: "Deploy runners" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Deploy GitHub runners" })).toBeVisible();
 
-  // Each step checks its own fields: nothing chosen, nothing moves.
-  await page.getByRole("button", { name: "Continue" }).click();
+  // Nothing chosen: the start says what is missing.
+  await page.getByRole("button", { name: "Deploy 1 runner" }).click();
   await expect(page.getByText("Choose a machine.")).toBeVisible();
-  await page.getByRole("combobox", { name: "Machine" }).selectOption({ label: SERVER });
-  await expect(page.getByText(/^Free: /)).toBeVisible();
-  await page.getByText("Capacity, load and budget in detail").click();
-  const facts = page.getByRole("region", { name: "Capacity and budget" });
-  await expect(facts).toContainText("16 CPU");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText("Choose a repository.")).toBeVisible();
-  await page.getByRole("radio", { name: REPO }).check();
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("combobox", { name: "Machine" }).selectOption({ label: SERVER });
+  await chooseRepo(page, REPO);
 
   // A value outside the server's range is never taken: typed into the exact field, it moves to the nearest allowed one.
   const exactCount = page.getByRole("spinbutton", { name: "Number of runners: exact value" });
@@ -120,12 +113,12 @@ test("the deploy wizard deploys a runner on a server, step by step", async ({ pa
   await exactCount.press("Tab");
   await expect(exactCount).toHaveValue("1");
   await fillRunners(page, "1", "0.5", "1");
-  await page.getByRole("button", { name: "Continue" }).click();
 
-  // The plan, then the deploy: the progress screen follows the new runner.
-  await expect(page.getByRole("heading", { level: 2, name: "Plan and confirm" })).toBeFocused();
-  await expect(page.getByText("Own Docker (dind)")).toBeVisible();
-  await expect(page.getByText("This plan exceeds the machine's CI capacity.")).toHaveCount(0);
+  // What will happen, then the start: the progress follows the new runner on the same page.
+  const summary = page.getByRole("complementary", { name: "What will happen" });
+  await expect(summary).toContainText("Docker starts 1 runner on build-01");
+  await expect(summary).toContainText(REPO);
+  await expect(page.getByText(/more than is free/)).toHaveCount(0);
   await page.getByRole("button", { name: "Deploy 1 runner" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "Deployment" })).toBeFocused();
   await expect(page.getByText(/^0 of 1 runner ready/)).toBeVisible();
@@ -142,12 +135,12 @@ test("the deploy wizard deploys a runner on a server, step by step", async ({ pa
 test("a plan beyond the server's CI capacity deploys only after the owner confirms it", async ({ page }) => {
   await signIn(page);
   const before = (await ghRunners(page)).length;
-  await toRunnersStep(page);
-  await fillRunners(page, "2", "2", "2");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByText(/^This plan exceeds the machine's CI capacity/)).toBeVisible();
+  await toForm(page);
+  await fillRunners(page, "16", "2", "2");
+  await expect(page.getByText(/more than is free/).first()).toBeVisible();
 
   // The server answers 409 oversubscribed: a confirmation, and cancel deploys nothing.
+  await fillRunners(page, "2", "8", "2");
   await page.getByRole("button", { name: "Deploy 2 runners" }).click();
   const confirm = page.getByRole("alertdialog", { name: "Exceed the machine's CI capacity?" });
   await expect(confirm).toBeVisible();
@@ -165,7 +158,7 @@ test("a plan beyond the server's CI capacity deploys only after the owner confir
 test("the Docker modes state their risk; the server's Docker needs the trust opt-in and a step-up", async ({ page }) => {
   await signIn(page);
   const before = (await ghRunners(page)).length;
-  await toRunnersStep(page);
+  await toForm(page);
   await fillRunners(page, "1", "0.5", "1");
   await page.getByText("Advanced settings").click();
   const modes = page.getByRole("radiogroup", { name: "Docker in jobs" });
@@ -173,25 +166,22 @@ test("the Docker modes state their risk; the server's Docker needs the trust opt
   await expect(modes.getByText(/^No Docker in jobs/)).toBeVisible();
   await expect(modes.getByText(/^Jobs use the machine's own Docker/)).toBeVisible();
 
-  // No Docker: the plan repeats its risk.
+  // No Docker: the review beside the form repeats its risk.
+  const summary = page.getByRole("complementary", { name: "What will happen" });
   await modes.getByRole("radio", { name: /^No Docker/ }).check();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "Plan and confirm" })).toBeFocused();
-  await expect(page.locator("p.warning").filter({ hasText: /^No Docker in jobs/ })).toBeVisible();
-  await page.getByRole("button", { name: "Change: Runners" }).click();
+  await expect(summary.getByText(/^No Docker in jobs/)).toBeVisible();
 
-  // The server's Docker: warnings, and Continue refuses without the trust opt-in.
-  await page.getByText("Advanced settings").click();
+  // The server's Docker: warnings, and the start refuses without the trust opt-in, also when the fold is shut.
   await modes.getByRole("radio", { name: /^Machine's Docker/ }).check();
   await expect(modes.getByText(/^Jobs get root on this machine/)).toBeVisible();
   await expect(modes.getByText("This machine hosts other applications: a job could stop or read them.")).toBeVisible();
-  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(summary.getByText(/^Jobs use the machine's own Docker/)).toBeVisible();
+  await page.getByText("Advanced settings").click();
+  await page.getByRole("button", { name: "Deploy 1 runner" }).click();
   const trust = modes.getByRole("checkbox", { name: /I trust every workflow of this repository/ });
   await expect(modes.getByText("Confirm that you trust the repository, or choose another Docker mode.")).toBeVisible();
   await expect(trust).toBeFocused();
   await trust.check();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.locator("p.warning").filter({ hasText: /^Jobs use the machine's own Docker/ })).toBeVisible();
 
   // Deploy: the server's other applications are confirmed first, then one step-up (a wrong password is refused).
   await page.getByRole("button", { name: "Deploy 1 runner" }).click();
@@ -208,49 +198,48 @@ test("the Docker modes state their risk; the server's Docker needs the trust opt
   expect(after.length).toBe(before + 1);
 });
 
-test("the policy editor flags invalid and conflicting thresholds, then saves the policy and a schedule", async ({ page }) => {
+test("the policy page keeps own thresholds, returns the standard ones on request, then saves a schedule", async ({ page }) => {
   await signIn(page);
   const id = await serverId(page);
+  type Policy = { suspend: Record<string, number>; disk: Record<string, number> } & Record<string, unknown>;
+  const read = async () => (await (await page.request.get(`/api/runners/${id}/resource-policy`)).json()) as { policy: Policy; budget: { cpuMillis: number; memoryBytes: number } };
+  const original = await read();
+  // Thresholds set before (stricter ones ask for no step-up): the page has no field for them.
+  const own = { ...original.policy, suspend: { ...original.policy.suspend, cpuAbovePercent: 70 } };
   await page.goto(`/machines/${id}/policy`);
-  const original = (await (await page.request.get(`/api/runners/${id}/resource-policy`)).json()) as { policy: unknown };
+  const put = await page.request.put(`/api/runners/${id}/resource-policy`, { data: { policy: own, budget: original.budget }, headers: { Origin: new URL(page.url()).origin } });
+  expect(put.ok()).toBe(true);
+  await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: `Resource policy of ${SERVER}` })).toBeVisible();
   const form = page.getByRole("form", { name: "Resource policy" });
-  const critical = form.getByRole("region", { name: "Critical level" });
-  const suspend = form.getByRole("region", { name: "Suspend runners when" });
-  const recovery = form.getByRole("region", { name: "Resume runners when" });
+  await expect(form.getByText("Own thresholds saved: CPU above 70 %")).toBeVisible();
 
-  await form.getByRole("heading", { name: "Fine tuning" }).click();
-
-  // The thresholds are sliders (ui/Slider, KIN-409), found by their exact name; a value outside the server's range
-  // cannot be set, so conflicts are what is left to check.
-  const range = (where: Locator, name: string) => where.getByRole("slider", { name, exact: true });
-  // Conflicts are warned about as they are set; errors block the save and say what to fix.
-  await range(recovery, "CPU use below").fill("85");
-  await expect(page.getByText(/^The CPU recovery threshold equals the suspend threshold/)).toBeVisible();
-  await range(critical, "Available memory below").fill("30");
-  // An error in the closed part opens it and takes the focus.
-  await form.getByRole("heading", { name: "Fine tuning" }).click();
-  await expect(suspend).toBeHidden();
-  await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(range(critical, "Available memory below")).toBeFocused();
-  await expect(page.getByRole("alert").filter({ hasText: /^Please fix/ })).toBeVisible();
-  await expect(page.getByText(/^The critical memory threshold must not be above the suspend threshold/)).toBeVisible();
-
-  // The budget's scale ends at the machine (16 CPU).
-  const budgetCpu = range(form.getByRole("region", { name: "CI budget" }), "CPU");
+  // Saving a limit keeps them. The budget's scale ends at the machine (16 CPU).
+  const budgetCpu = form.getByRole("region", { name: "CI budget" }).getByRole("slider", { name: "CPU", exact: true });
   await expect(budgetCpu).toHaveAttribute("max", "16");
   await budgetCpu.fill("12");
-
-  await range(suspend, "CPU use above").fill("90");
-  await range(critical, "Available memory below").fill("5");
-  await range(recovery, "CPU use below").fill("50");
-  await page.getByRole("button", { name: "Save changes" }).click();
-  await confirmStepUp(page); // KIN-452: suspending later (85 % → 90 %) weakens the machine's protection
+  await form.getByRole("button", { name: "Save changes" }).click();
   await expect(notice(page, "Saved. The machine applies it within seconds.")).toBeVisible();
-  const saved = await page.request.get(`/api/runners/${id}/resource-policy`);
-  const view = (await saved.json()) as { policy: { suspend: { cpuAbovePercent: number } }; budget: { cpuMillis: number } };
-  expect(view.policy.suspend.cpuAbovePercent).toBe(90);
-  expect(view.budget.cpuMillis).toBe(12_000);
+  expect((await read()).policy.suspend.cpuAbovePercent).toBe(70);
+  expect((await read()).budget.cpuMillis).toBe(12_000);
+
+  // Back to the standard thresholds, after a confirmation.
+  await form.getByRole("heading", { name: "Advanced" }).click();
+  await form.getByRole("button", { name: "Restore standard values" }).click();
+  await page.getByRole("alertdialog", { name: "Restore the standard values?" }).getByRole("button", { name: "Restore" }).click();
+  await form.getByRole("button", { name: "Save changes" }).click();
+  await confirmStepUp(page); // KIN-452: suspending later (70 % → 85 %) weakens the machine's protection
+  await expect.poll(async () => (await read()).policy.suspend.cpuAbovePercent).toBe(85);
+
+  // The pause under load off (later protection, so a step-up may be asked again) and on again.
+  const pause = form.getByRole("checkbox", { name: /^Pause under load/ });
+  await expect(form.getByRole("button", { name: "Save changes" })).toBeEnabled();
+  await pause.uncheck();
+  await form.getByRole("button", { name: "Save changes" }).click();
+  await expect.poll(async () => (await read()).policy.autoSuspend).toBe(false);
+  await pause.check();
+  await form.getByRole("button", { name: "Save changes" }).click();
+  await expect.poll(async () => (await read()).policy.autoSuspend).toBe(true);
 
   // The schedule: a bad time zone and an empty schedule are refused; a valid window saves.
   const schedule = form.getByRole("region", { name: "Schedule" });
@@ -269,18 +258,56 @@ test("the policy editor flags invalid and conflicting thresholds, then saves the
     return [v.schedule?.timezone, v.schedule?.windows.length];
   }).toEqual(["Europe/Berlin", 1]);
 
-  // Back to the default thresholds and no budget, then always on, so the rest of the demo run is unchanged.
-  await page.getByRole("button", { name: "Reset thresholds to defaults" }).click();
-  await form.getByRole("region", { name: "CI budget" }).getByLabel("CPU", { exact: true }).fill("0");
+  // No budget again, then always on, so the rest of the demo run is unchanged.
+  await form.getByRole("region", { name: "CI budget" }).getByRole("slider", { name: "CPU", exact: true }).fill("0");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect.poll(async () => {
-    const v = (await (await page.request.get(`/api/runners/${id}/resource-policy`)).json()) as { policy: unknown; budget: { cpuMillis: number } };
+    const v = await read();
     return JSON.stringify([v.policy, v.budget.cpuMillis]);
   }).toBe(JSON.stringify([original.policy, 0]));
   await schedule.getByRole("radio", { name: "Always" }).check();
   await form.getByRole("button", { name: "Save changes" }).click();
   await expect(notice(page, "Saved. The machine applies it within seconds.").last()).toBeVisible();
   await expect.poll(async () => ((await (await page.request.get(`/api/runners/${id}/schedule`)).json()) as { schedule: unknown }).schedule).toBeNull();
+});
+
+// KIN-623: one notice, the actions that make sense in the head and the rest in the menu, each setting on one line.
+test("the runner page says why it stands, asks before an action and edits one setting on its own line", async ({ page }) => {
+  await signIn(page);
+  const id = "demoghbuild2aaae";
+  await page.goto(`/github-runners/${id}`);
+  await expect(page.getByRole("region", { name: "Why it is not running" })).toContainText("Low memory");
+
+  // A rare action is in the menu; its effect is said where it is confirmed.
+  await page.getByRole("button", { name: /^More actions for / }).click();
+  await page.getByRole("menuitem", { name: "Update image" }).click();
+  const ask = page.getByRole("alertdialog", { name: /^Update the image of / });
+  await expect(ask).toContainText("recreates the container");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(ask).toBeHidden();
+
+  const settings = page.getByRole("region", { name: "Settings of this runner" });
+  const line = settings.locator("details", { has: page.getByRole("heading", { name: "Priority" }) });
+  await expect(line.locator("summary")).toContainText("30");
+  await line.locator("summary").click();
+  const exact = line.getByRole("spinbutton", { name: "Priority: exact value" });
+  await exact.fill("35");
+  await exact.press("Tab");
+  // Closed, the line keeps what was typed and says it is not saved.
+  await line.locator("summary").click();
+  await expect(line.locator("summary")).toContainText("Unsaved changes");
+  await line.locator("summary").click();
+  await expect(exact).toHaveValue("35");
+  await line.getByRole("button", { name: "Save priority" }).click();
+  await expect(notice(page, /^Settings of .* saved\.$/)).toBeVisible();
+  await expect(line.locator("summary")).toContainText("35");
+  await expect(line.locator("summary")).not.toContainText("Unsaved changes");
+
+  // At 320 px nothing runs off the side, with a line open (KIN-623).
+  await page.setViewportSize({ width: 320, height: 700 });
+  await settings.locator("details > summary").first().press("Enter");
+  await expect(settings.getByRole("slider", { name: "CPU limit" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
 test("bulk start and stop, then force-stop and remove with a step-up, from the runner list", async ({ page }) => {

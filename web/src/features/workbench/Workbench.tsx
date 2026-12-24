@@ -12,29 +12,33 @@ import { Search } from "../../app/Search";
 import { SetupReminder } from "../../app/SetupReminder";
 import { UserMenu } from "../../app/UserMenu";
 import { BrandLogo } from "../../ui/BrandLogo";
-import { Button, IconButton } from "../../ui/Button";
+import { IconButton } from "../../ui/Button";
 import { ContextPanelSlotContext } from "../../ui/ContextPanelSlot";
 import { PlaceContext } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
 import { leftPanelIcon, sidePanelIcon } from "../../ui/icons";
+import { Segmented } from "../../ui/Segmented";
 import { Skeleton } from "../../ui/Skeleton";
 import { useMediaQuery } from "../../ui/useMediaQuery";
 import { DemoBadge } from "../demo/DemoBadge";
 import { MaintenanceBanner } from "../maintenance/MaintenanceBanner";
 import { useTask } from "../tasks/queries";
-import { useProject } from "../projects/api";
-import { ChatInPanelContext, canChat } from "../projectChat/panel";
+import { ChatInPanelContext } from "../projectChat/panel";
+import { PausedContext } from "../thinking/paused";
 import { useShellKeys } from "./keys";
 import { OpenTabs } from "./OpenTabs";
+import { TalkSwitch, useKeptPlaces, useRightTalk } from "./RightTalk";
 import { Splitter } from "./Splitter";
 import { StatusBar } from "./StatusBar";
 import { isBoolean, isWidthIn, useKept } from "./useKept";
-import { TaskTalk } from "./TaskTalk";
 import { WorkList } from "./WorkList";
 import "./workbench.css";
 
 // The panel's card loads when the panel first opens, as in the classic shell.
 const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "RunnerStatusCard");
+
+// KIN-435: the task's one chat, in the right panel beside the task.
+const TaskFeed = page(() => import("../taskFeed/TaskFeed"), "TaskFeed");
 
 // KIN-542: the project's chat, in the right panel while a project is open (managers only).
 const ProjectChat = page(() => import("../projectChat/ProjectChat"), "ProjectChat");
@@ -76,13 +80,25 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   const [view, setView] = useKept<"list" | "projects">("leftView", me.id, "list", isView);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const task = useTask(taskId ?? "", taskId !== null);
-  const project = useProject(projectId ?? "", projectId !== null && taskId === null);
-  const projectChat = taskId === null && projectId !== null && !!project.data && canChat(project.data);
   const showRight = rightOn && !narrow;
+  const talk = useRightTalk({ userId: me.id, taskId, task: task.data, taskPending: taskId !== null && task.isPending, projectId, shown: showRight });
+  const projectSide = useRef<HTMLDivElement>(null);
+  const taskSide = useRef<HTMLDivElement>(null);
+  const keepPlace = useKeptPlaces(talk.side, talk.side === "task" ? taskId : talk.chatProject, projectSide, taskSide);
   const wantChat = !!chatAddress && !narrow;
   useEffect(() => {
     if (wantChat) setRightOnProject(true); // arriving by the chat's address opens the panel
   }, [wantChat, setRightOnProject]);
+  const wantTalk = narrow ? null : talk.linked;
+  const room = useRef(roomy);
+  useEffect(() => {
+    room.current = roomy;
+  }, [roomy]);
+  useEffect(() => {
+    if (wantTalk === null) return;
+    setRightOnTask(true); // a link to the task's chat opens the panel that holds it, once per arrival
+    if (!room.current) setLeftOn(false);
+  }, [wantTalk, setRightOnTask, setLeftOn]);
   const frame = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLElement>(null);
   useMainHeight(frame, main);
@@ -130,7 +146,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         <DemoBadge />
         <div className="wb-top-end">
           <Search owner={owner} />
-          <div className="wb-toggles">
+          <div className="wb-toggles button-track">
             <IconButton id="wb-toggle-left" label={t("workbench.toggleLeft")} size="sm" aria-pressed={showLeft} aria-controls={showLeft ? "wb-left" : undefined}
               icon={<Icon of={leftPanelIcon} size={16} />} onClick={() => openLeft(!showLeft)} />
             <IconButton id="wb-toggle-right" label={t("workbench.toggleRight")} size="sm" aria-pressed={showRight} aria-controls={showRight ? "wb-right" : undefined}
@@ -156,14 +172,8 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         <aside id="wb-left" className="wb-left wb-float" style={{ width: left }} aria-label={t("workbench.left")}>
           <div className="wb-panel-body">
             {owner && <SetupReminder />}
-            {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- two toggle buttons named as a pair (APG button, aria-pressed); a fieldset would need a legend */}
-            <div className="wb-views" role="group" aria-label={t("workbench.view")}>
-              {(["list", "projects"] as const).map((v) => (
-                <Button key={v} size="sm" variant="ghost" aria-pressed={view === v} onClick={() => setView(v)}>
-                  {t(v === "list" ? "workbench.viewList" : "workbench.viewProjects")}
-                </Button>
-              ))}
-            </div>
+            <Segmented hideLegend label={t("workbench.view")} className="wb-views" value={view} onChange={setView}
+              options={[{ value: "list", label: t("workbench.viewList") }, { value: "projects", label: t("workbench.viewProjects") }]} />
             {view === "list" ? (
               <WorkList userId={me.id} />
             ) : (
@@ -179,7 +189,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         <main ref={main} id="main" className="wb-main" tabIndex={-1}>
           <MaintenanceBanner owner={owner} />
           <ContextPanelSlotContext.Provider value={narrow ? "page" : showRight ? slot : null}>
-            <ChatInPanelContext.Provider value={projectChat && showRight}>
+            <ChatInPanelContext.Provider value={talk.onProjectPage && showRight}>
               <PlaceContext.Provider value={placeIcon(pathname)}>
                 {/* KIN-542: the chat's own address leads to the project, whose right panel holds the chat (as the talk's does). */}
                 {chatAddress && !narrow ? <Navigate to={`/projects/${encodeURIComponent(chatAddress.params.id ?? "")}`} replace /> : children}
@@ -192,24 +202,41 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         <aside id="wb-right" className="wb-right wb-float" style={{ width: right }} aria-label={t("workbench.right")}>
           <Splitter label={t("workbench.rightWidth")} controls="wb-right" side="right" size={right} {...RIGHT}
             onSize={setRight} onClose={() => openRight(false)} />
-          <div className="wb-panel-body">
-            {/* On a task the panel is the conversation; the machine is in the task's details. */}
-            {taskId && <TaskTalk key={taskId} taskId={taskId} userId={me.id} />}
-            <div ref={setSlot} className="context-slot" />
-            {projectChat && projectId && (
-              <ChunkErrorBoundary>
-                <Suspense fallback={<Skeleton variant="card" />}>
-                  <ProjectChat key={projectId} projectId={projectId} userId={me.id} />
-                </Suspense>
-              </ChunkErrorBoundary>
-            )}
-            {!taskId && !projectChat && !(projectId !== null && project.isPending) && (
-              <ChunkErrorBoundary>
-                <Suspense fallback={<Skeleton variant="card" />}>
-                  <RunnerStatusCard taskId={null} isOwner={owner} />
-                </Suspense>
-              </ChunkErrorBoundary>
-            )}
+          {/* Both conversations stay mounted beside a task (KIN-579): the one not chosen is only hidden. */}
+          <div className="wb-panel-body" data-switch={talk.switchable || undefined} onScrollCapture={keepPlace}>
+            {talk.switchable && <TalkSwitch side={talk.side} onPick={talk.pick} projectName={talk.projectName} task={task.data} />}
+            <div ref={taskSide} className="wb-side" hidden={talk.side === "project" || talk.undecided}>
+              {/* On a task the panel is the conversation; the machine is in the task's details. */}
+              <PausedContext.Provider value={talk.side === "project" || talk.undecided}>
+                {taskId && (
+                  <ChunkErrorBoundary>
+                    <Suspense fallback={<Skeleton variant="card" />}>
+                      <TaskFeed key={taskId} taskId={taskId} userId={me.id} as="panel" heading={!talk.switchable} />
+                    </Suspense>
+                  </ChunkErrorBoundary>
+                )}
+              </PausedContext.Provider>
+              <div ref={setSlot} className="context-slot" />
+              {!taskId && !talk.onProjectPage && !talk.projectPending && (
+                <ChunkErrorBoundary>
+                  <Suspense fallback={<Skeleton variant="card" />}>
+                    <RunnerStatusCard taskId={null} isOwner={owner} />
+                  </Suspense>
+                </ChunkErrorBoundary>
+              )}
+            </div>
+            {talk.undecided && <Skeleton variant="card" />}
+            <div ref={projectSide} className="wb-side" hidden={talk.side !== "project"}>
+              {talk.chatProject && (
+                <PausedContext.Provider value={talk.side !== "project"}>
+                  <ChunkErrorBoundary>
+                    <Suspense fallback={<Skeleton variant="card" />}>
+                      <ProjectChat key={talk.chatProject} projectId={talk.chatProject} userId={me.id} />
+                    </Suspense>
+                  </ChunkErrorBoundary>
+                </PausedContext.Provider>
+              )}
+            </div>
           </div>
         </aside>
       )}

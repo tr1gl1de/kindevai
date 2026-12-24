@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
+import { reached } from "../api/connection";
 import { forgetDrafts } from "../features/request/forget";
 import "./dialog";
 import "./resizeObserver";
@@ -26,5 +27,6 @@ afterEach(() => {
   dropNotifications();
   forgetDrafts(); // KIN-369: what a test wrote into a form
   server.resetHandlers();
+  reached(); // KIN-581: the next test starts with a network
 });
 afterAll(() => server.close());

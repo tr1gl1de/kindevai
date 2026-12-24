@@ -280,15 +280,15 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	wireAttemptLog(apv.Workflow, inst)                              // KIN-25 attempt events in the task UI
 	// KIN-371/420: what the agents think and the chat answers while they are written, live only, each with its flag.
 	wireThoughts(apv.Workflow, gateway, channel, logger, showThinking, showAnswers)
-	wireRunnerRelease(modules, apv.Workflow)                                                                     // KIN-63 disable/revoke end the runner's attempts
-	netSvc, netHTTP := newNetwork(inst, audit, integ, channel, stepUp.HTTP.RequireStepUp, logger)                // KIN-30 network profiles
-	netSvc.Outbox = msg.Outbox                                                                                   // KIN-60 egress check alerts
-	wireReadAccess(inst, integ, netSvc, apv.Workflow, channel)                                                   // KIN-329 reading a project's other repositories
-	attachCheckoutSource(channel, integ.GitHub, runnerReads(inst))                                               // KIN-29 worktree base + repository token
-	attachScopeCheck(channel, apv.Approvals, apv.Workflow)                                                       // KIN-51 changed files vs the approved scope
-	defer wireOrchestratorRuns(ctx, inst.DB, identity.Users, orchSvc, orchHTTP, apv.Workflow, channel, logger)() // KIN-539 the orchestrator's runs
-	wirePlanner(apv.Workflow, inst, msg, integ)                                                                  // KIN-34 planner runs and their context package
-	files, err := wireAttachments(apv.Workflow, inst, attLimits, channel, logger)                                // KIN-123/124 plan chat attachments
+	wireRunnerRelease(modules, apv.Workflow)                                                                                 // KIN-63 disable/revoke end the runner's attempts
+	netSvc, netHTTP := newNetwork(inst, audit, integ, channel, stepUp.HTTP.RequireStepUp, logger)                            // KIN-30 network profiles
+	netSvc.Outbox = msg.Outbox                                                                                               // KIN-60 egress check alerts
+	wireReadAccess(inst, integ, netSvc, apv.Workflow, channel)                                                               // KIN-329 reading a project's other repositories
+	attachCheckoutSource(channel, integ.GitHub, runnerReads(inst))                                                           // KIN-29 worktree base + repository token
+	attachScopeCheck(channel, apv.Approvals, apv.Workflow)                                                                   // KIN-51 changed files vs the approved scope
+	startOrchestratorRuns := wireOrchestratorRuns(inst.DB, identity.Users, orchSvc, orchHTTP, apv.Workflow, channel, logger) // KIN-539 the orchestrator's runs
+	wirePlanner(apv.Workflow, inst, msg, integ)                                                                              // KIN-34 planner runs and their context package
+	files, err := wireAttachments(apv.Workflow, inst, attLimits, channel, logger)                                            // KIN-123/124 plan chat attachments
 	if err != nil {
 		return err
 	}
@@ -354,13 +354,17 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	defer msg.start(ctx)() // deferred after inst.Close, so the dispatchers stop before the database closes
 	if demo == nil {
 		defer intake.start(ctx)() // the YouTrack poller stops first
+		defer integ.start(ctx)()
 	}
 	defer startTelemetry(ctx, tel, inst.Dir.Path())()
 	defer startCLIUsage(ctx, cliUsage)()                       // KIN-142 usage alerts resolved after the reset
 	defer startAlertMonitors(ctx, inst, msg, alerts, logger)() // KIN-60, KIN-144
 	defer stepUp.start(ctx)()                                  // KIN-137 Telegram step-up answers
 	defer term.start(ctx, logger)()                            // KIN-139 terminal limits, recording retention
+	defer startOrchestratorRuns(ctx)()                         // KIN-539, only now: it places runs through the whole workflow
 	if demo == nil {
+		// KIN-592: actions left accepted.
+		defer startOrchestratorRecovery(ctx, orchSvc, identity.Users, apv.Workflow.Pause, orchestratorRecoveryEvery, orchestratorRecoveryRetry, logger)()
 		defer startScheduler(ctx, apv.Workflow, DefaultSchedulerInterval, logger)()
 		defer startCIReconciler(ctx, apv.Workflow, ciReconcileEvery, logger)() // KIN-37
 		defer ghr.start(ctx)()                                                 // KIN-214 GitHub runners sync

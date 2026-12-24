@@ -10,6 +10,8 @@ import (
 	alertstg "github.com/tr1gl1de/kindevai/internal/alerts/adapters/telegram"
 	alertsapp "github.com/tr1gl1de/kindevai/internal/alerts/app"
 	alerts "github.com/tr1gl1de/kindevai/internal/alerts/domain"
+	integrationsapp "github.com/tr1gl1de/kindevai/internal/integrations/app"
+	integrations "github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/attachfs"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
@@ -18,9 +20,11 @@ import (
 // documentUploadTimeout bounds one Telegram upload of returned files (≤ 50 MiB: about 2.3 Mbit/s at the least).
 const documentUploadTimeout = 3 * time.Minute
 
-// documentTopicTimeouts is the outbox's longer delivery timeout of the Telegram file uploads.
-func documentTopicTimeouts() map[string]time.Duration {
-	return map[string]time.Duration{alertsapp.TopicTelegramSendDocument: documentUploadTimeout}
+// topicTimeouts are the outbox's longer delivery timeouts: the Telegram file uploads, and the test of a new GitHub App,
+// which asks about every repository and ends by itself at integrations.CheckTimeout (KIN-613).
+func topicTimeouts() map[string]time.Duration {
+	return map[string]time.Duration{alertsapp.TopicTelegramSendDocument: documentUploadTimeout,
+		integrationsapp.TopicGitHubCandidateCheck: integrations.CheckTimeout + 10*time.Second}
 }
 
 // artifactDocs gives the Alert Center and its Telegram document sender the workflow's stored artifacts (KIN-134):

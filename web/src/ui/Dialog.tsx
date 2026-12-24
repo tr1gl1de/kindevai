@@ -88,7 +88,22 @@ export function Dialog({ title, onClose, children, role = "dialog", describedBy,
     };
     dialog.addEventListener("cancel", onCancel);
     dialog.addEventListener("close", onNativeClose);
+    // KIN-573: says when the body has more below its edge, for the foot to show it. Content may arrive or grow later.
+    const body = dialog.querySelector<HTMLElement>(".dialog-body")!;
+    const mark = () => dialog.toggleAttribute("data-more", body.scrollHeight - body.clientHeight - body.scrollTop > 1);
+    const sizes = new ResizeObserver(mark);
+    const watch = () => {
+      for (const el of [body, ...body.children]) sizes.observe(el);
+      mark();
+    };
+    const content = new MutationObserver(watch);
+    content.observe(body, { childList: true, subtree: true });
+    body.addEventListener("scroll", mark, { passive: true });
+    watch();
     return () => {
+      sizes.disconnect();
+      content.disconnect();
+      body.removeEventListener("scroll", mark);
       dialog.removeEventListener("cancel", onCancel);
       dialog.removeEventListener("close", onNativeClose);
       if (!latest.current.still) leave(dialog);

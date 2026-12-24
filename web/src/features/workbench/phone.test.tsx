@@ -42,10 +42,10 @@ describe("hybrid on a phone (KIN-395)", () => {
     await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
     expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull();
     expect(screen.queryByRole("complementary", { name: "Task panel" })).toBeNull();
-    await userEvent.click(await screen.findByRole("link", { name: "Talk with the agent" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Talk with the agent" })).toBeInTheDocument();
-    const talk = screen.getByRole("region", { name: "Talk with the agent" });
-    expect(await within(talk).findByRole("textbox", { name: "Message to the agent" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("link", { name: "Task chat" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Task chat" })).toBeInTheDocument();
+    const talk = screen.getByRole("region", { name: "Task chat" });
+    expect(await within(talk).findByRole("textbox", { name: "Message about the task" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Add billing" })).toHaveAttribute("href", "/tasks/t1");
     await expectAccessible(container);
   });
@@ -55,19 +55,19 @@ describe("hybrid on a phone (KIN-395)", () => {
     serve();
     const tg: TelegramLaunch = { initData: "query_id=AAQ&hash=abc", startParam: "", languageCode: "en" };
     await renderApp("/tasks/t1#chat", "en", tg);
-    expect(await screen.findByRole("heading", { level: 1, name: "Talk with the agent" }, { timeout: 15_000 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Task chat" }, { timeout: 15_000 })).toBeInTheDocument();
   });
 
   // KIN-428: the task chat is a screen of its own in the Mini App, in Russian too, with the task as its way back.
-  it.each([["en", "Ask the agent about the task", "Chat with the agent", "Your question to the agent"], ["ru", "Спросить агента о задаче", "Чат с агентом", "Ваш вопрос агенту"]] as const)(
-    "opens the task chat as a screen in the Mini App (%s)", async (lng, open, title, field) => {
+  it.each([["en", "Task chat", "Message about the task"], ["ru", "Чат задачи", "Сообщение по задаче"]] as const)(
+    "opens the task chat as a screen in the Mini App (%s)", async (lng, title, field) => {
       restore = stubViewport(375);
       serve();
       const tg: TelegramLaunch = { initData: "query_id=AAQ&hash=abc", startParam: "", languageCode: lng };
       const { container } = await renderApp("/tasks/t1", lng, tg);
       await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
       expect(screen.queryByRole("tab")).toBeNull();
-      await userEvent.click(await screen.findByRole("link", { name: open }));
+      await userEvent.click(await screen.findByRole("link", { name: title }));
       expect(await screen.findByRole("heading", { level: 1, name: title })).toBeInTheDocument();
       expect(await screen.findByRole("textbox", { name: field })).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Add billing" })).toHaveAttribute("href", "/tasks/t1");
@@ -78,14 +78,15 @@ describe("hybrid on a phone (KIN-395)", () => {
     restore = stubViewport(375);
     serve();
     await renderApp("/tasks/t1?tab=chat");
-    expect(await screen.findByRole("heading", { level: 1, name: "Chat with the agent" }, { timeout: 15_000 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Task chat" }, { timeout: 15_000 })).toBeInTheDocument();
   });
 
-  it("leads the chat's address to the desk's chat tab on a computer", async () => {
+  it("leads the chat's address to the chat beside the task on a computer", async () => {
     restore = stubViewport(1440);
     serve();
     await renderApp("/tasks/t1/chat");
-    expect(await screen.findByRole("tab", { name: "Ask the agent" }, { timeout: 15_000 })).toHaveAttribute("aria-selected", "true");
+    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
+    expect(await screen.findByRole("region", { name: "Task chat" })).toBeInTheDocument();
   });
 
   it("keeps the chat a screen in the Mini App on a wide window (no right panel there)", async () => {
@@ -93,7 +94,7 @@ describe("hybrid on a phone (KIN-395)", () => {
     serve();
     const tg: TelegramLaunch = { initData: "query_id=AAQ&hash=abc", startParam: "", languageCode: "en" };
     await renderApp("/tasks/t1/chat", "en", tg);
-    expect(await screen.findByRole("heading", { level: 1, name: "Chat with the agent" }, { timeout: 15_000 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Task chat" }, { timeout: 15_000 })).toBeInTheDocument();
   });
 
   it("leads the chat's address to the task page's chat tab in the classic shell", async () => {
@@ -101,7 +102,7 @@ describe("hybrid on a phone (KIN-395)", () => {
     serve();
     sessionStorage.setItem("kindevai.shell", "classic");
     await renderApp("/tasks/t1/chat");
-    expect(await screen.findByRole("tab", { name: "Ask the agent" }, { timeout: 15_000 })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("tab", { name: "Task chat" }, { timeout: 15_000 })).toHaveAttribute("aria-selected", "true");
   });
 
   it("leads the talk's address to the task on a computer, where the talk is in the right panel", async () => {
@@ -109,6 +110,6 @@ describe("hybrid on a phone (KIN-395)", () => {
     serve();
     await renderApp("/tasks/t1/talk");
     await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
-    expect(screen.getAllByRole("region", { name: "Talk with the agent" })).toHaveLength(1);
+    expect(await screen.findAllByRole("region", { name: "Task chat" })).toHaveLength(1);
   });
 });

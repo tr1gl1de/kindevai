@@ -300,6 +300,55 @@ func TestBlockersEndToEnd(t *testing.T) {
 	}
 }
 
+// KIN-591 as served: an agent's question is in the list of the task's author while the project lets them start agents,
+// and only there; the Owner always has it.
+func TestServedQuestionWaitsForWhoMayAnswer(t *testing.T) {
+	t.Parallel()
+	e := newBlockersEnv(t)
+	ctx := t.Context()
+	exec := func(q string) {
+		t.Helper()
+		if _, err := e.db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	task, err := e.wf.CreateTask(ctx, "p1", "Store", "", "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.wf.StartAnalysis(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	plan := workflow.Plan{Risk: workflow.RiskL1, MaxParallel: 1, Summary: "s", Steps: []workflow.PlanStep{{Key: "api",
+		Title: "API", Repository: "api", Scope: []string{"src/"}}}}
+	if _, err := e.wf.SubmitPlan(ctx, task.ID, plan, "planner:codex"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // start the execution, then wait for a runner
+		if err := e.wf.ScheduleTask(ctx, task.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The step's agent has asked: the step waits for the answer.
+	exec("UPDATE workflow_steps SET state = 'WAITING', wait_reason = 'decision'")
+	exec("UPDATE tasks SET state = 'RUNNING', block_reason = NULL, blocked_from = NULL, blocked_at = NULL, created_by = 'u2'")
+	check := func(when string, mine bool) {
+		t.Helper()
+		for p, want := range map[auth.Principal]bool{blockerOwner: true, blockerMember: mine} {
+			v := e.list(t, p, "")
+			if len(v.Blockers) != 1 || v.Blockers[0].Kind != "decision" || v.Blockers[0].Who.Kind != "task_worker" ||
+				v.Blockers[0].Actionable != want || (v.Summary.Mine == 1) != want {
+				t.Fatalf("%s, %s: %+v", when, p.Login, v.Blockers)
+			}
+		}
+	}
+	check("member starts off", false)
+	exec("INSERT INTO project_member_starts(project_id, enabled, set_by, set_at) VALUES ('p1', 1, 'u1', '2026-12-01T00:00:00Z')")
+	check("member starts on", true)
+	exec("UPDATE tasks SET created_by = 'u1'")
+	check("another's task", false)
+}
+
 // A YouTrack project shows its tasks' blockers, to those who see the project only.
 func TestBlockersOfYouTrackProject(t *testing.T) {
 	t.Parallel()

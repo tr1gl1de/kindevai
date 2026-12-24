@@ -1,0 +1,10 @@
+/* KIN-528: a refused merge, in the header's status line. The files in conflict: names one
+   per line, wrapped rather than scrolled. */
+.merge-files,
+.merge-link {
+  display: block;
+}
+.merge-files code {
+  display: block;
+  overflow-wrap: anywhere;
+}

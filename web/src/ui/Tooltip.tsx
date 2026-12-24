@@ -8,7 +8,7 @@ const SKIP_MS = 300;
 /**
  * When a hint last closed, shared by every tooltip of the page. Radix keeps this in its provider, which would have to sit
  * at the app's root: that root is loaded on the first visit, and the provider brings all of the Radix tooltip into it
- * (+35 kB over the 490 kB budget). So each tooltip has its own provider without a delay, and the delay is kept here.
+ * (+35 kB, far over the first-visit budget). So each tooltip has its own provider without a delay, and the delay is kept here.
  */
 let lastClosed = Number.NEGATIVE_INFINITY;
 
@@ -21,7 +21,7 @@ let lastClosed = Number.NEGATIVE_INFINITY;
  * say beside the button why it is disabled (ux.md, Forms).
  */
 export function Tooltip({ text, side = "top", children }: { text: string; side?: "top" | "right" | "bottom" | "left"; children: ReactElement }) {
-  const [host, hostRef] = useOverlayHost();
+  const [host, hostRef, density] = useOverlayHost();
   const [open, setOpen] = useState(false);
   const timer = useRef<number>(undefined);
   // The keyboard focus shows the hint at once, as Radix does.
@@ -55,7 +55,7 @@ export function Tooltip({ text, side = "top", children }: { text: string; side?:
           {children}
         </RadixTooltip.Trigger>
         <RadixTooltip.Portal container={host}>
-          <RadixTooltip.Content className="tooltip" side={side} sideOffset={6} collisionPadding={8}>
+          <RadixTooltip.Content className="tooltip" data-density={density} side={side} sideOffset={6} collisionPadding={8}>
             {text}
           </RadixTooltip.Content>
         </RadixTooltip.Portal>

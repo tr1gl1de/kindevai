@@ -15,14 +15,14 @@
 }
 .user-menu-button:hover,
 .user-menu-button[aria-expanded="true"] {
-  background: var(--bg);
+  background: var(--state-hover);
 }
 .user-menu-login {
   max-width: 12rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .user-menu-chevron {
   flex: none;
@@ -63,7 +63,7 @@
   min-width: 0;
 }
 .user-menu-name {
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
 }
 /* Text colour, not --muted: Telegram's hint colour is not bound to 4.5:1 at this size. */
@@ -88,7 +88,7 @@
   padding-inline-start: calc(var(--space-8) + var(--space-32)); /* the 20 px icon and its gap of 12 */
 }
 .user-menu-item:hover {
-  background: var(--bg);
+  background: var(--state-hover);
 }
 .user-menu-fields {
   display: flex;

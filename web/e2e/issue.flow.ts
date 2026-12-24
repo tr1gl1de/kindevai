@@ -23,7 +23,7 @@ test("on a phone the repository to start in is as wide as the card's other full-
   await expect(details.getByLabel("Start in repository")).toBeVisible();
   expect(await width("Start in repository")).toBe(await width("Estimate"));
   expect(await width("Priority")).toBeLessThan(await width("Estimate"));
-  expect(await details.getByText("The agent reads this repository when it plans.").evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThan(await width("Priority"));
+  expect(await details.getByText("The agent reads acme-payments/payments-api when it plans. The plan may still change the others.").evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThan(await width("Priority"));
 });
 
 test("a card is opened from the board, edited, discussed, linked and given a file", async ({ page }) => {
@@ -103,7 +103,7 @@ test("the agent runs from a card, a blocked card needs the Owner's word, earlier
   await expect(page).toHaveURL(/\/tasks\//);
   // The task leads back to its card, where the state moves on without a reload until the demo run is merged.
   await page.getByRole("link", { name: "PAY-5", exact: true }).click();
-  await expect(agent.getByRole("status")).toContainText("Completed", { timeout: 120_000 });
+  await expect(agent.getByRole("status")).toContainText("Done", { timeout: 120_000 });
   await expect(region(page, "Details").getByText("Done", { exact: true })).toBeVisible();
   await agent.getByRole("link", { name: /^Open agent task .+\d{4}/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Show refund status on the order page" })).toBeVisible();

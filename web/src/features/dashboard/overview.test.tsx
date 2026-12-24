@@ -63,20 +63,20 @@ describe("overview dashboard", () => {
     signedIn();
     serve();
     const { container } = await renderApp("/");
-    const done = await tile("Tasks completed");
+    const done = await tile("Tasks done");
     expect(within(done).getByText("12")).toBeInTheDocument();
     // KIN-185: the tile shows the short delta (one line); the period is named once over the row and, for screen
     // readers, in each delta.
     expect(screen.getByText("Changes vs the previous 7 days")).toBeInTheDocument();
-    expect(delta(done)).toHaveTextContent(/^▲\+3 vs the previous 7 days$/);
+    expect(delta(done)).toHaveTextContent(/^Up: \+3 vs the previous 7 days$/);
     expect(within(done).getByText("+3")).toBeVisible();
-    const prs = await tile("PRs merged");
+    const prs = await tile("Pull requests merged");
     expect(within(prs).getByText("4")).toBeInTheDocument();
-    expect(delta(prs)).toHaveTextContent(/^▼−2 vs the previous 7 days$/);
+    expect(delta(prs)).toHaveTextContent(/^Down: −2 vs the previous 7 days$/);
     expect(within(await tile("Agent hours")).getByText("12.5 hr")).toBeInTheDocument();
     const lead = await tile("Median lead time");
     expect(within(lead).getByText("3 hr 20 min")).toBeInTheDocument();
-    expect(delta(lead)).toHaveTextContent(/^▼−1 hr 40 min faster than the previous 7 days$/);
+    expect(delta(lead)).toHaveTextContent(/^Down: −1 hr 40 min faster than the previous 7 days$/);
     await expectAccessible(container);
   });
 
@@ -85,22 +85,58 @@ describe("overview dashboard", () => {
     const periods = serve();
     const user = userEvent.setup();
     await renderApp("/");
-    expect(within(await tile("Tasks completed")).getByText("12")).toBeInTheDocument();
+    expect(within(await tile("Tasks done")).getByText("12")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "7 days" })).toBeChecked();
     await user.click(screen.getByRole("radio", { name: "30 days" }));
-    expect(await within(await tile("Tasks completed")).findByText("40")).toBeInTheDocument();
-    expect(delta(await tile("Tasks completed"))).toHaveTextContent("+9 vs the previous 30 days");
+    expect(await within(await tile("Tasks done")).findByText("40")).toBeInTheDocument();
+    expect(delta(await tile("Tasks done"))).toHaveTextContent("+9 vs the previous 30 days");
     expect(screen.getByText("Changes vs the previous 30 days")).toBeInTheDocument();
     expect(periods).toEqual(["7d", "30d"]);
   });
+
+  it("keeps the figures when the new period fails and says it was not applied (KIN-600)", async () => {
+    signedIn();
+    serve();
+    const user = userEvent.setup();
+    await renderApp("/");
+    await screen.findByRole("article", { name: "Tasks done" });
+    server.use(http.get("/api/overview", () => apiError(500, "internal")));
+    await user.click(screen.getByRole("radio", { name: "30 days" }));
+    expect(await screen.findByText(/could not be applied/)).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: "Tasks done" })).toBeInTheDocument();
+  });
+
+  it("says nothing about an empty period under a period that failed (KIN-600)", async () => {
+    signedIn();
+    serve({ ...busy, activity: [], tasksByState: [] });
+    const user = userEvent.setup();
+    await renderApp("/");
+    await screen.findByText(/Nothing happened in the last 7 days yet/);
+    server.use(http.get("/api/overview", () => apiError(500, "internal")));
+    await user.click(await screen.findByRole("radio", { name: "30 days" }));
+    await screen.findByText(/could not be applied/);
+    expect(screen.queryByText(/Nothing happened in the last 7 days yet/)).not.toBeInTheDocument();
+  });
+
+  it.each([["failed", () => apiError(500, "internal")], ["were cut", () => json({ generatedAt: "2026-12-07T12:00:00Z", blockers: [], truncated: true, summary: { total: 501, mine: 0, byKind: {}, byWho: {} } })]] as const)(
+    "does not count stopped tasks as waiting for a person when the blockers %s (KIN-590)", async (_, blockers) => {
+      signedIn();
+      serve({ ...busy, tasksByState: [{ state: "BLOCKED", count: 4 }, { state: "COMPLETED", count: 2 }] });
+      server.use(http.get("/api/blockers", blockers));
+      await renderApp("/");
+      const states = await screen.findByRole("list", { name: "Tasks by state" });
+      expect(within(states).queryByText("Waiting for you")).toBeNull();
+      expect(within(states).getByText("Stopped, reason not read").closest("li")).toHaveTextContent("4");
+      expect(screen.getByText(/Not everything that holds the tasks is known/)).toBeInTheDocument();
+    });
 
   it("shows tasks by state, agent hours per day with a data table, and recent activity with links", async () => {
     signedIn();
     serve();
     const { container } = await renderApp("/");
     const states = await screen.findByRole("list", { name: "Tasks by state" });
-    expect(within(states).getByText("Running").closest("li")).toHaveTextContent("3");
-    expect(within(states).getByText("Completed").closest("li")).toHaveTextContent("12");
+    expect(within(states).getByText("In progress").closest("li")).toHaveTextContent("3");
+    expect(within(states).getByText("Done").closest("li")).toHaveTextContent("12");
 
     const hours = await screen.findByRole("region", { name: "Agent hours per day" });
     expect(within(hours).getByRole("img", { name: /12\.5 hr in the last 7 days.*3 hr/ })).toBeInTheDocument();
@@ -178,7 +214,7 @@ describe("overview dashboard", () => {
     signedIn({ ...owner, role: "user" });
     serve({ ...busy, runners: null });
     await renderApp("/");
-    expect(await tile("Tasks completed")).toBeInTheDocument();
+    expect(await tile("Tasks done")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Waiting for you" })).toBeVisible();
     expect(screen.getByRole("region", { name: "Working now" })).toBeVisible();
     expect(screen.queryByRole("region", { name: "Capacity" })).not.toBeInTheDocument();
@@ -190,8 +226,8 @@ describe("overview dashboard", () => {
     serve({ ...busy, projects: 0, tasksByState: [], activity: [] });
     const { container } = await renderApp("/");
     const empty = await screen.findByRole("region", { name: "No projects yet" });
-    expect(within(empty).getByRole("link", { name: "Open the setup guide" })).toHaveAttribute("href", "/setup");
-    expect(screen.queryByRole("article", { name: "Tasks completed" })).not.toBeInTheDocument();
+    expect(within(empty).getByRole("link", { name: "Open the step-by-step setup" })).toHaveAttribute("href", "/setup");
+    expect(screen.queryByRole("article", { name: "Tasks done" })).not.toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -223,7 +259,7 @@ describe("overview dashboard", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/went wrong on the server/i);
     fail = false;
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await tile("Tasks completed")).toBeInTheDocument();
+    expect(await tile("Tasks done")).toBeInTheDocument();
   });
 
   it("holds the blocks' places while they load and shows them together (KIN-187)", async () => {
@@ -233,11 +269,11 @@ describe("overview dashboard", () => {
     server.use(http.get("/api/overview", () => json(busy)), http.get("/api/agent-queues", () => held.then(() => apiError(500, "internal"))));
     await renderApp("/");
     await screen.findByText("Loading metrics");
-    // What waits, the pair under it, the metrics and the three details.
-    expect(document.querySelectorAll(".skeleton-card")).toHaveLength(7);
+    // What waits, the pair under it and the metrics; the details are folded (KIN-486).
+    expect(document.querySelectorAll(".skeleton-card")).toHaveLength(4);
     expect(document.querySelector(".overview[hidden]")).not.toBeNull();
     answer();
-    expect(await tile("Tasks completed")).toBeVisible();
+    expect(await tile("Tasks done")).toBeVisible();
     expect(screen.queryByText("Loading metrics")).not.toBeInTheDocument();
   });
 
@@ -257,7 +293,7 @@ describe("overview dashboard", () => {
     serve();
     server.use(http.get("/api/storage/overview", () => new Promise<Response>(() => {})));
     await renderApp("/");
-    expect(await tile("Tasks completed")).toBeVisible();
+    expect(await tile("Tasks done")).toBeVisible();
     expect(within(screen.getByRole("region", { name: "Capacity" })).getByText("Loading…")).toBeInTheDocument();
   });
 
@@ -267,11 +303,11 @@ describe("overview dashboard", () => {
     server.use(http.get("/api/overview", () => (fail ? apiError(500, "internal") : json(busy))));
     const user = userEvent.setup();
     const { client } = await renderApp("/");
-    expect(within(await tile("Tasks completed")).getByText("12")).toBeInTheDocument();
+    expect(within(await tile("Tasks done")).getByText("12")).toBeInTheDocument();
     fail = true;
     await act(() => client.refetchQueries({ queryKey: ["overview"] })); // the minute's background refresh
     expect(await screen.findByText(/This may be out of date/)).toBeInTheDocument();
-    expect(within(await tile("Tasks completed")).getByText("12")).toBeInTheDocument();
+    expect(within(await tile("Tasks done")).getByText("12")).toBeInTheDocument();
     fail = false;
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByText(/This may be out of date/)).not.toBeInTheDocument());
@@ -291,8 +327,8 @@ describe("overview dashboard", () => {
     signedIn();
     serve({ ...busy, prsMerged: { current: 3, previous: 3 }, leadTimeSeconds: { current: 2 * 3600 + 11 * 60, previous: 2 * 3600 + 11 * 60 - 3390 } });
     await renderApp("/");
-    expect(delta(await tile("Median lead time"))).toHaveTextContent(/^▲\+57 min slower than the previous 7 days$/);
-    expect(delta(await tile("PRs merged"))).toHaveTextContent(/^–No change vs the previous 7 days$/);
+    expect(delta(await tile("Median lead time"))).toHaveTextContent(/^Up: \+57 min slower than the previous 7 days$/);
+    expect(delta(await tile("Pull requests merged"))).toHaveTextContent(/^No change vs the previous 7 days$/);
   });
 
   it.each([1440, 390])("goes from what waits to what runs, the capacity, the metrics and the details at %i px (KIN-273)", async (width) => {
@@ -302,7 +338,7 @@ describe("overview dashboard", () => {
       setupPending();
       serve();
       await renderApp("/");
-      await tile("Tasks completed");
+      await tile("Tasks done");
       const names = screen.getAllByRole("region").map((r) => r.querySelector("h2")?.textContent);
       expect(names.filter((n) => n && n !== "Notifications")).toEqual([
         "Waiting for you", "Finish setup 1/6", "Working now", "Capacity", "Key metrics", "Agent hours per day", "Tasks by state", "Integrations",
@@ -317,8 +353,8 @@ describe("overview dashboard", () => {
     signedIn();
     serve();
     await renderApp("/", "ru");
-    const done = await tile("Задач завершено");
-    expect(delta(done)).toHaveTextContent(/^▲\+3 по сравнению с предыдущими 7 дн\.$/);
+    const done = await tile("Готовых задач");
+    expect(delta(done)).toHaveTextContent(/^Рост: \+3 по сравнению с предыдущими 7 дн\.$/);
     expect(screen.getByText("Изменения — к предыдущим 7 дн.")).toBeInTheDocument();
     expect(within(await tile("Часы агентов")).getByText("12,5 ч")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "30 дней" })).toBeInTheDocument();
@@ -388,7 +424,7 @@ describe("first merged change (KIN-162)", () => {
     server.use(http.get("/api/tasks", () => json({ tasks: [done("t1", "2026-12-02T10:00:00Z")], total: { ms: 0, status: "none" } })));
     cleanup();
     await renderApp("/", "ru");
-    const card = await screen.findByRole("region", { name: "Первое изменение влито" });
+    const card = await screen.findByRole("region", { name: "Первое изменение слито" });
     expect(within(card).getByRole("link", { name: "Открыть задачу" })).toHaveAttribute("href", "/tasks/t1");
     window.localStorage.clear();
   });
@@ -421,7 +457,7 @@ describe("files from before the retention rules", () => {
     first.unmount();
     server.use(http.get("/api/attachments/kept", () => json({ files: 0, bytes: 0, until: null, tasks: [] })));
     await renderApp("/");
-    expect(await tile("Tasks completed")).toBeInTheDocument();
+    expect(await tile("Tasks done")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: /Old files/ })).not.toBeInTheDocument();
   });
 
@@ -431,7 +467,7 @@ describe("files from before the retention rules", () => {
     server.use(http.get("/api/attachments/kept", () => json(keep)));
     const load = vi.spyOn(catalogue, "loadFullCatalogue").mockRejectedValue(new Error("offline"));
     await renderApp("/");
-    expect(await tile("Tasks completed")).toBeVisible();
+    expect(await tile("Tasks done")).toBeVisible();
     expect(load).toHaveBeenCalled();
     expect(screen.queryByRole("region", { name: /Old files/ })).not.toBeInTheDocument();
     load.mockRestore();
@@ -442,6 +478,69 @@ describe("files from before the retention rules", () => {
     serve();
     server.use(http.get("/api/attachments/kept", () => apiError(500, "internal")));
     await renderApp("/");
-    expect(await tile("Tasks completed")).toBeVisible();
+    expect(await tile("Tasks done")).toBeVisible();
+  });
+});
+
+// KIN-575: the project chat is one tap from the Overview for whoever manages a project, and only for them.
+describe("overview: the way into the project chat", () => {
+  const projects = (...roles: string[]) =>
+    server.use(http.get("/api/projects", () => json(roles.map((myRole, i) => ({ id: `p${i + 1}`, name: `Shop ${i + 1}`, myRole, canStartAgent: true, createdAt: "2026-12-01T00:00:00Z" })))));
+
+  it("links one managed project's chat directly, on a phone too", async () => {
+    signedIn();
+    serve();
+    projects("project_admin", "developer");
+    const restore = stubViewport(390);
+    const { container } = await renderApp("/");
+    const link = await screen.findByRole("link", { name: "Project chat" });
+    expect(link).toHaveAttribute("href", "/projects/p1/chat");
+    expect(screen.queryByRole("button", { name: "Project chat" })).not.toBeInTheDocument();
+    await expectAccessible(container);
+    restore();
+  });
+
+  it("offers several managed projects in a menu (RU)", async () => {
+    signedIn();
+    serve();
+    projects("owner", "developer", "owner");
+    server.use(http.get("/api/projects/p3", () => apiError(404, "not_found")));
+    const user = userEvent.setup();
+    await renderApp("/", "ru");
+    await user.click(await screen.findByRole("button", { name: "Чат проекта" }));
+    const menu = await screen.findByRole("menu", { name: "Чат проекта" });
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Shop 1", "Shop 3"]);
+    await user.click(within(menu).getByRole("menuitem", { name: "Shop 3" }));
+    // The choice lands on that project's chat address (here the server says the project is gone).
+    expect(await screen.findByRole("heading", { level: 1, name: "Проект не найден" })).toBeInTheDocument();
+  });
+
+  it("offers nothing to who manages no project", async () => {
+    signedIn({ ...owner, role: "user" });
+    serve();
+    projects("developer", "viewer");
+    await renderApp("/");
+    await screen.findByRole("region", { name: "Recent activity" });
+    expect(screen.queryByRole("link", { name: "Project chat" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Project chat" })).not.toBeInTheDocument();
+  });
+});
+
+// KIN-486/KIN-594: one clear main thing: what waits, then what runs; statistics and events are folded away.
+describe("the overview's rhythm", () => {
+  it("draws its blocks as sections and folds statistics and activity", async () => {
+    signedIn();
+    serve();
+    const user = userEvent.setup();
+    const { container } = await renderApp("/");
+    await tile("Tasks done");
+    const overview = container.querySelector<HTMLElement>("div.overview:not([hidden])")!;
+    expect(overview.querySelector(".card")).toBeNull();
+    const summary = within(overview).getByText("Statistics and activity");
+    const more = summary.closest("details")!;
+    expect(more).not.toHaveAttribute("open");
+    expect(more).toContainElement(within(overview).getByRole("heading", { name: "Recent activity", hidden: true }));
+    await user.click(summary);
+    expect(more).toHaveAttribute("open");
   });
 });

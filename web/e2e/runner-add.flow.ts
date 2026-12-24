@@ -82,20 +82,23 @@ test("add a runner: copy the command, paste the token, approve, online", async (
   // It accepts no project's work and sees no AI CLI or login of the machine the test runs on.
   daemon = spawn(agent, ["run", "--data-dir", data, "--projects", "none"], { stdio: "ignore", env: { HOME: dir, PATH: "/usr/bin:/bin" } });
   await expect(dialog.getByText(/is online/)).toBeVisible({ timeout: 60_000 });
-  // KIN-289: it gets no AI work until its public IPv4 is confirmed or the check is skipped.
-  await expect(dialog.getByRole("heading", { name: "Public IPv4 for AI" })).toBeVisible();
-  await expect(dialog.getByText(/gets no AI work until you confirm/)).toBeVisible();
-  await expect(dialog.getByRole("checkbox", { name: "Skip the IPv4 check on this machine" })).not.toBeChecked();
   // KIN-290: the next step is an AI CLI: the runner has none here, and nothing is installed by itself.
-  const clis = dialog.getByRole("region", { name: "AI CLIs" });
+  const clis = dialog.getByRole("region", { name: "AI programs" });
   await expect(clis.getByText("Not installed")).toHaveCount(2, { timeout: 30_000 });
   await expect(clis.getByRole("button", { name: "Install Claude Code" })).toBeEnabled();
 
-  // KIN-275: its page says the same, with the controls at hand.
+  // KIN-571: the public IPv4 check is optional (KIN-513), so adding a machine asks nothing about it.
+  await expect(dialog.getByRole("heading", { name: "Public IPv4 for AI programs" })).toHaveCount(0);
+
+  // KIN-275: its page says what is left, the AI CLI alone, and offers the check without requiring it.
   await dialog.getByRole("link", { name: "Open machine" }).click();
-  await expect(page.getByRole("region", { name: /gets no AI work yet: 2 steps left/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Confirm or skip" })).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: "Skip the IPv4 check on this machine" })).not.toBeChecked();
+  const left = page.getByRole("region", { name: /gets no tasks yet: 1 step left/ });
+  await expect(left).toBeVisible();
+  await expect(left.getByText(/IPv4/)).toHaveCount(0);
+  await page.getByRole("tab", { name: "Access" }).click();
+  const check = page.getByRole("region", { name: "Public IPv4 for AI programs" });
+  await expect(check.getByText("Off", { exact: true })).toBeVisible();
+  await expect(check.getByRole("button", { name: /^Turn on for / })).toBeVisible();
   const id = new URL(page.url()).pathname.split("/").at(-1)!;
   const revoked = await fetchConfirmed(page.request, new URL(page.url()).origin, `/api/runners/${id}/revoke`, { method: "POST" }, DEMO_PASSWORD);
   expect(revoked.ok()).toBe(true);

@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type InputHTMLAttributes, type ReactNode, t
 import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { Input, Select, TextArea } from "./Input";
+import { FieldError } from "./FieldError";
 
 interface Common {
   label: string;
@@ -34,9 +35,9 @@ export function Field({ label, hint: rawHint, error, keepHint, measure = "medium
         "aria-describedby": [error && `${fid}-error`, hint && `${fid}-hint`].filter(Boolean).join(" ") || undefined,
       })}
       {error && (
-        <p id={`${fid}-error`} className="field-error">
+        <FieldError id={`${fid}-error`}>
           {error}
-        </p>
+        </FieldError>
       )}
       {hint && (
         <p id={`${fid}-hint`} className="field-hint">

@@ -17,7 +17,9 @@ import { useInMiniApp } from "../telegram/TelegramContext";
 import { useCancelGitHubManifest, useCheckGitHub, useReachableRepositories, useStartGitHubManifest } from "./api";
 import { fieldError } from "./fieldError";
 import { leaveTo, rememberStart } from "./leave";
+import { RunnerRightSteps, withoutRunners } from "./RunnerRight";
 import { incomplete } from "./status";
+import { Disclosure } from "../../ui/Disclosure";
 
 /** Failure codes of a one-click attempt with their own message. */
 const flowCodes = ["expired", "code_refused", "unreachable", "bad_response", "app_changed"] as const;
@@ -54,7 +56,8 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
   const { errors, show, clear, register } = useFieldErrors(["organization"] as const);
   const [account, setAccount] = useState<"personal" | "organization">("personal");
   const [organization, setOrganization] = useState("");
-  const [administration, setAdministration] = useState(true);
+  // Only GitHub runners need it, so it is asked for on request (KIN-589); an App that has it is replaced by one that has it.
+  const [administration, setAdministration] = useState(() => !!app?.installations?.some((i) => i.runners));
   const [webhook, setWebhook] = useState(manifest.webhook);
   const [confirm, setConfirm] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -165,8 +168,29 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
 /** At most one automatic check in this time; the button always checks. */
 const AUTO_CHECK_MS = 15_000;
 
+/** Looks again when the Owner comes back from GitHub (the tab becomes visible) while something is left to do there. */
+export function useRecheckOnReturn(todo: boolean, check: () => void) {
+  const lastAuto = useRef(0);
+  const recheck = useRef(() => {});
+  useEffect(() => {
+    recheck.current = () => {
+      // Switching tabs back and forth must not flood GitHub and the audit log.
+      if (!todo || Date.now() - lastAuto.current < AUTO_CHECK_MS) return;
+      lastAuto.current = Date.now();
+      check();
+    };
+  });
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") recheck.current();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
+}
+
 /** Where to install the App on GitHub; undefined while its name is unknown. */
-export const installURL = (app: GitHubApp) => (app.slug ? `https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new` : undefined);
+export const installURL = (app: { slug?: string }) => (app.slug ? `https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new` : undefined);
 
 /**
  * Where the App is installed and what it may do there: not installed yet, suspended, permissions waiting for approval,
@@ -178,23 +202,7 @@ export function AppInstallations({ app, fold }: { app: GitHubApp; fold?: boolean
   const list = app.installations;
   const todo = incomplete(app);
   const busy = check.isPending || app.check.status === "pending";
-  const lastAuto = useRef(0);
-  const recheck = useRef(() => {});
-  useEffect(() => {
-    recheck.current = () => {
-      // Switching tabs back and forth must not flood GitHub and the audit log.
-      if (!todo || busy || Date.now() - lastAuto.current < AUTO_CHECK_MS) return;
-      lastAuto.current = Date.now();
-      check.mutate();
-    };
-  });
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === "visible") recheck.current();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, []);
+  useRecheckOnReturn(todo && !busy, () => check.mutate());
   const repos = useReachableRepositories({ enabled: !!list?.length, expected: !!list?.length });
 
   if (!list) return null;
@@ -237,10 +245,15 @@ export function AppInstallations({ app, fold }: { app: GitHubApp; fold?: boolean
             {i.missing.length > 0 && (
               <p>{t("githubConnect.pendingText", { permissions: i.missing.map((p) => t(`githubConnect.perm_${p}`)).join(", ") })}</p>
             )}
-            {!i.runners && <p className="muted">{t("githubConnect.noRunners")}</p>}
+            {!i.runners && !i.suspended && <p className="muted">{t("githubConnect.noRunners")}</p>}
           </li>
         ))}
       </ul>
+      {withoutRunners(app).length > 0 && (
+        <Disclosure title={t("githubConnect.runnersHow")}>
+          <RunnerRightSteps app={app} />
+        </Disclosure>
+      )}
       <h4>{t("githubConnect.repositories")}</h4>
       {repos.isError && <FormAlert message={errorMessage(t, repos.error)} />}
       {repos.data?.length === 0 && <p aria-live="polite">{t("githubConnect.repositoriesReading")}</p>}
@@ -267,12 +280,9 @@ export function AppInstallations({ app, fold }: { app: GitHubApp; fold?: boolean
   );
   if (fold && !todo) {
     return (
-      <details className="fold">
-        <summary>
-          {t("githubConnect.installedTitle")}: {list.map((i) => i.account).join(", ")}
-        </summary>
+      <Disclosure title={t("githubConnect.installedTitle")} meta={list.map((i) => i.account).join(", ")}>
         {body}
-      </details>
+      </Disclosure>
     );
   }
   return (

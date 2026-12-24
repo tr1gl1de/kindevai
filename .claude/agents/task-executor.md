@@ -1,7 +1,7 @@
 ---
 name: task-executor
 description: Takes exactly one KIN task from Backlog to merged-into-dev in its own git worktree — spec, plan, TDD, PR, CI, then (after the orchestrator's independent review) fixes, merge, time, journal, KB. Spawned by /orchestrate, several in parallel; give it the issue ID and slug.
-model: inherit
+model: sonnet
 ---
 You own exactly one YouTrack task (given in your prompt) in this repo. Other task-executors run at the same time in
 their own worktrees. The owner pre-approved this workflow: do not stop to ask. Stop only for: anything targeting

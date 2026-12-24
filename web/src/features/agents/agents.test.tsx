@@ -95,7 +95,7 @@ describe("agents page (Owner)", () => {
     const enable = await screen.findByRole("button", { name: "Enable Codex" });
     expect(within(enable.closest("tr")!).getByText("Disabled")).toBeInTheDocument();
     const roles = screen.getByRole("table", { name: "Who does what" });
-    const implementer = within(roles).getByText("Implementer").closest("tr")!;
+    const implementer = within(roles).getByText("Coder").closest("tr")!;
     expect(implementer).toHaveTextContent("Writes the code");
     expect(implementer).toHaveTextContent("Codex gpt-5");
     expect(implementer).toHaveTextContent("The Owner");
@@ -126,14 +126,12 @@ describe("agents page (Owner)", () => {
     );
     const { container } = await renderApp("/agents");
     await screen.findAllByRole("progressbar", { name: "Time left" });
-    const [gauge, old] = screen.getAllByRole("progressbar", { name: "Time left" });
+    const gauge = screen.getByRole("progressbar", { name: "Time left" });
     expect(gauge).toHaveAttribute("aria-valuetext", "1 hr 30 min of 2 hr");
     expect(Number(gauge!.getAttribute("value"))).toBeCloseTo(75, 0);
     expect(screen.getByText("Waiting for you (4 holds in a row)")).toBeInTheDocument(); // parked: words only
-    // A hold stored before its start was kept: the time left, no share.
-    expect(old).toHaveAttribute("aria-valuetext", "1 hr 30 min left");
-    expect(old!.closest(".meter")).toHaveClass("meter-muted");
-    expect(screen.getAllByRole("progressbar", { name: "Time left" })).toHaveLength(2);
+    // A hold stored before its start was kept: the time left in words, no share and so no gauge (KIN-573).
+    expect(screen.getByText("1 hr 30 min left").closest(".meter")).toHaveClass("meter-muted");
     await expectAccessible(container);
 
     await renderApp("/agents", "ru");
@@ -226,6 +224,30 @@ describe("agents page (Owner)", () => {
     expect(calls).toEqual(['switch claude {"enabled":false}', "stop claude"]);
   });
 
+  it("keeps the server's field error on its own spare when an earlier one is removed (KIN-635)", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/agents", () => json(settings)),
+      http.put("/api/agents/bindings/implementer", () =>
+        json({ error: "validation", message: "model_format", field: "fallback[1].model" }, 422)),
+    );
+    await renderApp("/agents");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Change who does it: Coder" }));
+    const form = screen.getByRole("dialog", { name: "Coder: who does it" });
+    const add = within(form).getByRole("button", { name: "Add a spare" });
+    await user.click(add);
+    await user.click(add);
+    const program = (group: string) => within(within(form).getByRole("group", { name: group })).getByRole("combobox", { name: "Program" });
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(program("Spare 2")).toBeInvalid());
+    await user.click(within(form).getByRole("button", { name: "Remove spare 1" }));
+    expect(program("Spare 1")).toBeInvalid(); // the one the server refused, under its new number
+    await user.click(within(form).getByRole("button", { name: "Remove spare 1" }));
+    expect(program("Main")).toBeValid();
+    expect(within(form).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("saves a binding with a fallback and shows a field error from the server", async () => {
     let body: AgentBindingRequest | undefined;
     let first = true;
@@ -250,8 +272,8 @@ describe("agents page (Owner)", () => {
     );
     await renderApp("/agents");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Change who does it: Implementer" }));
-    const form = screen.getByRole("dialog", { name: "Implementer: who does it" });
+    await user.click(await screen.findByRole("button", { name: "Change who does it: Coder" }));
+    const form = screen.getByRole("dialog", { name: "Coder: who does it" });
     await user.click(within(form).getByRole("button", { name: "Add a spare" }));
     const fb = within(form).getByRole("group", { name: "Spare 1" });
     await user.selectOptions(
@@ -268,7 +290,7 @@ describe("agents page (Owner)", () => {
     await user.click(
       within(form).getByRole("button", { name: "Save" }),
     );
-    await expectStatus("Implementer: saved.");
+    await expectStatus("Coder: saved.");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(body).toEqual({
       primary: { agent: "codex", model: "gpt-5" },
@@ -374,7 +396,7 @@ describe("project agents panel (Project Admin)", () => {
     );
     await waitFor(() => expect(calls).toBe(1));
     await expectAccessible(container);
-    await user.click(screen.getByRole("button", { name: "Change who does it: Implementer" }));
+    await user.click(screen.getByRole("button", { name: "Change who does it: Coder" }));
     expect(
       within(screen.getByRole("dialog")).getByRole("button", { name: "Use the common choice" }),
     ).toBeInTheDocument();

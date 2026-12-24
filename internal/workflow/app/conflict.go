@@ -11,6 +11,7 @@ import (
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -75,12 +76,70 @@ func (s *Service) IntegrationMoved(ctx context.Context, repository, branch, head
 	return nil
 }
 
+// conflictCheckPayload is one conflict check. Refused (the refusal's reason) and Blocked (the task's) are set by a
+// person's retry of a refused conflict (KIN-528): where the agent may not start, the check puts them back.
+type conflictCheckPayload struct {
+	artifactRef
+	Refused string `json:"refused,omitempty"`
+	Blocked string `json:"blocked,omitempty"`
+}
+
+// conflictRefused reports a merge refused for a conflict (a stopped round of before KIN-528 has no cause).
+func conflictRefused(e *domain.Execution, a domain.GitArtifact) bool {
+	if a.Merge != domain.MergeFailed {
+		return false
+	}
+	st := e.Step(a.StepID)
+	return a.MergeCause == domain.CauseConflict || st != nil && st.ConflictStop != ""
+}
+
+// agentMayStart reports that a retry of the artifact's refused conflict starts the agent now: a round can reopen, and
+// neither the task, the project's autonomy nor the scheduler is paused. The merge gate and CI do not hold a
+// resolution: it merges nothing.
+func (s *Service) agentMayStart(ctx context.Context, taskID string, e *domain.Execution, a domain.GitArtifact) (bool, error) {
+	if !e.CanResolveAgain(a.StepID) {
+		return false, nil
+	}
+	if paused, err := s.Repo.TaskPaused(ctx, taskID); err != nil || paused {
+		return false, err
+	}
+	if s.Pause != nil {
+		if paused, err := s.Pause.SchedulingPaused(ctx); err != nil || paused {
+			return false, err
+		}
+	}
+	if s.Integrate == nil {
+		return true, nil
+	}
+	paused, err := s.Integrate.AutonomyPaused(ctx, taskID)
+	return !paused, err
+}
+
+// keepRefused puts a retried conflict's refusal back where the agent may not start, so that it stays on the screen.
+func (s *Service) keepRefused(ctx context.Context, executionID string, target domain.GitArtifact, p conflictCheckPayload) error {
+	e, t, arts, err := s.mergeScope(ctx, executionID)
+	if err != nil {
+		return err
+	}
+	i := indexArtifact(arts, target)
+	if i < 0 || arts[i].HeadSHA != target.HeadSHA || arts[i].Merge == domain.MergeMerged || !currentRun(e, t) ||
+		t.State != domain.TaskVerifying {
+		return nil
+	}
+	a := &arts[i]
+	a.MergeFailed(domain.CauseConflict, p.Refused, s.now())
+	if err := s.ChangeSets.SaveArtifact(ctx, *a); err != nil {
+		return err
+	}
+	return s.blockOnCI(ctx, &t, p.Blocked)
+}
+
 // errStillComputing: GitHub has not worked the pull request's mergeability out yet; the outbox asks again later.
 var errStillComputing = errors.New("GitHub is still computing whether the pull request merges")
 
 // HandleConflictCheck is the outbox handler of TopicConflictCheck.
 func (s *Service) HandleConflictCheck(ctx context.Context, d messaging.Delivery) error {
-	var p artifactRef
+	var p conflictCheckPayload
 	if err := json.Unmarshal(d.Payload, &p); err != nil || p.ExecutionID == "" {
 		return messaging.Permanent(errors.New("malformed conflict check payload"))
 	}
@@ -111,14 +170,30 @@ func (s *Service) HandleConflictCheck(ctx context.Context, d messaging.Delivery)
 	case errors.Is(err, ErrHeadMoved):
 		return nil
 	case err != nil:
-		return err
-	case c.Merged || !c.Conflict && !c.Unknown:
+		return s.refusedRead(ctx, p.ExecutionID, a, err)
+	case c.Merged:
+		return s.lookForMerge(ctx, a, "conflict-check", d.Key)
+	case c.Closed || c.BaseChanged || !c.Conflict && !c.Unknown:
 		return nil
 	case c.Unknown:
 		return messaging.NotReady(errStillComputing)
 	}
 	return s.Tx.InTx(ctx, func(ctx context.Context) error {
-		return s.startResolution(ctx, p.ExecutionID, a, "the pull request conflicts with "+a.PRBase+" after it moved")
+		if p.Refused == "" {
+			return s.startResolution(ctx, p.ExecutionID, a, "the pull request conflicts with "+a.PRBase+" after it moved")
+		}
+		e, err := s.Repo.Execution(ctx, p.ExecutionID)
+		if err != nil {
+			return err
+		}
+		may, err := s.agentMayStart(ctx, t.ID, &e, a)
+		if err != nil {
+			return err
+		}
+		if !may {
+			return s.keepRefused(ctx, p.ExecutionID, a, p)
+		}
+		return s.startResolution(ctx, p.ExecutionID, a, "a person retried the merge: the pull request conflicts with "+a.PRBase)
 	})
 }
 
@@ -261,7 +336,7 @@ func stopWhy(st *domain.Step) string {
 // ConflictOptions is what the person is told they can do about a conflict the agent stopped on.
 const ConflictOptions = "The pull request is unchanged. Options: (1) Retry merge: the agent resolves it anyway, " +
 	"beyond its limits, and the merge then waits for the Owner's approval; (2) resolve it yourself: merge %s into %s " +
-	"on GitHub or locally and merge the pull request, then cancel this task"
+	"on GitHub or locally and merge the pull request there: the task notices the merge and goes on"
 
 // conflictStopped records that a round stopped (or could not start): the merge is refused with why, the task is
 // BLOCKED for a person (reason ci) with both options, and the conversation and the task's audience are told.
@@ -276,7 +351,7 @@ func (s *Service) conflictStopped(ctx context.Context, executionID string, a dom
 	}
 	cur := &arts[i]
 	now := s.now()
-	cur.MergeFailed("merge conflict with "+cur.PRBase+": "+why, now)
+	cur.MergeFailed(domain.CauseConflict, "merge conflict with "+cur.PRBase+": "+why, now)
 	if err := s.ChangeSets.SaveArtifact(ctx, *cur); err != nil {
 		return err
 	}
@@ -293,7 +368,7 @@ func (s *Service) conflictStopped(ctx context.Context, executionID string, a dom
 	if err != nil {
 		return err
 	}
-	files := e.Step(cur.StepID).Conflicts
+	files := plaintext.ShownPaths(e.Step(cur.StepID).Conflicts) // KIN-620: as a person reads them
 	if err := s.notify(ctx, t, TaskEvent{Kind: EventConflictStopped, Seq: hashKey("", executionID, cur.StepID,
 		strconv.Itoa(e.Step(cur.StepID).ConflictRound), code), Reason: code, PullRequest: cur.PRNumber,
 		Count: len(files), Names: firstNames(files)}); err != nil {
@@ -311,18 +386,19 @@ func (s *Service) conflictResolved(ctx context.Context, e *domain.Execution, st 
 		return err
 	}
 	r, _ := st.LastResolution()
+	files := plaintext.ShownPaths(st.Conflicts)
 	entry := mergeEntry(t, a, KindConflictResolved, "")
 	entry.Details["round"] = strconv.Itoa(st.ConflictRound)
-	auditapp.AddList(entry.Details, "files", st.Conflicts)
+	auditapp.AddList(entry.Details, "files", files)
 	if err := s.record(ctx, entry); err != nil {
 		return err
 	}
 	if err := s.notify(ctx, t, TaskEvent{Kind: EventConflictResolved, Seq: hashKey("", e.ID, st.ID,
-		strconv.Itoa(st.ConflictRound)), PullRequest: a.PRNumber, Count: len(st.Conflicts), Names: firstNames(st.Conflicts)}); err != nil {
+		strconv.Itoa(st.ConflictRound)), PullRequest: a.PRNumber, Count: len(st.Conflicts), Names: firstNames(files)}); err != nil {
 		return err
 	}
 	return s.conflictNotice(ctx, t, domain.NoticeConflictResolved, map[string]string{"base": a.PRBase, "branch": a.Branch,
-		"repository": a.Repository, "files": strings.Join(firstNames(st.Conflicts), ", "), "count": strconv.Itoa(len(st.Conflicts)),
+		"repository": a.Repository, "files": strings.Join(firstNames(files), ", "), "count": strconv.Itoa(len(st.Conflicts)),
 		"pullRequest": strconv.Itoa(a.PRNumber), "tests": r.Tests, "reviewed": strconv.FormatBool(r.Approved),
 		"summary": r.Summary, "round": strconv.Itoa(st.ConflictRound)})
 }
@@ -354,7 +430,7 @@ func (s *Service) resolutionGate(ctx context.Context, t domain.Task, e domain.Ex
 		return "", nil
 	}
 	allowed, why, err := s.Integrate.AuthorizeResolution(ctx, t.ID, ResolutionRequest{StepID: st.ID, StepKey: st.Key,
-		Repository: a.Repository, Files: st.Conflicts, Resolution: r})
+		Repository: a.Repository, Files: plaintext.ShownPaths(st.Conflicts), Resolution: r})
 	if err != nil || allowed {
 		return "", err
 	}
@@ -364,32 +440,32 @@ func (s *Service) resolutionGate(ctx context.Context, t domain.Task, e domain.Ex
 	return why, nil
 }
 
-// allowConflictRounds records a person's "Retry merge" on artifacts whose conflict resolution stopped: the next round
-// may run beyond the limits (and its merge then needs the Owner). In the caller's transaction.
-func (s *Service) allowConflictRounds(ctx context.Context, arts []domain.GitArtifact) error {
-	byExecution := map[string][]string{}
+// allowConflictRounds records a person's "Retry merge" on refused artifacts whose conflict resolution stopped: where
+// the agent may start, the next round may run beyond the limits (and its merge then needs the Owner). It returns the
+// artifacts refused for a conflict. In the caller's transaction.
+func (s *Service) allowConflictRounds(ctx context.Context, taskID string, arts []domain.GitArtifact) ([]domain.GitArtifact, error) {
+	var conflicts []domain.GitArtifact
 	for _, a := range arts {
-		if a.Merge == domain.MergeFailed {
-			byExecution[a.ExecutionID] = append(byExecution[a.ExecutionID], a.StepID)
-		}
-	}
-	for id, steps := range byExecution {
-		e, err := s.Repo.Execution(ctx, id)
-		if err != nil {
-			return err
-		}
-		changed := false
-		for _, st := range steps {
-			if x := e.Step(st); x != nil && x.AllowConflictRound() {
-				changed = true
-			}
-		}
-		if !changed {
+		if a.Merge != domain.MergeFailed {
 			continue
 		}
-		if err := s.Repo.SaveExecution(ctx, &e); err != nil { // only the leave: no state of the run changes
-			return err
+		e, err := s.Repo.Execution(ctx, a.ExecutionID)
+		if err != nil {
+			return nil, err
+		}
+		if !conflictRefused(&e, a) {
+			continue
+		}
+		conflicts = append(conflicts, a)
+		may, err := s.agentMayStart(ctx, taskID, &e, a)
+		if err != nil {
+			return nil, err
+		}
+		if may && e.Step(a.StepID).AllowConflictRound() {
+			if err := s.Repo.SaveExecution(ctx, &e); err != nil { // only the leave: no state of the run changes
+				return nil, err
+			}
 		}
 	}
-	return nil
+	return conflicts, nil
 }

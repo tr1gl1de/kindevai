@@ -16,6 +16,7 @@ import { Meter } from "../../ui/Meter";
 import { Spinner } from "../../ui/Spinner";
 import { useInstallCli } from "./api";
 import { cliPathDocsUrl } from "./install";
+import { Disclosure } from "../../ui/Disclosure";
 import "./cliSetup.css";
 
 /*
@@ -61,7 +62,7 @@ function refusal(t: TFunction, e: unknown) {
   return errorMessage(t, e);
 }
 
-export function CliSetupCard({ runner: r, headingLevel = 2 }: { runner: Runner; headingLevel?: 2 | 3 }) {
+export function CliSetupCard({ runner: r, headingLevel = 2, flat }: { runner: Runner; headingLevel?: 2 | 3; flat?: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const clis = r.clis ?? [];
@@ -97,7 +98,7 @@ export function CliSetupCard({ runner: r, headingLevel = 2 }: { runner: Runner; 
 
   const name = (cli: string) => NAMES[cli] ?? cli;
   return (
-    <Card title={t("cliSetup.title")} headingLevel={headingLevel} id="machine-clis" className="page-section cli-setup">
+    <Card title={t("cliSetup.title")} headingLevel={headingLevel} flat={flat} id="machine-clis" className="page-section cli-setup">
       <p className="muted">{t("cliSetup.intro")}</p>
       <FormAlert message={error} />
       {/* One region for the whole card: the steps of an install are announced, its percentage is not. */}
@@ -151,7 +152,8 @@ function Cli({ cli: c, name, level, folded, online, busy, failed, onInstall }: {
   onInstall: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const hintId = useId();
+  const installHintId = useId();
+  const updateHintId = useId();
   const Heading = level === 2 ? "h3" : "h4";
   const state = cliState(c);
   const absent = state === "missing" || state === "outside";
@@ -199,19 +201,18 @@ function Cli({ cli: c, name, level, folded, online, busy, failed, onInstall }: {
       )}
       {absent && c.installable && (
         <div className="form-actions">
-          <Button disabled={busy || !online} aria-describedby={hintId} onClick={onInstall}>
+          <Button disabled={busy || !online} aria-describedby={installHintId} onClick={onInstall}>
             {t(state === "missing" ? "cliSetup.install" : "cliSetup.installCopy", { name })}
           </Button>
-          <span id={hintId} className="field-hint">
+          <span id={installHintId} className="field-hint">
             {t(online ? "cliSetup.installHint" : "cliSetup.offlineHint")}
           </span>
         </div>
       )}
       {absent && c.install && (c.installable ? (
-        <details className="learn-more">
-          <summary>{t("cliSetup.orByHand", { name })}</summary>
+        <Disclosure className="learn-more" title={t("cliSetup.orByHand", { name })}>
           {byHand}
-        </details>
+        </Disclosure>
       ) : (
         <>
           <p>{t("cliSetup.byHand", { name })}</p>
@@ -220,20 +221,19 @@ function Cli({ cli: c, name, level, folded, online, busy, failed, onInstall }: {
       ))}
       {signIn &&
         (folded ? (
-          <details className="learn-more">
-            <summary>{t("cliSetup.howToSignIn", { name })}</summary>
+          <Disclosure className="learn-more" title={t("cliSetup.howToSignIn", { name })}>
             <div className="cli-setup-option">{signIn}</div>
-          </details>
+          </Disclosure>
         ) : (
           signIn
         ))}
       {c.managed && (
         <div className="form-actions">
-          <Button disabled={busy || !online || !c.installable} aria-describedby={hintId} onClick={onInstall}>
+          <Button disabled={busy || !online || !c.installable} aria-describedby={updateHintId} onClick={onInstall}>
             {t("cliSetup.update", { name })}
           </Button>
-          <span id={hintId} className="field-hint">
-            {t("cliSetup.updateHint")}
+          <span id={updateHintId} className="field-hint">
+            {t(online ? "cliSetup.updateHint" : "cliSetup.offlineHint")}
           </span>
         </div>
       )}

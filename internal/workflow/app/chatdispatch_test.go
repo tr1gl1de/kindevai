@@ -318,11 +318,29 @@ func TestChatResumesOnlyTheTasksOwnSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.schedule(t)
-	if _, err := e.svc.AskTaskChat(ctx, chatMember, worked.ID, "Why?", ""); err != nil {
+	// KIN-422: while the step is not over its session is its own: the attempt works in it.
+	early, err := e.svc.AskTaskChat(ctx, chatAdmin, worked.ID, "Is it done?", "")
+	if err != nil {
 		t.Fatal(err)
 	}
 	e.schedule(t)
 	as := e.chatAssigned()
+	for _, a := range as {
+		if a.Resume != "" {
+			t.Fatalf("a question went into the session of a step that is not over: %+v", a)
+		}
+	}
+	if _, err := e.svc.CancelTaskChat(ctx, chatAdmin, worked.ID, early.Message.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.CompleteStep(ctx, st.ID, "r1", st.Fence); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.AskTaskChat(ctx, chatMember, worked.ID, "Why?", ""); err != nil {
+		t.Fatal(err)
+	}
+	e.schedule(t)
+	as = append(slices.DeleteFunc(as, func(a Assignment) bool { return a.TaskID == worked.ID }), e.chatAssigned()...)
 	if len(as) != 2 {
 		t.Fatalf("assigned %+v", as)
 	}

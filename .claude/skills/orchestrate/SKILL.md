@@ -22,6 +22,8 @@ Default `max=3` task agents at once.
    Take only Wave 1; collect "Blocked / needs owner" for the final report.
 2. **Dispatch**: in ONE message, one `task-executor` per Wave-1 task, `run_in_background: true`, prompt:
    `KIN-n, slug <slug>. Phase 1 of .claude/agents/task-executor.md. Scratch folder: <scratchpad>/KIN-n/.`
+   The executor runs on Sonnet by default; pass `model: "opus"` for tasks with migrations, concurrency, security or
+   architectural decisions.
    Never two agents on one task; never more than `max` running.
 3. **Wait** for completion notifications — no polling, no sleep loops.
 4. **On `READY`**: spawn `reviewer` (background): `Review PR #x: cd <ROOT>/.claude/worktrees/KIN-n, git diff

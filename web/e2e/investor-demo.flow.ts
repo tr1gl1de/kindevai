@@ -9,7 +9,7 @@ test.describe.configure({ mode: "serial" });
 
 /** Approves the open request. A press in the first moments after the button appears is ignored on purpose (KIN-277). */
 async function approve(page: Page) {
-  const button = page.getByRole("button", { name: /^Approve revision/ });
+  const button = page.getByRole("button", { name: /^Approve version/ });
   await expect(button).toBeVisible();
   await page.waitForTimeout(700);
   await button.click();
@@ -34,6 +34,7 @@ test("the investor demo runs from sign-in to a merged change with a downloadable
 
   // The overview looks set up: no setup checklist, no "Not set up" integration.
   await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  await page.getByText("Statistics and activity").click(); // KIN-486: healthy integrations stand in this fold
   const integrations = page.getByRole("region", { name: "Integrations" });
   await expect(integrations.getByRole("list", { name: "Integration status" })).toContainText("Demo");
   await expect(page.getByText(/Finish setup|Not set up/)).toHaveCount(0);
@@ -54,12 +55,12 @@ test("the investor demo runs from sign-in to a merged change with a downloadable
   await page.getByRole("button", { name: "Create task" }).click();
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
 
-  // Plan with AI: the demo plans, implements, reviews, opens the pull request and merges, with no other click.
+  // Make a plan: the demo plans, implements, reviews, opens the pull request and merges, with no other click.
   const header = page.getByRole("heading", { level: 1, name: title }).locator("xpath=ancestor::header[1]");
-  await header.getByRole("button", { name: "Plan with AI" }).click();
+  await header.getByRole("button", { name: "Make a plan" }).click();
   const confirm = page.getByRole("alertdialog");
-  if (await confirm.isVisible().catch(() => false)) await confirm.getByRole("button", { name: "Plan with AI" }).click();
-  await expect(header.getByText("Completed", { exact: true })).toBeVisible({ timeout: 90_000 });
+  if (await confirm.isVisible().catch(() => false)) await confirm.getByRole("button", { name: "Make a plan" }).click();
+  await expect(header.getByText("Done", { exact: true })).toBeVisible({ timeout: 90_000 });
   await expect(header.getByText("Merged", { exact: true })).toBeVisible();
   await expect(page.locator("body")).not.toContainText(/mock|no AI/i);
 
@@ -77,7 +78,7 @@ test("the investor demo runs from sign-in to a merged change with a downloadable
   await page.goto("/tasks?state=all");
   await page.getByRole("link", { name: "Backfill job for the Q3 ledger" }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: "Backfill job for the Q3 ledger" }).locator("xpath=ancestor::header[1]")
-    .getByText("Completed", { exact: true })).toBeVisible({ timeout: 60_000 });
+    .getByText("Done", { exact: true })).toBeVisible({ timeout: 60_000 });
 
   // Signed out, the presenter signs back in with the passkey: from the login field's autofill (the virtual
   // authenticator answers it at once) or the "Sign in with a passkey" button.
@@ -113,14 +114,14 @@ test("an approved seeded plan runs to a merged change", async ({ page }) => {
     await expect(async () => {
       await page.goto("/approvals");
       await page.getByRole("link", { name: `Review and decide (${request}: ${title})` }).click();
-      await expect(page.getByRole("button", { name: /^Approve revision/ })).toBeVisible({ timeout: 2_000 });
+      await expect(page.getByRole("button", { name: /^Approve version/ })).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 90_000 });
     await approve(page);
   }
   await page.goto("/tasks?state=all");
   await page.getByRole("link", { name: title }).first().click();
   const header = page.getByRole("heading", { level: 1, name: title }).locator("xpath=ancestor::header[1]");
-  await expect(header.getByText("Completed", { exact: true })).toBeVisible({ timeout: 90_000 });
+  await expect(header.getByText("Done", { exact: true })).toBeVisible({ timeout: 90_000 });
   await expect(header.getByText("Merged", { exact: true })).toBeVisible();
 });
 

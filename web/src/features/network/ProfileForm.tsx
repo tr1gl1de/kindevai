@@ -13,6 +13,7 @@ import { useNotify } from "../../ui/notify";
 import { formatAllow, parseAllow } from "./allow";
 import { useSaveNetworkProfile } from "./api";
 import { codeMessage } from "./codes";
+import { Disclosure } from "../../ui/Disclosure";
 
 const formFields = ["name", "proxy", "password", "expectedIpv4", "expectedIpv6", "diagnosticUrl", "allow"] as const;
 type FormField = (typeof formFields)[number];
@@ -141,8 +142,7 @@ export function ProfileForm({ profile, onDone }: { profile: NetworkProfile | nul
         </Checkbox>
       )}
       <TextField label={t("network.expectedIpv4")} hint={t("network.expectedIpHint")} keepHint {...text("expectedIpv4")} inputMode="decimal" />
-      <details className="fold" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
-        <summary>{t("network.more")}</summary>
+      <Disclosure title={t("network.more")} open={more} onOpenChange={setMore}>
         <div className="fold-fields">
           <TextField label={t("network.expectedIpv6")} hint={t("network.expectedIpv6Hint")} {...text("expectedIpv6")} />
           <TextField label={t("network.diagnosticUrl")} hint={t("network.diagnosticUrlHint")} measure="full" {...text("diagnosticUrl")} type="url" inputMode="url" />
@@ -157,7 +157,7 @@ export function ProfileForm({ profile, onDone }: { profile: NetworkProfile | nul
             </Checkbox>
           </FieldGroup>
         </div>
-      </details>
+      </Disclosure>
     </FormDialog>
   );
 }

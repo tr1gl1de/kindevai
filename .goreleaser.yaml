@@ -33,12 +33,12 @@ archives:
     ids: [ai-platform]
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    files: [LICENSE, web/public/third-party-licenses.txt, README.md, README.ru.md, compose.yml, deploy/Caddyfile, deploy/caddy/*, deploy/nginx/*]
+    files: [LICENSE, web/public/third-party-licenses.txt, README.md, README.ru.md, docs/guide/*, compose.yml, deploy/Caddyfile, deploy/caddy/*, deploy/nginx/*]
   - id: ai-runner
     ids: [ai-runner]
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}-runner_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    files: [LICENSE, README.md, README.ru.md, deploy/runner/*]
+    files: [LICENSE, README.md, README.ru.md, docs/guide/*, deploy/runner/*]
 
 checksum:
   name_template: SHA256SUMS

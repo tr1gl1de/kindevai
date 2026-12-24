@@ -1,23 +1,27 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { Project, TaskListItem } from "../../api/types";
+import type { Blocker, Project, TaskListItem } from "../../api/types";
 import { Badge } from "../../ui/Badge";
-import { Card } from "../../ui/Card";
+import { Section } from "../../ui/Card";
+import { buttonClass } from "../../ui/Button";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { DescriptionList, type DescriptionItem } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { StatTile, StatTiles } from "../../ui/StatTile";
+import { useCappedWait } from "../../ui/useCappedWait";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useProjectAutonomy } from "../autonomy/api";
 import { levelLabel } from "../autonomy/result";
 import { useProjectIntegrations } from "../integrations/api";
 import { useRunners } from "../runners/queries";
-import { isTerminal, useTasks } from "../tasks/api";
+import { useTaskCounts, useTasks } from "../tasks/api";
 import { AgentTimeValue, TaskStateBadge } from "../tasks/badges";
+import { groupWord, type OwnerState } from "../tasks/ownerState";
+import { useHolds } from "../tasks/useHolds";
 import { useMembers } from "./api";
 
 const RECENT = 5;
@@ -27,31 +31,44 @@ const RECENT_LIST_BELOW = 480;
 /** The first names of a list that may be long; the page behind the link has them all. */
 const short = (names: string[]) => names.slice(0, 4).join(", ") + (names.length > 4 ? ` +${names.length - 4}` : "");
 
+/** The groups with a figure of their own; a closed task is in the list only. */
+const COUNTED = ["waiting", "working", "preparing", "failed", "done"] as const;
+
 /** The project in one look (KIN-315): its tasks in numbers, what is set up with the way to change it, the latest tasks. */
 export function Overview({ project, owner, manages }: { project: Project; owner: boolean; manages: boolean }) {
   const { t } = useTranslation();
   const tasks = useTasks({ projectId: project.id, state: "" });
-  const list = tasks.data?.tasks;
-  const n = (pred: (x: TaskListItem) => boolean) => {
-    const amount = list?.filter(pred).length;
+  const counted = useShownData(useTaskCounts(project.id));
+  const read = useShownData(tasks);
+  const list = read?.tasks;
+  const holds = useHolds();
+  // KIN-631: the latest tasks stand under what is set up: both come together, so neither moves the other.
+  const reading = useCappedWait(useFirstLoad(tasks, useMembers(project.id, true), useProjectIntegrations(project.id, owner), useRunners(undefined, owner),
+    useProjectAutonomy(project.id, manages)) || holds.loading);
+  // KIN-627: the server counts every task of the project, with what holds it.
+  const n = (state: OwnerState) => {
+    const amount = counted && (counted.counts?.[state] ?? 0);
     return { amount, value: amount ?? "—" };
   };
   return (
     <div className="project-overview">
-      <section aria-labelledby="project-glance" className="card project-kpis">
+      <section aria-labelledby="project-glance" className="project-kpis">
         <h2 id="project-glance" className="visually-hidden">
           {t("projectPage.glance")}
         </h2>
         <StatTiles>
-          <StatTile label={t("projectPage.inProgress")} {...n((x) => !isTerminal(x.state) && x.state !== "AWAITING_APPROVAL")} />
-          <StatTile label={t("tasks.state_AWAITING_APPROVAL")} {...n((x) => x.state === "AWAITING_APPROVAL")} />
-          <StatTile label={t("tasks.state_FAILED")} {...n((x) => x.state === "FAILED")} />
-          <StatTile label={t("projectPage.doneTasks")} {...n((x) => x.state === "COMPLETED")} />
-          <StatTile label={t("tasks.agentTime")} value={tasks.data ? <AgentTimeValue ms={tasks.data.total.ms} status={tasks.data.total.status} /> : "—"} />
+          {COUNTED.map((state) => <StatTile key={state} label={groupWord(t, state, owner)} {...n(state)} />)}
+          <StatTile label={t("tasks.agentTime")} value={read ? <AgentTimeValue ms={read.total.ms} status={read.total.status} /> : "—"} />
         </StatTiles>
       </section>
-      <SetUp project={project} owner={owner} manages={manages} />
-      <RecentTasks project={project} tasks={tasks} />
+      {reading ? (
+        <Skeleton variant="card" lines={6} />
+      ) : (
+        <>
+          <SetUp project={project} owner={owner} manages={manages} />
+          <RecentTasks project={project} tasks={tasks} list={list} counted={counted?.tasks} holds={holds.byTask} manages={manages} />
+        </>
+      )}
     </div>
   );
 }
@@ -120,15 +137,16 @@ function SetUp({ project, owner, manages }: { project: Project; owner: boolean; 
   ];
   if (loading) return <Skeleton variant="card" lines={owner ? 6 : 2} />;
   return (
-    <Card title={t("projectPage.setUp")} className="project-setup">
+    <Section title={t("projectPage.setUp")} className="project-setup">
       <DescriptionList items={items} />
-    </Card>
+    </Section>
   );
 }
 
-function RecentTasks({ project, tasks }: { project: Project; tasks: ReturnType<typeof useTasks> }) {
+function RecentTasks({ project, tasks, list, counted, holds, manages }: { counted: TaskListItem[] | undefined; holds: ReadonlyMap<string, Blocker[]>; project: Project; tasks: ReturnType<typeof useTasks>; list: TaskListItem[] | undefined; manages: boolean }) {
   const { t } = useTranslation();
-  const list = tasks.data?.tasks;
+  // The group the figures counted the task in, unless it has moved on since they were read.
+  const group = (x: TaskListItem) => counted?.find((c) => c.id === x.id && c.state === x.state && c.blockReason === x.blockReason)?.group;
   const recent = list && [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, RECENT);
   const columns: Column<TaskListItem>[] = [
     {
@@ -138,18 +156,11 @@ function RecentTasks({ project, tasks }: { project: Project; tasks: ReturnType<t
       render: (x) => x.youtrackIssue && <div className="muted">{x.youtrackIssue}</div>,
       className: "cell-main",
     },
-    { key: "state", inList: "status", header: t("tasks.colState"), render: (x) => <TaskStateBadge state={x.state} /> },
+    { key: "state", inList: "status", header: t("tasks.colState"), render: (x) => <TaskStateBadge state={x.state} reason={x.blockReason} holds={holds.get(x.id)} group={group(x)} /> },
     { key: "updated", inList: "facts", header: t("projectPage.updated"), render: (x) => <RelativeTime iso={x.updatedAt} />, className: "cell-nowrap" },
   ];
   return (
-    <Card
-      title={t("projectPage.recentTasks")}
-      footer={
-        <Link to={`/tasks?projectId=${encodeURIComponent(project.id)}&state=all`} className="tap-link">
-          {t("projectPage.allTasks")}
-        </Link>
-      }
-    >
+    <Section title={t("projectPage.recentTasks")}>
       <DataTable
         caption={t("projectPage.recentTasks")}
         columns={columns}
@@ -157,9 +168,17 @@ function RecentTasks({ project, tasks }: { project: Project; tasks: ReturnType<t
         rowKey={(x) => x.id}
         rowHref={(x) => `/tasks/${encodeURIComponent(x.id)}`}
         listBelow={RECENT_LIST_BELOW}
-        error={tasks.isError ? <ErrorState message={errorMessage(t, tasks.error)} onRetry={() => void tasks.refetch()} /> : undefined}
-        empty={<EmptyState title={t("projectPage.noTasks")} mood="none" level={3} />}
+        error={tasks.isError && !list ? <ErrorState message={errorMessage(t, tasks.error)} onRetry={() => void tasks.refetch()} /> : undefined}
+        empty={
+          <EmptyState title={t("projectPage.noTasks")} mood="none" level={3}
+            action={manages && <Link className={buttonClass("secondary", "sm")} to={`/tasks?new=1&projectId=${encodeURIComponent(project.id)}`}>{t("projectPage.newTask")}</Link>} />
+        }
       />
-    </Card>
+      <p>
+        <Link to={`/tasks?projectId=${encodeURIComponent(project.id)}&state=all`} className="tap-link">
+          {t("projectPage.allTasks")}
+        </Link>
+      </p>
+    </Section>
   );
 }

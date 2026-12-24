@@ -8,9 +8,10 @@ import { FakeYouTrack } from "./support/youtrack";
 import { confirmStepUps, fetchConfirmed } from "./support/stepUp";
 import { notice } from "./support/flow";
 
-// KIN-382: an issue of YouTrack goes the whole way from the panel's board: run, plan, approval, pull request, merge, and its
-// state and comments in YouTrack. Panel and runner are the real binaries with real git; YouTrack, GitHub and Claude Code are
-// fakes. On the way a card is moved by hand, once refused by a workflow rule.
+// KIN-382: an issue of YouTrack goes the whole way from the panel's board: run, plan, pull request, approval, merge, and its
+// state and comments in YouTrack. KIN-514: the plan starts unasked; under the default autonomy the Owner is asked for the
+// merge alone (a start that waits for the Owner is in member-starts.flow.ts). Panel and runner are the real binaries with
+// real git; YouTrack, GitHub and Claude Code are fakes. On the way a card is moved by hand, once refused by a workflow rule.
 test.use({ actionTimeout: 20_000 });
 
 const PASSWORD = "four random words here";
@@ -109,8 +110,8 @@ test("an issue of YouTrack from the board to the merge and back", async ({ page 
   await call("PUT", `/api/network/runner-checks/${runner!.id}`, { mode: "check", ipv4: MACHINE_IP });
 
   // The Owner links the project and reads who will see the issues before choosing it.
-  await page.goto(`${panel.url}/projects/${project}/repositories`);
-  await page.getByRole("button", { name: t("integrations.changeYoutrackProject") }).click();
+  await page.goto(`${panel.url}/projects/${project}/tracker`);
+  await page.getByRole("button", { name: t("integrations.youtrackOfferChoose") }).click();
   const link = page.getByRole("dialog");
   await expect(link.getByText(t("integrations.boardAccessHint"))).toBeVisible();
   await link.getByRole("radio", { name: "SHOP" }).check();
@@ -146,9 +147,18 @@ test("an issue of YouTrack from the board to the merge and back", async ({ page 
   await expect(form).toBeHidden();
   type IssueNow = { issue: { state: string; task?: { id: string; state: string } } };
   const issue = () => call<IssueNow>("GET", `/api/projects/${project}/youtrack/issues/SHOP-7`);
-  const planned = await until("the plan waits for the Owner", issue, (i) => i.issue.task?.state === "AWAITING_APPROVAL");
+  const started = await until("the task is started", issue, (i) => !!i.issue.task);
+  const task = started.issue.task!.id;
+  const detail = () => call<Detail>("GET", `/api/tasks/${task}`);
+  const approvals = () => call<{ scope: string; state: string }[]>("GET", `/api/approvals?taskId=${task}`);
+
+  // The L2 plan runs without a word from the Owner; the merge into dev waits for one, and the open page says so.
+  await until("the pull request is open", detail, (d) => !!d.pullRequests[0]?.number);
   expect(machine.prompts()[0]).toContain(ASKED); // the planner has YouTrack's text
-  await expect(page.getByText(t("blockers.kind_approval_plan"), { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect.poll(async () => (await youtrack.issue("SHOP-7")).State, { timeout: 60_000 }).toBe("In Progress");
+  await expect(page.getByText(t("blockers.kind_approval_merge"), { exact: true })).toBeVisible({ timeout: 120_000 });
+  expect((await approvals()).map((a) => [a.scope, a.state])).toEqual([["integrate_dev", "pending"]]);
+  expect(github.merges).toEqual([]);
 
   const approve = async (subject: string) => {
     await page.goto(`${panel.url}/approvals`);
@@ -159,10 +169,6 @@ test("an issue of YouTrack from the board to the merge and back", async ({ page 
     await button.click();
     await expect(notice(page, t("approvals.approved"))).toBeVisible();
   };
-  const detail = () => call<Detail>("GET", `/api/tasks/${planned.issue.task!.id}`);
-  await approve(t("approvals.scope_execute"));
-  await expect.poll(async () => (await youtrack.issue("SHOP-7")).State, { timeout: 60_000 }).toBe("In Progress");
-  await until("the pull request is open", detail, (d) => !!d.pullRequests[0]?.number);
 
   // The card leads to the pull request; the merge is approved and YouTrack hears of all of it.
   await page.goto(`${panel.url}/projects/${project}/youtrack/SHOP-7`);

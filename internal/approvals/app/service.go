@@ -31,6 +31,7 @@ const (
 	KindSuperseded      = "approval.superseded"
 	KindReworked        = "approval.reworked" // KIN-516: the Owner sent the pull request back with a comment
 	KindPolicyUpdated   = "risk_policy.updated"
+	KindPolicyReset     = "risk_policy.reset" // KIN-597: the project follows DefaultPolicy again
 )
 
 // Outbox: the Owner is notified of a new pending approval. The Telegram adapter (KIN-40) registers the handler;
@@ -74,6 +75,7 @@ type Filter struct {
 type Repository interface {
 	Policy(ctx context.Context, projectID string) (domain.Policy, bool, error)
 	SavePolicy(ctx context.Context, projectID string, p domain.Policy, updatedBy string, now time.Time) error
+	DeletePolicy(ctx context.Context, projectID string) error
 	Create(ctx context.Context, a domain.Approval) error // ErrDuplicatePending
 	Get(ctx context.Context, id string) (domain.Approval, error)
 	Save(ctx context.Context, a domain.Approval) error // only a pending approval changes; else ErrConflict
@@ -96,12 +98,13 @@ type TaskRef struct {
 
 // RevisionRef is a stored plan revision.
 type RevisionRef struct {
-	Number    int
-	Hash      string
-	Risk      domain.Risk // effective
-	Plan      domain.PlanSnapshot
-	CreatedBy string
-	CreatedAt time.Time
+	Number     int
+	Hash       string
+	Risk       domain.Risk // effective
+	Plan       domain.PlanSnapshot
+	CreatedBy  string
+	CreatedAt  time.Time
+	HiddenText bool // the plan holds characters its reader cannot see: it is rejected, never approved (KIN-618)
 }
 
 // StepRef is an execution step with its approved scope.
@@ -283,6 +286,12 @@ func (s *Service) request(ctx context.Context, r domain.Request, now time.Time, 
 
 // supersede retires the task's pending approvals that keep(a) selects.
 func (s *Service) supersede(ctx context.Context, taskID string, now time.Time, keep func(domain.Approval) bool) error {
+	return s.supersedeWith(ctx, taskID, now, nil, keep)
+}
+
+// supersedeWith is supersede with more details for the audit entries (why).
+func (s *Service) supersedeWith(ctx context.Context, taskID string, now time.Time, why map[string]string,
+	keep func(domain.Approval) bool) error {
 	all, err := s.Repo.ForTask(ctx, taskID)
 	if err != nil {
 		return fmt.Errorf("loading approvals: %w", err)
@@ -295,7 +304,7 @@ func (s *Service) supersede(ctx context.Context, taskID string, now time.Time, k
 		if err := s.Repo.Save(ctx, a); err != nil {
 			return fmt.Errorf("superseding approval %s: %w", a.ID, err)
 		}
-		if err := s.record(ctx, auditapp.System(), KindSuperseded, a, nil); err != nil {
+		if err := s.record(ctx, auditapp.System(), KindSuperseded, a, why); err != nil {
 			return err
 		}
 	}
@@ -368,6 +377,9 @@ func (s *Service) planRequest(ctx context.Context, ev PlanEvent, scope domain.Sc
 // changesNotChecked is the finding for files the policy could not be applied to: the real diff is unknown.
 const changesNotChecked = "(changed files not fully reported)"
 
+// maxHiddenFindings bounds the disguised paths a merge request names; one is enough to raise it to L3.
+const maxHiddenFindings = 20
+
 // mergeState is what the merge into dev is judged by.
 type mergeState struct {
 	Risk     domain.Risk
@@ -399,7 +411,7 @@ func fingerprint(changed []ChangedFiles) string {
 // mergeRisk is the risk the merge into dev is judged by: the plan's approved risk raised by the project's policy
 // applied to the files the agents really changed, in or out of the plan's scope (KIN-514: a file beyond the scope
 // no longer stops the step, so the merge is where it is looked at). Files that cannot be checked (a truncated
-// report, an invalid path) count as L2. The findings name the sensitive paths. Paths match case-insensitively.
+// report, an invalid path) count as L2, a path that could read as another one as L3 (KIN-620). The findings name the sensitive paths. Paths match case-insensitively.
 func (s *Service) mergeRisk(ctx context.Context, ev PlanEvent) (mergeState, error) {
 	changed, err := s.Workflow.ChangedFiles(ctx, ev.TaskID, ev.Revision)
 	if err != nil {
@@ -414,10 +426,15 @@ func (s *Service) mergeRisk(ctx context.Context, ev PlanEvent) (mergeState, erro
 		return mergeState{}, err
 	}
 	var targets []domain.Target
+	var hidden []domain.Finding
 	unchecked := false
 	for _, c := range changed {
 		unchecked = unchecked || c.Truncated
 		for _, f := range c.Files {
+			if domain.Disguised(f) {
+				hidden = append(hidden, domain.HiddenFinding(c.Repository, f))
+				continue
+			}
 			if !domain.ValidChangedPath(f) {
 				unchecked = true
 				continue
@@ -432,6 +449,13 @@ func (s *Service) mergeRisk(ctx context.Context, ev PlanEvent) (mergeState, erro
 			st.Risk = domain.RiskL2
 		}
 		st.Findings = append(st.Findings, domain.Finding{Category: domain.CategoryPaths, Risk: domain.RiskL2, Path: changesNotChecked})
+	}
+	if len(hidden) > 0 {
+		slices.SortFunc(hidden, func(a, b domain.Finding) int {
+			return strings.Compare(a.Repository+"\x00"+a.Path, b.Repository+"\x00"+b.Path)
+		})
+		hidden = slices.Compact(hidden)
+		st.Risk, st.Findings = domain.RiskL3, append(st.Findings, hidden[:min(len(hidden), maxHiddenFindings)]...)
 	}
 	return st, nil
 }
@@ -513,6 +537,19 @@ func (s *Service) TaskVerifying(ctx context.Context, taskID string, rev int) err
 // TaskClosed runs in the workflow's transaction when a task is cancelled or failed: its pending approvals are moot.
 func (s *Service) TaskClosed(ctx context.Context, taskID string) error {
 	return s.supersede(ctx, taskID, s.now(), func(domain.Approval) bool { return true })
+}
+
+// ReasonMergedOnGitHub is the reason code of the approvals that MergedOnGitHub closed.
+const ReasonMergedOnGitHub = "merged_on_github"
+
+// MergedOnGitHub runs in the workflow's transaction when somebody merged a pull request of the task on GitHub (KIN-611):
+// the pending approvals that asked about it are moot. They are closed as not needed any more with that reason, never as
+// approved: those of the step, or with done (everything is merged) all of the task.
+func (s *Service) MergedOnGitHub(ctx context.Context, taskID, stepID string, done bool) error {
+	return s.supersedeWith(ctx, taskID, s.now(), map[string]string{"reasonCode": ReasonMergedOnGitHub,
+		"reason": "the pull request was merged on GitHub"}, func(a domain.Approval) bool {
+		return done || a.StepID != "" && a.StepID == stepID
+	})
 }
 
 // StepChanges is a runner's report of the files a step changed (from the authenticated runner channel).
@@ -804,6 +841,16 @@ func (s *Service) CheckDecide(ctx context.Context, p auth.Principal, id string, 
 		Revision: in.Revision, PlanHash: in.PlanHash, Comment: in.Comment}, s.now()); err != nil {
 		return domain.Approval{}, false, err
 	}
+	// KIN-618: a plan that cannot be approved is refused before the step-up is asked for.
+	if in.Approve && a.Scope == domain.ScopeExecute && a.Reason != domain.ReasonScopeExceeded {
+		rev, err := s.Workflow.Revision(ctx, a.TaskID, a.Revision)
+		if err != nil {
+			return domain.Approval{}, false, err
+		}
+		if rev.HiddenText {
+			return domain.Approval{}, false, domain.ErrHiddenText
+		}
+	}
 	return a, a.NeedsStepUp(in.Approve), nil
 }
 
@@ -896,10 +943,15 @@ func (s *Service) apply(ctx context.Context, a domain.Approval, approve bool) er
 	}
 }
 
-// PolicyView is a project's risk policy; Custom is false while the default applies.
+// PolicyView is a project's risk policy; Custom is false while the default applies. SetPolicy takes the Version back.
 type PolicyView struct {
-	Policy domain.Policy
-	Custom bool
+	Policy  domain.Policy
+	Custom  bool
+	Version string
+}
+
+func policyView(p domain.Policy, custom bool) PolicyView {
+	return PolicyView{Policy: p, Custom: custom, Version: p.Version(custom)}
 }
 
 func (s *Service) project(ctx context.Context, p auth.Principal, projectID string) (ProjectRef, error) {
@@ -927,45 +979,129 @@ func (s *Service) Policy(ctx context.Context, p auth.Principal, projectID string
 	if err != nil {
 		return PolicyView{}, err
 	}
-	return PolicyView{Policy: pol, Custom: custom}, nil
+	return policyView(pol, custom), nil
 }
 
-// SetPolicy replaces the project's risk policy (Owner only, KIN-A-21).
 // CheckSetPolicy refuses a risk policy change before a step-up (KIN-441) for the same reasons SetPolicy would: not
-// the Owner, an unknown project, invalid rules.
-func (s *Service) CheckSetPolicy(ctx context.Context, p auth.Principal, projectID string, rules []domain.Rule) error {
-	_, err := s.checkPolicy(ctx, p, projectID, rules)
+// the Owner, an unknown project, a policy changed since version was read, invalid rules.
+func (s *Service) CheckSetPolicy(ctx context.Context, p auth.Principal, projectID, version string, rules []domain.Rule) error {
+	_, _, err := s.checkPolicy(ctx, p, projectID, version, rules)
 	return err
 }
 
-func (s *Service) checkPolicy(ctx context.Context, p auth.Principal, projectID string, rules []domain.Rule) (domain.Policy, error) {
-	if !p.Owner {
-		return domain.Policy{}, domain.ErrForbidden
+// checkPolicy returns the policy in force and the one that would replace it.
+func (s *Service) checkPolicy(ctx context.Context, p auth.Principal, projectID, version string, rules []domain.Rule) (prev, next domain.Policy, err error) {
+	prev, _, err = s.readForChange(ctx, p, projectID, version)
+	if err != nil {
+		return prev, next, err
 	}
-	if _, err := s.project(ctx, p, projectID); err != nil {
-		return domain.Policy{}, err
-	}
-	return domain.NewPolicy(rules)
+	next, err = prev.Revise(rules)
+	return prev, next, err
 }
 
-func (s *Service) SetPolicy(ctx context.Context, p auth.Principal, projectID string, rules []domain.Rule) (PolicyView, error) {
-	pol, err := s.checkPolicy(ctx, p, projectID, rules)
-	if err != nil {
-		return PolicyView{}, err
+// readForChange is the policy in force for a change of it: by the Owner, of a project they see, based on version.
+func (s *Service) readForChange(ctx context.Context, p auth.Principal, projectID, version string) (domain.Policy, bool, error) {
+	var none domain.Policy
+	if !p.Owner {
+		return none, false, domain.ErrForbidden
 	}
-	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
-		if err := s.Repo.SavePolicy(ctx, projectID, pol, p.UserID, s.now()); err != nil {
-			return fmt.Errorf("saving risk policy: %w", err)
+	if _, err := s.project(ctx, p, projectID); err != nil {
+		return none, false, err
+	}
+	if version == "" {
+		return none, false, &domain.ValidationError{Field: "version", Code: "required"}
+	}
+	pol, custom, err := s.policy(ctx, projectID)
+	if err != nil {
+		return none, false, err
+	}
+	if pol.Version(custom) != version {
+		return none, false, domain.ErrPolicyChanged
+	}
+	return pol, custom, nil
+}
+
+// CheckResetPolicy refuses a reset before a step-up for the same reasons ResetPolicy would.
+func (s *Service) CheckResetPolicy(ctx context.Context, p auth.Principal, projectID, version, defaultsVersion string) error {
+	_, _, err := s.readForReset(ctx, p, projectID, version, defaultsVersion)
+	return err
+}
+
+// readForReset is readForChange, and the caller saw the defaults the reset brings: an upgrade may have changed them since.
+func (s *Service) readForReset(ctx context.Context, p auth.Principal, projectID, version, defaultsVersion string) (domain.Policy, bool, error) {
+	pol, custom, err := s.readForChange(ctx, p, projectID, version)
+	switch {
+	case err != nil:
+	case defaultsVersion == "":
+		err = &domain.ValidationError{Field: "defaultsVersion", Code: "required"}
+	case defaultsVersion != domain.DefaultPolicy().Version(false):
+		err = domain.ErrPolicyChanged
+	}
+	return pol, custom, err
+}
+
+// ResetPolicy drops the project's own rules, so it follows DefaultPolicy again, also as that changes (KIN-597). Same
+// right and version check as SetPolicy. The reset itself touches no approval; as after a save, refreshPending rates a waiting
+// merge request by the rules then in force at the next look at its merge.
+func (s *Service) ResetPolicy(ctx context.Context, p auth.Principal, projectID, version, defaultsVersion string) (PolicyView, error) {
+	next := domain.DefaultPolicy()
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		prev, custom, err := s.readForReset(ctx, p, projectID, version, defaultsVersion)
+		if err != nil || !custom {
+			return err
 		}
-		d := map[string]string{}
-		for _, r := range pol.Rules {
-			d[string(r.Category)] = fmt.Sprintf("%s:%d", r.Risk, len(r.Patterns))
+		if err := s.Repo.DeletePolicy(ctx, projectID); err != nil {
+			return fmt.Errorf("resetting risk policy: %w", err)
 		}
-		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindPolicyUpdated,
-			ProjectID: projectID, Subject: "project:" + projectID, Details: d})
+		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindPolicyReset,
+			ProjectID: projectID, Subject: "project:" + projectID, Details: policyChange(prev, next)})
 	})
 	if err != nil {
 		return PolicyView{}, err
 	}
-	return PolicyView{Policy: pol, Custom: true}, nil
+	return policyView(next, false), nil
+}
+
+// SetPolicy replaces the project's risk policy the caller read as version (Owner only, KIN-A-21). The version is compared
+// in the transaction that saves: of two dialogs opened on the same rules only the first one wins (KIN-593).
+func (s *Service) SetPolicy(ctx context.Context, p auth.Principal, projectID, version string, rules []domain.Rule) (PolicyView, error) {
+	var next domain.Policy
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		var prev domain.Policy
+		var err error
+		if prev, next, err = s.checkPolicy(ctx, p, projectID, version, rules); err != nil {
+			return err
+		}
+		if err := s.Repo.SavePolicy(ctx, projectID, next, p.UserID, s.now()); err != nil {
+			return fmt.Errorf("saving risk policy: %w", err)
+		}
+		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindPolicyUpdated,
+			ProjectID: projectID, Subject: "project:" + projectID, Details: policyChange(prev, next)})
+	})
+	if err != nil {
+		return PolicyView{}, err
+	}
+	return policyView(next, true), nil
+}
+
+// policyChange is what the audit log keeps of a saved policy: each category's level and number of paths, and which paths
+// went and came (KIN-593). "dropped" sorts before "new" on the audit page: what is no longer watched matters most.
+func policyChange(prev, next domain.Policy) map[string]string {
+	d := map[string]string{}
+	for _, r := range next.Rules {
+		c, old := string(r.Category), prev.Rule(r.Category).Patterns
+		d[c] = fmt.Sprintf("%s:%d", r.Risk, len(r.Patterns))
+		if gone := without(old, r.Patterns); len(gone) > 0 {
+			d[c+"_paths_dropped"] = auditapp.ListValue(gone)
+		}
+		if added := without(r.Patterns, old); len(added) > 0 {
+			d[c+"_paths_new"] = auditapp.ListValue(added)
+		}
+	}
+	return d
+}
+
+// without lists the items of a that are not in b.
+func without(a, b []string) []string {
+	return slices.DeleteFunc(slices.Clone(a), func(x string) bool { return slices.Contains(b, x) })
 }

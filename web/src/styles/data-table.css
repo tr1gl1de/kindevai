@@ -1,13 +1,13 @@
 /* Data tables (KIN-156, web/src/ui/DataTable.tsx) */
 .table-caption {
   caption-side: top;
-  text-align: left;
-  font-weight: 700;
+  text-align: start;
+  font-weight: var(--weight-strong);
   padding: var(--space-8) 0;
 }
 .sort-button {
   font: inherit;
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   color: inherit;
   background: none;
   border: 0;
@@ -19,9 +19,12 @@
   cursor: pointer;
 }
 .sort-icon {
+  flex: none;
   color: var(--muted);
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
+}
+/* The column that sorts the table stands out from the ones that could. */
+[aria-sort] .sort-icon {
+  color: var(--text);
 }
 .linked-row {
   position: relative;
@@ -30,9 +33,6 @@
 .linked-row:hover,
 .linked-row:focus-within {
   background-color: var(--state-hover);
-}
-.row-link {
-  font-weight: 600;
 }
 /* The whole row is the link's click target; other controls in the row stay above it. */
 .row-link::after {
@@ -87,7 +87,7 @@ td.cell-main .row-link {
 }
 /* The focus ring is drawn inside the link's box, which clips what overflows it. */
 td.cell-main .row-link:focus-visible {
-  outline-offset: -2px;
+  outline-offset: calc(-1 * var(--focus-ring));
 }
 td.cell-main .cell-value > .muted {
   font-size: var(--size-compact);
@@ -148,7 +148,7 @@ tr:has(+ .details-row-line) > td {
   margin-bottom: var(--space-8);
 }
 .table-sort label {
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .table-sort select {
   flex: 0 1 auto;
@@ -179,7 +179,7 @@ tr:has(+ .details-row-line) > td {
 /* Two lines of a long title; the whole of it is on the record's page. */
 .data-list-title {
   overflow-wrap: anywhere;
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .linked-row .data-list-title {
   display: -webkit-box;
@@ -192,8 +192,8 @@ tr:has(+ .details-row-line) > td {
   outline: none;
 }
 .data-list-title .row-link:focus-visible::after {
-  outline: 3px solid var(--focus);
-  outline-offset: -3px;
+  outline: var(--focus-ring) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-ring));
   border-radius: var(--radius-sm);
 }
 .data-list-line {
@@ -215,12 +215,32 @@ tr:has(+ .details-row-line) > td {
 }
 .data-list-status:has(> :not(.badge, .visually-hidden)) {
   flex: 0 1 auto;
+  flex-wrap: wrap;
+  row-gap: 0;
   min-width: 0;
 }
+/* The words beside a long state go under it where fewer than some ten letters would fit, never cut to one (KIN-590). */
 .data-list-status > :not(.badge, .visually-hidden) {
+  flex: 1 1 96px;
+  max-width: max-content; /* KIN-631: words shorter than that stay beside the state too */
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* KIN-632: a time cut short says nothing ("7 h a…"). Where the leading one has no room beside the state, the facts go
+   under it, on a line of their own. */
+.data-list-line:has(> .data-list-facts > .data-list-fact:first-child time) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.data-list-facts:has(> .data-list-fact:first-child time) {
+  flex-basis: min-content;
+}
+/* Only that first fact says how much room the facts need: a short time stays beside the state, a long badge after it
+   does not send it down. */
+.data-list-facts:has(> .data-list-fact:first-child time) > .data-list-fact + .data-list-fact {
+  flex-basis: content;
+  width: 0;
 }
 /* One line of whole facts, the most telling first: what has no room wraps to a line that is not shown. */
 .data-list-facts {
@@ -264,7 +284,7 @@ tr:has(+ .details-row-line) > td {
   min-width: 0;
 }
 .data-list-toggle {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .data-list-toggle[aria-expanded="true"] .details-chevron {
   transform: rotate(180deg);
@@ -278,4 +298,8 @@ tr:has(+ .details-row-line) > td {
 .cell-actions .row-actions {
   flex-wrap: nowrap;
   justify-content: flex-end;
+}
+/* KIN-567: in a card the card's own edge, or the rule above its footer, ends the table: no second line. */
+.card tbody > tr:last-child > td {
+  border-bottom-color: transparent;
 }

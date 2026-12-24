@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	approvalsdb "github.com/tr1gl1de/kindevai/internal/approvals/adapters/sqlite"
 	bridge "github.com/tr1gl1de/kindevai/internal/approvals/adapters/workflow"
 	"github.com/tr1gl1de/kindevai/internal/approvals/app"
+	"github.com/tr1gl1de/kindevai/internal/approvals/domain"
 	auditdb "github.com/tr1gl1de/kindevai/internal/audit/adapters/sqlite"
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
@@ -309,19 +311,34 @@ func TestRiskPolicyAPI(t *testing.T) {
 	if w.Code != http.StatusOK || body["custom"] != false || len(body["rules"].([]any)) != 4 {
 		t.Fatalf("default policy = %d %v", w.Code, body)
 	}
+	recommended := body["defaults"] // KIN-593: the recommended rules come from the server, with or without own ones
+	if !reflect.DeepEqual(recommended, body["rules"]) || len(recommended.([]any)) != 4 {
+		t.Fatalf("defaults = %v", recommended)
+	}
 	if w, _ := s.do(t, "bob", http.MethodGet, "/api/projects/p1/risk-policy", nil); w.Code != http.StatusForbidden {
 		t.Fatalf("member read = %d", w.Code)
 	}
-	req := map[string]any{"rules": []map[string]any{{"category": "paths", "risk": "L3", "patterns": []string{"billing/**"}}}}
+	version := body["version"]
+	if body["maxPatterns"] != float64(domain.MaxPatterns) {
+		t.Fatalf("maxPatterns = %v", body["maxPatterns"])
+	}
+	req := map[string]any{"version": version, "rules": []map[string]any{{"category": "paths", "risk": "L3", "patterns": []string{"billing/**"}}}}
 	if w, _ := s.do(t, "alice", http.MethodPut, "/api/projects/p1/risk-policy", req); w.Code != http.StatusForbidden {
 		t.Fatalf("project admin write = %d", w.Code)
 	}
 	w, body = s.do(t, "owner", http.MethodPut, "/api/projects/p1/risk-policy", req)
-	if w.Code != http.StatusOK || body["custom"] != true {
+	if w.Code != http.StatusOK || body["custom"] != true || !reflect.DeepEqual(body["defaults"], recommended) {
 		t.Fatalf("owner write = %d %v", w.Code, body)
 	}
-	bad := map[string]any{"rules": []map[string]any{{"category": "paths", "risk": "L3", "patterns": []string{"../x"}}}}
-	if w, body := s.do(t, "owner", http.MethodPut, "/api/projects/p1/risk-policy", bad); w.Code != http.StatusUnprocessableEntity || body["field"] != "rules[0].patterns" {
+	if _, body := s.do(t, "alice", http.MethodGet, "/api/projects/p1/risk-policy", nil); !reflect.DeepEqual(body["defaults"], recommended) ||
+		reflect.DeepEqual(body["rules"], recommended) {
+		t.Fatalf("own rules = %v", body)
+	}
+	if w, body := s.do(t, "owner", http.MethodPut, "/api/projects/p1/risk-policy", req); w.Code != http.StatusConflict || body["error"] != "policy_changed" {
+		t.Fatalf("stale write = %d %v", w.Code, body)
+	}
+	bad := map[string]any{"version": body["version"], "rules": []map[string]any{{"category": "paths", "risk": "L3", "patterns": []string{"../x"}}}}
+	if w, body := s.do(t, "owner", http.MethodPut, "/api/projects/p1/risk-policy", bad); w.Code != http.StatusUnprocessableEntity || body["field"] != "rules[0].patterns[0]" {
 		t.Fatalf("bad pattern = %d %v", w.Code, body)
 	}
 	if w, _ := s.do(t, "owner", http.MethodGet, "/api/projects/p9/risk-policy", nil); w.Code != http.StatusNotFound {
@@ -339,6 +356,43 @@ func TestRiskPolicyAPI(t *testing.T) {
 	if n := count(t, s.d, "SELECT count(*) FROM audit_events WHERE kind = 'risk_policy.updated'"); n != 1 {
 		t.Fatalf("policy audit events = %d", n)
 	}
+}
+
+// KIN-593: a stored path that does not work as written is named by GET and PUT, and blocks neither the switch nor the save.
+func TestRiskPolicyNamesSuspectPaths(t *testing.T) {
+	t.Parallel()
+	s := newStack(t)
+	stored, err := domain.NewPolicy([]domain.Rule{{Category: domain.CategoryPaths, Risk: domain.RiskL0, Patterns: []string{"{a,b}/**", "ok/**"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := approvalsdb.New(s.d).SavePolicy(t.Context(), "p1", stored, "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	want := []any{map[string]any{"pattern": "{a,b}/**", "code": "pattern_braces"}}
+	check := func(w *httptest.ResponseRecorder, body map[string]any, risk string) {
+		t.Helper()
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d %v", w.Code, body)
+		}
+		rules := body["rules"].([]any)
+		first := rules[0].(map[string]any)
+		if !reflect.DeepEqual(first["suspect"], want) || first["risk"] != risk || len(first["patterns"].([]any)) != 2 {
+			t.Fatalf("rule = %v", first)
+		}
+		if _, has := rules[1].(map[string]any)["suspect"]; has {
+			t.Fatalf("a rule without such paths = %v", rules[1])
+		}
+	}
+	w, body := s.do(t, "owner", http.MethodGet, "/api/projects/p1/risk-policy", nil)
+	check(w, body, "L0")
+	if body["version"] != stored.Version(true) {
+		t.Fatal("the marks changed the version")
+	}
+	// The rules go back as they came, marks included, with the category switched on.
+	body["rules"].([]any)[0].(map[string]any)["risk"] = "L2"
+	w, body = s.do(t, "owner", http.MethodPut, "/api/projects/p1/risk-policy", map[string]any{"version": body["version"], "rules": body["rules"]})
+	check(w, body, "L2")
 }
 
 // A runner reports changes beyond the approved scope: the step stops and waits for the Owner (SQLite end to end).
@@ -459,5 +513,64 @@ func TestRevisionDiffAPI(t *testing.T) {
 		if w, body := s.do(t, c.user, http.MethodGet, c.path, nil); w.Code != http.StatusNotFound || body["error"] != "not_found" {
 			t.Fatalf("%s %s = %d %v", c.user, c.path, w.Code, body)
 		}
+	}
+}
+
+// KIN-597: POST reset answers custom:false behind the same step-up as PUT, and leaves an open request as it was.
+func TestRiskPolicyResetAPI(t *testing.T) {
+	t.Parallel()
+	s := newStack(t)
+	const path = "/api/projects/p1/risk-policy"
+	_, body := s.do(t, "owner", http.MethodGet, path, nil)
+	req := map[string]any{"version": body["version"], "rules": []map[string]any{{"category": "paths", "risk": "L3", "patterns": []string{"billing/**"}}}}
+	_, body = s.do(t, "owner", http.MethodPut, path, req)
+	version := body["version"]
+
+	ctx := t.Context()
+	task, _ := s.wf.CreateTask(ctx, "p1", "Invoices", "", "u-bob")
+	_, _ = s.wf.StartAnalysis(ctx, task.ID)
+	if _, err := s.wf.SubmitPlan(ctx, task.ID, plan(wf.RiskL0, "s", "billing/invoice.go"), "planner"); err != nil {
+		t.Fatal(err)
+	}
+	const pending = "SELECT count(*) FROM approvals WHERE state = 'pending' AND risk = 'L3'"
+	open := count(t, s.d, pending)
+	if open == 0 {
+		t.Fatal("no open request to keep")
+	}
+
+	if body["defaultsVersion"] == "" || body["defaultsVersion"] == nil {
+		t.Fatalf("no defaultsVersion: %v", body)
+	}
+	in := map[string]any{"version": version, "defaultsVersion": body["defaultsVersion"]}
+	other := map[string]any{"version": version, "defaultsVersion": "older"}
+	if w, body := s.do(t, "owner", http.MethodPost, path+"/reset", other); w.Code != http.StatusConflict || body["error"] != "policy_changed" {
+		t.Fatalf("other defaults = %d %v", w.Code, body)
+	}
+	if w, _ := s.do(t, "alice", http.MethodPost, path+"/reset", in); w.Code != http.StatusForbidden {
+		t.Fatalf("project admin reset = %d", w.Code)
+	}
+	if w, body := s.do(t, "owner", http.MethodPost, path+"/reset", map[string]any{"version": "old", "defaultsVersion": in["defaultsVersion"]}); w.Code != http.StatusConflict || body["error"] != "policy_changed" {
+		t.Fatalf("stale reset = %d %v", w.Code, body)
+	}
+	s.refuse.Store(true)
+	if w, body := s.do(t, "owner", http.MethodPost, path+"/reset", in); w.Code != http.StatusForbidden || body["scope"] != "risk_policy:p1" {
+		t.Fatalf("reset without step-up = %d %v", w.Code, body)
+	}
+	s.refuse.Store(false)
+	w, body := s.do(t, "owner", http.MethodPost, path+"/reset", in)
+	if w.Code != http.StatusOK || body["custom"] != false || !reflect.DeepEqual(body["rules"], body["defaults"]) {
+		t.Fatalf("reset = %d %v", w.Code, body)
+	}
+	if _, body := s.do(t, "owner", http.MethodGet, path, nil); body["custom"] != false {
+		t.Fatalf("after reset = %v", body)
+	}
+	if n := count(t, s.d, "SELECT count(*) FROM risk_policies"); n != 0 {
+		t.Fatalf("stored policies = %d", n)
+	}
+	if n := count(t, s.d, pending); n != open {
+		t.Fatalf("open requests = %d, want %d", n, open)
+	}
+	if n := count(t, s.d, "SELECT count(*) FROM audit_events WHERE kind = 'risk_policy.reset'"); n != 1 {
+		t.Fatalf("reset audit events = %d", n)
 	}
 }

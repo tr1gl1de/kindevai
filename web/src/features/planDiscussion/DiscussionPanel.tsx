@@ -1,9 +1,10 @@
 import type { TFunction } from "i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { Approval, DiscussionMessage, DiscussionThread } from "../../api/types";
+import type { Approval, DiscussionAttachment, DiscussionMessage, DiscussionThread } from "../../api/types";
+import { Disclosure } from "../../ui/Disclosure";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { Composer } from "../../ui/Composer";
@@ -11,17 +12,21 @@ import { MessageActions } from "../../ui/MessageActions";
 import { MessageList, type ChatMessage } from "../../ui/MessageList";
 import { ToolCallList } from "../../ui/ToolCalls";
 import { Spinner } from "../../ui/Spinner";
+import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useMe } from "../identity/api";
-import { newRequestKey } from "../request/requestKey";
+import { DraftNotice } from "../request/DraftNotice";
+import { noNews } from "../request/unsent";
+import { useDraft, type ChatDraft } from "../request/useDraft";
+import { useUnsent } from "../request/useUnsent";
 import { AttemptThinking } from "../thinking/ThinkingBlock";
 import { AttemptToolCalls } from "../thinking/AttemptTools";
 import { revisionPath } from "../tasks/api";
-import { isOpen, limitHit, useDiscussion, useCancelMessage, usePostMessage, useRetryMessage, type LimitHit } from "./api";
+import { isOpen, limitHit, readThread, threadKey, useDiscussion, useCancelMessage, usePostMessage, useRetryMessage, type LimitHit } from "./api";
 import { MessageArtifacts } from "../artifacts/ArtifactsPanel";
 import { DraftFiles, filesHint, MessageAttachments, useDraftAttachments } from "./Attachments";
 import { plainText } from "./plainText";
@@ -41,8 +46,6 @@ export interface DiscussionPanelProps {
   level?: 2 | 3;
   /** KIN-399, the hybrid shell: words only, every piece of code left out (plainText). */
   plain?: boolean;
-  /** Opened from a notification (KIN-145): once the thread loads, scroll to the latest message and focus it. */
-  focusLatest?: boolean;
 }
 
 /**
@@ -52,17 +55,15 @@ export interface DiscussionPanelProps {
  * the AI's thinking folded over the answer being written, Copy on every message and Edit on the last question.
  * Message texts are untrusted: the person's are text, the AI's Markdown through ui/Markdown.
  */
-export function DiscussionPanel({ taskId, currentRevision, canManage, approvals, level = 3, focusLatest, plain }: DiscussionPanelProps) {
+export function DiscussionPanel({ taskId, currentRevision, canManage, approvals, level = 3, plain }: DiscussionPanelProps) {
   const { t } = useTranslation();
   const q = useDiscussion(taskId);
   const titleId = useId();
   const H = level === 2 ? "h2" : "h3";
-  const root = useRef<HTMLElement>(null);
   useRefreshOnNews(taskId, q.data);
-  useFocusLatest(root, focusLatest === true && q.data !== undefined);
 
   return (
-    <section ref={root} aria-labelledby={titleId} className={`discussion ${level === 2 ? "page-section" : "card"}`}>
+    <section aria-labelledby={titleId} className={`discussion ${level === 2 ? "page-section" : "card"}`}>
       <H id={titleId} tabIndex={-1}>
         {t("planDiscussion.title")}
       </H>
@@ -80,27 +81,6 @@ export function DiscussionPanel({ taskId, currentRevision, canManage, approvals,
       )}
     </section>
   );
-}
-
-/**
- * Once, when the thread is first shown: scroll its latest message into view and move focus to it (the heading when
- * the thread is empty), so a notification lands on the conversation. Later polls never move focus.
- */
-function useFocusLatest(root: RefObject<HTMLElement | null>, ready: boolean) {
-  const done = useRef(false);
-  useEffect(() => {
-    if (!ready || done.current || !root.current) return;
-    done.current = true;
-    // The user is already typing or choosing something (the thread loaded late): leave their focus alone.
-    if (document.activeElement?.matches("input, textarea, select, [contenteditable='true']")) return;
-    const target =
-      root.current.querySelector<HTMLElement>(".message-list-content > .message:last-child") ??
-      root.current.querySelector<HTMLElement>("h2, h3");
-    if (!target) return;
-    if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1"); // focusable by script only
-    target.scrollIntoView?.({ block: "center" });
-    target.focus({ preventScroll: true });
-  }, [ready, root]);
 }
 
 /** A new answer or notice may have changed the plan: refresh the task and its approvals. */
@@ -133,7 +113,7 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals, plai
 }) {
   const { t } = useTranslation();
   const me = useMe(true);
-  const [draft, setDraft] = useState("");
+  const draft = usePlanDraft(taskId);
   const box = useRef<HTMLTextAreaElement>(null);
   const retryable = retryableId(th);
   const lastQuestion = [...th.messages].reverse().find((m) => m.role === "user");
@@ -145,7 +125,7 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals, plai
     if (edits) box.current?.focus();
   }, [edits]);
   const edit = (text: string) => {
-    setDraft(text);
+    draft.setText(text);
     setEdits((n) => n + 1);
   };
   const shown = th.messages.map((m) => chatMessage(t, m, {
@@ -172,15 +152,17 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals, plai
       ),
     });
   }
+  const unsent = usePlanUnsent(taskId, draft, box);
+  if (unsent.line) shown.push(unsent.line);
   return (
     <div className="chat-column discussion-chat">
-      {th.messages.length === 0 ? (
+      {shown.length === 0 ? (
         // KIN-188: a chat nobody can write in says only why (in the footer).
         th.canWrite && <p className="discussion-empty">{t("planDiscussion.empty")}</p>
       ) : (
         <MessageList label={t("planDiscussion.messages")} messages={shown} />
       )}
-      <ThreadFooter taskId={taskId} th={th} canManage={canManage} draft={{ value: draft, set: setDraft, ref: box }} thinking={false} />
+      <ThreadFooter taskId={taskId} th={th} canManage={canManage} draft={draft} unsent={unsent} box={box} thinking={false} />
     </div>
   );
 }
@@ -240,7 +222,8 @@ function chatMessage(t: TFunction, m: DiscussionMessage, o: {
     under: files,
     error: m.status === "CANCELLED" ? <p className="muted small">{t("planDiscussion.cancelled")}</p> : m.status === "FAILED" && (m.reason || o.retryable) ? (
       <>
-        {m.reason && <p className="field-error">{m.reason}</p>}
+        <p>{t("taskChat.failed")}</p>
+        {m.reason && <TechnicalDetails>{m.reason}</TechnicalDetails>}
         {o.retryable && <RetryButton taskId={o.taskId} id={m.id} />}
       </>
     ) : undefined,
@@ -270,12 +253,15 @@ function MessageMeta({ author, m }: { author: string; m: DiscussionMessage }) {
  * What follows the messages: how many were used, whether the AI is answering, and the composer — or why the viewer
  * cannot write (read-only, closed). Also under the task page's timeline (KIN-159).
  */
-export function ThreadFooter({ taskId, th, canManage, draft, thinking = true }: {
+export function ThreadFooter({ taskId, th, canManage, draft, unsent, box, thinking = true }: {
   taskId: string;
   th: DiscussionThread;
   canManage?: boolean;
-  /** The text being written, when the screen puts a question back to edit (otherwise the composer keeps its own). */
-  draft?: Draft;
+  /** The text being written (usePlanDraft): the screen's, so that it can put a question back to edit. */
+  draft: ChatDraft;
+  /** What waits for the network (usePlanUnsent): the screen's, as its line stands in the screen's list. */
+  unsent: ReturnType<typeof usePlanUnsent>;
+  box?: RefObject<HTMLTextAreaElement | null>;
   /** Show what the AI thinks here; off where the list shows it over the answer being written. */
   thinking?: boolean;
 }) {
@@ -290,7 +276,7 @@ export function ThreadFooter({ taskId, th, canManage, draft, thinking = true }: 
       )}
       {thinking && th.running && <AttemptThinking taskId={taskId} stepId={th.running.stepId} fence={th.running.fence} agent={th.running.agent} live />}
       {th.canWrite ? (
-        <PlanComposer taskId={taskId} th={th} draft={draft} canManage={canManage} />
+        <PlanComposer taskId={taskId} th={th} draft={draft} unsent={unsent} box={box} canManage={canManage} />
       ) : (
         <p className="muted discussion-readonly">
           {canManage === false ? t("planDiscussion.readOnly") : canManage ? t("planDiscussion.closed") : t("planDiscussion.cannotWrite")}
@@ -375,7 +361,12 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
       )}
       {m.attachments && m.attachments.length > 0 && <MessageAttachments taskId={taskId} files={m.attachments} canDelete={canDeleteFiles} />}
       {m.artifacts && m.artifacts.length > 0 && <MessageArtifacts taskId={taskId} files={m.artifacts} />}
-      {m.status === "FAILED" && m.reason && <p className="field-error">{m.reason}</p>}
+      {m.status === "FAILED" && m.reason && (
+        <>
+          <p className="small">{t("taskChat.failed")}</p>
+          <TechnicalDetails>{m.reason}</TechnicalDetails>
+        </>
+      )}
       {retryable && <RetryButton taskId={taskId} id={m.id} />}
     </li>
   );
@@ -385,7 +376,7 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
  * What the agent did about a merge conflict (KIN-389), in plain words in the reader's language: what clashed, how it was
  * resolved, what was tested; or why it stopped and what the person can do. File names only as a folded list, never code.
  */
-function ConflictNotice({ m }: { m: DiscussionMessage }) {
+export function ConflictNotice({ m }: { m: DiscussionMessage }) {
   const { t } = useTranslation();
   const d = m.details ?? {};
   const files = (d.files ?? "").split(", ").filter(Boolean);
@@ -416,14 +407,13 @@ function ConflictNotice({ m }: { m: DiscussionMessage }) {
         </>
       )}
       {files.length > 0 && (
-        <details>
-          <summary>{t("planDiscussion.notices.conflict_files", { count: files.length })}</summary>
+        <Disclosure title={t("planDiscussion.notices.conflict_files", { count: files.length })}>
           <ul>
             {files.map((f) => (
               <li key={f}>{f}</li>
             ))}
           </ul>
-        </details>
+        </Disclosure>
       )}
     </div>
   );
@@ -432,7 +422,7 @@ function ConflictNotice({ m }: { m: DiscussionMessage }) {
 const optionsPrefix = "the offered options were not accepted: ";
 const rejectedPrefix = "the proposed plan was not accepted: ";
 
-function noticeText(t: TFunction, m: DiscussionMessage): string {
+export function noticeText(t: TFunction, m: DiscussionMessage): string {
   switch (m.notice) {
     case "plan_rejected":
       return t("planDiscussion.notices.plan_rejected", {
@@ -445,6 +435,14 @@ function noticeText(t: TFunction, m: DiscussionMessage): string {
     case "plan_outdated":
     case "plan_not_applied":
       return t(`planDiscussion.notices.${m.notice}`);
+    case "merged_on_github": // KIN-611: details are plain text (a GitHub login, branch names)
+    case "merged_unchecked":
+    case "merged_elsewhere":
+      return t(`planDiscussion.notices.${m.notice}`, {
+        pr: m.details?.pullRequest ?? "", repository: m.details?.repository ?? "", base: m.details?.base || "dev",
+        into: m.details?.into ?? "", checked: m.details?.checked?.slice(0, 10) ?? "",
+        merged: m.details?.merged?.slice(0, 10) ?? "", by: m.details?.by || t("planDiscussion.notices.merged_bySomebody"),
+      });
     default:
       return m.text;
   }
@@ -487,7 +485,7 @@ function RevisionCard({ level, taskId, revision, currentRevision, approvals, at,
   );
 }
 
-function RetryButton({ taskId, id }: { taskId: string; id: string }) {
+export function RetryButton({ taskId, id }: { taskId: string; id: string }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const retry = useRetryMessage(taskId);
@@ -522,18 +520,39 @@ function LimitAlert({ hit }: { hit: LimitHit }) {
 
 const chars = (s: string) => [...s].length;
 
-/** The composer's text, kept by the screen. */
-interface Draft {
-  value: string;
-  set: Dispatch<SetStateAction<string>>;
-  ref: RefObject<HTMLTextAreaElement | null>;
+/** The words for the plan chat of a task not sent yet (KIN-580), by person. */
+export function usePlanDraft(taskId: string): ChatDraft {
+  const me = useMe(true).data?.id;
+  return useDraft(taskPlace(me, taskId), "plan");
+}
+
+/** One field for a task wherever it is written in (KIN-435): the words begun here go on in the task's feed. */
+export const taskPlace = (me: string | undefined, taskId: string) => (me ? `${me}/chat/task/${taskId}` : "");
+
+/** The plan chat's message that waits for the network (KIN-581); its files wait with it, out of the field. */
+export function usePlanUnsent(taskId: string, draft: ChatDraft, box: RefObject<HTMLTextAreaElement | null>) {
+  const me = useMe(true).data?.id;
+  const [returned, setReturned] = useState<{ files: DiscussionAttachment[] }>();
+  const unsent = useUnsent(taskPlace(me, taskId), draft, box, useLimitWords(), (m) => m.files && setReturned({ files: m.files }));
+  /** `returned`: the files of a message that was taken back. */
+  return { ...unsent, returned };
+}
+
+/** A refusal in one sentence: the limit it hit, else the error. */
+function useLimitWords() {
+  const { t } = useTranslation();
+  return (e: unknown) => {
+    const hit = limitHit(e);
+    return hit ? t(`planDiscussion.limits.${hit.code}`, { limit: hit.limit, minutes: Math.max(1, Math.ceil(hit.retryAfterSec / 60)) }) : errorMessage(t, e);
+  };
 }
 
 /**
  * The plan chat's composer: ui/Composer (Enter sends, Shift+Enter starts a line) with the files of the message, the
  * characters counted against the limit, and why a message could not go — the limit it hit, with when to continue.
  */
-function PlanComposer({ taskId, th, draft, canManage }: { taskId: string; th: DiscussionThread; draft?: Draft; canManage?: boolean }) {
+function PlanComposer({ taskId, th, draft, unsent, box, canManage }: { taskId: string; th: DiscussionThread; draft: ChatDraft;
+  unsent: ReturnType<typeof usePlanUnsent>; box?: RefObject<HTMLTextAreaElement | null>; canManage?: boolean }) {
   const { t, i18n } = useTranslation();
   const me = useMe(true);
   const cancel = useCancelMessage(taskId);
@@ -541,25 +560,25 @@ function PlanComposer({ taskId, th, draft, canManage }: { taskId: string; th: Di
   const waiting = th.messages.find(isOpen);
   const mayStop = !!waiting && (waiting.author === me.data?.id || !!canManage);
   const notify = useNotify();
-  const post = usePostMessage(taskId);
-  const [own, setOwn] = useState("");
-  const ownRef = useRef<HTMLTextAreaElement>(null);
-  const text = draft ? draft.value : own;
-  const setText = draft ? draft.set : setOwn;
-  const ref = draft ? draft.ref : ownRef;
+  const post = usePostMessage();
+  const own = useRef<HTMLTextAreaElement>(null);
+  const ref = box ?? own;
+  const qc = useQueryClient();
+  const { text, setText } = draft;
   const [error, setError] = useState<LimitHit | string>();
-  // Set at once, before React shows the request as pending: a second Enter or a double click sends nothing more.
-  const busy = useRef(false);
-  // One request key per draft (KIN-397, as the task chat): kept while the same text and files are tried again after a
-  // lost answer or a server error, so the server gives the first message back instead of storing a second; new after a
-  // success or when the draft changes.
-  const draftKey = useRef<{ draft: string; key: string } | null>(null);
   const max = th.limits.maxMessageChars;
   const count = chars(text);
-  const att = useDraftAttachments(taskId, th.attachmentLimits, th.drafts);
+  const away = unsent.waiting?.files;
+  const drafts = useMemo(() => th.drafts?.filter((a) => !away?.some((f) => f.id === a.id)), [th.drafts, away]);
+  const att = useDraftAttachments(taskId, th.attachmentLimits, drafts);
+  const { back } = att;
+  const { returned } = unsent;
+  useEffect(() => {
+    if (returned) back(returned.files);
+  }, [returned, back]);
 
   const send = (value: string) => {
-    if (busy.current || post.isPending) return;
+    if (unsent.sending) return;
     setError(undefined);
     if (att.busy || att.failed) {
       setError(t(att.busy ? "planDiscussion.attachments.stillUploading" : "planDiscussion.attachments.removeFailedFirst"));
@@ -573,35 +592,39 @@ function PlanComposer({ taskId, th, draft, canManage }: { taskId: string; th: Di
       return;
     }
     const ids = att.ids;
-    const sent = JSON.stringify([value, ids]);
-    if (draftKey.current?.draft !== sent) draftKey.current = { draft: sent, key: newRequestKey() };
-    busy.current = true;
-    post.mutate({ text: value, attachments: ids, requestKey: draftKey.current.key }, {
-      onSuccess: () => {
-        busy.current = false;
-        draftKey.current = null;
-        // Only the text that went is cleared: words typed while it was on its way stay.
-        setText((now) => (now.trim() === value ? "" : now));
-        att.sent(ids);
-        notify(t("planDiscussion.sent"));
+    const files = att.items.flatMap((i) => i.attachment ?? []);
+    // One request key per draft (KIN-397, as the task chat), kept with it: the same while the same text and files are
+    // tried again, so the server gives the first message back instead of storing a second. The promise, not the
+    // callbacks of mutate(): those are dropped when the chat is taken down while the message is on its way.
+    unsent.send(value, {
+      post: (requestKey, signal) => post.mutateAsync({ taskId, text: value, attachments: ids, requestKey, signal }),
+      // Written about the plan and the answers on screen: not for others that came meanwhile.
+      mark: () => {
+        const seen = new Set((qc.getQueryData<DiscussionThread>(threadKey(taskId)) ?? th).messages.map((m) => m.id));
+        return async (tried, requestKey) => noNews(seen, (await readThread(taskId)).messages, requestKey, tried);
       },
-      onError: (err) => {
-        busy.current = false;
-        setError(limitHit(err) ?? errorMessage(t, err));
+    }, { files, as: "plan" }).then(
+      (done) => {
+        if (done === undefined) return;
+        att.sent(ids); // gone, or waiting with their message
+        if (done) notify(t("planDiscussion.sent"));
       },
-    });
+      (err: unknown) => setError(limitHit(err) ?? unsent.say(err)),
+    );
   };
 
   return (
     <div className="stack">
       {typeof error === "object" ? <LimitAlert hit={error} /> : <FormAlert message={error} />}
+      {unsent.status}
+      <DraftNotice draft={draft} files={!!th.attachmentLimits} onDiscard={() => ref.current?.focus()} />
       <Composer
         ref={ref}
         label={t("planDiscussion.composerLabel")}
         value={text}
         onChange={setText}
         onSend={send}
-        sending={post.isPending}
+        sending={unsent.sending}
         streaming={th.inFlight}
         onStop={mayStop && waiting ? () => {
           setError(undefined);
@@ -614,9 +637,15 @@ function PlanComposer({ taskId, th, draft, canManage }: { taskId: string; th: Di
         over={count > max}
         hint={t("planDiscussion.composerHint")}
         attachments={th.attachmentLimits ? {
-          onFiles: att.add,
+          onFiles: (picked) => {
+            draft.renew();
+            att.add(picked);
+          },
           hint: filesHint(t, th.attachmentLimits, i18n.language),
-          children: <DraftFiles items={att.items} onRemove={att.remove} disabled={post.isPending} />,
+          children: <DraftFiles items={att.items} onRemove={(key) => {
+            draft.renew();
+            att.remove(key);
+          }} disabled={unsent.sending} />,
         } : undefined}
       />
     </div>

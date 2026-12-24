@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -96,7 +96,7 @@ describe("task header (KIN-159)", () => {
     it("says that nothing is merged before all are green, in Russian too", async () => {
       page(task([api, web]));
       const { container } = await renderApp("/tasks/t1#ci", "ru");
-      expect(await screen.findByText(/первый — только когда CI зелёный на всех/)).toBeInTheDocument();
+      expect(await screen.findByText(/первый — только когда CI прошёл на всех/)).toBeInTheDocument();
       expect(screen.getByText(/Слияние ждёт остальные пул-реквесты задачи/)).toBeInTheDocument();
       expect(container).not.toHaveTextContent("CI has not finished"); // the server's English reason
     });
@@ -145,10 +145,10 @@ describe("task header (KIN-159)", () => {
     page(base());
     const { container } = await renderApp("/tasks/t1");
     const h = await header();
-    expect(within(h).getByText("Created")).toBeInTheDocument(); // state badge
+    expect(within(h).getByText("Preparing")).toBeInTheDocument(); // state badge
     expect(await within(h).findByText("Alpha")).toBeInTheDocument();
     expect(within(h).getByText("KIN-7")).toBeInTheDocument();
-    const primary = within(h).getByRole("button", { name: "Plan with AI" });
+    const primary = within(h).getByRole("button", { name: "Make a plan" });
     expect(primary).toHaveClass("primary");
     expect(h.querySelectorAll(".button.primary")).toHaveLength(1);
     // The developer-only mock planner never shows in a production build outside demo mode.
@@ -169,7 +169,7 @@ describe("task header (KIN-159)", () => {
     const h = await header();
     const demo = await within(h).findByRole("button", { name: "Demo" });
     expect(demo).not.toHaveClass("primary");
-    expect(within(h).getByRole("button", { name: "Plan with AI" })).toHaveClass("primary");
+    expect(within(h).getByRole("button", { name: "Make a plan" })).toHaveClass("primary");
     await user.click(demo);
     const dialog = await screen.findByRole("alertdialog", { name: "Simulated run" });
     await user.selectOptions(within(dialog).getByLabelText("How the run goes"), "Flaky step, then a retry");
@@ -227,7 +227,7 @@ describe("task header (KIN-159)", () => {
     expect(approve).toHaveAttribute("href", "/approvals/ap1");
     expect(approve).toHaveClass("primary");
     await user.click(within(h).getByRole("button", { name: "More actions" }));
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Replan with AI"]);
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Make a new plan"]);
     await user.keyboard("{Escape}");
     await user.click(within(h).getByRole("button", { name: "Cancel task" })); // KIN-351: the way out is always in view
     const dialog = await screen.findByRole("alertdialog", { name: "Cancel “Add login”?" });
@@ -287,8 +287,8 @@ describe("task header (KIN-159)", () => {
 
   // KIN-277: blocked and waiting states say what happened, who acts and what to do, beside the button that does it.
   it.each([
-    ["en", "CI checks fail on the pull request", /^Fix the failing checks/, "Who acts: You", "Open CI status", "Resume"],
-    ["ru", "В PR не проходят проверки CI", /^Исправьте проверки/, "Кто действует: Вы", "Открыть статус CI", "Продолжить"],
+    ["en", "CI failed on the pull request", /^Fix the failing checks/, "Who acts: You", "Open CI status", "Resume"],
+    ["ru", "CI не прошёл на пул-реквесте", /^Исправьте проверки/, "Кто действует: Вы", "Открыть статус CI", "Продолжить"],
   ] as const)("explains red CI that waits for the person (%s)", async (lng, what, todo, who, link, button) => {
     page(base({ task: { ...base().task, state: "BLOCKED", blockReason: "ci", planRevision: 1, reason: "raw reason" }, revision,
       pullRequests: [pr({ merge: undefined, mergeError: undefined, ciRound: 3, ciMaxRounds: 3 })] }));
@@ -316,6 +316,17 @@ describe("task header (KIN-159)", () => {
     fail = false;
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
     expect(await within(await header()).findByRole("link", { name: "Review and approve" })).toBeInTheDocument();
+  });
+
+  it("keeps the approvals on the page when a refresh of them fails (KIN-608)", async () => {
+    page(awaiting(), { approvals: [approval] });
+    const { client } = await renderApp("/tasks/t1?tab=details");
+    const row = { name: /, version \d/ };
+    const list = await screen.findByRole("region", { name: "Approvals" });
+    expect(await within(list).findByRole("link", row)).toBeInTheDocument();
+    server.use(http.get("/api/approvals", () => apiError(500, "internal")));
+    await waitFor(() => expect(client.getQueryState(["approvals", "task", "t1"])?.status).toBe("error"), { timeout: 10_000 });
+    expect(within(list).getByRole("link", row)).toBeInTheDocument();
   });
 
   it("leads back to a list that has the task in it", async () => {
@@ -383,7 +394,7 @@ describe("task header (KIN-159)", () => {
     const h = await header();
     expect(await within(h).findByText(/the project has no repository yet/)).toBeInTheDocument();
     expect(within(h).getByRole("link", { name: "Add a repository" })).toHaveAttribute("href", "/projects/p1/repositories");
-    expect(within(h).queryByRole("button", { name: "Plan with AI" })).not.toBeInTheDocument();
+    expect(within(h).queryByRole("button", { name: "Make a plan" })).not.toBeInTheDocument();
   });
 
   it("sends a project admin without a repository to the Owner, who alone may add one (KIN-351)", async () => {
@@ -392,7 +403,7 @@ describe("task header (KIN-159)", () => {
     const h = await header();
     expect(await within(h).findByText(/no repository yet\. Ask the Owner/)).toBeInTheDocument();
     expect(within(h).queryByRole("link", { name: "Add a repository" })).not.toBeInTheDocument();
-    expect(within(h).queryByRole("button", { name: "Plan with AI" })).not.toBeInTheDocument();
+    expect(within(h).queryByRole("button", { name: "Make a plan" })).not.toBeInTheDocument();
   });
 
   it("folds the scheduler's own words away, and keeps an answer the next step speaks of (KIN-351)", async () => {
@@ -411,7 +422,8 @@ describe("task header (KIN-159)", () => {
 
     heldBy({ kind: "merge_failed", action: "retry_merge", where: { href: "/tasks/t1#ci" }, detail: "dev has conflicting changes" });
     await renderApp("/tasks/t1");
-    expect((await screen.findByText("dev has conflicting changes")).closest("details")).toBeNull();
+    // KIN-583: what happened and what to do are words; GitHub's sentence is folded.
+    expect((await screen.findByText("dev has conflicting changes")).closest("details")).not.toHaveAttribute("open");
     expect(screen.getByRole("link", { name: "Open the task's pull request" })).toHaveAttribute("href", "/tasks/t1#ci");
   });
 
@@ -496,7 +508,7 @@ describe("task timeline (KIN-159)", () => {
     expect(time.title).toMatch(/2026/);
     // KIN-186: under its day header an item shows the clock time only, never the date again.
     expect(time.textContent).toBe(formatTime("2026-11-24T10:00:00Z", "en"));
-    expect(within(log).getByRole("link", { name: "Plan revision 1" })).toHaveAttribute("href", "/tasks/t1/plan/revisions/1");
+    expect(within(log).getByRole("link", { name: "Plan version 1" })).toHaveAttribute("href", "/tasks/t1/plan/revisions/1");
     expect(within(log).getByText("Approved by max")).toBeInTheDocument();
 
     // The attempt shows its live state; its log is collapsed until opened, then shown as monospace text.
@@ -528,7 +540,7 @@ describe("task timeline (KIN-159)", () => {
     expect(within(prItem).getByText("Merged")).toBeInTheDocument();
 
     // The composer follows the timeline.
-    expect(screen.getByLabelText("Message to the AI")).toBeInTheDocument();
+    expect(screen.getByLabelText("Message to the agent")).toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -553,11 +565,42 @@ describe("task timeline (KIN-159)", () => {
     expect(screen.getByRole("tab", { name: "Plan" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("lands on the latest chat message from a #chat link", async () => {
+  it("opens the task's chat from a #chat link (KIN-435)", async () => {
     page(awaiting(), { messages: [msg({}), msg({ id: "m2", text: "And Google", createdAt: "2026-11-25T08:10:00Z" })] });
-    await renderApp("/tasks/t1?tab=plan#chat"); // a chat link always opens the activity
-    const last = (await screen.findByText("And Google")).closest("li") as HTMLElement;
-    await waitFor(() => expect(last).toHaveFocus());
+    await renderApp("/tasks/t1?tab=plan#chat"); // whatever tab the address names
+    const log = await screen.findByRole("log", { name: "Everything said and done about the task" }, { timeout: 15_000 });
+    expect(within(log).getByText("And Google")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Task chat" })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(screen.getByRole("region", { name: "Task chat" })).toHaveFocus());
+  });
+
+  it("the chat's link to a plan that waits leads to its approval (#decide), one place on the page", async () => {
+    page(awaiting(), { messages: [] });
+    server.use(http.get("/api/approvals", () => json([approval])));
+    const { container } = await renderApp("/tasks/t1#decide");
+    const link = await screen.findByRole("link", { name: "Review and approve" });
+    await waitFor(() => expect(link).toHaveFocus());
+    expect(container.querySelectorAll("#decide")).toHaveLength(1);
+  });
+
+  it.each(["#ask-%E0%A4%A", "#decide%"])("a broken address (%s) leaves the page as it is", async (hash) => {
+    page(awaiting(), { messages: [] });
+    await renderApp(`/tasks/t1${hash}`);
+    expect(await screen.findByRole("heading", { level: 1, name: "Add login" })).toBeInTheDocument();
+  });
+
+  it("shows no merge card once the merge was decided elsewhere", async () => {
+    let state: TaskDetail["task"]["state"] = "VERIFYING";
+    page(awaiting(), { messages: [] });
+    server.use(
+      http.get("/api/tasks/t1", () => json(awaiting({ task: { ...awaiting().task, state } }))),
+      http.get("/api/tasks/t1/chat", () => json({ messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000, review: { approvalId: "ap9", canDecide: false, pulls: [], decided: false, summary: "", hash: "h" } })),
+    );
+    const { client, container } = await renderApp("/tasks/t1");
+    await waitFor(() => expect(container.querySelector("#decide")).not.toBeNull());
+    state = "COMPLETED";
+    await act(() => client.invalidateQueries({ queryKey: ["tasks"] }));
+    await waitFor(() => expect(container.querySelector("#decide")).toBeNull());
   });
 });
 
@@ -602,8 +645,8 @@ describe("timeline labels (KIN-202)", () => {
   const policyApproval: Approval = { ...approval, state: "approved", approver: "policy", decidedAt: "2026-11-25T08:30:00Z" };
 
   it.each([
-    ["en", "Approved by the risk policy", "AI planner (Claude Code)", "Claude Code", /attempt 3 · publisher$/],
-    ["ru", "Одобрено политикой риска", "ИИ-планировщик (Claude Code)", "Claude Code", /попытка 3 · публикация$/],
+    ["en", "Approved by the risk policy", "Planner (Claude Code)", "Claude Code", /attempt 3 · publisher$/],
+    ["ru", "Одобрено политикой риска", "Планировщик (Claude Code)", "Claude Code", /попытка 3 · публикация$/],
   ] as const)("reads as words in %s", async (lng, approved, author, cli, attempt) => {
     page(published(), { approvals: [policyApproval] });
     await renderApp("/tasks/t1", lng);

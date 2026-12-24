@@ -71,11 +71,11 @@ describe("alert center", () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/alerts", () => json([hit])));
     const { unmount } = await renderApp("/alerts");
     expect(await screen.findByText(
-      fullText(/^Claude Code on machine r1 used up its 5-hour limit window until .+; steps go to other machines or CLIs$/))).toBeInTheDocument();
+      fullText(/^Claude Code on machine r1 used up its 5-hour limit window until .+; steps go to other machines or AI programs$/))).toBeInTheDocument();
     unmount();
     await renderApp("/alerts", "ru");
     expect(await screen.findByText(
-      fullText(/^Claude Code на машине r1 исчерпал окно лимита 5\s+часов до .+; шаги идут на другие машины или CLI$/))).toBeInTheDocument();
+      fullText(/^Claude Code на машине r1 исчерпал окно лимита 5\s+часов до .+; шаги идут на другие машины или программы ИИ$/))).toBeInTheDocument();
   });
 
   // KIN-179: the text names runners and tasks (the list's names), not raw IDs; an unknown id stays as it is.
@@ -94,13 +94,13 @@ describe("alert center", () => {
     // KIN-186: the hostname breaks after its "/" only, never at its hyphen.
     expect(Array.from(diskText.querySelectorAll(".name-part"), (p) => p.textContent)).toEqual(["anna-macbook/", "workspaces"]);
     // KIN-186: the reason is a label, never its code.
-    expect(screen.getByText("Task “Fix login” is blocked: waiting for the Owner: CI or the merge into dev")).toBeInTheDocument();
+    expect(screen.getByText("Task “Fix login”: needs a decision on CI or the merge into dev")).toBeInTheDocument();
     expect(screen.getByText(fullText(/^Claude Code on machine build-01: Logged out/))).toBeInTheDocument();
     expect(screen.getByText("Machine r9 is unreachable (no heartbeats)")).toBeInTheDocument();
     unmount();
     await renderApp("/alerts", "ru");
     expect(await screen.findByText(fullText("Машина build-01 недоступна (нет сигналов связи)"))).toBeInTheDocument();
-    expect(screen.getByText("Задача «Fix login» заблокирована: ждёт владельца: CI или слияние в dev")).toBeInTheDocument();
+    expect(screen.getByText("Задача «Fix login»: нужно решение по CI или слиянию в dev")).toBeInTheDocument();
   });
 
   it("lists active alerts with severity and acknowledges one", async () => {
@@ -129,17 +129,17 @@ describe("alert center", () => {
 
     // KIN-186: one visible action (the next step of the alert's lifecycle), the rest in its "…" menu.
     expect(within(row).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
-      "Acknowledge: Machine r1 is unreachable (no heartbeats)",
+      "Got it: Machine r1 is unreachable (no heartbeats)",
       "More actions: Machine r1 is unreachable (no heartbeats)",
     ]);
     await user.click(within(row).getByRole("button", { name: /^More actions/ }));
     expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Resolve", "Dismiss"]);
     await user.keyboard("{Escape}");
-    await user.click(within(row).getByRole("button", { name: "Acknowledge: Machine r1 is unreachable (no heartbeats)" }));
-    await expectStatus("Alert acknowledged.");
+    await user.click(within(row).getByRole("button", { name: "Got it: Machine r1 is unreachable (no heartbeats)" }));
+    await expectStatus("Alert marked as seen.");
     expect(action).toBe("A1/acknowledge");
-    await waitFor(() => expect(within(row).queryByRole("button", { name: /^Acknowledge/ })).not.toBeInTheDocument());
-    expect(within(row).getByText("Acknowledged")).toBeInTheDocument();
+    await waitFor(() => expect(within(row).queryByRole("button", { name: /^Got it/ })).not.toBeInTheDocument());
+    expect(within(row).getByText("Seen")).toBeInTheDocument();
   });
 
   it("shows project alerts read-only to a member and explains errors", async () => {
@@ -179,7 +179,7 @@ describe("alert center", () => {
     cell("Machine r1: egress check failed (the egress IP is not the expected one)");
     cell("CI failed on acme/shop#7 (checks failed)");
     expect(screen.getByText("Integration youtrack is failing: calls suspended")).toBeInTheDocument();
-    expect(screen.getByText("Task “t9” is blocked: waiting for a machine")).toBeInTheDocument();
+    expect(screen.getByText("Task “t9”: waiting for a machine")).toBeInTheDocument();
     cell("YouTrack write-back to KIN-7 failed (YouTrack refused the integration token)");
   });
 
@@ -263,7 +263,7 @@ describe("notification preferences", () => {
     const section = screen.getByRole("main");
     const types = await within(section).findByRole("group", { name: "Send me in Telegram" });
     expect(await within(types).findAllByRole("checkbox")).toHaveLength(8);
-    for (const name of ["A pull request was opened", "Work was merged into dev", "A task needs your input", "A task or card is blocked",
+    for (const name of ["A pull request was opened", "Work was merged into dev", "A task needs your input", "A task stopped or a card is blocked",
       "The agent returned files"]) {
       expect(within(types).getByRole("checkbox", { name })).toBeInTheDocument();
     }

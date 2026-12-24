@@ -54,8 +54,9 @@ type ChatWaitView struct {
 // TaskChatView is GET /api/tasks/{id}/chat.
 type TaskChatView struct {
 	Messages        []ChatMessageView `json:"messages"`
-	Active          *ChatTurnView     `json:"active"` // the task's QUEUED or RUNNING turn (one at a time)
-	Wait            *ChatWaitView     `json:"wait"`   // null: nothing waits, or a runner can take it now
+	Earlier         bool              `json:"earlier"` // older messages exist: ?before=<id of the first> gives the page before these
+	Active          *ChatTurnView     `json:"active"`  // the task's QUEUED or RUNNING turn (one at a time)
+	Wait            *ChatWaitView     `json:"wait"`    // null: nothing waits, or a runner can take it now
 	CanAsk          bool              `json:"canAsk"`
 	MaxMessageChars int               `json:"maxMessageChars"`
 	// Review is the review card while the merge into dev waits for the Owner (KIN-516); null otherwise.
@@ -183,12 +184,12 @@ func (h *Handler) taskChat(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	th, err := h.Service.TaskChat(r.Context(), p, r.PathValue("id"))
+	th, err := h.Service.TaskChatPage(r.Context(), p, r.PathValue("id"), r.URL.Query().Get("before"))
 	if err != nil {
 		h.chatFail(w, err)
 		return
 	}
-	out := TaskChatView{Messages: make([]ChatMessageView, 0, len(th.Messages)), Wait: chatWaitView(th.Wait, th.WaitDetail),
+	out := TaskChatView{Messages: make([]ChatMessageView, 0, len(th.Messages)), Earlier: th.Earlier, Wait: chatWaitView(th.Wait, th.WaitDetail),
 		CanAsk: th.CanAsk, MaxMessageChars: th.Limits.MaxMessageChars, Review: reviewCardView(th.Review, p.Owner)}
 	for _, e := range th.Messages {
 		v := chatMessageView(e.Message, e.Turn)

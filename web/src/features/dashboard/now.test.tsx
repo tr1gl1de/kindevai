@@ -48,7 +48,7 @@ describe("waiting for you", () => {
       http.get("/api/alerts", () => json([alert()])),
     );
 
-  it("lists approvals, blocked tasks and alerts with one primary button, on the first", async () => {
+  it("lists approvals, blocked tasks and alerts, each with the same quiet button", async () => {
     serve();
     const { container } = await renderApp("/");
     const card = await region("Waiting for you · 3");
@@ -61,10 +61,12 @@ describe("waiting for you", () => {
     expect(rows[1]).toHaveTextContent(/^Fix VAT exportThe agent's work failed · Web · /);
     expect(within(rows[1]!).getByRole("link", { name: "Open: Fix VAT export" })).toHaveAttribute("href", "/tasks/t2");
     expect(rows[2]).toHaveTextContent("Machine build-01 is unreachable (no heartbeats)");
-    expect([...document.querySelectorAll("main .button.primary")]).toEqual([first]);
+    // KIN-567: the order says what comes first, not a louder button.
+    expect(document.querySelectorAll("main .button.primary")).toHaveLength(0);
+    expect(within(card).getAllByRole("link").filter((a) => a.classList.contains("button")).map((a) => a.className)).toEqual(Array(3).fill(first.className));
     // The lists behind it, with what waits in each (one task with two requests is one decision).
     expect(within(card).getByRole("link", { name: "Decisions: 1" })).toHaveAttribute("href", "/approvals");
-    expect(within(card).getByRole("link", { name: "Blockers: 1 of 4" })).toHaveAttribute("href", "/blockers?mine=1");
+    expect(within(card).getByRole("link", { name: "Blockers: 4, waiting for you: 1" })).toHaveAttribute("href", "/blockers?mine=1");
     expect(within(card).getByRole("link", { name: "Alerts: 1" })).toHaveAttribute("href", "/alerts");
     await expectAccessible(container);
   });
@@ -74,7 +76,7 @@ describe("waiting for you", () => {
     await renderApp("/", "ru");
     const card = await region("Ждут вас · 3");
     expect(within(card).getByRole("link", { name: "Проверить план: Add login" })).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "Блокеры: 1 из 4" })).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Задержки: 4, из них ждут вас: 1" })).toBeInTheDocument();
     await waitFor(() => expect(card).toHaveTextContent(/Машина build-01 недоступна/));
   });
 
@@ -97,7 +99,7 @@ describe("waiting for you", () => {
     await renderApp("/");
     const card = await region("Waiting for you");
     expect(await within(card).findByText("Nothing is waiting for you.")).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "Blockers: 0 of 2" })).toHaveAttribute("href", "/blockers");
+    expect(within(card).getByRole("link", { name: "Blockers: 2, waiting for you: 0" })).toHaveAttribute("href", "/blockers");
   });
 
   it("never says that nothing waits when a list did not load, and shows the others", async () => {
@@ -205,7 +207,7 @@ describe("working now", () => {
     expect(within(card).getByRole("listitem")).toHaveTextContent("Add loginClaude Code · build-01 · 33 minCoding");
     expect(within(card).getByRole("link", { name: "Add login" })).toHaveAttribute("href", "/tasks/t1");
     expect(within(card).getByText(/Up next: 1/)).toHaveTextContent("Up next: 1");
-    expect(card).toHaveTextContent("Up next: 1 · On hold: 1");
+    expect(card).toHaveTextContent("Up next: 1 · Waiting: 1");
     expect(within(card).getByRole("link", { name: "Agent queue" })).toHaveAttribute("href", "/queues");
   });
 
@@ -433,4 +435,47 @@ describe("an installation without projects", () => {
     expect(line(await region("Capacity"), "mac-mini")).toHaveTextContent("Unreachable");
     expect(await region("Waiting for you · 1")).toBeVisible();
   });
+});
+
+// KIN-486: on a phone the problems are named outside the fold, the most urgent first; the fold keeps the details.
+describe("capacity on a phone", () => {
+  const restoring = async (run: () => Promise<void>) => {
+    const restore = stubViewport(390);
+    try {
+      await run();
+    } finally {
+      restore();
+    }
+  };
+  const short = async () => {
+    const card = await region("Capacity");
+    const list = await within(card).findByRole("list", { name: "Needs attention" });
+    expect(list.closest("details")).toBeNull();
+    return { card, texts: () => within(list).getAllByRole("listitem").map((li) => li.textContent) };
+  };
+
+  it("names all GitHub runners being down when the machines are healthy", () =>
+    restoring(async () => {
+      signedIn();
+      infrastructure([runner("build-01")], storage(), [{ actual: "offline", reason: "connectivity" }, { actual: "failed" }]);
+      await renderApp("/");
+      const { card, texts } = await short();
+      expect(texts()).toEqual(["GitHub runners: all unavailable"]);
+      const summary = within(card).getByText("Details");
+      expect(summary.closest("details")).not.toHaveAttribute("open");
+    }));
+
+  it("puts the most urgent first, caps the list and says how many more", () =>
+    restoring(async () => {
+      signedIn();
+      const high = { windows: [{ kind: "weekly", usedPercent: 96, resetsAt: null, windowMinutes: 10080, state: "high" as const }] };
+      infrastructure(
+        [runner("mac-mini", { availability: "unreachable" }), runner("build-01", { usage: [snapshot("claude", 96, high)] }), runner("quiet"), runner("wsl-box")],
+        storage({ machines: [...storage().machines, machine("wsl-box", [vol({ usedPercent: 96, level: "critical" })]), machine("quiet", [vol({ stale: true })])] }),
+        [{ actual: "idle" }, { actual: "failed" }],
+      );
+      await renderApp("/");
+      const { texts } = await short();
+      expect(texts()).toEqual(["wsl-box: disk 96% full", "mac-mini: unreachable", "Claude Code: near the limit", "and 2 more"]);
+    }));
 });

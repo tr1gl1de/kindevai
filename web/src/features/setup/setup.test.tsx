@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import type { Me, Project, Runner, RunnerCheck, SetupGuide, TaskState } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, renderApp } from "../../test/render";
@@ -87,6 +87,17 @@ describe("the guide to the first task (KIN-282)", () => {
     await userEvent.setup().click(screen.getByText("Not working?"));
     expect(screen.getByText(/Invalid GitHub App configuration/)).toBeVisible();
     expect(screen.getByRole("link", { name: "More in the documentation" })).toHaveAttribute("href", expect.stringMatching(/troubleshooting\/#github$/));
+  });
+
+  it("KIN-635: says why the list of repositories was not read again, with the form shown", async () => {
+    panel({ github: githubApp });
+    server.use(http.post("/api/integrations/github/check", () => apiError(500, "internal")));
+    await renderApp("/setup");
+    await screen.findByLabelText("Repository");
+    const user = userEvent.setup();
+    await user.click(screen.getByText("Not working?"));
+    await user.click(screen.getByRole("button", { name: "Read the list again" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
   });
 
   it("creates the project named after the repository chosen from the list", async () => {
@@ -305,7 +316,7 @@ describe("the guide to the first task (KIN-282)", () => {
     expect(screen.queryByRole("button", { name: /Connect under the new name/ })).not.toBeInTheDocument();
   });
 
-  it("leads a machine from the command to ready: approval, its IPv4, then the CLI", async () => {
+  it("leads a machine from the command to ready: approval, then the CLI, with no IPv4 step (KIN-571)", async () => {
     const state = panel(connected);
     let approved: unknown;
     server.use(
@@ -318,10 +329,6 @@ describe("the guide to the first task (KIN-282)", () => {
         state.runners = [runner({ clis: [cli("signed_out")] as Runner["clis"] })];
         state.checks = [check("undecided")];
         return json(state.runners[0]);
-      }),
-      http.put("/api/network/runner-checks/m1", () => {
-        state.checks = [check("skip")];
-        return json(state.checks[0]);
       }),
     );
     await renderApp("/setup");
@@ -341,21 +348,39 @@ describe("the guide to the first task (KIN-282)", () => {
     expect(screen.getByRole("checkbox", { name: "Shop" })).toBeChecked(); // the guide's project
     await user.click(screen.getByRole("button", { name: "Approve machine" }));
 
-    // KIN-289: online, but without a choice about its address the step is not done.
-    expect(await screen.findByRole("region", { name: "Public IPv4 for AI" }, { timeout: 8000 })).toBeInTheDocument();
+    expect(await screen.findByText("Done! This step is complete.", undefined, { timeout: 8000 })).toBeInTheDocument();
     expect(approved).toEqual({ projectIds: ["p1"] });
     expect(screen.queryByText("secret-token")).not.toBeInTheDocument();
-    expect(toggle(/Add a machine/)).toHaveTextContent("To do");
-    await user.click(await screen.findByRole("checkbox", { name: /Skip the IPv4 check/ }));
-    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Skip/ }));
-    expect(await screen.findByText("Done! This step is complete.", undefined, { timeout: 8000 })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Public IPv4 for AI programs" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    const clis = await screen.findByRole("region", { name: "AI CLIs" });
+    const clis = await screen.findByRole("region", { name: "AI programs" });
     expect(within(clis).getByText("claude setup-token")).toBeInTheDocument();
     state.runners = [runner()];
     await waitFor(() => expect(toggle(/AI program signed in/)).toBeInTheDocument(), { timeout: 8000 });
     expect(within(row(/AI program signed in/)).getByText("Claude Code", { selector: ".setup-fact" })).toBeInTheDocument();
+  });
+
+  it("shows the address card for a machine whose IPv4 check does not pass", async () => {
+    panel({ ...connected, runners: [runner()], checks: [{ ...check("check"), state: "failed", code: "egress_ip_mismatch", expectedIpv4: "198.51.100.1" }] });
+    await renderApp("/setup?step=machine");
+    expect(await screen.findByText(/The IPv4 check you turned on for this machine does not pass yet/)).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Public IPv4 for AI programs" })).toBeInTheDocument();
+  });
+
+  it("says that it waits for the address, not that AI is paused, while a check that is on has no result", async () => {
+    panel({ ...connected, runners: [runner()], checks: [check("check")] });
+    await renderApp("/setup?step=machine");
+    expect(await screen.findByText("The IPv4 check is on. Waiting for this machine to report its address.")).toBeInTheDocument();
+    expect(screen.queryByText(/does not pass yet/)).not.toBeInTheDocument();
+  });
+
+  it("shows no address card for a machine just approved, whose check is not loaded yet", async () => {
+    panel({ ...connected, runners: [runner()], checks: [] });
+    await renderApp("/setup?step=machine");
+    expect(await screen.findByText("Checking the machine…")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Public IPv4 for AI programs" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/IPv4/)).not.toBeInTheDocument();
   });
 
   it("keeps the one-time token on screen when a background poll fails", async () => {
@@ -430,9 +455,8 @@ describe("the guide to the first task (KIN-282)", () => {
     panel({ ...connected, youtrack: { baseUrl: "https://acme.youtrack.cloud", token: { set: true, updatedAt: at }, updatedAt: at, check: { status: "ok", requestedAt: null, checkedAt: at } } });
     await renderApp("/setup");
     const later = await screen.findByRole("region", { name: "Not needed right now" });
-    await userEvent.click(await within(later).findByRole("button", { name: /^Link .* to a YouTrack project$/ }));
+    expect(await within(later).findByRole("link", { name: /^Link .* to a YouTrack project$/ })).toHaveAttribute("href", expect.stringMatching(/^\/projects\/[^/]+\/tracker#youtrack$/));
     expect(within(later).getByText(/Run the sample task first/)).toBeInTheDocument();
-    expect(screen.getByRole("dialog", { name: "Link to YouTrack" })).toBeInTheDocument();
     expect(screen.getByText("3 of 6 steps done")).toBeInTheDocument();
   });
 
@@ -459,6 +483,43 @@ describe("the guide to the first task (KIN-282)", () => {
     expect(await screen.findByText("The plan is ready and waits for your decision.")).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/approvals/a1");
     expect(screen.queryByRole("button", { name: "Start the example task" })).not.toBeInTheDocument();
+  });
+
+  // KIN-590: the reason "runner" alone sounds like it ends by itself; a machine that is off waits for a person.
+  it.each([["runner", "runner_offline"], ["cli_limit", "cli_auth"]])("says a stopped sample task waits for the Owner when only they can lift it: %s, %s", async (blockReason, kind) => {
+    panel({ ...ready, guide: { repository, sampleTaskId: "t9" } });
+    const stopped = task("BLOCKED");
+    server.use(
+      http.get("/api/tasks/t9", () => json({ ...stopped, task: { ...stopped.task, blockReason } })),
+      http.get("/api/blockers", ({ request }) => new URL(request.url).searchParams.get("taskId") !== "t9" ? apiError(500, "internal") : json({
+        generatedAt: at, truncated: false, summary: { total: 1, mine: 1, byKind: {}, byWho: {} },
+        blockers: [{ id: "b1", kind, projectId: "p1", projectName: "Web", taskId: "t9", taskState: "BLOCKED", title: "x", who: { kind: "owner" }, action: "open_runner", where: { href: "/tasks/t9" }, impact: 1, actionable: true, since: at }],
+      })),
+    );
+    await renderApp("/setup");
+    const line = (await screen.findByText("The task is waiting. Open it to see what for.")).closest("output")!;
+    expect(await within(line as HTMLElement).findByText("Waiting for you")).toBeInTheDocument();
+    expect(line).not.toHaveTextContent("In progress");
+  });
+
+  // KIN-608: the task page read the empty list just before the plan was ready, and the guide kept that answer.
+  it.each([["en", "Read the plan"], ["ru", "Прочитать план"]] as const)("leads to the plan that was ready after the task page was read: %s", async (lang, name) => {
+    onTestFinished(stubViewport(1280));
+    panel({ ...ready, guide: { repository, sampleTaskId: "t9" } });
+    let state: TaskState = "ANALYZING";
+    let reads = 0;
+    server.use(
+      http.get("/api/tasks/t9", () => json(task(state))),
+      http.get("/api/approvals", ({ request }) => {
+        if (new URL(request.url).searchParams.get("taskId") === "t9") reads++;
+        return json(state === "ANALYZING" ? [] : [{ id: "a1", taskId: "t9", state: "pending", scope: "execute" }]);
+      }),
+    );
+    await renderApp("/tasks/t9", lang, null, { retry: false, staleTime: 30_000 }); // as main.tsx
+    await waitFor(() => expect(reads).toBeGreaterThan(0), { timeout: 15_000 });
+    await userEvent.setup().click(await screen.findByRole("link", { name: /^(Setup|Настройка): 5/ }));
+    state = "AWAITING_APPROVAL";
+    expect(await screen.findByRole("link", { name }, { timeout: 10_000 })).toHaveAttribute("href", "/approvals/a1");
   });
 
   it("offers another try after a failed one", async () => {
@@ -559,10 +620,10 @@ describe("reminders of an unfinished setup", () => {
     expect(within(banner).getByRole("progressbar", { name: "Finish setup 3/6" })).toHaveAttribute("aria-valuetext", "3 of 6 steps done");
     expect(within(banner).getByRole("link", { name: "Continue setup" })).toHaveAttribute("href", "/setup");
     await expectAccessible(container);
-    await userEvent.setup().click(within(banner).getByRole("button", { name: "Hide setup guide" }));
+    await userEvent.setup().click(within(banner).getByRole("button", { name: "Hide the step-by-step setup" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: /Finish setup/ })).not.toBeInTheDocument());
     await waitFor(() => expect(screen.queryByRole("link", { name: /^Setup: / })).not.toBeInTheDocument());
-    await expectStatus("Setup guide hidden.");
+    await expectStatus("Step-by-step setup hidden.");
   });
 
   it("are never shown to members", async () => {

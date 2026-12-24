@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import type { Variant } from "./support/matrix";
 import { ids, miniAppFragment, prepare, settle, test } from "./support/page";
+import { frameGap } from "./support/overviewLayout";
 import { screens } from "./support/screens";
 
 // KIN-505: the page itself never scrolls into empty space. On a desktop the frame is one screen tall and only its panes
@@ -61,30 +62,25 @@ for (const name of mainScreens) {
   });
 }
 
-// A window too short for a pane (a phone on its side with a desktop width): the workbench frame (KIN-391) stays one
-// screen tall and the page scrolls inside its pane to its very end, never past it and never into an empty area. (The
-// classic frame let the window flow here; the workbench has no such mode, see KIN-559.)
-test("a very short desktop window keeps the frame one screen and scrolls the page inside its pane", async ({ page }, info) => {
+// A window too short for the frame (a phone on its side with a desktop width) and paper: the page is one document that
+// scrolls, as the classic frame does (KIN-563).
+test("a very short desktop window and print show the page as one document that scrolls", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop-light-en", "one variant: the rule depends on the window's size only");
   const v = info.project.metadata as Variant;
-  const s = screens.find((x) => x.name === "task-plan")!;
+  const s = screens.find((x) => x.name === "task-blocked")!;
   await page.setViewportSize({ width: 1280, height: 440 });
   await prepare(page, v, s);
   await page.goto(s.path(ids()));
   await settle(page);
+  const pane = () => page.locator("#main").evaluate((m) => m.scrollHeight - m.clientHeight);
+  await expect.poll(pane).toBeLessThanOrEqual(1);
   const m = await measure(page);
-  expect(m.scrollHeight, `the window has nothing to scroll: ${JSON.stringify(m)}`).toBeLessThanOrEqual(m.innerHeight + 1);
-  const end = await page.locator("#main").evaluate((main) => {
-    const overflowY = getComputedStyle(main).overflowY;
-    const before = main.scrollHeight > main.clientHeight;
-    main.scrollTo(0, main.scrollHeight);
-    const last = main.lastElementChild!.getBoundingClientRect().bottom;
-    return { overflowY, before, last: Math.round(last), paneBottom: Math.round(main.getBoundingClientRect().bottom) };
-  });
-  expect(end.overflowY, "main is the page's scroll pane").toBe("auto");
-  expect(end.before, "the page does not fit the short pane, so it scrolls").toBe(true);
-  expect(end.last, "the page's end is in view at the end of its scroll, with no empty area below it").toBeLessThanOrEqual(end.paneBottom);
-  expect(end.last, "no empty area below the page's end").toBeGreaterThan(end.paneBottom - 120);
+  expect(m.scrollHeight, `the window scrolls the page: ${JSON.stringify(m)}`).toBeGreaterThan(m.innerHeight);
+  expect(m.scrollHeight, `and not below its content: ${JSON.stringify(m)}`).toBeLessThanOrEqual(m.contentBottom + 32);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ media: "print" });
+  await expect.poll(pane).toBeLessThanOrEqual(1);
+  await expect(page.locator(".wb-rail")).toBeHidden();
 });
 
 // The new view (?shell=ide, KIN-391): the frame is exactly one screen, the document has nothing to scroll and no empty
@@ -122,5 +118,21 @@ for (const name of workbenchScreens) {
     await page.mouse.wheel(0, 5000);
     expect(await page.evaluate(() => document.scrollingElement!.scrollTop), "the window stays where it is").toBe(0);
     expect((await measure(page)).scrollHeight, "still nothing to scroll after the pane's end").toBeLessThanOrEqual(m.innerHeight + 1);
+  });
+}
+
+// KIN-567: the frame fills the window at every size, for a short page as for a long one, and nothing outside its panes scrolls.
+for (const [width, height] of [[1024, 768], [1280, 720], [1440, 900], [1440, 1080], [1920, 1200]] as const) {
+  test(`the frame fills a ${width}×${height} window under short and long pages`, async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop-light-en", "one variant: the rule depends on the window's size only");
+    const v = info.project.metadata as Variant;
+    await page.setViewportSize({ width, height });
+    for (const name of ["settings", "task-chat", "overview"]) {
+      const s = screens.find((x) => x.name === name)!;
+      await prepare(page, v, s);
+      await page.goto(s.path(ids()));
+      await settle(page);
+      expect.soft(await page.evaluate(frameGap), name).toEqual({ under: 0, scroll: 0 });
+    }
   });
 }

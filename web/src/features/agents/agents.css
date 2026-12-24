@@ -1,7 +1,7 @@
 /* Agents (KIN-33, KIN-279): the role table and the form of a role. */
 .role-hint {
   display: block;
-  font-weight: normal;
+  font-weight: var(--weight-text);
 }
 .choice {
   display: grid;

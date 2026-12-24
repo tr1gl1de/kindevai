@@ -23,11 +23,11 @@ Choose one way:
 
 In the panel open **Settings → Integrations** and click **Connect GitHub** on the **GitHub** card.
 
-![The connection form: 1 who owns the repositories, 2 the permission for runners, 3 the Connect GitHub button](shot:github-connect)
+![The connection form: 1 who owns the repositories, 2 the permission for GitHub runners, 3 the Connect GitHub button](shot:github-connect)
 
 1. **Who owns the repositories?** Choose your account or an organisation. For an organisation type its name as in
    `github.com/<name>`.
-2. **Allow GitHub Actions runners (Administration: read and write)**: leave it ticked only if you want
+2. **Allow GitHub runners (Administration: read and write)**: off by default. Tick it only if you want
    [GitHub Actions runners](github-runners.md) on your servers. Everything else works without it, and you can
    [add it later](#administration).
     On a server you also see **GitHub reports events at once (webhook)**. Leave it ticked if the panel opens from the
@@ -132,16 +132,35 @@ the key has changed? Click **Set up** there.
 
 Now [add a repository to your project](first-project.md#repository).
 
-## Add the runners' permission later { #administration }
+## Change the key or the App later { #change }
 
-GitHub Actions runners need **Administration**. To add it to an App you already have:
+On the **GitHub** card click **Set up** and enter the new key, or the App ID and key of another App. Kindevai tests them first
+and works with the old ones until GitHub accepts the new. If GitHub refuses, the card says why and nothing changes; enter the
+key again.
+
+Another App may reach fewer repositories. Then it does not take over at once: the card names every repository that would lose
+access and the reason. You have 24 hours to choose:
+
+- **Open the App on GitHub**, install it on these repositories or accept its permissions. It takes over by itself:
+  Kindevai checks when you come back to the page, and every hour.
+- **Use it anyway**: Kindevai tests the App once more and switches. Agents and GitHub runners then stop in the named repositories
+  until you fix the access. If the test finds that more would be lost, nothing changes and the card marks what is new.
+- **Discard the new App**: everything stays as it was.
+
+Another App has its own webhook secret: enter it with the key. A new webhook secret alone works at once, so change it on
+GitHub at the same time.
+
+## Add the permission for GitHub runners later { #administration }
+
+GitHub Actions runners need **Administration**; everything else works without it. The page **GitHub runners** says when it is
+missing and links to the right pages on GitHub. To add it to an App you already have:
 
 1. On GitHub open the App's settings → **Permissions & events** → **Repository permissions**.
 2. Set **Administration** to *Read and write* and click **Save changes**.
 3. Approve the change: **Settings → Applications → Installed GitHub Apps** → your App → **Review request**. In an
    organisation: its **Settings → GitHub Apps**.
 
-Skip step 3, and runners fail with `permission_missing`.
+Skip step 3, and GitHub runners fail with `permission_missing`.
 
 ## For administrators
 
@@ -151,6 +170,7 @@ Skip step 3, and runners fail with `permission_missing`.
     | Contents | Read and write | push work branches |
     | Pull requests | Read and write | open and merge pull requests into `dev` |
     | Checks | Read | follow CI |
+    | Commit statuses | Read | follow CI that reports statuses instead of checks; without it such CI is not seen |
     | Metadata | Read | mandatory |
     | Administration | Read and write — **only** for [GitHub Actions runners](github-runners.md) | runner registration and labels |
 
@@ -171,4 +191,4 @@ Skip step 3, and runners fail with `permission_missing`.
       Deliveries for repositories that are not registered are dropped.
     - Without reachable webhooks (a local trial) CI status still arrives through a reconciliation every minute.
     - **GitHub Enterprise Server**: `--github-api-url https://<host>/api/v3` on the Control Plane and
-      `--git-base-url https://<host>` on runners.
+      `--git-base-url https://<host>` on every machine.

@@ -28,6 +28,7 @@ function panel(projects: YouTrackProject[], over: Partial<YouTrackProjects> = {}
   server.use(
     http.get("/api/auth/me", () => json(owner)),
     http.get("/api/projects/p1", () => json(alpha)),
+    http.get("/api/projects/p1/youtrack", () => json({ connected: true, binding: null, status: "ok", lastPolledAt: null, recent: [] })),
     http.get("/api/projects/p1/integrations", () => json(state.link)),
     http.get("/api/integrations/youtrack/projects", ({ request }) => json(view(new URL(request.url).searchParams.get("query") ?? ""))),
     http.post("/api/integrations/youtrack/projects/refresh", () => {
@@ -47,8 +48,8 @@ function panel(projects: YouTrackProject[], over: Partial<YouTrackProjects> = {}
 
 async function openForm() {
   const user = userEvent.setup();
-  const page = await renderApp("/projects/p1/repositories");
-  await user.click(await screen.findByRole("button", { name: "Change the YouTrack project" }));
+  const page = await renderApp("/projects/p1/tracker");
+  await user.click(await screen.findByRole("button", { name: /^(Change the|Choose a) YouTrack project$/ }));
   return { user, dialog: screen.getByRole("dialog", { name: "Link to YouTrack" }), ...page };
 }
 
@@ -179,14 +180,14 @@ describe("choosing a YouTrack project (KIN-322)", () => {
 
   it("shows a link saved earlier that YouTrack does not have", async () => {
     panel([shop], {}, { youtrackProject: "SHPO", youtrackLink: "missing" });
-    await renderApp("/projects/p1/repositories");
+    await renderApp("/projects/p1/tracker");
     expect(await screen.findByText(/YouTrack has no project SHPO/)).toBeInTheDocument();
   });
 
   it("works in Russian", async () => {
     panel([ops]);
-    await renderApp("/projects/p1/repositories", "ru");
-    await userEvent.click(await screen.findByRole("button", { name: "Изменить проект YouTrack" }));
+    await renderApp("/projects/p1/tracker", "ru");
+    await userEvent.click(await screen.findByRole("button", { name: "Выбрать проект YouTrack" }));
     expect(await screen.findByRole("radio", { name: /уже привязан к проекту «Beta»/ })).toBeDisabled();
   });
 });
@@ -209,16 +210,44 @@ describe("the offer after creating a project (KIN-322)", () => {
     server.use(http.get("/api/integrations", () => json({ github: null, youtrack: { baseUrl: "https://acme.youtrack.cloud", token: { set: true, updatedAt: at }, updatedAt: at, check: { status: "ok", requestedAt: null, checkedAt: at } } })));
     const user = await create();
     const offer = await screen.findByRole("region", { name: "Link “Alpha” to YouTrack?" });
-    await user.click(within(offer).getByRole("button", { name: "Choose a YouTrack project" }));
-    expect(await screen.findByRole("radio", { name: /Online shop/ })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    // KIN-589: the project is chosen in one place, the project's Tracker tab.
+    expect(within(offer).getByRole("link", { name: "Choose a YouTrack project" })).toHaveAttribute("href", expect.stringMatching(/^\/projects\/[^/]+\/tracker#youtrack$/));
     await user.click(within(offer).getByRole("button", { name: "Not now" }));
     expect(screen.queryByRole("region", { name: /to YouTrack\?/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus()); // KIN-635: not on the body
   });
 
   it("says nothing without YouTrack", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/integrations/youtrack/projects", () => apiError(409, "not_configured")));
     await create();
     expect(screen.queryByRole("region", { name: /to YouTrack\?/ })).not.toBeInTheDocument();
+  });
+
+  it("keeps the found projects when a new search fails, says so, and drops them on a refusal (KIN-600)", async () => {
+    const many = Array.from({ length: 30 }, (_, i): YouTrackProject => ({ shortName: `P${i}`, name: `Project ${i}`, archived: false, linkedTo: null }));
+    panel(many);
+    const { user, dialog, client } = await openForm();
+    await within(dialog).findByRole("radio", { name: /Project 7/ });
+    server.use(http.get("/api/integrations/youtrack/projects", () => apiError(500, "internal")));
+    await user.type(within(dialog).getByRole("searchbox"), "zz");
+    expect(await within(dialog).findByText(/could not be applied/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("radio", { name: /Project 7/ })).toBeInTheDocument();
+    expect(within(dialog).getByRole("searchbox")).toHaveValue("zz");
+    server.use(http.get("/api/integrations/youtrack/projects", () => apiError(403, "forbidden")));
+    await client.invalidateQueries();
+    await waitFor(() => expect(within(dialog).queryByRole("radio", { name: /Project 7/ })).not.toBeInTheDocument());
+  });
+
+  it("does not say nothing matches a search that failed (KIN-600)", async () => {
+    const many = Array.from({ length: 30 }, (_, i): YouTrackProject => ({ shortName: `P${i}`, name: `Project ${i}`, archived: false, linkedTo: null }));
+    panel(many);
+    const { user, dialog } = await openForm();
+    const search = await within(dialog).findByRole("searchbox");
+    await user.type(search, "zz");
+    await within(dialog).findByText(/Nothing found for/);
+    server.use(http.get("/api/integrations/youtrack/projects", () => apiError(500, "internal")));
+    await user.type(search, "q");
+    await within(dialog).findByText(/could not be applied/);
+    expect(within(dialog).queryByText(/Nothing found for/)).not.toBeInTheDocument();
   });
 });

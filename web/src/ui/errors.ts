@@ -19,6 +19,7 @@ export function errorMessage(t: TFunction, e: unknown): string {
       return t(`errors.${e.code}`);
     case "runners_unavailable": // KIN-551: an interrupt needs a runner connection from this process
     case "notes_unavailable":
+    case "request_key_used": // KIN-435: the first try of these words arrived, as a message of another kind
       return t(`errors.${e.code}`);
     case "daily_start_limit":
       return t("errors.daily_start_limit");
@@ -65,6 +66,7 @@ export function errorMessage(t: TFunction, e: unknown): string {
     case "invalid_transition":
       return t("runners.invalid_transition");
     case "stale_revision":
+    case "hidden_text": // KIN-618: a plan stored with characters nobody can see
     case "already_decided":
     case "not_ready":
       return t(`approvals.err_${e.code}`);
@@ -117,6 +119,12 @@ const validationKeys = new Set([
   "poll_interval_range",
   "webhook_secret_range",
   "pattern_format",
+  "pattern_length",
+  "pattern_comma",
+  "pattern_braces",
+  "pattern_negated",
+  "pattern_drive",
+  "pattern_stars",
   "too_many_patterns",
   "comment_required",
   "comment_format",
@@ -134,3 +142,6 @@ export function validationMessage(t: TFunction, code: string | undefined): strin
   if (!code || !validationKeys.has(code)) return undefined;
   return t(`validation.${code}` as "validation.login_format");
 }
+
+// KIN-574: what a screen may show of a read that failed.
+export { useLoadFailed, useShownData } from "./stale";

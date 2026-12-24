@@ -38,10 +38,10 @@ describe("optimistic quick actions", () => {
     await renderApp("/alerts");
     const user = userEvent.setup();
     const row = (await screen.findByText("Machine r1 is unreachable (no heartbeats)")).closest("tr")!;
-    await user.click(within(row).getByRole("button", { name: /^Acknowledge/ }));
-    expect(await within(row).findByText("Acknowledged")).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: /^Got it/ }));
+    expect(await within(row).findByText("Seen")).toBeInTheDocument();
     release();
-    await expectStatus(/acknowledged/i);
+    await expectStatus(/marked as seen/i);
   });
 
   it("puts the alert back and says why when the action fails", async () => {

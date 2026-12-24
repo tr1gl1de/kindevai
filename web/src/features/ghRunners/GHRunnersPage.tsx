@@ -13,15 +13,21 @@ import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
 import { SelectField } from "../../ui/Field";
 import { FilterBar } from "../../ui/FilterBar";
 import { Intro } from "../../ui/Intro";
+import { numberFormat } from "../../ui/intl";
 import { useNotify } from "../../ui/notify";
 import { PageHeader } from "../../ui/PageHeader";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Toolbar } from "../../ui/Toolbar";
 import { useUrlParams } from "../../ui/useUrlParams";
+import { useFirstLoad } from "../../ui/useFirstLoad";
+import { useIntegrations } from "../integrations/queries";
+import { MissingRunnerRight } from "../integrations/RunnerRight";
 import { useRunners } from "../runners/queries";
 import { useGHRunners, useGHRunnersBulk } from "./api";
 import { ACTUAL_STATES, filterRunners, ONLINE_STATES, type Filters } from "./model";
-import { desiredLabel, opErrorMessage, ReasonLabel, reasonTexts, ResourcesCell, StateBadge } from "./parts";
+import { desiredLabel, opErrorMessage, ReasonLabel, reasonTexts, ResourcesCell, shownReason, StateBadge, appBlock, blockTexts } from "./parts";
+import { useShownData } from "../../ui/errors";
+import { closeWhenRefused, isRefused } from "../../ui/refusal";
 import "./ghRunners.css";
 
 /** The server (ai-runner node) names by id, for runners that only carry the node id. */
@@ -50,11 +56,16 @@ export function GHRunnersPage() {
   const repo = params.get("repo") ?? "";
   const state = params.get("state") ?? "";
   const filters: Filters = { node, repo, state };
-  const all = runners.data;
+  // The notice about the App's permission stands over the list: both show together.
+  const waiting = useFirstLoad(runners, useIntegrations());
+  const read = useShownData(runners);
+  const all = waiting ? undefined : read;
+  const failed = !all && runners.isError;
   const shown = useMemo(() => (all ? filterRunners(all, { node, repo, state }) : undefined), [all, node, repo, state]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // Only runners still shown stay selected: a filter or a removal drops the rest.
   const picked = (shown ?? []).filter((r) => selected.has(r.id));
+  closeWhenRefused(runners, selected.size > 0, () => setSelected(new Set()));
 
   const setFilter = (key: keyof Filters, value: string) => {
     setSelected(new Set()); // a selection hidden by a filter would come back unseen when it is cleared
@@ -144,7 +155,9 @@ export function GHRunnersPage() {
         }
       />
       <Intro text={t("ghRunners.intro")} more={t("ghRunners.introMore")} />
-      <div className="gh-list">
+      {!waiting && <MissingRunnerRight />}
+      {/* A new list, not the moved skeleton: the notice above it came with it. */}
+      <div key={waiting ? "loading" : "list"} className="gh-list">
         {all && all.length > 0 && (
           <>
             <FilterBar
@@ -201,7 +214,7 @@ export function GHRunnersPage() {
           listBelow={LIST_BELOW}
           details={{ label: t("ui.details"), name: (r) => r.name, render: (r) => <RunnerDetails r={r} />, withDropped: true }}
           className="gh-table"
-          error={runners.isError && <ErrorState message={t("ghRunners.loadFailed")} onRetry={() => void runners.refetch()} />}
+          error={failed && <ErrorState message={t("ghRunners.loadFailed")} onRetry={() => void runners.refetch()} />}
           empty={
             filtered ? (
               <EmptyState title={t("ghRunners.noMatch")} mood="none" level={2} />
@@ -215,7 +228,7 @@ export function GHRunnersPage() {
             )
           }
         />
-        <BulkBar picked={picked} onClear={() => setSelected(new Set())} onKeep={(ids) => setSelected(new Set(ids))} />
+        {!isRefused(runners) && <BulkBar picked={picked} onClear={() => setSelected(new Set())} onKeep={(ids) => setSelected(new Set(ids))} />}
       </div>
     </>
   );
@@ -241,17 +254,28 @@ function RunnerLink({ r }: { r: GHRunner }) {
  */
 function StateCell({ r }: { r: GHRunner }) {
   const { t, i18n } = useTranslation();
+  const blocked = blockTexts(t, r);
   const wanted = r.manualOff || r.desired !== "enabled" || !ONLINE_STATES.includes(r.actual);
   return (
     <>
       <StateBadge state={r.actual} />
-      {r.registration === "lost" && <Badge tone="danger">{t("ghRunners.registration_lost")}</Badge>}
+      {/* KIN-619: a second state is marked, so the list's row makes room for it instead of cutting it. */}
+      {r.registration === "lost" && (
+        <span className="gh-second-state">
+          <Badge tone="danger">{t("ghRunners.registration_lost")}</Badge>
+        </span>
+      )}
+      {blocked && (
+        <span className="gh-second-state">
+          <Badge tone="warning">{blocked.badge}</Badge>
+        </span>
+      )}
       {r.operation && (
         <span className="gh-sub">{t("ghRunners.operationRunning", { op: t(`ghRunners.op_${r.operation.op}`, { defaultValue: r.operation.op }) })}</span>
       )}
-      {r.reason && (
+      {shownReason(r) && (
         <span className="gh-sub">
-          <ReasonLabel reason={r.reason} />
+          <ReasonLabel reason={shownReason(r)!} />
         </span>
       )}
       {r.reason === "public_repository" && <span className="muted gh-sub">{reasonTexts(t, i18n.language, r.reason)?.resume}</span>}
@@ -265,10 +289,14 @@ function StateCell({ r }: { r: GHRunner }) {
 /** What a row has no room for: why the runner stands still and what brings it back, what is wanted, GitHub's side. */
 function RunnerDetails({ r }: { r: GHRunner }) {
   const { t, i18n } = useTranslation();
-  const texts = reasonTexts(t, i18n.language, r.reason);
+  const texts = reasonTexts(t, i18n.language, shownReason(r));
+  const blocked = blockTexts(t, r);
   return (
     <DescriptionList
       items={[
+        ...(blocked
+          ? [{ key: "blocked", label: t("ghRunners.howToResume"), value: blocked.resume }]
+          : []),
         ...(texts
           ? [
               { key: "reason", label: t("ghRunners.colReason"), value: <ReasonLabel reason={r.reason} /> },
@@ -276,7 +304,7 @@ function RunnerDetails({ r }: { r: GHRunner }) {
             ]
           : []),
         { key: "wanted", label: t("ghRunners.colWanted"), value: desiredLabel(t, r) },
-        ...(r.usage ? [{ key: "cpu", label: t("ghRunners.cpuUsageLabel"), value: t("ghRunners.cpuOfServer", { percent: Math.round(r.usage.cpuPercent * 10) / 10 }) }] : []),
+        ...(r.usage ? [{ key: "cpu", label: t("ghRunners.cpuUsageLabel"), value: t("ghRunners.cpuOfServer", { percent: numberFormat(i18n.language, { maximumFractionDigits: 1 }).format(r.usage.cpuPercent) }) }] : []),
         {
           key: "github",
           label: t("ghRunners.colGitHub"),
@@ -411,7 +439,13 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
       {confirm && (
         <ConfirmDialog
           title={t(`ghRunners.bulk${keyOf(confirm)}Title`, { count: picked.length })}
-          text={t(`ghRunners.bulk${keyOf(confirm)}Text`)}
+          text={[
+            t(`ghRunners.bulk${keyOf(confirm)}Text`),
+            // KIN-619, KIN-621: GitHub refuses the removal of a registration while it blocks the App.
+            ...(confirm === "remove" && picked.some(appBlock)
+              ? [t(picked.some((r) => r.installationRefusal) ? "ghRunners.bulkRemoveRefusedNote" : "ghRunners.bulkRemoveSuspendedNote")]
+              : []),
+          ].join(" ")}
           confirmLabel={t(`ghRunners.bulk${keyOf(confirm)}`)}
           cancelLabel={t("ghRunners.cancel")}
           tone={confirm === "start" ? "primary" : "danger"}

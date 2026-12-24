@@ -34,6 +34,7 @@ type BlockerAction string
 const (
 	ActionWait           BlockerAction = "wait" // nothing: it ends by itself
 	ActionApprovePlan    BlockerAction = "approve_plan"
+	ActionAnswerDecision BlockerAction = "answer_decision" // answer the agent's question (KIN-568)
 	ActionApproveScope   BlockerAction = "approve_scope"
 	ActionApproveMerge   BlockerAction = "approve_merge"
 	ActionResumeCI       BlockerAction = "resume_ci" // fix CI, then resume the task
@@ -62,6 +63,8 @@ const (
 	WhoAgent  = "agent"  // the AI agent works on the blocking card
 	WhoIssue  = "issue"  // ID the key of a blocking card nobody is assigned to
 	WhoSystem = "system" // nobody: it ends by itself
+	// WhoTaskWorker: whoever works on the task — the Owner, a project admin, or its author while they may start agents.
+	WhoTaskWorker = "task_worker"
 )
 
 // BlockerWho is who can lift a blocker.
@@ -82,6 +85,7 @@ type WorkBlocker struct {
 	IssueProvider string // youtrack | local | "" (a manual task)
 	IssueKey      string
 	CardID        string // the local card's id
+	TaskCreatedBy string // who started the task: they may answer its question while they may start agents
 	StepKey       string
 	StepTitle     string
 	ApprovalID    string
@@ -111,6 +115,9 @@ type BlockerRunner struct {
 // access to the projects.
 type WorkBlockers interface {
 	WorkBlockers(ctx context.Context, projectIDs []string) ([]WorkBlocker, error)
+	// Answerable reports, by task id, which of the question blockers a may answer: the rule the answer itself is
+	// checked by (KIN-591).
+	Answerable(ctx context.Context, a projects.Actor, questions []WorkBlocker) (map[string]bool, error)
 }
 
 // BlockerCard is a card with its column's category.
@@ -243,6 +250,7 @@ const taskPage = "/tasks/{task}"
 
 // blockerRules covers every workflow kind (a test compares it with the workflow's list).
 var blockerRules = map[BlockerKind]blockerRule{
+	"decision":               {WhoTaskWorker, ActionAnswerDecision, taskPage, false},
 	"approval_plan":          {WhoOwner, ActionApprovePlan, "/approvals/{approval}", false},
 	"approval_scope":         {WhoOwner, ActionApproveScope, "/approvals/{approval}", false},
 	"approval_merge":         {WhoOwner, ActionApproveMerge, "/approvals/{approval}", false},
@@ -322,7 +330,7 @@ func (s *Blockers) List(ctx context.Context, a projects.Actor, q BlockerQuery) (
 			return BlockerList{}, &domain.ValidationError{Field: "kind", Code: "blocker_kind_unknown"}
 		}
 	}
-	if q.Who != "" && !slices.Contains([]string{WhoOwner, WhoRole, WhoUser, WhoAgent, WhoIssue, WhoSystem}, q.Who) {
+	if q.Who != "" && !slices.Contains([]string{WhoOwner, WhoRole, WhoUser, WhoAgent, WhoIssue, WhoSystem, WhoTaskWorker}, q.Who) {
 		return BlockerList{}, &domain.ValidationError{Field: "who", Code: "blocker_who_unknown"}
 	}
 	visible, err := s.Projects.VisibleProjects(ctx, a)
@@ -344,6 +352,10 @@ func (s *Blockers) List(ctx context.Context, a projects.Actor, q BlockerQuery) (
 	if err != nil {
 		return BlockerList{}, err
 	}
+	answer, err := s.answerable(ctx, a, all)
+	if err != nil {
+		return BlockerList{}, err
+	}
 	out := BlockerList{GeneratedAt: s.Now().UTC(), Blockers: []Blocker{},
 		Summary: BlockerSummary{ByKind: map[BlockerKind]int{}, ByWho: map[string]int{}}}
 	for _, b := range all {
@@ -359,6 +371,8 @@ func (s *Blockers) List(ctx context.Context, a projects.Actor, q BlockerQuery) (
 			b.Actionable = p.Manager
 		case WhoUser:
 			b.Actionable = b.Who.ID == a.UserID
+		case WhoTaskWorker:
+			b.Actionable = answer[b.TaskID]
 		}
 		b.Mine = b.Actionable || b.assignee == domain.UserAssignee(a.UserID)
 		out.Summary.Total++
@@ -383,6 +397,37 @@ func (s *Blockers) List(ctx context.Context, a projects.Actor, q BlockerQuery) (
 		out.Blockers, out.Truncated = out.Blockers[:MaxBlockers], true
 	}
 	return out, nil
+}
+
+// HeldTasks tells which of the projects' tasks something holds, and whether that waits for a person (KIN-627): the
+// workflow's part of the list, by the same rules. A card's links and note do not hold the task's work. Trusted: the
+// caller checked that its user sees the projects.
+func (s *Blockers) HeldTasks(ctx context.Context, projectIDs []string) (map[string]bool, error) {
+	work, err := s.Work.WorkBlockers(ctx, projectIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(work))
+	for _, w := range work {
+		b := Blocker{WorkBlocker: w}
+		b.resolve(false)
+		out[w.TaskID] = out[w.TaskID] || b.Who.Kind != WhoSystem
+	}
+	return out, nil
+}
+
+// answerable asks the workflow, once, which of the questions among the blockers the actor may answer.
+func (s *Blockers) answerable(ctx context.Context, a projects.Actor, all []Blocker) (map[string]bool, error) {
+	var questions []WorkBlocker
+	for _, b := range all {
+		if b.Who.Kind == WhoTaskWorker {
+			questions = append(questions, b.WorkBlocker)
+		}
+	}
+	if len(questions) == 0 {
+		return nil, nil
+	}
+	return s.Work.Answerable(ctx, a, questions)
 }
 
 // collect derives every blocker of the projects, in no particular order; owner: the links may lead to Owner pages.

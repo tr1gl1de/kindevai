@@ -39,7 +39,7 @@ export default defineConfig({
   workers: Number(process.env.VISUAL_WORKERS || (ci ? 3 : 2)),
   timeout: 60_000,
   reporter: ci ? [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]] : [["list"]],
-  globalSetup: "./e2e/support/global-setup.ts",
+  globalSetup: ["./e2e/support/gallery-setup.ts", "./e2e/support/global-setup.ts"],
   expect: {
     timeout: 15_000,
     toHaveScreenshot: {

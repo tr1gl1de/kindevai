@@ -72,20 +72,20 @@ different places: together they open all your stored tokens.
 
 ## 3. Update the machines { #update-agent }
 
-Old machines keep working, but new functions are missing. The list **Machines** marks them **Runner outdated**.
+Old machines keep working, but new functions are missing. The list **Machines** marks them **The Kindevai program needs an update**.
 
 In v0.2 this list is called **Servers**: in the menu, under **Infrastructure**.
 
 In the menu open **Machines** and click the machine.
 
-![The Runner card: 1 the Update runner button](shot:server-update)
+![The Kindevai program card: 1 the Update the program button](shot:server-update)
 
-1. Click **Update runner** and confirm.
+1. Click **Update the program** and confirm.
 
 **You should see** the new version after a minute or two. If the new program does not connect within 2 minutes, the old one
 comes back by itself.
 
-Several machines? The button **Update outdated runners** in the list updates all of them.
+Several machines? The button **Update the Kindevai program on N machines** in the list updates all of them.
 
 **There is no button?** Machines with v0.1.0 do not have it yet. Run this on the machine itself:
 
@@ -103,16 +103,15 @@ work begins and before the merge.
 
 Nothing starts to act by itself, and there is nothing you must do. If agents should
 [read the other repositories of a project](security.md#read-access), first update its machines, then allow it on the project's tab
-**Repositories & YouTrack**. It stays off until you do.
+**Repositories**. It stays off until you do.
 
 ## 6. After the update from v0.2 { #from-v0-2 }
 
 Nothing stops working and nothing starts to act by itself. Three things are worth a minute:
 
-1. **Machines → the machine → Access and details → Public IPv4 for AI**: confirm the address or skip the check. Machines that
-   were approved before the update work without the check until you choose. A new machine gets no work until you do.
-   [More](network.md#ipv4)
-2. **The project → Repositories & YouTrack → Refresh all from GitHub**: brings the descriptions of the repositories. Several
+1. **Machines → the machine → Access and details → Public IPv4 for AI**: the address check is optional. Turn it on if agents
+   must start only from a confirmed address; machines work without it. [More](network.md#ipv4)
+2. **The project → Repositories → Refresh all from GitHub**: brings the descriptions of the repositories. Several
    repositories in the project? Choose the main one there, too. [More](first-project.md#several)
 3. **The project → Autonomy**: the agent still asks you as before. Change it only if you want it to go further alone.
    [More](autonomy.md)

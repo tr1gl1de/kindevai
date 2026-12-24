@@ -187,13 +187,22 @@ func (s *GitHubService) source(ctx context.Context, projectID, fullName string, 
 }
 
 func (s *GitHubService) repositoryToken(ctx context.Context, r domain.Repository, mint mintFunc) (domain.Secret, error) {
-	if r.GitHub.InstallationID == 0 {
-		if r.GitHub.Sync.Running(s.Now()) {
-			return domain.Secret{}, domain.ErrInstallationUnknown
+	// The installation and the App are read together: another App may have taken over since r was loaded (KIN-613).
+	var creds AppCredentials
+	err := s.inTx(ctx, func(ctx context.Context) error {
+		now, err := s.Store.RepositoryByID(ctx, r.ID)
+		if err != nil {
+			return err
 		}
-		return domain.Secret{}, domain.ErrNotInstalled
-	}
-	creds, err := s.credentials(ctx)
+		if r = now; r.GitHub.InstallationID == 0 {
+			if r.GitHub.Sync.Running(s.Now()) {
+				return domain.ErrInstallationUnknown
+			}
+			return domain.ErrNotInstalled
+		}
+		creds, err = s.credentials(ctx)
+		return err
+	})
 	if err != nil {
 		return domain.Secret{}, err
 	}

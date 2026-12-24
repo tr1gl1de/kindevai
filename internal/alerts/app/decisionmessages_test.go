@@ -116,7 +116,7 @@ func TestAnAnswerableDecisionOffersSignedButtonsToEachRecipient(t *testing.T) {
 	for _, m := range sent {
 		p := payloadOf[app.SendPayload](t, m)
 		if !p.Stacked || len(p.Actions) != 2 || p.Actions[0].Text != "SQLite" || p.Actions[1].Text != "Plain files" ||
-			!strings.Contains(p.Text, "choose an option below") || p.StartParam != "task_T1" || !p.Track {
+			!strings.Contains(p.Text, "choose an option below") || p.StartParam != "work_T1" || !p.Track {
 			t.Fatalf("message %+v", p)
 		}
 		if m.OrderingKey != "tgchat/"+strconv.FormatInt(p.ChatID, 10) {
@@ -148,7 +148,7 @@ func TestADecisionForTheAppOffersOnlyTheTask(t *testing.T) {
 	f, msgs := decisionFixture(t, false)
 	f.flushAfterWindow(t)
 	for _, p := range f.out.sent(t) {
-		if len(p.Actions) != 0 || p.StartParam != "task_T1" || !strings.Contains(p.Text, "open the task to answer") {
+		if len(p.Actions) != 0 || p.StartParam != "work_T1" || !strings.Contains(p.Text, "waits for your answer: open the task.") {
 			t.Fatalf("message %+v", p)
 		}
 	}

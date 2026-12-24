@@ -1,37 +1,23 @@
+import { useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
-import type { OrchestratorAction } from "../../api/types";
+import { isApiError } from "../../api/client";
+import type { OrchestratorAction, OrchestratorProposal, OrchestratorStep, OrchestratorTaskRef } from "../../api/types";
 import { Badge, type Tone } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
-import { useDecideAction } from "./api";
+import { Disclosure } from "../../ui/Disclosure";
+import { errorMessage } from "../../ui/errors";
+import { Icon } from "../../ui/Icon";
+import { doneIcon, warningIcon } from "../../ui/icons";
+import { useMe } from "../identity/api";
+import { TaskStateBadge } from "../tasks/badges";
+import { isTaskState, ownerState, stateWord } from "../tasks/ownerState";
+import { useHolds } from "../tasks/useHolds";
+import { useDecideAction, type Decision } from "./api";
+import { TaskLink } from "./TaskLink";
+import { clip, EXCERPT, own } from "./text";
 
-/** What the card shows of an action's payload. The payload is the model's text: only strings are taken, and shown as text. */
-export interface ActionFields {
-  taskId?: string;
-  taskIds?: string[];
-  title?: string;
-  text?: string;
-}
-const EXCERPT = 160;
-const str = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
-const clip = (s: string | undefined) => (s && s.length > EXCERPT ? `${s.slice(0, EXCERPT).trimEnd()}…` : s);
-
-/** Reads a payload without trusting it: anything that is not a JSON object of the expected strings gives nothing. */
-export function actionFields(payload: string): ActionFields {
-  try {
-    const o: unknown = JSON.parse(payload);
-    if (!o || typeof o !== "object" || Array.isArray(o)) return {};
-    const r = o as Record<string, unknown>;
-    return {
-      taskId: str(r.taskId),
-      taskIds: Array.isArray(r.taskIds) ? r.taskIds.filter((x): x is string => typeof x === "string").slice(0, 20) : undefined,
-      title: clip(str(r.title)),
-      text: clip(str(r.text)),
-    };
-  } catch {
-    return {};
-  }
-}
+/** How many tasks of one action stand open: the rest are folded (a reorder names up to a hundred). */
+const SHOWN_TASKS = 5;
 
 const TONE: Record<OrchestratorAction["status"], Tone> = { accepted: "info", applied: "success", rejected: "warning", failed: "danger", pending_confirmation: "warning", dismissed: "neutral" };
 const TYPE_KEY = {
@@ -45,6 +31,7 @@ const TYPE_KEY = {
   resume_task: "projectChat.actions.type_resume_task",
   answer: "projectChat.actions.type_answer",
 } as const;
+type Type = keyof typeof TYPE_KEY;
 const REASON_KEY = {
   malformed: "projectChat.actions.reason_malformed",
   forbidden: "projectChat.actions.reason_forbidden",
@@ -52,6 +39,8 @@ const REASON_KEY = {
   execute_failed: "projectChat.actions.reason_execute_failed",
   not_interruptible: "projectChat.actions.reason_not_interruptible",
   rate_limited: "projectChat.actions.reason_rate_limited",
+  interrupted: "projectChat.actions.reason_interrupted",
+  wrong_state: "projectChat.actions.reason_wrong_state",
 } as const;
 const STATUS_KEY = {
   accepted: "projectChat.actions.status_accepted",
@@ -61,72 +50,287 @@ const STATUS_KEY = {
   pending_confirmation: "projectChat.actions.status_pending_confirmation",
   dismissed: "projectChat.actions.status_dismissed",
 } as const;
-const own = <K extends string>(map: Record<K, string>, key: string | undefined): K | undefined => (key !== undefined && Object.hasOwn(map, key) ? (key as K) : undefined);
+/** What an applied action did, in a line. */
+const DONE_KEY = {
+  create_task: "projectChat.actions.done_create_task",
+  cancel_task: "projectChat.actions.done_cancel_task",
+  interrupt_task: "projectChat.actions.done_interrupt_task",
+  revise_plan: "projectChat.actions.done_revise_plan",
+  note_task: "projectChat.actions.done_note_task",
+  reorder: "projectChat.actions.done_reorder",
+  pause_task: "projectChat.actions.done_pause_task",
+  resume_task: "projectChat.actions.done_resume_task",
+  answer: "projectChat.actions.done_answer",
+} as const;
+/** The confirming button says what the tap does. */
+const CONFIRM_KEY = {
+  create_task: "projectChat.actions.confirm_create_task",
+  cancel_task: "projectChat.actions.confirm_cancel_task",
+  interrupt_task: "projectChat.actions.confirm_interrupt_task",
+  revise_plan: "projectChat.actions.confirm_revise_plan",
+  note_task: "projectChat.actions.confirm_note_task",
+  reorder: "projectChat.actions.confirm_reorder",
+  pause_task: "projectChat.actions.confirm_pause_task",
+  resume_task: "projectChat.actions.confirm_resume_task",
+  answer: "projectChat.actions.confirm_answer",
+} as const;
 
-/** The model's text is only linked when it looks like a task id (`KIN-12`). */
-export const TASK_ID = /^[A-Z][A-Z0-9]*-\d+$/;
-const taskLink = (id: string) => `/tasks/${encodeURIComponent(id)}`;
+const DESTRUCTIVE_KEY = {
+  cancel_task: "projectChat.actions.destroy_cancel_task",
+  interrupt_task: "projectChat.actions.destroy_interrupt_task",
+  revise_plan: "projectChat.actions.destroy_revise_plan",
+} as const;
 
-/** One action the orchestrator asked for: what, on which task, and what became of it (a refusal says why). Text only. */
-export function ActionCard({ action: a, projectId }: { action: OrchestratorAction; projectId?: string }) {
+/** Steps that cannot be undone by a second tap: no main button, and words that cannot be mixed up (KIN-582). */
+export function destructive(a: OrchestratorAction): boolean {
+  return a.type === "cancel_task" || a.type === "interrupt_task" || (a.type === "revise_plan" && !!a.proposal?.removed?.length);
+}
+
+/** The server's tasks of an action: title as the link, live state. */
+function Tasks({ tasks, numbered }: { tasks: OrchestratorTaskRef[]; numbered?: boolean }) {
+  const { t } = useTranslation();
+  const { byTask: holds } = useHolds();
+  const List = numbered ? "ol" : "ul";
+  const row = (x: OrchestratorTaskRef) => (
+    <li key={x.id} className="row action-task">
+      <span className="action-task-title"><TaskLink id={x.id} title={x.title} /></span>
+      <TaskStateBadge state={x.state} holds={holds.get(x.id)} />
+    </li>
+  );
+  const rest = tasks.slice(SHOWN_TASKS);
+  return (
+    <>
+      <List className="plain-list stack action-tasks">{tasks.slice(0, SHOWN_TASKS).map(row)}</List>
+      {rest.length > 0 && (
+        <Disclosure title={t("projectChat.actions.moreTasks", { count: rest.length })}>
+          <List className="plain-list stack action-tasks" start={numbered ? SHOWN_TASKS + 1 : undefined}>{rest.map(row)}</List>
+        </Disclosure>
+      )}
+    </>
+  );
+}
+
+/** A long text of a proposal: its start, and the whole of it in a box of its own, so no line of it poses as the card's. */
+function Words({ text }: { text: string }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <p className="chat-plain-text small action-quote">{clip(text)}</p>
+      {text.length > EXCERPT && (
+        <Disclosure title={t("projectChat.actions.fullText")} variant="technical">
+          {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a pane that scrolls must take the keyboard (WCAG 2.1.1) */}
+          <p className="chat-plain-text small action-full" tabIndex={0}>{text}</p>
+        </Disclosure>
+      )}
+    </>
+  );
+}
+
+const FIELD_KEY = {
+  key: "projectChat.plan.key",
+  title: "projectChat.plan.title",
+  repository: "projectChat.plan.repository",
+  role: "projectChat.plan.role",
+  scope: "projectChat.plan.scope",
+  dependsOn: "projectChat.plan.dependsOn",
+  reads: "projectChat.plan.reads",
+  capabilities: "projectChat.plan.capabilities",
+} as const;
+const CHANGE_KEY = { added: "projectChat.plan.added", changed: "projectChat.plan.changed" } as const;
+const stepName = (s: OrchestratorStep) => s.title || s.key || "—";
+
+/** A new plan against the current one: what goes is always in view; every step with all of its fields is folded. */
+function Plan({ proposal: { steps = [], removed = [], planRevision } }: { proposal: OrchestratorProposal }) {
+  const { t } = useTranslation();
+  const count = (c: OrchestratorStep["change"]) => steps.filter((s) => s.change === c).length;
+  // Where the step works and what it waits for is said even when empty; the rest only when set. A list is a list: a comma
+  // inside a path is not a second path.
+  const fields = (s: OrchestratorStep) =>
+    (["key", "repository", "scope", "dependsOn", "reads", "role", "capabilities"] as const).flatMap((f) => {
+      const v = s[f];
+      if (!v?.length && f !== "repository" && f !== "scope" && f !== "dependsOn") return [];
+      const name = t(FIELD_KEY[f]);
+      return [
+        <li key={f} className="chat-plain-text">
+          {Array.isArray(v) && v.length > 0 ? (
+            <>
+              {name}:
+              <ul className="action-steps" aria-label={name}>{v.map((x, i) => <li key={i} className="chat-plain-text">{x}</li>)}</ul>
+            </>
+          ) : `${name}: ${typeof v === "string" && v ? v : t("projectChat.plan.none")}`}
+        </li>,
+      ];
+    });
+  return (
+    <>
+      {removed.length > 0 && (
+        <div className="stack action-removed">
+          <p className="line small">
+            <Icon of={warningIcon} size={16} />
+            <span>{t("projectChat.plan.removed", { count: removed.length })}</span>
+          </p>
+          <ul className="action-steps small">
+            {removed.map((s, i) => <li key={i} className="chat-plain-text">{stepName(s)}</li>)}
+          </ul>
+        </div>
+      )}
+      <Disclosure title={[t("projectChat.plan.steps", { count: steps.length }),
+        planRevision ? `(${t("projectChat.plan.summary", { added: count("added"), changed: count("changed") })})` : ""].join(" ").trim()}>
+        <ol className="action-steps small">
+          {steps.map((s, i) => (
+            <li key={i}>
+              <p className="chat-plain-text action-card-title">{stepName(s)}</p>
+              {s.change && (
+                <p className="chat-plain-text">
+                  {t(CHANGE_KEY[s.change])}
+                  {s.changed?.length ? `: ${s.changed.map((f) => (own(FIELD_KEY, f) ? t(FIELD_KEY[f]).toLowerCase() : "")).filter(Boolean).join(", ")}` : ""}
+                </p>
+              )}
+              <ul className="plain-list muted">{fields(s)}</ul>
+            </li>
+          ))}
+        </ol>
+      </Disclosure>
+    </>
+  );
+}
+
+/**
+ * One action the orchestrator asked for. A created task is its own tile; other things done are a line; what waits, was
+ * refused or failed is a card that says who proposes, what, and why. Tasks and links come from the server's `tasks`, the
+ * model's words from the server's `proposal` only (KIN-582).
+ */
+export function ActionCard({ action: a, projectId, primary = false, stale = false, onSaid }: {
+  action: OrchestratorAction;
+  projectId?: string;
+  primary?: boolean;
+  /** The actions on screen may be old: nothing is confirmed on them. */
+  stale?: boolean;
+  /** What a tap came to, said once by the chat. */
+  onSaid?: (words: string) => void;
+}) {
   const { t } = useTranslation();
   const decide = useDecideAction(projectId ?? "");
-  const f = actionFields(a.payload);
-  const ids = f.taskId ? [f.taskId] : (f.taskIds ?? []);
-  const type = own(TYPE_KEY, a.type);
-  const label = type ? t(TYPE_KEY[type]) : t("projectChat.actions.type_unknown");
-  const code = own(REASON_KEY, a.reason);
-  const reason = code ? t(REASON_KEY[code]) : t("projectChat.actions.reason_unknown");
-  const status = own(STATUS_KEY, a.status);
-  const linked = a.reason !== "task_not_in_project"; // that task is not this project's: no link to it
-  const state = status ? t(STATUS_KEY[status]) : a.status;
-  return (
-    <li className={`action-card status-${a.status}`}>
-      <div className="action-card-head">
-        <span className="action-card-type">{label}</span>
-        <Badge tone={TONE[a.status] ?? "neutral"}>{state}</Badge>
-      </div>
-      {f.title && <p className="project-chat-text">{f.title}</p>}
-      {f.text && <p className="project-chat-text muted small">{f.text}</p>}
-      {ids.length > 0 && (
-        <p className="project-chat-text small">
-          {ids.map((id, i) => (
-            <span key={`${id}-${i}`}>
-              {i > 0 && ", "}
-              {linked && TASK_ID.test(id) ? <Link className="action-card-task" to={taskLink(id)} aria-label={t("projectChat.actions.openTask", { id })}>{id}</Link> : id}
-            </span>
-          ))}
+  const { byTask: holds } = useHolds();
+  const owner = useMe(false).data?.role === "owner";
+  const card = useRef<HTMLLIElement>(null);
+  const q = a.proposal;
+  const type: Type | undefined = own(TYPE_KEY, a.type);
+  const tasks = a.tasks ?? [];
+  const pending = a.status === "pending_confirmation";
+  const done = a.status === "applied" || a.status === "accepted";
+  // Every action but create_task is about a task that must be there; a rejection already says why.
+  const gone = !!type && tasks.length === 0 && (type === "create_task" ? a.status === "applied" : done || pending);
+  const goneLine = gone && <p className="chat-plain-text muted small">{t("projectChat.actions.taskGone")}</p>;
+  // A refusal over the task's state: the result is that state (KIN-582), said in the reader's words.
+  const wrongState = a.reason === "wrong_state";
+  const why = (x: OrchestratorAction) => {
+    const code = own(REASON_KEY, x.reason);
+    const state = x.result === "PAUSED" ? t("projectChat.actions.state_paused") : isTaskState(x.result) ? stateWord(t, ownerState(x.result, { holds: holds.get(x.tasks[0]?.id ?? "") }), owner) : (x.result ?? "");
+    return t("projectChat.actions.why", { reason: code ? t(REASON_KEY[code], { state }) : t("projectChat.actions.reason_unknown") });
+  };
+  const result = a.result && !wrongState && <p className="chat-plain-text muted small" role="note">{t("projectChat.actions.result", { result: a.result })}</p>;
+  // Why it cannot be confirmed: nothing to show, or a plan with nothing to compare it with.
+  const unreadable = !gone && (!q ? "projectChat.actions.unreadable" : type === "revise_plan" && !q.planRevision ? "projectChat.actions.noPlan" : undefined);
+  const changed = isApiError(decide.error) && decide.error.code === "changed";
+  const taken = isApiError(decide.error) && decide.error.status === 409;
+
+  const tap = (decision: Decision["decision"]) =>
+    void decide.mutateAsync({ action: a, decision }).then(
+      (d) => onSaid?.(d.status === "failed" || d.status === "rejected" ? why(d)
+        : t(decision === "confirm" ? "projectChat.actions.saidConfirmed" : "projectChat.actions.saidDismissed")),
+      (e: unknown) => {
+        if (isApiError(e) && e.status === 409) onSaid?.(t(e.code === "changed" ? "projectChat.actions.changed" : "projectChat.actions.taken"));
+      },
+    ).finally(() => card.current?.focus()); // the buttons go: the focus stays on what they were about
+
+  let body: ReactNode;
+  if (type === "create_task" && done && tasks.length > 0) {
+    const task = tasks[0]!;
+    body = (
+      <>
+        <div className="row action-task">
+          <span className="action-task-title"><TaskLink id={task.id} title={task.title} /></span>
+          <TaskStateBadge state={task.state} holds={holds.get(task.id)} />
+        </div>
+        <p className="chat-plain-text muted small">{t("projectChat.actions.done_create_task")}</p>
+        {result}
+      </>
+    );
+  } else if (type && a.status === "applied") {
+    body = (
+      <>
+        <p className="line">
+          <Icon of={doneIcon} size={16} />
+          <span>{t(DONE_KEY[type])}</span>
         </p>
-      )}
-      {(a.status === "rejected" || a.status === "failed") && (
-        <p className="project-chat-text small" role="note">{t("projectChat.actions.why", { reason })}</p>
-      )}
-      {a.result && <p className="project-chat-text small" role="note">{t("projectChat.actions.result", { result: a.result })}</p>}
-      {a.status === "pending_confirmation" && projectId && (
-        <>
-          <p className="project-chat-text muted small">{t("projectChat.actions.needsConfirm")}</p>
-          <div className="action-card-buttons">
-            <Button size="sm" variant="primary" disabled={decide.isPending} onClick={() => decide.mutate({ id: a.id, decision: "confirm" })}>
-              {t("projectChat.actions.confirm")}
-            </Button>
-            <Button size="sm" variant="secondary" disabled={decide.isPending} onClick={() => decide.mutate({ id: a.id, decision: "dismiss" })}>
-              {t("projectChat.actions.dismiss")}
-            </Button>
-          </div>
-          {decide.isError && <p className="project-chat-text small" role="alert">{t("projectChat.actions.decideFailed")}</p>}
-        </>
-      )}
+        <Tasks tasks={tasks} numbered={type === "reorder"} />
+        {(type === "note_task" || type === "answer") && q?.text && <Words text={q.text} />}
+        {type === "revise_plan" && q?.steps && <Plan proposal={q} />}
+        {goneLine}
+        {result}
+      </>
+    );
+  } else {
+    const label = type ? t(TYPE_KEY[type]) : t("projectChat.actions.type_unknown");
+    const status = own(STATUS_KEY, a.status);
+    body = (
+      <>
+        <div className="action-card-head">
+          <span className="action-card-type">{pending && type ? t("projectChat.actions.proposes", { action: label.toLowerCase() }) : label}</span>
+          <Badge tone={TONE[a.status] ?? "neutral"}>{status ? t(STATUS_KEY[status]) : t("projectChat.actions.type_unknown")}</Badge>
+        </div>
+        {tasks.length > 0 && <Tasks tasks={tasks} numbered={type === "reorder"} />}
+        {goneLine}
+        {q?.title && <p className="chat-plain-text action-card-title">{q.title}</p>}
+        {q?.text && <Words text={q.text} />}
+        {q?.steps && <Plan proposal={q} />}
+        {(a.status === "rejected" || a.status === "failed") && (
+          <p className="chat-plain-text small" role="note">{why(a)}</p>
+        )}
+        {result}
+        {changed && <p className="chat-plain-text small">{t("projectChat.actions.changed")}</p>}
+        {pending && projectId && (
+          <>
+            {!gone && <p className="chat-plain-text small">{t(unreadable || (type === "create_task" ? "projectChat.actions.needsConfirmCreate" : "projectChat.actions.needsConfirm"))}</p>}
+            <div className="actions">
+              {!gone && !unreadable && (
+                <Button size="sm" variant={destructive(a) ? "danger" : primary ? "primary" : "secondary"} disabled={decide.isPending || stale} onClick={() => tap("confirm")}>
+                  {type ? t(destructive(a) && own(DESTRUCTIVE_KEY, type) ? DESTRUCTIVE_KEY[type as keyof typeof DESTRUCTIVE_KEY] : CONFIRM_KEY[type]) : t("projectChat.actions.confirm")}
+                </Button>
+              )}
+              <Button size="sm" variant="secondary" disabled={decide.isPending} onClick={() => tap("dismiss")}>
+                {t(destructive(a) ? "projectChat.actions.keep" : "projectChat.actions.dismiss")}
+              </Button>
+            </div>
+          </>
+        )}
+        {decide.isError && !taken && <p className="chat-plain-text small" role="alert">{isApiError(decide.error, "network") ? errorMessage(t, decide.error) : t("projectChat.actions.decideFailed")}</p>}
+      </>
+    );
+  }
+  const tile = type === "create_task" && done && tasks.length > 0;
+  const line = !tile && !!type && a.status === "applied";
+  return (
+    <li ref={card} tabIndex={-1} className={tile ? "stack action-tile" : line ? "stack action-line" : `stack action-card status-${a.status}`}>
+      {body}
     </li>
   );
 }
 
-/** The cards of the actions that came from one chat line. */
-export function ActionCards({ actions, projectId }: { actions: OrchestratorAction[]; projectId?: string }) {
+/** The cards of the actions that came from one chat line. `primaryId`: the one held action whose button is the main one. */
+export function ActionCards({ actions, projectId, primaryId, stale, onSaid }: {
+  actions: OrchestratorAction[];
+  projectId?: string;
+  primaryId?: string;
+  stale?: boolean;
+  onSaid?: (words: string) => void;
+}) {
   const { t } = useTranslation();
   if (actions.length === 0) return null;
   return (
     <ul className="plain-list action-cards" aria-label={t("projectChat.actions.list")}>
-      {actions.map((a) => <ActionCard key={a.id} action={a} projectId={projectId} />)}
+      {actions.map((a) => <ActionCard key={a.id} action={a} projectId={projectId} primary={a.id === primaryId} stale={stale} onSaid={onSaid} />)}
     </ul>
   );
 }

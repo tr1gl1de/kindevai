@@ -23,17 +23,18 @@ import (
 
 // Audit event kinds. Credentials never appear in events; a changed token is recorded as tokenChanged=true.
 const (
-	KindYouTrackConfigured     = "integration.youtrack_configured"
-	KindYouTrackDisconnected   = "integration.youtrack_disconnected"
-	KindYouTrackTokenRejected  = "integration.youtrack_token_rejected" // the value was the saver's own password (KIN-388)
-	KindYouTrackCheckRequested = "integration.youtrack_check_requested"
-	KindYouTrackChecked        = "integration.youtrack_checked"
-	KindYouTrackProjectBound   = "integration.youtrack_project_bound"
-	KindYouTrackProjectUnbound = "integration.youtrack_project_unbound"
-	KindYouTrackBoardAccess    = "integration.youtrack_board_access" // who sees the YouTrack board (KIN-377)
-	KindRepositoryAdded        = "integration.repository_added"
-	KindRepositoryUpdated      = "integration.repository_updated"
-	KindRepositoryRemoved      = "integration.repository_removed"
+	KindYouTrackConfigured      = "integration.youtrack_configured"
+	KindYouTrackDisconnected    = "integration.youtrack_disconnected"
+	KindYouTrackChangeRequested = "integration.youtrack_change_requested" // new settings are tested before they are used (KIN-589)
+	KindYouTrackTokenRejected   = "integration.youtrack_token_rejected"   // the value was the saver's own password (KIN-388)
+	KindYouTrackCheckRequested  = "integration.youtrack_check_requested"
+	KindYouTrackChecked         = "integration.youtrack_checked"
+	KindYouTrackProjectBound    = "integration.youtrack_project_bound"
+	KindYouTrackProjectUnbound  = "integration.youtrack_project_unbound"
+	KindYouTrackBoardAccess     = "integration.youtrack_board_access" // who sees the YouTrack board (KIN-377)
+	KindRepositoryAdded         = "integration.repository_added"
+	KindRepositoryUpdated       = "integration.repository_updated"
+	KindRepositoryRemoved       = "integration.repository_removed"
 )
 
 // Outbox adapter and topic of the connection test.
@@ -47,6 +48,7 @@ type Store interface {
 	YouTrack(ctx context.Context) (domain.YouTrackConnection, error) // domain.ErrNotConfigured
 	SaveYouTrack(ctx context.Context, c domain.YouTrackConnection) error
 	DeleteYouTrack(ctx context.Context) error
+	YouTrackCandidateStore
 
 	ProjectYouTrack(ctx context.Context, projectID string) (string, error) // "" when unbound
 	// SetProjectYouTrack binds the project ("" unbinds); domain.ErrShortNameTaken if another project has it. Another short
@@ -140,6 +142,9 @@ type Service struct {
 	Audit     AuditLog
 	Outbox    Outbox
 	Probe     YouTrackProbe
+	// Health is what the outbox knows about the YouTrack server; new settings start without the old server's failures.
+	// nil: nothing is tracked.
+	Health AdapterHealth
 	// YouTrackLister reads the projects the token can see (KIN-321).
 	YouTrackLister YouTrackProjectSource
 	Now            func() time.Time
@@ -169,6 +174,11 @@ func (s *Service) usesYouTrack(ctx context.Context, projectID string) (bool, err
 type YouTrackView struct {
 	Connection domain.YouTrackConnection
 	Token      domain.SecretMeta
+	// Candidate are new settings that YouTrack has not accepted (yet); nil when there are none. The connection is in use
+	// until then.
+	Candidate *domain.YouTrackConnection
+	// Projects are linked to a YouTrack project: a change of the connection touches them.
+	Projects []YouTrackLinkedProject
 }
 
 // YouTrackSettings is what the YouTrack adapter (KIN-27) needs to call the API.
@@ -251,7 +261,14 @@ func (s *Service) youtrackView(ctx context.Context) (*YouTrackView, error) {
 		return nil, fmt.Errorf("loading youtrack token metadata: %w", err)
 	}
 	c.Check = c.CheckAt(s.Now())
-	return &YouTrackView{Connection: c, Token: meta}, nil
+	v := &YouTrackView{Connection: c, Token: meta}
+	if v.Candidate, err = s.shownCandidate(ctx); err != nil {
+		return nil, err
+	}
+	if v.Projects, err = s.linkedProjects(ctx); err != nil {
+		return nil, err
+	}
+	return v, nil
 }
 
 // YouTrack returns the connection (Owner only); nil when none is configured.
@@ -262,8 +279,6 @@ func (s *Service) YouTrack(ctx context.Context, actor auth.Principal) (*YouTrack
 	return s.youtrackView(ctx)
 }
 
-// ConfigureYouTrack sets the base URL and, when token is non-empty, replaces the stored token (Owner only). The
-// first configuration needs a token. A changed URL or token resets the last connection test.
 // CheckConfigureYouTrack refuses a YouTrack configuration before a step-up (KIN-441): not the Owner, a bad URL or
 // token. Whether a token is required for the stored connection is checked by ConfigureYouTrack.
 func (s *Service) CheckConfigureYouTrack(actor auth.Principal, baseURL, token string) error {
@@ -334,6 +349,9 @@ func (s *Service) rejectOwnPassword(ctx context.Context, actor auth.Principal, t
 	return nil
 }
 
+// ConfigureYouTrack sets the base URL and, when token is non-empty, the token (Owner only). The first configuration needs
+// a token. A new URL or token for a connection that may work is only tested (KIN-589): it replaces the stored one when
+// YouTrack accepts it (HandleYouTrackCandidateCheck). A connection known to be broken is replaced at once and its test forgotten.
 func (s *Service) ConfigureYouTrack(ctx context.Context, actor auth.Principal, baseURL, token string) (YouTrackView, error) {
 	if err := ownerOnly(actor); err != nil {
 		return YouTrackView{}, err
@@ -346,6 +364,7 @@ func (s *Service) ConfigureYouTrack(ctx context.Context, actor auth.Principal, b
 		return YouTrackView{}, err
 	}
 	var view *YouTrackView
+	var staged bool
 	err = s.inTx(ctx, func(ctx context.Context) error {
 		now := s.Now()
 		c, err := s.Store.YouTrack(ctx)
@@ -362,12 +381,16 @@ func (s *Service) ConfigureYouTrack(ctx context.Context, actor auth.Principal, b
 			if c.BaseURL != u && tok.IsZero() {
 				return &domain.ValidationError{Field: "token", Code: "token_required_for_url"}
 			}
-			if c.BaseURL != u || !tok.IsZero() {
-				c.ResetCheck()
-				if err := s.Store.ClearYouTrackProjects(ctx); err != nil { // another server or user: other projects
+			if !tok.IsZero() { // a new URL comes with a token
+				if staged = c.MayWork(); staged {
+					view, err = s.testCandidate(ctx, actor, u, tok)
 					return err
 				}
-				if err := s.Store.ClearBoards(ctx); err != nil {
+				c.ResetCheck()
+				if err := s.forgetYouTrackReads(ctx); err != nil {
+					return err
+				}
+				if err := s.dropCandidate(ctx); err != nil {
 					return err
 				}
 			}
@@ -390,6 +413,13 @@ func (s *Service) ConfigureYouTrack(ctx context.Context, actor auth.Principal, b
 	if err != nil {
 		return YouTrackView{}, err
 	}
+	if staged {
+		s.logger().Info("new youtrack settings are tested before use", "base_url", u, "by", actor.UserID)
+		return *view, nil
+	}
+	if !tok.IsZero() {
+		s.youtrackReplaced()
+	}
 	s.logger().Info("youtrack connection configured", "base_url", u, "token_changed", !tok.IsZero(), "by", actor.UserID)
 	return *view, nil
 }
@@ -406,10 +436,10 @@ func (s *Service) DisconnectYouTrack(ctx context.Context, actor auth.Principal) 
 		if err := s.Store.DeleteYouTrack(ctx); err != nil {
 			return fmt.Errorf("deleting youtrack connection: %w", err)
 		}
-		if err := s.Store.ClearYouTrackProjects(ctx); err != nil {
+		if err := s.forgetYouTrackReads(ctx); err != nil {
 			return err
 		}
-		if err := s.Store.ClearBoards(ctx); err != nil {
+		if err := s.dropCandidate(ctx); err != nil {
 			return err
 		}
 		if err := s.Vault.Delete(ctx, domain.SecretYouTrackToken); err != nil {
@@ -419,8 +449,34 @@ func (s *Service) DisconnectYouTrack(ctx context.Context, actor auth.Principal) 
 	})
 }
 
+// youtrackReplaced forgets the failures of the server that was in use: the circuit they opened must not hold back what waits
+// for the new one. Call it after the commit.
+func (s *Service) youtrackReplaced() {
+	if s.Health != nil {
+		s.Health.Success(AdapterYouTrack)
+	}
+}
+
 type checkPayload struct {
 	CheckID string `json:"checkId"`
+}
+
+// Prefixes of the outbox keys of connection tests.
+const (
+	youtrackCheckKey = "youtrack-check/"
+	githubCheckKey   = "github-check/"
+)
+
+// enqueueCheck puts the test id in the outbox, in the caller's transaction.
+func enqueueCheck(ctx context.Context, out Outbox, adapter, topic, keyPrefix, id string) error {
+	payload, err := json.Marshal(checkPayload{CheckID: id})
+	if err != nil {
+		return fmt.Errorf("encoding check: %w", err)
+	}
+	if err := out.Enqueue(ctx, messaging.Message{Adapter: adapter, Topic: topic, Key: keyPrefix + id, Payload: payload}); err != nil {
+		return fmt.Errorf("enqueueing connection test: %w", err)
+	}
+	return nil
 }
 
 // CheckYouTrack starts a connection test (Owner only): the connection is marked pending and the test is enqueued
@@ -430,12 +486,8 @@ func (s *Service) CheckYouTrack(ctx context.Context, actor auth.Principal) (YouT
 		return YouTrackView{}, err
 	}
 	id := s.NewID()
-	payload, err := json.Marshal(checkPayload{CheckID: id})
-	if err != nil {
-		return YouTrackView{}, fmt.Errorf("encoding check: %w", err)
-	}
 	var view *YouTrackView
-	err = s.inTx(ctx, func(ctx context.Context) error {
+	err := s.inTx(ctx, func(ctx context.Context) error {
 		c, err := s.Store.YouTrack(ctx)
 		if err != nil {
 			return err
@@ -444,13 +496,20 @@ func (s *Service) CheckYouTrack(ctx context.Context, actor auth.Principal) (YouT
 			view, err = s.youtrackView(ctx)
 			return err
 		}
+		running, err := s.settleCandidate(ctx)
+		if err != nil {
+			return err
+		}
+		if running { // new settings are being tested: their result comes first
+			view, err = s.youtrackView(ctx)
+			return err
+		}
 		c.StartCheck(id, s.Now())
 		if err := s.Store.SaveYouTrack(ctx, c); err != nil {
 			return fmt.Errorf("saving youtrack connection: %w", err)
 		}
-		if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterYouTrack, Topic: TopicYouTrackCheck,
-			Key: "youtrack-check/" + id, Payload: payload}); err != nil {
-			return fmt.Errorf("enqueueing connection test: %w", err)
+		if err := enqueueCheck(ctx, s.Outbox, AdapterYouTrack, TopicYouTrackCheck, youtrackCheckKey, id); err != nil {
+			return err
 		}
 		if view, err = s.youtrackView(ctx); err != nil {
 			return err
@@ -530,16 +589,26 @@ func (s *Service) HandleYouTrackCheck(ctx context.Context, d messaging.Delivery)
 
 // YouTrackSettings returns the connection with its decrypted token, for the YouTrack adapter (no actor: callers
 // are trusted adapters). domain.ErrNotConfigured when there is no connection.
+//
+// Both are read in one transaction: a token saved in between must never go to the address it does not belong to.
 func (s *Service) YouTrackSettings(ctx context.Context) (YouTrackSettings, error) {
-	c, err := s.Store.YouTrack(ctx)
-	if err != nil {
-		return YouTrackSettings{}, err
+	var out YouTrackSettings
+	if s.Tx == nil {
+		return out, errNotConfigured
 	}
-	tok, err := s.Vault.Credential(ctx, domain.SecretYouTrackToken)
-	if err != nil {
-		return YouTrackSettings{}, err
-	}
-	return YouTrackSettings{BaseURL: c.BaseURL, Token: tok}, nil
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		c, err := s.Store.YouTrack(ctx)
+		if err != nil {
+			return err
+		}
+		tok, err := s.Vault.Credential(ctx, domain.SecretYouTrackToken)
+		if err != nil {
+			return err
+		}
+		out = YouTrackSettings{BaseURL: c.BaseURL, Token: tok}
+		return nil
+	})
+	return out, err
 }
 
 // YouTrackProjectOf returns the YouTrack short name bound to a project ("" when unbound), for adapters.

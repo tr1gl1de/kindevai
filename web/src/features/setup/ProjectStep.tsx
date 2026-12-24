@@ -6,7 +6,7 @@ import { isApiError } from "../../api/client";
 import type { GitHubApp, Project, ProjectRepository, SetupGuide } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { ExternalLink } from "../../ui/ExternalLink";
-import { errorMessage, validationMessage } from "../../ui/errors";
+import { errorMessage, validationMessage, useLoadFailed } from "../../ui/errors";
 import { SelectField, TextField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { useFieldErrors } from "../../ui/form";
@@ -27,6 +27,7 @@ const AUTO_SYNC_MS = 10_000;
 export function ProjectStep({ github, guide, onOpen }: { github: GitHubApp | null; guide: SetupGuide; onOpen: (id: StepId) => void }) {
   const { t } = useTranslation();
   const projects = useProjects();
+  const failed = useLoadFailed(projects);
   if (guide.repository) return <Registered repository={guide.repository} github={github} />;
   if (!githubReady(github)) {
     return (
@@ -36,7 +37,7 @@ export function ProjectStep({ github, guide, onOpen }: { github: GitHubApp | nul
     );
   }
   if (projects.isPending) return <Loading />;
-  if (projects.isError) return <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />;
+  if (failed || !projects.data) return <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />;
   return <Choose app={github!} projects={projects.data} />;
 }
 
@@ -189,6 +190,7 @@ function Choose({ app, projects }: { app: GitHubApp; projects: Project[] }) {
           </Button>
         </div>
       </form>
+      <FormAlert message={check.isError ? errorMessage(t, check.error) : undefined} />
       <Trouble docs="troubleshooting/#github" causes={[<span key="list">{notListed} {again}</span>, t("setupGuide.cause_archived")]} />
     </>
   );
@@ -198,10 +200,11 @@ function Choose({ app, projects }: { app: GitHubApp; projects: Project[] }) {
 function Registered({ repository, github }: { repository: NonNullable<SetupGuide["repository"]>; github: GitHubApp | null }) {
   const { t } = useTranslation();
   const data = useProjectIntegrations(repository.projectId);
+  const dataFailed = useLoadFailed(data);
   // Work cannot start there yet: what to do about it takes room, kept free so that the steps below do not jump.
   const loading = <div className={repository.ready ? undefined : "setup-trouble-room"}><Loading /></div>;
   if (data.isPending) return loading;
-  if (data.isError) return <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />;
+  if (dataFailed || !data.data) return <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />;
   const repo = data.data.repositories.find((r) => r.fullName === repository.fullName);
   return repo ? <State projectId={repository.projectId} repo={repo} github={github} /> : loading;
 }

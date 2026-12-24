@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	approvalsdomain "github.com/tr1gl1de/kindevai/internal/approvals/domain"
 )
 
 // httpSession is an HTTP client with its own cookie jar against a served Control Plane.
@@ -97,7 +99,7 @@ func TestCrossProjectIsolationOfEveryScopedEndpoint(t *testing.T) {
 	}
 	p, tk := "/api/projects/"+beta, "/api/tasks/"+task
 	// The Owner holds the Beta task (ask me), so the plan stays open for the discussion until approved.
-	owner.must(200, "PUT", p+"/risk-policy", `{"rules":[{"category":"paths","risk":"L2","patterns":["**"]}]}`)
+	owner.must(200, "PUT", p+"/risk-policy", `{"version":"`+approvalsdomain.DefaultPolicy().Version(false)+`","rules":[{"category":"paths","risk":"L2","patterns":["**"]}]}`)
 	owner.must(200, "PUT", tk+"/autonomy", `{"askMe":true}`) // KIN-514: only "ask me" holds a start
 	owner.must(202, "POST", tk+"/mock-run", `{"scenario":"success"}`)
 	msg, _ := owner.must(202, "POST", tk+"/discussion/messages", `{"text":"Why this step?"}`)["id"].(string)

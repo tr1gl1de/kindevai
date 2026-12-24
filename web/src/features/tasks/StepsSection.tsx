@@ -1,5 +1,8 @@
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router";
 import type { Step, TaskDetail } from "../../api/types";
+import { placeId, stepHash, useFeedPlace } from "../taskFeed/places";
 import { AttemptRow, UsageValue } from "./AttemptRow";
 import { ReviewSection } from "./ReviewSection";
 import { AgentTimeValue, StepStateBadge } from "./badges";
@@ -23,10 +26,24 @@ export function stages(steps: Step[]): Step[][] {
   return out.filter(Boolean);
 }
 
+/** KIN-583: a link to one attempt (#attempt-…) opens it, and what it is folded in, and brings it into view. */
+export function useAttemptLink() {
+  const { hash } = useLocation();
+  useEffect(() => {
+    const el = hash.startsWith("#attempt-") ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
+    if (!(el instanceof HTMLDetailsElement)) return;
+    for (let x: Element | null = el; x; x = x.parentElement) if (x instanceof HTMLDetailsElement) x.open = true;
+    el.scrollIntoView?.({ block: "start" });
+    el.querySelector("summary")?.focus({ preventScroll: true });
+  }, [hash]);
+}
+
 /** The steps with their attempts, logs and thinking: the classic page's tab and the workbench desk's (KIN-564). */
 export function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   const { t } = useTranslation();
   const e = d.execution;
+  useAttemptLink();
+  useFeedPlace();
   return (
     <section aria-labelledby="task-steps" className="section">
       <h2 id="task-steps">{t("tasks.stepsTitle")}</h2>
@@ -66,7 +83,7 @@ export function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }
 function StepCard({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: boolean }) {
   const { t } = useTranslation();
   return (
-    <li className="card step-card">
+    <li className="card step-card" id={placeId(stepHash(s.id))} tabIndex={-1}>
       <div className="page-head">
         <h4>
           {s.title} <code className="muted">{s.key}</code>

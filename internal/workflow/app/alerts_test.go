@@ -66,3 +66,35 @@ func TestBlockedTaskRaisesAndResolvesAlert(t *testing.T) {
 		t.Fatalf("blocked event %s", out.msgs[0].Payload)
 	}
 }
+
+// KIN-635: a task's block and unblock are delivered in order: an unblock run first resolves nothing and leaves the
+// alert open.
+func TestBlockedAndUnblockedAreDeliveredInOrder(t *testing.T) {
+	t.Parallel()
+	e := newEnv()
+	out := &alertOutbox{}
+	e.svc.Outbox = out
+	ctx := t.Context()
+	a, _ := e.svc.CreateTask(ctx, "p1", "Login", "", "u1")
+	if _, err := e.svc.StartAnalysis(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		e.clock.Add(time.Second)
+		if _, err := e.svc.BlockTask(ctx, a.ID, domain.WaitNetwork, ""); err != nil {
+			t.Fatal(err)
+		}
+		e.clock.Add(time.Second)
+		if _, err := e.svc.ResumeTask(ctx, a.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(out.msgs) != 4 {
+		t.Fatalf("messages = %+v", out.msgs)
+	}
+	for _, m := range out.msgs {
+		if want := "task/" + a.ID + "/blocked"; m.OrderingKey != want {
+			t.Errorf("%s %s: ordering key %q, want %q", m.Topic, m.Key, m.OrderingKey, want)
+		}
+	}
+}

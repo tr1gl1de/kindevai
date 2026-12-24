@@ -7,12 +7,13 @@ import { Badge } from "../../../ui/Badge";
 import { Button } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
-import { errorMessage } from "../../../ui/errors";
+import { errorMessage, useShownData } from "../../../ui/errors";
 import { FormAlert } from "../../../ui/feedback";
 import { useNotify } from "../../../ui/notify";
 import { useProjectYouTrack } from "../../integrations/intakeApi";
 import { TaskStateBadge } from "../../tasks/badges";
 import { isTerminal, useTasks } from "../../tasks/api";
+import { useHolds } from "../../tasks/useHolds";
 import { useSaveTrackerSettings, useStoreTrackerSettings, useTrackerSettings } from "./api";
 import { useCategoryName } from "./useCategoryName";
 import { toDraft, toRequest } from "./model";
@@ -34,7 +35,7 @@ export function ProviderSection({ project, settings, canManage, unsaved }: {
   const { t } = useTranslation();
   const notify = useNotify();
   const categoryName = useCategoryName();
-  const youtrack = useProjectYouTrack(project.id);
+  const youtrack = useShownData(useProjectYouTrack(project.id)); // after a refusal nothing of the link stays (KIN-574)
   const current = useTrackerSettings(project.id);
   const tasks = useTasks({ projectId: project.id, state: "" });
   const save = useSaveTrackerSettings(project.id);
@@ -46,8 +47,8 @@ export function ProviderSection({ project, settings, canManage, unsaved }: {
   const waits = useId();
 
   const other: TrackerProvider = settings.provider === "local" ? "youtrack" : "local";
-  const linked = youtrack.data?.binding?.shortName;
-  const unlinked = youtrack.isSuccess && !linked;
+  const linked = youtrack?.binding?.shortName;
+  const unlinked = !!youtrack && !linked;
   const active = tasks.data?.tasks.filter((x) => !isTerminal(x.state)) ?? [];
   const cards = settings.columns.reduce((n, c) => n + c.count, 0);
 
@@ -127,9 +128,6 @@ export function ProviderSection({ project, settings, canManage, unsaved }: {
       {settings.provider === "youtrack" && unlinked && (
         <div className="card warn">
           <p>{t("trackerSettings.youtrackUnlinked")}</p>
-          <Link to={`/projects/${encodeURIComponent(project.id)}/repositories`} className="tap-link">
-            {t("trackerSettings.youtrackOpen")}
-          </Link>
         </div>
       )}
       {canManage && <p className="muted">{t("trackerSettings.switchRule")}</p>}
@@ -170,6 +168,7 @@ export function ProviderSection({ project, settings, canManage, unsaved }: {
 /** The active tasks that prevent the switch; the list follows the tasks, so it empties as they finish. */
 function BlockedBy({ projectId, tasks, refused }: { projectId: string; tasks: TaskListItem[]; refused: boolean }) {
   const { t } = useTranslation();
+  const { byTask: holds } = useHolds();
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   // Refused by the server with nothing in our list (it holds the newest tasks only): say so instead of "none left".
@@ -193,7 +192,7 @@ function BlockedBy({ projectId, tasks, refused }: { projectId: string; tasks: Ta
               <Link to={`/tasks/${encodeURIComponent(x.id)}`} className="tap-link">
                 {x.title}
               </Link>
-              <TaskStateBadge state={x.state} />
+              <TaskStateBadge state={x.state} reason={x.blockReason} holds={holds.get(x.id)} />
             </li>
           ))}
         </ul>

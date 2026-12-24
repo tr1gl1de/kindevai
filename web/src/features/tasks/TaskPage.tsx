@@ -7,7 +7,7 @@ import type { TaskDetail } from "../../api/types";
 import { Tabs } from "../../ui/Tabs";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { ErrorState, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed, useShownData } from "../../ui/errors";
 import { activityIcon, chatIcon, infoIcon, planIcon, stepsIcon } from "../../ui/icons";
 import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { page } from "../../app/page";
@@ -19,6 +19,11 @@ import { useTaskAutonomy } from "../autonomy/api";
 import { useTaskBlockers } from "../blockers/api";
 import { useDiscussion } from "../planDiscussion/api";
 import { TaskArtifactsPanel } from "../artifacts/ArtifactsPanel";
+import { useMe } from "../identity/api";
+import { MergeReview } from "../taskChat/MergeReview";
+import { ReviewLeftover } from "../taskChat/ReviewLeftover";
+import { useTaskChat } from "../taskChat/api";
+import { decideHash, placeId, useFeedPlace } from "../taskFeed/places";
 import { StepsSection } from "./StepsSection";
 import { PlanSection } from "./PlanSection";
 import { PullRequestsSection, taskCIHash } from "./PullRequestsSection";
@@ -41,6 +46,7 @@ export function TaskPage({ isOwner }: { isOwner: boolean }) {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const q = useTask(id);
+  const failed = useLoadFailed(q);
 
   const back = { to: "/tasks", label: t("tasks.back") };
   if (q.isPending) return <PageSkeleton back={back} title={t("tasks.detailTitle")} />;
@@ -61,15 +67,15 @@ export function TaskPage({ isOwner }: { isOwner: boolean }) {
       </>
     );
   }
-  if (q.isError) {
+  if (failed || !q.data) {
     return <PageError title={t("tasks.detailTitle")} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
   }
   return <TaskCard d={q.data} isOwner={isOwner} />;
 }
 
 
-// KIN-421: the task chat loads when its tab is first chosen.
-const TaskChat = page(() => import("../taskChat/TaskChat"), "TaskChat");
+// The task's chat loads when its tab is first chosen.
+const TaskFeed = page(() => import("../taskFeed/TaskFeed"), "TaskFeed");
 
 const TABS = ["activity", "chat", "plan", "steps", "details"] as const;
 type TabId = (typeof TABS)[number];
@@ -91,8 +97,8 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
   const asked = params.get("tab");
-  // A chat link (#chat, KIN-145) always lands on the activity, where the chat is; a CI blocker's (#ci) on the steps.
-  const tab: TabId = location.hash === taskChatHash ? "activity" : location.hash === taskCIHash ? "steps" : TABS.includes(asked as TabId) ? (asked as TabId) : "activity";
+  // A chat link (#chat, KIN-145) always lands on the task's chat; a CI blocker's (#ci) on the steps.
+  const tab: TabId = location.hash === taskChatHash ? "chat" : location.hash === taskCIHash ? "steps" : TABS.includes(asked as TabId) ? (asked as TabId) : "activity";
   const select = (id: string) => {
     const next = new URLSearchParams(params);
     if (id === "activity") next.delete("tab");
@@ -108,23 +114,35 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   // The next step of a task without a plan depends on whether the project has a repository to plan in (KIN-351).
   const repositories = useRepositoryChoices(canWork(d) && !d.revision ? task.projectId : "");
   const headLoading = useFirstLoad(blockers, useTaskAutonomy(task.id, task.state), repositories);
+  // KIN-574: they decide what the person does: refused ones offer nothing, old ones say so.
+  const requests = useShownData(approvals);
+  const holds = useShownData(blockers)?.blockers;
+  const userId = useMe(true).data?.id ?? "";
+  // The read may be older than the task: a merge decided elsewhere no longer waits.
+  const chat = useTaskChat(task.id, task.state === "VERIFYING");
+  const talk = useShownData(chat);
+  const review = task.state === "VERIFYING" ? talk?.review : undefined;
+  useFeedPlace(!headLoading && !projects.isPending && !(d.canManage && approvals.isPending));
   if ((d.canManage && approvals.isPending) || projects.isPending || headLoading) {
     return <PageSkeleton back={{ to: tasksPath(task), label: t("tasks.back") }} title={t("tasks.detailTitle")} />;
   }
 
   // Without them the header would show neither the decision that waits nor the reason why the task stands still.
-  const unknown = [...(d.canManage ? [approvals] : []), blockers].filter((q) => q.isError && !q.data);
+  const unknown = [...(d.canManage && !requests ? [approvals] : []), ...(!holds ? [blockers] : [])].filter((q) => q.isError);
   return (
     <>
       <p className="breadcrumbs">
         <Link to={tasksPath(task)}>{t("tasks.back")}</Link>
       </p>
-      <TaskHeader d={d} projectName={projectName} approvals={approvals.data} blockers={blockers.data?.blockers} isOwner={isOwner} />
+      <TaskHeader d={d} projectName={projectName} approvals={requests} blockers={holds} isOwner={isOwner} decides={!review} />
       {unknown.length > 0 && (
         <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, unknown[0]!.error)} onRetry={() => unknown.forEach((q) => void q.refetch())} />
       )}
       {/* KIN-481: what the agent asks now, to answer here (the workbench shows it in the talk). */}
       <OpenDecisions d={d} />
+      {/* KIN-435: the merge that waits has one form, on the page; the chat has a line that leads here. */}
+      {review ? <div id={placeId(decideHash)} tabIndex={-1}><MergeReview taskId={task.id} card={review} level={2} /></div>
+        : !(task.state === "VERIFYING" && chat.isPending) && <ReviewLeftover taskId={task.id} level={2} />}
       <TaskRequest d={d} />
       <TaskAutonomy taskId={task.id} state={task.state} />
       <WhatWasDone d={d} />
@@ -133,15 +151,15 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
         selected={tab}
         onSelect={select}
         tabs={[
-          { id: "activity", label: t("taskPage.activity"), icon: activityIcon, content: <Timeline d={d} approvals={approvals.data ?? []} isOwner={isOwner} /> },
+          { id: "activity", label: t("taskPage.activity"), icon: activityIcon, content: <Timeline d={d} approvals={requests ?? []} isOwner={isOwner} /> },
           {
             id: "chat",
-            label: t("taskPage.chat"),
+            label: t("taskFeed.title"),
             icon: chatIcon,
             content: (
               <ChunkErrorBoundary>
                 <Suspense fallback={<Skeleton variant="card" />}>
-                  <TaskChat taskId={task.id} canManage={d.canManage} />
+                  <TaskFeed key={task.id} taskId={task.id} userId={userId} as="tab" />
                 </Suspense>
               </ChunkErrorBoundary>
             ),
@@ -191,6 +209,8 @@ function DetailsTab({ d, projectName }: { d: TaskDetail; projectName: string }) 
             </>
           )}
           {d.publication && <PublicationStatus p={d.publication} />}
+          <dt>{t("tasks.exactState")}</dt>
+          <dd>{t(`tasks.state_${task.state}`)}</dd>
           <dt>{t("tasks.createdAt")}</dt>
           <dd><RelativeTime iso={task.createdAt} /></dd>
           <dt>{t("tasks.updatedAt")}</dt>
@@ -235,12 +255,13 @@ function TimeSection({ d }: { d: TaskDetail }) {
 function TaskApprovals({ taskId }: { taskId: string }) {
   const { t } = useTranslation();
   const q = useTaskApprovals(taskId, true);
+  const failed = useLoadFailed(q);
   return (
     <section aria-labelledby="task-approvals" className="section">
       <h2 id="task-approvals">{t("tasks.approvalsTitle")}</h2>
       {q.isPending ? (
         <Loading />
-      ) : q.isError ? (
+      ) : failed || !q.data ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : q.data.length === 0 ? (
         <p className="muted">{t("tasks.approvalsEmpty")}</p>

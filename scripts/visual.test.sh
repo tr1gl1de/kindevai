@@ -52,7 +52,12 @@ P
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 G
-chmod +x "$tmp/bin/docker" "$tmp/bin/gh"
+cat >"$tmp/bin/node" <<'N'
+#!/bin/sh
+echo "tidy: $*"
+exit "${FAKE_NODE_RC:-0}"
+N
+chmod +x "$tmp/bin/docker" "$tmp/bin/gh" "$tmp/bin/node"
 export PATH="$tmp/bin:$PATH"
 
 # ---- visual.sh ----
@@ -75,6 +80,13 @@ out=$(SCREENS="overview bord" v check); code "unknown screen" $? 1
 check "unknown screen" "$out" "unknown screen 'bord'"
 (FAKE_DOCKER_RC=1 v check >/dev/null); code "differing screens fail the run" $? 1
 v >/dev/null; code "no mode" $? 1
+# KIN-561: what was recorded is compressed, whether or not the run passed; a comparison touches nothing
+check "update tidies the recorded pictures" "$(v update)" "tidy: $r/web/tooling/tidyBaselines.ts"
+refute "check tidies nothing" "$(v check)" "tidy:"
+out=$(FAKE_DOCKER_RC=1 v update); code "a failed update keeps its exit code" $? 1
+check "a failed update is tidied too" "$out" "tidy:"
+(FAKE_NODE_RC=1 v update >/dev/null); code "a failed tidying fails the run" $? 1
+(FAKE_DOCKER_RC=124 FAKE_NODE_RC=1 v update >/dev/null); code "a failed tidying keeps the exit code of a stopped run" $? 124
 
 # a timeout is not a screenshot difference
 out=$(FAKE_DOCKER_RC=124 VISUAL_TIMEOUT=900 v check); code "timeout keeps its exit code" $? 124
@@ -83,7 +95,8 @@ m="$r/web/e2e/__screenshots__/INCOMPLETE"
 [ -e "$m" ] || { echo "FAIL: a timeout leaves the INCOMPLETE marker"; fail=1; }
 v check >/dev/null; [ ! -e "$m" ] || { echo "FAIL: the next run removes the marker"; fail=1; }
 check "timeout: configurable inside the container" "$(VISUAL_TIMEOUT=900 v check)" "[timeout][900]"
-check "timeout: default" "$(v check)" "[timeout][1500]"
+check "timeout: default of the whole matrix" "$(v check)" "[timeout][5400]"
+check "timeout: default of a narrowed run" "$(VARIANTS=desktop-light-en v check)" "[timeout][1500]"
 refute "other failures are no timeout" "$(FAKE_DOCKER_RC=1 v check)" "did not finish"
 (VISUAL_TIMEOUT=soon v check >/dev/null); code "bad timeout" $? 1
 
@@ -93,6 +106,7 @@ want_variants=$(sed -n 's/.*variant("\([a-z]*\)", [A-Za-z]*, theme, "\(en\|ru\)"
 got_variants=$(sed -n 's/^ *variants: //p' "$here/../.github/workflows/visual.yml" | tr ' ' '\n' | sort)
 [ -n "$want_variants" ] && [ "$want_variants" = "$got_variants" ] ||
   { echo "FAIL: the shards of visual.yml must list every variant of matrix.ts exactly once"; echo "want: $want_variants"; echo "got: $got_variants"; fail=1; }
+check "a newer push does not cancel a running demo flow (KIN-615)" "$(cat "$here/../.github/workflows/demo-flow.yml")" "cancel-in-progress: false"
 check "terminal has its own shard" "$(cat "$here/../.github/workflows/visual.yml")" "screens: terminal"
 
 # ---- visual-baselines.sh ----

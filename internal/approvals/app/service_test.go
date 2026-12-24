@@ -3,7 +3,10 @@ package app
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -11,6 +14,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/approvals/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 )
 
 var t0 = time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
@@ -108,7 +112,7 @@ func TestEffectiveRiskUsesTheProjectPolicyAndOnlyRaises(t *testing.T) {
 	if r, _ := e.svc.EffectiveRisk(ctx, "p1", snapshot(domain.RiskL3, "docs")); r != domain.RiskL3 {
 		t.Fatalf("L3 proposal lowered to %s", r)
 	}
-	if _, err := e.svc.SetPolicy(ctx, owner, "p1", []domain.Rule{
+	if _, err := e.svc.SetPolicy(ctx, owner, "p1", defaultVersion, []domain.Rule{
 		{Category: domain.CategoryPaths, Risk: domain.RiskL3, Patterns: []string{"billing/**"}},
 	}); err != nil {
 		t.Fatal(err)
@@ -127,7 +131,7 @@ func TestOnlyTheOwnerChangesThePolicy(t *testing.T) {
 	ctx := t.Context()
 	rules := []domain.Rule{{Category: domain.CategoryPaths, Risk: domain.RiskL3, Patterns: []string{"x/**"}}}
 	for _, p := range []auth.Principal{admin, member} {
-		if _, err := e.svc.SetPolicy(ctx, p, "p1", rules); !errors.Is(err, domain.ErrForbidden) {
+		if _, err := e.svc.SetPolicy(ctx, p, "p1", defaultVersion, rules); !errors.Is(err, domain.ErrForbidden) {
 			t.Fatalf("%s set policy = %v", p.Login, err)
 		}
 	}
@@ -141,11 +145,93 @@ func TestOnlyTheOwnerChangesThePolicy(t *testing.T) {
 	if _, err := e.svc.Policy(ctx, admin, "p9"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("unknown project = %v", err)
 	}
-	if _, err := e.svc.SetPolicy(ctx, owner, "p1", rules); err != nil {
+	if _, err := e.svc.SetPolicy(ctx, owner, "p1", defaultVersion, rules); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(e.audit.kinds(), KindPolicyUpdated) {
 		t.Fatalf("audit = %v", e.audit.kinds())
+	}
+}
+
+var defaultVersion = domain.DefaultPolicy().Version(false)
+
+// KIN-593: swapping a category's paths for as many others weakens the gate as much as a lower level: the log names what
+// went (first, as the audit page sorts by key) and what came.
+func TestPolicyAuditNamesTheChangedPaths(t *testing.T) {
+	t.Parallel()
+	e := newEnv()
+	rules := domain.DefaultPolicy().Rules
+	rules[1].Patterns = []string{"**/*.sql", "db/**", "x/**"}
+	rules[2].Patterns = nil
+	v, err := e.svc.SetPolicy(t.Context(), owner, "p1", defaultVersion, rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := func() map[string]string { return redact.Fields(e.audit.entries[len(e.audit.entries)-1].Details) }
+	want := map[string]string{"paths": "L2:4", "migrations": "L2:3", "security": "L3:0", "db_schema": "L2:3",
+		"migrations_paths_dropped": "**/migrate/**; **/migrations/**", "migrations_paths_new": "db/**; x/**",
+		"security_paths_dropped": "**/*.key; **/*.pem; **/*secret*; **/auth/**; **/crypto/**; **/secrets/**; **/security/**"}
+	if got := last(); !maps.Equal(got, want) {
+		t.Fatalf("details = %v, want %v", got, want)
+	}
+
+	// 32 long paths replaced in every category: each list is cut within one detail and says how many are left out.
+	for round := range 2 {
+		for i := range rules {
+			rules[i].Patterns = nil
+			for n := range domain.MaxPatterns {
+				rules[i].Patterns = append(rules[i].Patterns, fmt.Sprintf("folder-%d/%02d-with-a-long-name/**", round, n))
+			}
+		}
+		if v, err = e.svc.SetPolicy(t.Context(), owner, "p1", v.Version, rules); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := last()
+	for _, key := range []string{"paths_paths_dropped", "paths_paths_new", "db_schema_paths_dropped", "db_schema_paths_new"} {
+		m := regexp.MustCompile(`^folder-\d/00-.*\*\* \(\+(\d+) more\)$`).FindStringSubmatch(d[key])
+		if m == nil || len(d[key]) > 512 {
+			t.Fatalf("%s = %q (%d)", key, d[key], len(d[key]))
+		}
+		if left, _ := strconv.Atoi(m[1]); strings.Count(d[key], "; ")+1+left != domain.MaxPatterns {
+			t.Fatalf("%s does not add up to %d: %q", key, domain.MaxPatterns, d[key])
+		}
+	}
+}
+
+// KIN-593: a dialog opened on older rules must not undo what somebody saved meanwhile, also the first own rules.
+func TestSetPolicyRefusesAStaleVersion(t *testing.T) {
+	t.Parallel()
+	e := newEnv()
+	ctx := t.Context()
+	opened, err := e.svc.Policy(ctx, owner, "p1")
+	if err != nil || opened.Version != defaultVersion {
+		t.Fatalf("version = %q, %v", opened.Version, err)
+	}
+	strict := domain.DefaultPolicy().Rules
+	strict[0].Risk = domain.RiskL3
+	first, err := e.svc.SetPolicy(ctx, owner, "p1", opened.Version, strict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loose := domain.DefaultPolicy().Rules
+	loose[0].Risk = domain.RiskL0
+	if err := e.svc.CheckSetPolicy(ctx, owner, "p1", opened.Version, loose); !errors.Is(err, domain.ErrPolicyChanged) {
+		t.Fatalf("check = %v", err)
+	}
+	if _, err := e.svc.SetPolicy(ctx, owner, "p1", opened.Version, loose); !errors.Is(err, domain.ErrPolicyChanged) {
+		t.Fatalf("stale save = %v", err)
+	}
+	now, _ := e.svc.Policy(ctx, owner, "p1")
+	if now.Version != first.Version || now.Policy.Rules[0].Risk != domain.RiskL3 {
+		t.Fatalf("policy = %+v", now)
+	}
+	var ve *domain.ValidationError
+	if _, err := e.svc.SetPolicy(ctx, owner, "p1", "", loose); !errors.As(err, &ve) || ve.Field != "version" {
+		t.Fatalf("no version = %v", err)
+	}
+	if _, err := e.svc.SetPolicy(ctx, owner, "p1", now.Version, loose); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -349,6 +435,50 @@ func TestClosedTaskSupersedesPendingApprovals(t *testing.T) {
 	}
 }
 
+// KIN-611: a merge on GitHub closes the approvals it made moot with that reason, never as approved: the other ones stay
+// while pull requests are left.
+func TestAMergeOnGitHubClosesTheMootApprovals(t *testing.T) {
+	t.Parallel()
+	held := newEnv()
+	held.runningStep(t)
+	if _, err := held.svc.CheckChanges(t.Context(), StepChanges{StepID: "s1", RunnerID: "r1", Fence: 1, Missing: true}); err != nil {
+		t.Fatal(err)
+	}
+	asked := len(held.pending(t))
+	for _, c := range []struct {
+		step string
+		left int
+	}{{"s2", asked}, {"s1", asked - 1}} { // the held step's question belongs to it alone
+		if err := held.svc.MergedOnGitHub(t.Context(), "t1", c.step, false); err != nil {
+			t.Fatal(err)
+		}
+		if p := held.pending(t); asked == 0 || len(p) != c.left {
+			t.Fatalf("merge of %s: pending %+v, want %d", c.step, p, c.left)
+		}
+	}
+	e, a := verified(t)
+	if err := e.svc.MergedOnGitHub(t.Context(), "t1", "s1", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := e.svc.PendingMerge(t.Context(), "t1"); err != nil || !ok {
+		t.Fatalf("the approval for the rest was closed: %v", err)
+	}
+	if err := e.svc.MergedOnGitHub(t.Context(), "t1", "s1", true); err != nil {
+		t.Fatal(err)
+	}
+	if p := e.pending(t); len(p) != 0 {
+		t.Fatalf("pending %+v", p)
+	}
+	got, err := e.svc.Get(t.Context(), owner, a.ID)
+	if err != nil || got.Approval.State != domain.StateSuperseded {
+		t.Fatalf("approval %+v %v", got, err)
+	}
+	last := e.audit.entries[len(e.audit.entries)-1]
+	if last.Kind != KindSuperseded || last.Details["reasonCode"] != ReasonMergedOnGitHub {
+		t.Fatalf("audit %+v", last)
+	}
+}
+
 func (e env) runningStep(t *testing.T) {
 	t.Helper()
 	e.submit(t, 1, snapshot(domain.RiskL1, "internal/api"))
@@ -517,5 +647,96 @@ func TestSensitivePathsDoNotStopTheStep(t *testing.T) {
 		if a.Reason == domain.ReasonScopeExceeded {
 			t.Fatalf("asked: %+v", a)
 		}
+	}
+}
+
+// KIN-597: a reset drops the project's own rules instead of storing a copy of the defaults, so later changes of
+// DefaultPolicy reach the project; the audit names what went and came.
+func TestResetPolicyReturnsTheProjectToTheDefaults(t *testing.T) {
+	t.Parallel()
+	e := newEnv()
+	ctx := t.Context()
+	own := []domain.Rule{{Category: domain.CategoryPaths, Risk: domain.RiskL3, Patterns: []string{"billing/**"}}}
+	saved, err := e.svc.SetPolicy(ctx, owner, "p1", defaultVersion, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	v, err := e.svc.ResetPolicy(ctx, owner, "p1", saved.Version, defaultVersion)
+	if err != nil || v.Custom || v.Version != defaultVersion {
+		t.Fatalf("reset = %+v, %v", v, err)
+	}
+	if _, custom, err := e.svc.Repo.Policy(ctx, "p1"); custom || err != nil {
+		t.Fatalf("stored rules remain: %v %v", custom, err)
+	}
+	if r, _ := e.svc.EffectiveRisk(ctx, "p1", snapshot(domain.RiskL0, "db/migrations")); r != domain.RiskL2 {
+		t.Fatalf("default migrations = %s, want L2", r)
+	}
+	last := e.audit.entries[len(e.audit.entries)-1]
+	d := redact.Fields(last.Details)
+	if last.Kind != KindPolicyReset || last.Actor.ID != owner.UserID || d["paths_paths_dropped"] != "billing/**" ||
+		d["paths"] != "L2:4" || !strings.Contains(d["security_paths_new"], "**/auth/**") {
+		t.Fatalf("audit = %s %v", last.Kind, d)
+	}
+
+	// Following the defaults already: nothing to drop, nothing to record.
+	n := len(e.audit.entries)
+	if v, err = e.svc.ResetPolicy(ctx, owner, "p1", defaultVersion, defaultVersion); err != nil || v.Custom || len(e.audit.entries) != n {
+		t.Fatalf("second reset = %+v, %v, %d entries", v, err, len(e.audit.entries))
+	}
+}
+
+// KIN-597: the reset needs the same right and the same version as saving.
+func TestResetPolicyRefusesWhatSavingRefuses(t *testing.T) {
+	t.Parallel()
+	e := newEnv()
+	ctx := t.Context()
+	saved, err := e.svc.SetPolicy(ctx, owner, "p1", defaultVersion,
+		[]domain.Rule{{Category: domain.CategoryPaths, Risk: domain.RiskL3, Patterns: []string{"billing/**"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []auth.Principal{admin, member} {
+		if _, err := e.svc.ResetPolicy(ctx, p, "p1", saved.Version, defaultVersion); !errors.Is(err, domain.ErrForbidden) {
+			t.Fatalf("%s reset = %v", p.Login, err)
+		}
+	}
+	var ve *domain.ValidationError
+	if err := e.svc.CheckResetPolicy(ctx, owner, "p1", "", defaultVersion); !errors.As(err, &ve) || ve.Field != "version" {
+		t.Fatalf("no version = %v", err)
+	}
+	if err := e.svc.CheckResetPolicy(ctx, owner, "p1", defaultVersion, defaultVersion); !errors.Is(err, domain.ErrPolicyChanged) {
+		t.Fatalf("stale check = %v", err)
+	}
+	if _, err := e.svc.ResetPolicy(ctx, owner, "p1", defaultVersion, defaultVersion); !errors.Is(err, domain.ErrPolicyChanged) {
+		t.Fatalf("stale reset = %v", err)
+	}
+	if _, err := e.svc.ResetPolicy(ctx, owner, "p9", saved.Version, defaultVersion); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown project = %v", err)
+	}
+	if v, err := e.svc.Policy(ctx, owner, "p1"); err != nil || !v.Custom {
+		t.Fatalf("rules lost = %+v, %v", v, err)
+	}
+}
+
+// KIN-597: the dialog showed the defaults of one version of the server; a reset onto other defaults is refused.
+func TestResetPolicyRefusesDefaultsThePersonDidNotSee(t *testing.T) {
+	t.Parallel()
+	e := newEnv()
+	ctx := t.Context()
+	saved, err := e.svc.SetPolicy(ctx, owner, "p1", defaultVersion,
+		[]domain.Rule{{Category: domain.CategoryPaths, Risk: domain.RiskL3, Patterns: []string{"billing/**"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.ResetPolicy(ctx, owner, "p1", saved.Version, "older"); !errors.Is(err, domain.ErrPolicyChanged) {
+		t.Fatalf("other defaults = %v", err)
+	}
+	var ve *domain.ValidationError
+	if err := e.svc.CheckResetPolicy(ctx, owner, "p1", saved.Version, ""); !errors.As(err, &ve) || ve.Field != "defaultsVersion" {
+		t.Fatalf("no defaults version = %v", err)
+	}
+	if v, err := e.svc.Policy(ctx, owner, "p1"); err != nil || !v.Custom {
+		t.Fatalf("rules lost = %+v, %v", v, err)
 	}
 }

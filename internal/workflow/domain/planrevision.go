@@ -64,7 +64,7 @@ type allowance struct{ caps, reads, scope []string }
 // step a former revision cancelled does not come back. The effective risk is compared by the caller (it needs the
 // Policy Evaluator).
 func CheckRevision(cur, next Plan, e Execution) error {
-	cur, next = cur.Normalize(), next.Normalize()
+	cur, next = cur.Cleaned().Normalize(), next.Cleaned().Normalize()
 	if e.State != ExecutionRunning {
 		return fmt.Errorf("execution %s is %s: revise: %w", e.ID, e.State, ErrInvalidTransition)
 	}

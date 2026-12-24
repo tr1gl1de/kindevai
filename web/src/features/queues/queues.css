@@ -6,7 +6,7 @@
   margin-bottom: var(--space-4);
 }
 .queue-count {
-  font-weight: 400;
+  font-weight: var(--weight-text);
 }
 .queue-groups {
   display: grid;
@@ -36,15 +36,16 @@
   height: 32px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-full);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   font-variant-numeric: tabular-nums;
 }
 /* Facts in a row, not running text: no reading width, so they do not wrap (and move the list) as the fonts arrive. */
 .content .queue-item .item-about {
   max-width: none;
 }
-.queue-item-title {
-  font-weight: 600;
+/* What unfolds under a line of badges stands clear of it. */
+.queue-item details {
+  margin-top: var(--space-8);
 }
 
 /* KIN-544: running work side by side, row actions and a runner's slots. Small buttons keep their 44px touch targets (buttons.css). */
@@ -95,7 +96,7 @@
 .slots-value {
   min-width: 2ch;
   text-align: center;
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   font-variant-numeric: tabular-nums;
 }
 @media (prefers-reduced-motion: no-preference) {

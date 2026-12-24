@@ -49,12 +49,13 @@ func startSSHD(t *testing.T) *sshd {
 	s := startServer(t)
 	deadline := time.Now().Add(time.Minute)
 	for {
-		if _, err := (sshhost.Connector{Timeout: 2 * time.Second}).ScanHostKey(t.Context(), s.host, s.port); err == nil {
+		_, err := (sshhost.Connector{Timeout: 2 * time.Second}).ScanHostKey(t.Context(), s.host, s.port)
+		if err == nil {
 			return s
 		}
 		if time.Now().After(deadline) {
 			logs, _ := exec.CommandContext(t.Context(), "docker", "logs", s.name).CombinedOutput()
-			t.Fatalf("sshd did not come up:\n%s", logs)
+			t.Fatalf("sshd did not come up: %v\ncontainer log:\n%s", err, logs)
 		}
 		time.Sleep(200 * time.Millisecond)
 	}

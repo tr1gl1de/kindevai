@@ -227,11 +227,11 @@ describe("project YouTrack panel", () => {
         return json(e, 202);
       }),
     );
-    const { container } = await renderApp("/projects/p1/repositories");
+    const { container } = await renderApp("/projects/p1/tracker");
     const user = userEvent.setup();
     expect(await screen.findByText("Issues of YouTrack project KIN tagged “kindevai” become tasks.")).toBeInTheDocument();
-    expect(screen.getByText(/Creating an issue is not the same as the right to start AI/)).toBeInTheDocument();
-    expect(screen.getByText(/Whoever applied the trigger tag is not linked to an account that may start AI/)).toBeInTheDocument();
+    expect(screen.getByText(/Creating an issue is not the same as the right to start an agent/)).toBeInTheDocument();
+    expect(screen.getByText(/Whoever applied the trigger tag is not linked to an account that may start agents/)).toBeInTheDocument();
     expect(screen.queryByText("YouTrack: alice.yt")).not.toBeInTheDocument(); // the reporter is not who tagged it
     expect(screen.queryByRole("button", { name: "Change the trigger tag" })).not.toBeInTheDocument(); // Owner only
     await expectAccessible(container);
@@ -254,17 +254,17 @@ describe("project YouTrack panel", () => {
   it("shows states for an unconnected installation, an unbound project and an outage (RU)", async () => {
     const state = { v: view({ connected: false, binding: null }) };
     projectRoutes(member, state);
-    const first = await renderApp("/projects/p1/repositories", "ru");
+    const first = await renderApp("/projects/p1/tracker", "ru");
     expect(await screen.findByText(/YouTrack не подключён/)).toBeInTheDocument();
     first.unmount();
 
     state.v = view({ binding: null });
-    const second = await renderApp("/projects/p1/repositories", "ru");
+    const second = await renderApp("/projects/p1/tracker", "ru");
     expect(await screen.findByText("Проект ещё не привязан к проекту YouTrack.")).toBeInTheDocument();
     second.unmount();
 
     state.v = view({ status: "degraded", lastPolledAt: null });
-    const { container } = await renderApp("/projects/p1/repositories", "ru");
+    const { container } = await renderApp("/projects/p1/tracker", "ru");
     expect(await screen.findByText(/Проблемы: последние запросы к YouTrack/)).toBeInTheDocument();
     expect(screen.getByText("Ещё не проверялось.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Запустить по ID задачи" })).toBeInTheDocument();
@@ -274,7 +274,7 @@ describe("project YouTrack panel", () => {
   it("says in plain words that the tag or the project is not in YouTrack (KIN-348)", async () => {
     const state = { v: view({ waiting: "tag_missing" }) };
     projectRoutes(member, state);
-    const { container, unmount } = await renderApp("/projects/p1/repositories");
+    const { container, unmount } = await renderApp("/projects/p1/tracker");
     expect(await screen.findByText(/The tag “kindevai” does not exist in YouTrack yet, or the user whose token/)).toBeInTheDocument();
     expect(screen.getByText(/Open any issue of KIN in YouTrack, add a tag/)).toBeInTheDocument();
     expect(screen.getByText(/Waiting for the tag/)).toBeInTheDocument();
@@ -282,7 +282,7 @@ describe("project YouTrack panel", () => {
     unmount();
 
     state.v = view({ waiting: "project_missing" });
-    await renderApp("/projects/p1/repositories");
+    await renderApp("/projects/p1/tracker");
     expect(await screen.findByText(/YouTrack has no project KIN/)).toBeInTheDocument();
     expect(screen.queryByText(/The tag “kindevai” does not exist/)).not.toBeInTheDocument();
   });
@@ -300,7 +300,7 @@ describe("project YouTrack panel", () => {
         return json({ shortName: "KIN", triggerTag: b.triggerTag, autoPlan: false });
       }),
     );
-    await renderApp("/projects/p1/repositories");
+    await renderApp("/projects/p1/tracker");
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Change the trigger tag" }));
     const input = await screen.findByLabelText("Trigger tag");
@@ -327,20 +327,20 @@ describe("project YouTrack panel", () => {
         return json(state.v.binding);
       }),
     );
-    const first = await renderApp("/projects/p1/repositories");
+    const first = await renderApp("/projects/p1/tracker");
     const user = userEvent.setup();
-    const box = await screen.findByRole("checkbox", { name: "Plan new tasks from YouTrack with AI automatically" });
+    const box = await screen.findByRole("checkbox", { name: "Plan new tasks from YouTrack automatically" });
     expect(box).not.toBeChecked();
     await expectAccessible(first.container);
     await user.click(box);
-    await expectStatus("New tasks from YouTrack are now planned by AI automatically.");
-    expect(await screen.findByRole("checkbox", { name: "Plan new tasks from YouTrack with AI automatically" })).toBeChecked();
+    await expectStatus("New tasks from YouTrack are now planned automatically.");
+    expect(await screen.findByRole("checkbox", { name: "Plan new tasks from YouTrack automatically" })).toBeChecked();
     expect(puts).toEqual([{ autoPlan: true }]);
     first.unmount();
 
     projectRoutes(member, state);
-    await renderApp("/projects/p1/repositories", "ru");
-    expect(await screen.findByText("Новые задачи из YouTrack планируются ИИ автоматически.")).toBeInTheDocument();
+    await renderApp("/projects/p1/tracker", "ru");
+    expect(await screen.findByText("Новые задачи из YouTrack планируются автоматически.")).toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
@@ -356,27 +356,28 @@ describe("project YouTrack panel", () => {
         return json(b);
       }),
     );
-    const first = await renderApp("/projects/p1/repositories");
+    const first = await renderApp("/projects/p1/tracker");
     const user = userEvent.setup();
     expect(await screen.findByText("Completed → Done")).toBeInTheDocument(); // what is set is read without the form
     await user.click(screen.getByRole("button", { name: "Change YouTrack states" }));
     const form = await screen.findByRole("dialog", { name: "YouTrack states" });
-    const labels = ["Created", "Analyzing", "Ready", "Awaiting approval", "Running", "Verifying", "Completed", "Blocked", "Failed", "Cancelled"];
+    const labels = ["Created, not started", "The plan is being written", "The plan is ready and waits to start", "The plan waits for approval",
+      "The agent carries out the plan", "The changes are checked and merged", "Completed", "Stopped and waiting", "Failed", "Cancelled"];
     expect(within(form).getAllByRole("textbox")).toHaveLength(10);
     for (const l of labels) expect(within(form).getByLabelText(l)).toBeInTheDocument();
     expect(within(form).getByLabelText("Completed")).toHaveValue("Done");
     await expectAccessible(first.container);
 
     // A value YouTrack's command syntax cannot carry is refused on its field, and focus moves there.
-    await fill(user, within(form).getByLabelText("Running"), "In {Progress}");
+    await fill(user, within(form).getByLabelText("The agent carries out the plan"), "In {Progress}");
     await user.click(within(form).getByRole("button", { name: "Save states" }));
     expect(await within(form).findByText("Up to 80 characters, without { } or line breaks.")).toBeInTheDocument();
-    expect(within(form).getByLabelText("Running")).toHaveFocus();
-    expect(within(form).getByLabelText("Running")).toHaveAttribute("aria-invalid", "true");
+    expect(within(form).getByLabelText("The agent carries out the plan")).toHaveFocus();
+    expect(within(form).getByLabelText("The agent carries out the plan")).toHaveAttribute("aria-invalid", "true");
     expect(puts).toEqual([]);
 
-    await user.clear(within(form).getByLabelText("Running"));
-    await fill(user, within(form).getByLabelText("Running"), " In Progress ");
+    await user.clear(within(form).getByLabelText("The agent carries out the plan"));
+    await fill(user, within(form).getByLabelText("The agent carries out the plan"), " In Progress ");
     await user.clear(within(form).getByLabelText("Completed")); // empty: no state change for COMPLETED
     await user.click(within(form).getByRole("button", { name: "Save states" }));
     await expectStatus("YouTrack states saved.");
@@ -384,15 +385,15 @@ describe("project YouTrack panel", () => {
     first.unmount();
 
     projectRoutes(member, state);
-    await renderApp("/projects/p1/repositories", "ru");
+    await renderApp("/projects/p1/tracker", "ru");
     expect(await screen.findByRole("heading", { name: "Статусы YouTrack" })).toBeInTheDocument();
-    expect(screen.getByText("Выполняется → In Progress")).toBeInTheDocument();
+    expect(screen.getByText("Агент выполняет план → In Progress")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Изменить статусы YouTrack" })).not.toBeInTheDocument();
   });
 
   it("tells members when no task state is written to YouTrack", async () => {
     projectRoutes(member, { v: view({ binding: { shortName: "KIN", triggerTag: "kindevai", autoPlan: false, states: {} } }) });
-    await renderApp("/projects/p1/repositories");
+    await renderApp("/projects/p1/tracker");
     expect(await screen.findByText("Task states are not written to YouTrack: comments only.")).toBeInTheDocument();
   });
 });

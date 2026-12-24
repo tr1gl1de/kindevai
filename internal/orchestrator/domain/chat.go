@@ -2,8 +2,11 @@ package domain
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // Errors of the context.
@@ -12,6 +15,8 @@ var (
 	ErrForbidden = errors.New("forbidden")
 	// ErrDuplicate: a system post with that idempotency key exists already.
 	ErrDuplicate = errors.New("duplicate")
+	// ErrChanged: what the person was shown is not what would be applied now (KIN-582).
+	ErrChanged = errors.New("the proposal changed")
 	// ErrInvalidMessage: an empty or overlong chat message.
 	ErrInvalidMessage = errors.New("invalid message")
 )
@@ -43,14 +48,18 @@ type Message struct {
 	AuthorID  string // the user for RoleUser
 	Text      string
 	Key       string // idempotency key of a system post; empty for typed messages
+	// RequestKey is the client's key of a typed message (KIN-580, platform/requestkey); "": none.
+	RequestKey string
 	// AnswersUpTo (assistant only): the reply answers the user messages up to this Seq.
 	AnswersUpTo int64
-	CreatedAt   time.Time
+	// Notice (platform messages) is what Text says, as a code with parameters; Text stays for clients that do not know it.
+	Notice    Notice
+	CreatedAt time.Time
 }
 
 // NewUserMessage validates a message typed by a user.
 func NewUserMessage(id string, s Session, authorID, text string, at time.Time) (Message, error) {
-	text = strings.TrimSpace(text)
+	text = strings.TrimSpace(plaintext.Clean(text)) // KIN-620: what was pasted and cannot be seen is not sent
 	if text == "" || len(text) > MaxTextLen {
 		return Message{}, ErrInvalidMessage
 	}
@@ -79,8 +88,13 @@ const (
 	ReasonExecuteFailed = "execute_failed"
 	// ReasonNotInterruptible: the task does not work (paused, finished...), so nothing would read the interrupt.
 	ReasonNotInterruptible = "not_interruptible"
-	ReasonRateLimited      = "rate_limited"
-	ReasonNeedsConfirm     = "needs_confirmation"
+	// ReasonWrongState: the task is in no state for what was asked (KIN-582); the result names the state.
+	ReasonWrongState   = "wrong_state"
+	ReasonRateLimited  = "rate_limited"
+	ReasonNeedsConfirm = "needs_confirmation"
+	// ReasonInterrupted: the action was interrupted before its outcome was stored and is not run again by itself: whether it
+	// took effect is not known (KIN-592).
+	ReasonInterrupted = "interrupted"
 )
 
 // ActionRecord is the stored decision on one action. Payload is kept (bounded) so the owner sees what was asked;
@@ -100,10 +114,78 @@ type ActionRecord struct {
 	// PayloadHash and Payload then describe what executed. Audit only, not stored in the row.
 	ModelHash, ModelPayload string
 	ActorID                 string
-	CreatedAt               time.Time
+	// ConfirmedBy is who confirmed a held action; "" when nobody had to, or when it was not recorded (before KIN-592).
+	ConfirmedBy string
+	ConfirmedAt time.Time // when, with ConfirmedBy
+	CreatedAt   time.Time
 	// Result is what running the action reported: the ids a reorder skipped...
 	Result string
+	// TaskID is the task the action created, as the workflow reported it (KIN-572).
+	TaskID string
+	// Tasks are the project's tasks the action is about, looked up when it is read; not stored.
+	Tasks []TaskRef
+	// Proposal is what the payload asks to apply (KIN-582), made when the record is read; nil when it could not run.
+	Proposal *Proposal
 }
+
+// Authority is the person on whose rights an accepted action runs: who confirmed it, or its author when nobody had to. false:
+// it was confirmed and by whom is not recorded; the author's rights are never taken instead.
+func (a ActionRecord) Authority() (userID string, known bool) {
+	switch {
+	case a.ConfirmedBy != "":
+		return a.ConfirmedBy, true
+	case a.Reason == ReasonNeedsConfirm: // a held action keeps this reason until it has an outcome
+		return "", false
+	}
+	return a.ActorID, a.ActorID != ""
+}
+
+// FirstRunAfter is the earliest time the action can have run at: its confirmation or its creation, whichever is earlier (the
+// clock may have been set back in between). false: that is not known, or lies in the future.
+func (a ActionRecord) FirstRunAfter(now time.Time) (time.Time, bool) {
+	at := a.CreatedAt
+	if a.ConfirmedBy != "" && a.ConfirmedAt.Before(at) {
+		at = a.ConfirmedAt
+	}
+	return at, !at.IsZero() && !a.CreatedAt.After(now) && !a.ConfirmedAt.After(now)
+}
+
+// TaskIDs are the ids to look up for the action: the task it created, then the ones its payload names. The latter are the
+// model's text until the server finds them in the project.
+func (a ActionRecord) TaskIDs() []string {
+	var named []string
+	if act, err := ParseAction([]byte(a.Payload)); err == nil {
+		named = act.Tasks()
+	}
+	var ids []string
+	for _, id := range append([]string{a.TaskID}, named...) {
+		if id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// CreatedUnder is the request key to find the created task by when the record does not name it: the process stopped between
+// creating the task and storing the outcome, or the row is older than task_id. "" for an action that names its task, creates
+// none or never ran.
+func (a ActionRecord) CreatedUnder() string {
+	if a.Type != string(ActionCreateTask) || a.TaskID != "" {
+		return ""
+	}
+	switch a.Status {
+	case StatusAccepted, StatusApplied, StatusFailed:
+		return a.ID // what the executor creates the task with
+	}
+	return ""
+}
+
+// TaskRef is a task of the project as the server knows it. The title is untrusted text. RequestKey is the key it was
+// created with (for the orchestrator's tasks the action's id), "" for none; it is not served.
+type TaskRef struct{ ID, Title, State, RequestKey string }
+
+// Outcome is what running an action reported: the platform's own text and the task it created.
+type Outcome struct{ Text, TaskID string }
 
 // ErrConflict: the action is not waiting for a decision (decided already, or never held).
 var ErrConflict = errors.New("conflict")
@@ -116,6 +198,13 @@ type ExecError struct {
 
 func (e *ExecError) Error() string { return e.Reason + ": " + e.Err.Error() }
 func (e *ExecError) Unwrap() error { return e.Err }
+
+// ErrRefused is wrapped by an executor's error that is a decision (no right, a limit, a state that does not take the action),
+// not a failure of the platform: trying again does not help.
+var ErrRefused = errors.New("refused")
+
+// ErrRunOver: the run to stop is not the project's current one (answered, failed or stopped already, or never its).
+var ErrRunOver = errors.New("the orchestrator run is not active")
 
 // ErrStaleRun: the runner's report is not about the project's current run (another fence, runner or state); the
 // runner is told to stop it.

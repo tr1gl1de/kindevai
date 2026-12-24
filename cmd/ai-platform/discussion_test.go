@@ -239,7 +239,7 @@ func TestPlanDiscussionSurvivesARestart(t *testing.T) {
 	inst := bootstrapWhenUnlocked(t, t.Context(), dir)
 	t.Cleanup(func() { _ = inst.Close() })
 	repo := workflowdb.New(inst.DB)
-	ms, err := repo.Messages(t.Context(), task.ID, 10)
+	ms, err := repo.Messages(t.Context(), task.ID, "", 10)
 	if err != nil || len(ms) != 1 || ms[0].Status != workflow.MessagePending || ms[0].Text != "Is one step enough?" {
 		t.Fatalf("after restart: %+v %v", ms, err)
 	}

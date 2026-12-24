@@ -2,6 +2,7 @@ import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { bundleBudget, preloadOnlyNew } from "./tooling/bundleBudget.ts";
 import { catalogueSplit } from "./tooling/catalogueSplit.ts";
+import { chunkFileNames } from "./tooling/chunkNames.ts";
 import { CORE_KEYS } from "./src/i18n/core.ts";
 
 const preload = preloadOnlyNew();
@@ -39,7 +40,15 @@ export default defineConfig({
     // KIN-544: +470 B: the queue rows (also on the machine page) show a pin and a pause and read unknown waits; the actions, the stepper and the order calls are lazy chunks.
     // KIN-555: -3.07 kB (measured 488186 B): the Mini App's theme, safe-area and event code is a chunk fetched only on a Telegram launch (telegram/client.ts); limit = measured + ~100 B. +345 B (measured 488531 B) after merging dev and the client chunk's retry-and-reload guard (telegram/loadClient.ts).
     // KIN-564: +202 B (measured 488852 B): the shell flag keeps two sources (the tab's link choice, the menu's persisted one); the steps are a lazy chunk.
-    bundleBudget({ limit: 488_950, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
+    // KIN-575: +179 B (measured 489076 B) for the Overview heading's way into the project chat; the entry itself, its
+    // strings and the menu are lazy. Limit = measured + ~100 B.
+    // KIN-598: -3.4 kB (measured 485641 B, was 489007 B): shared chunks are named by hash only and the core catalogue is
+    // an object literal. Merging the small first-visit modules saved 3 kB more and was dropped: see
+    // tooling/chunks.test.ts.
+    // KIN-605: -6.2 kB (measured 479821 B, was 486016 B): the sign-in screens are a chunk of their own (features/identity/signedOutGate.tsx).
+    // The Owner raised the ceiling of the first visit from 490 kB to 500 kB (22.12.2026). The limit is 2.5 kB under it and
+    // holds a reserve for the UI tasks of epic KIN-566: lower it to the measured size when the epic ends (KIN-601).
+    bundleBudget({ limit: 497_500, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
   ],
   build: {
     outDir: "dist/app",
@@ -53,6 +62,7 @@ export default defineConfig({
     // returning browser re-downloads only the app code. Size of the first visit is unchanged.
     rolldownOptions: {
       output: {
+        chunkFileNames,
         codeSplitting: {
           groups: [
             {
@@ -65,7 +75,7 @@ export default defineConfig({
               // glue between them (484.1 -> 479.4 kB). Add only what the sign-in page, the shell or the Overview uses.
               name: "ui",
               // KIN-375: with the menu, its icons and those of the states: 1.4 kB less than a file for each (482.5 -> 481.1 kB).
-              test: /(\/src\/ui\/(AuthHero|Avatar|Badge|BrandLogo|Button|Card|ContextPanelSlot|ExternalLink|Field|Icon|Input|Kibi|Meter|Progress|RelativeTime|Segmented|Skeleton|Spinner|StatTile|coreErrors|feedback|form|format|intl|labels|notify|useFirstLoad|useHighlightNew|useMediaQuery|motion\/(PageMotion|motion|useEnterMotion))\.tsx?|\/src\/app\/(NavIcon|NavLinks|navigation)\.tsx?|\/lucide\/dist\/esm\/icons\/(layout-dashboard|inbox|square-kanban|list-checks|folder|server|workflow|bot|settings|bell|shield-check|ellipsis|search|log-out|chevron-down|chevron-right|panel-right|external-link|check|info|circle-check|triangle-exclamation-point|circle-x)\.mjs)$/,
+              test: /(\/src\/ui\/(AuthHero|Avatar|Badge|BrandLogo|Button|Card|ContextPanelSlot|ExternalLink|Field|Icon|Input|Kibi|Meter|Progress|RelativeTime|Segmented|Skeleton|Spinner|StatTile|coreErrors|feedback|form|format|intl|labels|notify|useFirstLoad|useHighlightNew|useMediaQuery|stale|motion\/(PageMotion|motion|useEnterMotion))\.tsx?|\/src\/app\/(NavIcon|NavLinks|navigation)\.tsx?|\/lucide\/dist\/esm\/icons\/(layout-dashboard|inbox|square-kanban|list-checks|folder|server|workflow|bot|settings|bell|shield-check|ellipsis|search|log-out|chevron-down|chevron-right|panel-right|external-link|check|info|circle-check|triangle-exclamation-point|circle-x)\.mjs)$/,
             },
             {
               // KIN-375: the icons of the sections and tabs, 5 kB for the pages that name them: a file for each would cost the

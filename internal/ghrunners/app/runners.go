@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,13 +39,13 @@ type SpecInput struct {
 	SwapBytes         int64
 	CPUWeight         int
 	Priority          *int
-	DrainTimeoutSec   int64
+	DrainTimeoutSec   *int64
 }
 
 func (in SpecInput) spec() domain.Spec {
 	sp := domain.Spec{Labels: in.Labels, Image: in.Image, DockerMode: in.DockerMode, TrustedHostSocket: in.TrustedHostSocket,
 		Resources: domain.Resources{CPUMillis: in.CPUMillis, MemoryBytes: in.MemoryBytes, SwapBytes: in.SwapBytes,
-			CPUWeight: in.CPUWeight}, Priority: DefaultPriority, DrainTimeoutSec: in.DrainTimeoutSec}
+			CPUWeight: in.CPUWeight}, Priority: DefaultPriority, DrainTimeoutSec: protocol.DefaultDrainTimeoutSec}
 	if len(sp.Labels) == 0 {
 		sp.Labels = slices.Clone(DefaultLabels)
 	}
@@ -65,6 +66,9 @@ func (in SpecInput) spec() domain.Spec {
 	}
 	if in.Priority != nil {
 		sp.Priority = *in.Priority
+	}
+	if in.DrainTimeoutSec != nil {
+		sp.DrainTimeoutSec = *in.DrainTimeoutSec
 	}
 	return sp
 }
@@ -115,6 +119,11 @@ func (s *Service) Deploy(ctx context.Context, actor auth.Principal, in DeployInp
 	if len(nodes) == 0 || len(slices.Compact(nodes)) != len(in.NodeIDs) || len(nodes) > domain.MaxBulk {
 		return nil, &domain.ValidationError{Field: "nodeIds", Code: "invalid"}
 	}
+	if d := in.Spec.DrainTimeoutSec; d != nil {
+		if err := domain.CheckDrainTimeout(*d); err != nil {
+			return nil, err
+		}
+	}
 	sp := in.Spec.spec()
 	if sp.DockerMode == protocol.DockerModeHostSocket && !sp.TrustedHostSocket {
 		return nil, &domain.ValidationError{Field: "trustedHostSocket", Code: "required"}
@@ -144,6 +153,9 @@ func (s *Service) Deploy(ctx context.Context, actor auth.Principal, in DeployInp
 		if errors.Is(err, domain.ErrNotFound) {
 			return domain.ErrRepoUnavailable
 		} else if err != nil {
+			return err
+		}
+		if err := s.Blocked(ctx, repo); err != nil {
 			return err
 		}
 		now := s.Now()
@@ -244,6 +256,11 @@ type UpdateInput struct {
 func (s *Service) Update(ctx context.Context, actor auth.Principal, id string, in UpdateInput) (domain.Runner, error) {
 	if err := ownerOnly(actor); err != nil {
 		return domain.Runner{}, err
+	}
+	if d := in.DrainTimeoutSec; d != nil {
+		if err := domain.CheckDrainTimeout(*d); err != nil {
+			return domain.Runner{}, err
+		}
 	}
 	var out domain.Runner
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
@@ -353,6 +370,12 @@ func (s *Service) operateAs(ctx context.Context, actor auditapp.Actor, id, op st
 	r, err := s.Repo.Runner(ctx, id)
 	if err != nil {
 		return domain.Runner{}, err
+	}
+	// Reregistering drops the registration the runner has, and no new one can be made meanwhile.
+	if op == domain.OpReregister {
+		if err := s.Blocked(ctx, r.Repo); err != nil {
+			return domain.Runner{}, err
+		}
 	}
 	actionID := strings.ToLower(s.NewID())
 	changed, err := r.BeginConfirmed(op, actionID, s.Now(), confirmPublicDind)
@@ -509,10 +532,54 @@ func (s *Service) Repositories(ctx context.Context, actor auth.Principal, query 
 	return out, nil
 }
 
+// ServedRepositories are the repositories that have runners, for trusted callers (KIN-613: another GitHub App may not
+// reach them).
+func (s *Service) ServedRepositories(ctx context.Context) ([]domain.Repository, error) {
+	runners, err := s.Repo.Runners(ctx, "")
+	if err != nil {
+		return nil, fmt.Errorf("listing runners: %w", err)
+	}
+	seen := map[int64]bool{}
+	var out []domain.Repository
+	for _, r := range runners {
+		if !seen[r.Repo.ID] && !r.Repo.Gone && !r.Removed() {
+			seen[r.Repo.ID] = true
+			out = append(out, r.Repo)
+		}
+	}
+	return out, nil
+}
+
+// AppReplaced gives every repository, and the runners in it, the installation of the GitHub App that takes over (0: not known
+// yet), in the caller's transaction (KIN-613): the replaced App's installation never meets the new key.
+func (s *Service) AppReplaced(ctx context.Context, installationOn func(fullName string) int64) error {
+	repos, err := s.Repo.Repositories(ctx)
+	if err != nil {
+		return err
+	}
+	for _, r := range repos {
+		r.InstallationID = installationOn(r.FullName)
+		if err := s.Repo.SaveRepository(ctx, r); err != nil {
+			return err
+		}
+	}
+	runners, err := s.Repo.Runners(ctx, "")
+	if err != nil {
+		return fmt.Errorf("listing runners: %w", err)
+	}
+	for _, r := range runners {
+		r.Repo.InstallationID = installationOn(r.Repo.FullName)
+		if err := s.Repo.SaveRunner(ctx, r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SyncRepositories queues a sync with GitHub in the caller's transaction: the App's installations were just read
 // (KIN-280), so a repository the Owner gave the App shows up without waiting for the next scheduled sync.
 func (s *Service) SyncRepositories(ctx context.Context) error {
-	return s.enqueueGitHub(ctx, TopicSync, "", map[string]string{"reason": "app_checked"})
+	return s.enqueueSync(ctx, "", "app_checked")
 }
 
 // RefreshRepositories queues a sync with GitHub now (Owner only, audited).
@@ -521,7 +588,7 @@ func (s *Service) RefreshRepositories(ctx context.Context, actor auth.Principal)
 		return err
 	}
 	return s.Tx.InTx(ctx, func(ctx context.Context) error {
-		if err := s.enqueueGitHub(ctx, TopicSync, "", map[string]string{"reason": "owner"}); err != nil {
+		if err := s.enqueueSync(ctx, "", "owner"); err != nil {
 			return err
 		}
 		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindReposSyncRequested,

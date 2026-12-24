@@ -8,7 +8,7 @@ GitHub runs your automatic checks on its own computers and may charge for the mi
 
 !!! danger "Only for private repositories"
     A check can run any command on your server. In a public repository a stranger could send one in a pull request. The
-    wizard therefore hides public repositories.
+    form therefore hides public repositories.
 
 ## Before you start
 
@@ -19,8 +19,8 @@ GitHub runs your automatic checks on its own computers and may charge for the mi
 - [ ] The repository is private.
 
 !!! warning "The runner gets access to Docker"
-    To run checks, the Kindevai runner on that server uses Docker. Access to Docker is equivalent to root: whoever
-    controls the runner can do anything on the server. The SSH wizard also turns this on for a runner that already works
+    To run checks, the Kindevai program on that server uses Docker. Access to Docker is equivalent to root: whoever
+    controls that program can do anything on the server. The SSH wizard also turns this on for a Kindevai program that already works
     there without it. Before it installs anything, it says so and asks for your separate permission and your sign-in
     again. Use a server where that is acceptable.
 
@@ -39,56 +39,48 @@ Open **Machines** → your server → **Limits and policy** → **Edit policy, b
 
 Click **Save changes** at the bottom of the window: the button stays in view until you save.
 
-**Fine tuning** on the same page holds many more numbers. The defaults are good: under heavy load the server pauses checks one by one and lets them
-continue later. [What each number means](github-runners-reference.md#governor).
+**Pause under load** on the same page is on by default: while the server is busy it pauses checks one by one, giving a running one the time of **Wait on stop**,
+and brings them back afterwards. There is nothing else to tune: [the values it goes by](github-runners-reference.md#governor) are listed under
+**Advanced**, with a button that restores the standard ones if they were changed.
 
 ## 2. Deploy a runner
 
-Open **GitHub runners** and click **Deploy runners**. A wizard with five steps opens.
+Open **GitHub runners** and click **Deploy runners**. One form opens: choose what only you can decide, the rest has safe
+defaults.
 
-### Step 1: the server
-
-![Wizard, the server: 1 choose a server, 2 the link to the budget](shot:deploy-server)
-
-1. **Machine**: choose yours. Below you see how much is still free.
-2. **Change budget and policy** leads to the page from part 1. Otherwise click **Continue**.
-
-### Step 2: the repository
-
-![Wizard, the repository: 1 one of your repositories, 2 Continue](shot:deploy-repository)
-
-1. **Repository**: choose one. Is it missing? Click **Sync with GitHub** and wait a few seconds.
-2. Click **Continue**.
-
-### Step 3: the size
-
-![Wizard, the size: 1 how many, 2 processors, 3 memory, 4 Continue](shot:deploy-size)
+![The form: 1 the machine, 2 the repository, 3 how many, 4 processors, 5 memory](shot:deploy-form)
 
 | | Field | What to enter | Example | Where to get it |
 |---|---|---|---|---|
-| 1 | **Number of runners** | How many checks may run at once | `1` | Start with one, add more later |
-| 2 | **CPU per runner** | Processors for each | `2` | A typical web project needs 2 |
-| 3 | **Memory per runner, GB** | Memory for each, at least 0.6 | `4` | A check that stops with "out of memory" needs more |
-| 4 | **Continue** | Click it | | |
+| 1 | **Machine** | Where the checks run | `build-01` | [Add a machine](runners.md) if the list is empty |
+| 2 | **Repository** | Whose checks. Is it missing? Click **Sync with GitHub** and wait a few seconds | your project | Only private repositories are listed |
+| 3 | **Number of runners** | How many checks may run at once | `1` | Start with one, add more later |
+| 4 | **CPU per runner** | Processors for each | `2` | A typical web project needs 2 |
+| 5 | **Memory per runner** | Memory for each, at least 0.5 GiB | `4` | A check that stops with "out of memory" needs more |
 
 ??? info "Advanced settings"
+    The line under **Advanced settings** always says what is chosen there.
+
     | Field | What it is for | Default |
     |---|---|---|
     | **Labels** | The names your workflow uses to find these runners | `self-hosted, kindevai` |
     | **Docker in jobs** | **Own Docker (dind)** for private repositories you trust. **No Docker** is the safest. **Machine's Docker (host socket)** gives a check full power over the server | Own Docker |
-    | **Swap per runner, GB** | Extra memory on the disk, slow | 0 |
+    | **Swap per runner** | Extra memory on the disk, slow | none |
     | **Priority** | Under load the lower numbers pause first, 0–100 | 50 |
-    | **Drain timeout, minutes** | How long a stop waits for a running check | 60 |
+    | **Drain timeout** | How long a stop waits for a running check | 60 min |
     | **When these runners may run** | As the machine's schedule, or their own | Machine's |
 
-### Step 4: the plan
+Beside the form (above the button on a phone) you see what will happen: what the runners take from the machine and what is
+left, what appears on the machine and on GitHub. If the runners do not fit, it says what to reduce.
 
-![Wizard, the plan: 1 copy the line for the workflow, 2 the Deploy button](shot:deploy-plan)
+![What will happen: the resources taken and left, the machine, GitHub; 1 copy the line for the workflow](shot:deploy-review)
 
 1. Click **Copy runs-on**. You need this line in part 3.
-2. Click **Deploy**.
+2. Click **Deploy N runners** under the form.
 
-### Step 5: wait
+If the connection drops right then, the page checks what was created before it offers to try again.
+
+### Then wait
 
 **You should see** four marks: Created, Running on the machine, Registered on GitHub, Ready for jobs. This takes a minute or
 two. On GitHub the runner is under the repository's **Settings → Actions → Runners**.
@@ -121,16 +113,17 @@ is right under the budget.
    **Until**. `22:00`–`06:00` runs over midnight.
 2. Click **Save changes**.
 
-A check that runs at the end of the window is allowed to finish.
+A check that runs at the end of the window gets the time of **Wait on stop**, then is ended.
 
 ## Stop, pause, remove
 
-Open **GitHub runners** and click a runner.
+Open **GitHub runners** and click a runner. The buttons at the top fit its state; the rest is under **More actions**.
 
 | You want to | Click |
 |---|---|
-| Stop it after the current check | **Stop**. It stays off until you press **Start** |
-| Take no new checks, but keep it | **Drain** |
-| Remove it here and on GitHub | **Remove** |
+| Stop it | **Stop**. The running check gets the time of **Wait on stop** to finish, then is ended. It stays off until you press **Start** |
+| Take no new checks; the current one gets the time of **Wait on stop**, then is ended | **More actions** → **Drain**. The runner then stays on and takes nothing; **Restart** puts it back to work |
+| Remove it here and on GitHub | **More actions** → **Remove** |
 
+Limits, priority, **Wait on stop** and the schedule of one runner are changed on the same page, each line saved by itself.
 Everything else is in [GitHub Actions runner details](github-runners-reference.md).

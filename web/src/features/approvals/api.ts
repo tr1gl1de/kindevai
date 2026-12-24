@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { Approval, ApprovalDetail, DecisionRequest, RiskPolicy, RiskRule } from "../../api/types";
+import type { Approval, ApprovalDetail, DecisionRequest } from "../../api/types";
 
 export type ApprovalFilter = "pending" | "decided" | "all";
 
@@ -8,13 +8,13 @@ const keys = {
   all: ["approvals"] as const,
   list: (f: ApprovalFilter) => ["approvals", "list", f] as const,
   one: (id: string) => ["approvals", "one", id] as const,
-  policy: (projectId: string) => ["risk-policy", projectId] as const,
 };
 
 const path = (id: string) => `/api/approvals/${encodeURIComponent(id)}`;
 
 export function useApprovals(filter: ApprovalFilter, refetchInterval?: number) {
   return useQuery({
+    meta: { scope: "approvals" },
     queryKey: keys.list(filter),
     refetchInterval,
     queryFn: ({ signal }) => api<Approval[]>("GET", `/api/approvals?state=${filter}`, undefined, signal),
@@ -35,22 +35,5 @@ export function useDecide(id: string) {
       void qc.invalidateQueries({ queryKey: ["blockers"] });
       return qc.invalidateQueries({ queryKey: keys.all });
     },
-  });
-}
-
-const policyPath = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/risk-policy`;
-
-export function useRiskPolicy(projectId: string) {
-  return useQuery({
-    queryKey: keys.policy(projectId),
-    queryFn: ({ signal }) => api<RiskPolicy>("GET", policyPath(projectId), undefined, signal),
-  });
-}
-
-export function useSaveRiskPolicy(projectId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (rules: RiskRule[]) => api<RiskPolicy>("PUT", policyPath(projectId), { rules }),
-    onSuccess: (p) => qc.setQueryData(keys.policy(projectId), p),
   });
 }

@@ -304,13 +304,19 @@ func (f *fakeAudit) count(kind string) int {
 }
 
 type fakeGitHub struct {
-	mu      sync.Mutex
-	repos   []domain.Repository
-	runners map[int64][]GitHubRunner
-	token   string
-	err     error
-	labels  map[int64][]string
-	calls   []string
+	mu    sync.Mutex
+	repos []domain.Repository
+	// suspended are the installations Repositories reports as suspended (KIN-619).
+	suspended domain.Suspensions
+	listErr   error // of Repositories alone
+	runners   map[int64][]GitHubRunner
+	runnerErr map[int64]error // of one repository's Runners
+	token     string
+	err       error
+	app       int64
+	appErr    error
+	labels    map[int64][]string
+	calls     []string
 }
 
 func (f *fakeGitHub) call(name string) error {
@@ -320,15 +326,24 @@ func (f *fakeGitHub) call(name string) error {
 	return f.err
 }
 
-func (f *fakeGitHub) Repositories(context.Context) ([]domain.Repository, error) {
+func (f *fakeGitHub) App(context.Context) (int64, error) { return f.app, f.appErr }
+
+func (f *fakeGitHub) Repositories(context.Context) ([]domain.Repository, domain.Suspensions, error) {
 	if err := f.call("repositories"); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return slices.Clone(f.repos), nil
+	// A listing that fails still tells the suspensions it found before.
+	if f.listErr != nil {
+		return nil, f.suspended, f.listErr
+	}
+	return slices.Clone(f.repos), f.suspended, nil
 }
 
 func (f *fakeGitHub) Runners(_ context.Context, repo domain.Repository) ([]GitHubRunner, error) {
 	if err := f.call("runners " + repo.FullName); err != nil {
+		return nil, err
+	}
+	if err := f.runnerErr[repo.ID]; err != nil {
 		return nil, err
 	}
 	return f.runners[repo.ID], nil

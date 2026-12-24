@@ -1,4 +1,5 @@
 import type { Schedule, ScheduleWindow, Weekday } from "../../api/types";
+import { dateFormat } from "../../ui/intl";
 
 // KIN-220: the rules of the schedule editor, mirroring protocol.Schedule.Validate (KIN-216).
 
@@ -37,6 +38,22 @@ export function browserTimezone(): string {
 }
 
 export const newWindow = (): ScheduleWindow => ({ days: ["mon", "tue", "wed", "thu", "fri"], start: "08:00", stop: "20:00" });
+
+const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
+
+/** Whether runners may run at this moment: the agent's Schedule.Allows, on the zone's wall clock. */
+export function scheduleOpen(s: Schedule, at: Date): boolean {
+  const parts = dateFormat("en-US", { timeZone: s.timezone.trim(), hourCycle: "h23", weekday: "short", hour: "2-digit", minute: "2-digit" }).formatToParts(at);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((x) => x.type === type)!.value;
+  const day = part("weekday").toLowerCase() as Weekday;
+  const before = WEEKDAYS[(WEEKDAYS.indexOf(day) + 6) % 7]!;
+  const now = minutes(`${part("hour")}:${part("minute")}`);
+  return s.windows.some((w) => {
+    const [from, to] = [minutes(w.start), minutes(w.stop)];
+    if (from < to) return w.days.includes(day) && now >= from && now < to;
+    return (w.days.includes(day) && now >= from) || (w.days.includes(before) && now < to);
+  });
+}
 
 export interface ScheduleIssue {
   level: "error" | "warning";

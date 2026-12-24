@@ -17,7 +17,7 @@ import (
 // the Policy Evaluator run as for any plan; the revision may not widen the approved plan (domain.CheckRevision) nor
 // change its effective risk (a lower one would relax the later gates without an approval). The audit entry is
 // written in the same transaction, so an applied revision is never unaudited. A violation is a *domain.ValidationError and changes nothing.
-func (s *Service) ReviseRunningPlan(ctx context.Context, taskID string, plan domain.Plan, author, messageID string) (domain.PlanRevision, error) {
+func (s *Service) ReviseRunningPlan(ctx context.Context, taskID string, plan domain.Plan, author, messageID string, base int) (domain.PlanRevision, error) {
 	if s.Policy == nil {
 		return domain.PlanRevision{}, errors.New("workflow: risk policy not configured")
 	}
@@ -35,6 +35,10 @@ func (s *Service) ReviseRunningPlan(ctx context.Context, taskID string, plan dom
 		if t.State != domain.TaskRunning || t.PlanRevision == 0 {
 			return fmt.Errorf("task %s: revise the plan in %s: %w", t.ID, t.State, domain.ErrInvalidTransition)
 		}
+		// KIN-582: a person confirmed against revision base (0: any); a later one is not replaced unseen.
+		if base != 0 && t.PlanRevision != base {
+			return fmt.Errorf("task %s: the plan is at revision %d, not %d: %w", t.ID, t.PlanRevision, base, domain.ErrInvalidTransition)
+		}
 		// KIN-533: a paused task keeps its place and gets nothing; a revision would promote steps under the pause.
 		if paused, err := s.Repo.TaskPaused(ctx, t.ID); err != nil {
 			return err
@@ -44,7 +48,7 @@ func (s *Service) ReviseRunningPlan(ctx context.Context, taskID string, plan dom
 		if err := domain.ValidatePlan(plan, repos); err != nil {
 			return err
 		}
-		plan = plan.DropUnknownCapabilities(protocol.KnownStepCapability)
+		plan = plan.DropUnknownCapabilities(protocol.KnownStepCapability).Cleaned() // KIN-618: the policy judges what is seen
 		cur, err := s.Repo.Revision(ctx, t.ID, t.PlanRevision)
 		if err != nil {
 			return fmt.Errorf("plan revision %d: %w", t.PlanRevision, err)

@@ -39,7 +39,7 @@
 }
 .passkey-name,
 .session-name {
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
 }
 .passkey-meta,
@@ -68,7 +68,7 @@
 }
 /* KIN-176: active sessions are the passkeys' rows above, with a quiet glyph (one Honey per view stays on passkeys). */
 .session-list:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: var(--focus-ring) solid var(--focus);
   outline-offset: 4px;
 }
 .session-item.is-current {

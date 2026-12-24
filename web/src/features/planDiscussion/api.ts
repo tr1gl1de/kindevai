@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../../api/client";
+import { fileDeleted, keepEarlier } from "../taskFeed/earlier";
+import { usePaused, useReadOnResume } from "../thinking/paused";
 import { uploadFile, type Upload as UploadOf } from "../../api/upload";
 import type {
   AttachmentErrorCode,
@@ -27,20 +29,28 @@ export const IDLE_POLL_MS = 15_000;
 /** A message still waits for the AI (queued, runner offline or being answered). */
 export const isOpen = (m: DiscussionMessage) => m.role === "user" && (m.status === "PENDING" || m.status === "DELIVERED");
 
+/** The thread as last read, and read now. */
+export const threadKey = keys.thread;
+export const readThread = (taskId: string) => api<DiscussionThread>("GET", path(taskId));
+
 /** The plan chat; `enabled` false (no plan yet) asks nothing. */
 export function useDiscussion(taskId: string, enabled = true) {
-  return useQuery({
+  const qc = useQueryClient();
+  const paused = usePaused();
+  const thread = useQuery({
     queryKey: keys.thread(taskId),
     enabled,
-    queryFn: ({ signal }) => api<DiscussionThread>("GET", path(taskId), undefined, signal),
+    queryFn: async ({ signal }) => keepEarlier(qc, "plan", taskId, await api<DiscussionThread>("GET", path(taskId), undefined, signal)),
     refetchInterval: (q) => {
       const d = q.state.data;
-      if (!d) return false;
+      if (!d || paused) return false;
       if (d.messages.some((m) => m.role === "user" && m.status === "DELIVERED")) return ACTIVE_POLL_MS;
       return d.inFlight || d.messages.some(isOpen) ? QUEUED_POLL_MS : IDLE_POLL_MS;
     },
     refetchIntervalInBackground: false,
   });
+  useReadOnResume(paused, () => enabled && thread.refetch({ cancelRefetch: false }));
+  return thread;
 }
 
 function useThreadAction<V>(taskId: string, fn: (v: V) => Promise<DiscussionMessage>) {
@@ -57,13 +67,26 @@ export interface NewMessage {
   attachments: string[];
   /** Sent with every try of the same draft: a retry after a lost answer gets the first message back (200). */
   requestKey?: string;
+  signal?: AbortSignal;
 }
 
-/** Sends a message (202: the AI answers asynchronously). */
-export const usePostMessage = (taskId: string) =>
-  useThreadAction(taskId, ({ text, attachments, requestKey }: NewMessage) =>
-    api<DiscussionMessage>("POST", `${path(taskId)}/messages`, attachments.length ? { text, attachments, requestKey } : { text, requestKey }),
-  );
+/**
+ * Sends a message (202: the AI answers asynchronously). The task is part of it: one that waited goes where it was written,
+ * whatever is on screen by then (KIN-581).
+ */
+export function usePostMessage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ taskId, text, attachments, requestKey, signal }: NewMessage & { taskId: string }) =>
+      api<DiscussionMessage>("POST", `${path(taskId)}/messages`, attachments.length ? { text, attachments, requestKey } : { text, requestKey }, signal),
+    // Its files are the message's now: a chat opened before the next read must not take them for files still to send.
+    onSuccess: async (_, { taskId, attachments }) => {
+      await qc.cancelQueries({ queryKey: keys.thread(taskId) });
+      qc.setQueryData<DiscussionThread>(keys.thread(taskId), (was) => was && { ...was, drafts: was.drafts?.filter((d) => !attachments.includes(d.id)) });
+    },
+    onSettled: (_, _e, { taskId }) => qc.invalidateQueries({ queryKey: keys.thread(taskId) }),
+  });
+}
 
 /** Where an attachment downloads (images also preview from here). */
 export const attachmentUrl = (taskId: string, id: string) => `${path(taskId)}/attachments/${encodeURIComponent(id)}`;
@@ -95,6 +118,7 @@ export function useDeleteSentAttachment(taskId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => removeAttachment(taskId, id),
+    onSuccess: (_, id) => fileDeleted(qc, taskId, id),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["tasks", "one", taskId] }); // a file of the task itself (KIN-368)
       return qc.invalidateQueries({ queryKey: keys.thread(taskId) });

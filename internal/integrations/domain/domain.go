@@ -85,11 +85,13 @@ type SecretName string
 // Well-known credentials. Adapters of later tasks add their own names in the same format (e.g. KIN-30:
 // "network_profile.<id>.password").
 const (
-	SecretYouTrackToken         SecretName = "youtrack.token"
-	SecretGitHubAppPrivateKey   SecretName = "github.app_private_key" //nolint:gosec // G101: a vault slot name, not a credential
-	SecretGitHubWebhookSecret   SecretName = "github.webhook_secret"  //nolint:gosec // G101: a vault slot name, not a credential
-	SecretTelegramBotToken      SecretName = "telegram.bot_token"     //nolint:gosec // G101: a vault slot name, not a credential
-	SecretTelegramWebhookSecret SecretName = "telegram.webhook_secret"
+	SecretYouTrackToken SecretName = "youtrack.token"
+	// SecretYouTrackCandidateToken is the token of settings that YouTrack has not accepted yet (KIN-589).
+	SecretYouTrackCandidateToken SecretName = "youtrack.token_candidate" //nolint:gosec // G101: a vault slot name, not a credential
+	SecretGitHubAppPrivateKey    SecretName = "github.app_private_key"   //nolint:gosec // G101: a vault slot name, not a credential
+	SecretGitHubWebhookSecret    SecretName = "github.webhook_secret"    //nolint:gosec // G101: a vault slot name, not a credential
+	SecretTelegramBotToken       SecretName = "telegram.bot_token"       //nolint:gosec // G101: a vault slot name, not a credential
+	SecretTelegramWebhookSecret  SecretName = "telegram.webhook_secret"
 )
 
 var secretNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z0-9][a-z0-9_-]*)+$`)
@@ -219,6 +221,23 @@ type YouTrackConnection struct {
 // NewYouTrackConnection is a connection to the (validated) baseURL that has not been tested yet.
 func NewYouTrackConnection(baseURL string, now time.Time) YouTrackConnection {
 	return YouTrackConnection{BaseURL: baseURL, UpdatedAt: now, Check: Check{Status: CheckNone}}
+}
+
+// MayWork reports whether the stored settings can be in use: everything but a test that blamed the address or the token
+// themselves. Such a connection is replaced only by one that YouTrack accepted (KIN-589); an outage says nothing about it.
+func (c YouTrackConnection) MayWork() bool { return c.Check.mayWork() }
+
+// mayWork is MayWork of the settings this is the last test of.
+func (c Check) mayWork() bool { return c.Status != CheckFailed || !blamesSettings(c.Code) }
+
+// blamesSettings reports a failure of the settings themselves (YouTrack's address or token, the GitHub App's id or key),
+// not of the way to the server.
+func blamesSettings(code string) bool {
+	switch code {
+	case "unauthorized", "not_found", "redirected", "bad_response", "bad_url", "bad_key", "not_configured":
+		return true
+	}
+	return false
 }
 
 // CheckTimeout is how long a pending test may take before it is shown as failed ("timeout") and may be restarted,

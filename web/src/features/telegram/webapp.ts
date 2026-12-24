@@ -139,6 +139,20 @@ export function setupBackButton(visible: boolean) {
   postEvent("web_app_setup_back_button", { is_visible: visible });
 }
 
+let unsent = 0;
+const closing = () => postEvent("web_app_setup_closing_behavior", { need_confirmation: unsent > 0 });
+
+/**
+ * KIN-580: while there are words not sent, Telegram asks before the Mini App closes (no-op outside it). Returns the release;
+ * counted, so one field emptied does not release another's.
+ */
+export function holdClosing(): () => void {
+  if (unsent++ === 0) closing();
+  return () => {
+    if (--unsent === 0) closing();
+  };
+}
+
 export type MainButtonState =
   | { is_visible: false }
   | { is_visible: true; is_active: boolean; is_progress_visible: boolean; text: string };
@@ -163,15 +177,16 @@ export function seedLocale(launch: TelegramLaunch | null, storageKey: string) {
   }
 }
 
-export type StartKind = "link" | "invite" | "approval" | "alert" | "task" | "tasks" | "artifact" | "issue" | "board" | "blockers";
+export type StartKind = "link" | "invite" | "approval" | "alert" | "task" | "tasks" | "artifact" | "issue" | "board" | "blockers" | "work" | "chat";
 
 /**
  * Splits a start parameter into its kind and token: link/invite flows before sign-in, approval/alert/task/tasks deep
  * links from Telegram notifications (KIN-40, KIN-62, KIN-144) after it; artifact_<task>_<file> (KIN-134) for a file
- * the bot could not send; issue_<KEY-n>, board_<project> and blockers_all|<project> (KIN-249) for the built-in tracker.
+ * the bot could not send; issue_<KEY-n>, board_<project> and blockers_all|<project> (KIN-249) for the built-in tracker;
+ * work_<task> (the task page) and chat_<project> (the project chat) (KIN-575). task_<task> opens the plan chat.
  */
 export function startTarget(startParam: string): { kind: StartKind; token: string } | null {
-  const m = /^(link|invite|approval|alert|tasks|task|artifact|issue|board|blockers)_([A-Za-z0-9_-]{1,57})$/.exec(startParam);
+  const m = /^(link|invite|approval|alert|tasks|task|artifact|issue|board|blockers|work|chat)_([A-Za-z0-9_-]{1,57})$/.exec(startParam);
   return m ? { kind: m[1] as StartKind, token: m[2]! } : null;
 }
 

@@ -35,7 +35,7 @@
 }
 .settings-list a {
   color: var(--text);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   text-decoration: none;
 }
 .settings-list a::after {
@@ -73,19 +73,16 @@
     border-radius: var(--radius);
     color: var(--text);
     text-decoration: none;
-    transition: background-color var(--motion-fast) var(--ease-enter);
   }
-  .settings-nav a:hover {
-    background: var(--surface);
+  .settings-nav .settings-home:hover {
+    background: var(--state-hover);
   }
   .settings-nav .settings-home {
     color: var(--muted);
-    font-weight: 700;
+    font-weight: var(--weight-strong);
   }
   .settings-nav a[aria-current="page"] {
-    background: var(--surface);
-    font-weight: 700;
-    box-shadow: inset 3px 0 0 var(--accent);
+    font-weight: var(--weight-strong);
   }
 }
 /* With the context panel open next to it the page needs the column. */

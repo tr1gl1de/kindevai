@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // The implementation and review loop of a plan step (KIN-35, KB KIN-A-15 "Implementation and review steps"). A step
@@ -152,7 +154,7 @@ func (e *Execution) RecordChanges(stepID, runnerID string, fence int64, c WorkCh
 	a.BaseSHA, a.HeadSHA = cutUTF8(c.BaseSHA, 64), cutUTF8(c.HeadSHA, 64)
 	a.Files, a.FilesTotal = slices.Clone(c.Files), max(c.Total, len(c.Files))
 	a.MergedInto, a.Unresolved = cutUTF8(c.MergedInto, 64), nil
-	for _, p := range c.Unresolved[:min(len(c.Unresolved), maxConflictPaths)] {
+	for _, p := range c.Unresolved[:min(len(c.Unresolved), MaxConflictPaths)] {
 		a.Unresolved = append(a.Unresolved, cutUTF8(p, 300))
 	}
 	return true
@@ -173,9 +175,22 @@ func (a *Attempt) TestStatus() string {
 	return TestsNotConfigured
 }
 
+// workEnd is the number of attempts that count for the step's work: a step that went back to its published work (its
+// round was stopped) has later attempts whose work was never published.
+func (s *Step) workEnd() int {
+	if s.State == StepSucceeded {
+		for i := len(s.Attempts) - 1; i >= s.AttemptBase; i-- {
+			if a := s.Attempts[i]; a.Role == StepRolePublisher && a.State == AttemptSucceeded {
+				return i + 1
+			}
+		}
+	}
+	return len(s.Attempts)
+}
+
 // lastImplementation is the latest succeeded implementer attempt: the work the review looks at.
 func (s *Step) lastImplementation() *Attempt {
-	for i := len(s.Attempts) - 1; i >= s.AttemptBase; i-- {
+	for i := s.workEnd() - 1; i >= s.AttemptBase; i-- {
 		if a := &s.Attempts[i]; a.Role == StepRoleImplementer && a.State == AttemptSucceeded {
 			return a
 		}
@@ -211,7 +226,7 @@ func (s *Step) LastImplementation() (Attempt, bool) {
 // HumanReport is the report for the person of the step's latest succeeded work attempt (KIN-390): an implementer
 // in the review loop, the step's own attempt outside it; "" when the agent wrote none.
 func (s *Step) HumanReport() string {
-	for i := len(s.Attempts) - 1; i >= s.AttemptBase; i-- { // work before a restarted review loop is gone
+	for i := s.workEnd() - 1; i >= s.AttemptBase; i-- { // work before a restarted review loop is gone
 		if a := s.Attempts[i]; a.State == AttemptSucceeded && (a.Role == "" || a.Role == StepRoleImplementer) {
 			return ParseHandoff(a.Report.Result).Report
 		}
@@ -242,7 +257,7 @@ func (e *Execution) HumanSummary() string {
 
 // LastReview returns a copy of the latest reviewer attempt that gave a verdict, and the verdict.
 func (s *Step) LastReview() (Attempt, Review, bool) {
-	for i := len(s.Attempts) - 1; i >= s.AttemptBase; i-- {
+	for i := s.workEnd() - 1; i >= s.AttemptBase; i-- {
 		a := s.Attempts[i]
 		if a.Role != StepRoleReviewer || a.State != AttemptSucceeded {
 			continue
@@ -432,7 +447,7 @@ func ParseVerdict(answer string) (Review, error) {
 	if err := dec.Decode(&r); err != nil {
 		return Review{}, invalid("verdict", "verdict_json")
 	}
-	r.Summary = strings.TrimSpace(r.Summary)
+	r.Summary = seenText(r.Summary)
 	switch {
 	case r.Verdict != VerdictApprove && r.Verdict != VerdictChangesRequested:
 		return Review{}, invalid("verdict", "verdict_unknown")
@@ -447,7 +462,7 @@ func ParseVerdict(answer string) (Review, error) {
 	}
 	for i := range r.Findings {
 		f := &r.Findings[i]
-		f.Message, f.File = strings.TrimSpace(f.Message), strings.TrimSpace(f.File)
+		f.Message, f.File = seenText(f.Message), strings.TrimSpace(f.File)
 		switch {
 		case !slices.Contains(findingSeverities, f.Severity):
 			return Review{}, invalid("findings", "severity_unknown")
@@ -455,7 +470,7 @@ func ParseVerdict(answer string) (Review, error) {
 			return Review{}, invalid("findings", "message_format")
 		case f.Line < 0:
 			return Review{}, invalid("findings", "line_format")
-		case f.File != "" && (!printable(f.File, 300) || path.IsAbs(f.File) || strings.Contains(f.File, "\n") ||
+		case f.File != "" && (!printable(f.File, 300) || plaintext.HiddenInPath(f.File) || path.IsAbs(f.File) || strings.Contains(f.File, "\n") ||
 			slices.Contains(strings.Split(f.File, "/"), "..")):
 			return Review{}, invalid("findings", "file_format")
 		}
@@ -492,7 +507,7 @@ var urlRe = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
 
 // boundReport is at most MaxReport characters with the ellipsis of a cut (links count before the cut too).
 func boundReport(s string) string {
-	return boundText(urlRe.ReplaceAllString(s, "[…]"), MaxReport-1)
+	return boundText(urlRe.ReplaceAllString(plaintext.Clean(s), "[…]"), MaxReport-1)
 }
 
 // ParseHandoff reads the implementer's final answer leniently: the JSON object {summary, docs, openQuestions}, or
@@ -519,7 +534,7 @@ func boundText(s string, n int) string {
 			return -1
 		}
 		return r
-	}, strings.TrimSpace(s))
+	}, seenText(s))
 	if r := []rune(s); len(r) > n {
 		return string(r[:n]) + "…"
 	}

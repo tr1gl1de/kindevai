@@ -131,6 +131,22 @@ describe("layout", () => {
 const TOUCH = "@media (pointer: coarse), (max-width: 767.98px)";
 
 describe("phones and the Telegram Mini App", () => {
+  // KIN-635: the body already holds the insets as padding: a screen of 100vh under them is always taller than the view.
+  it("fills the view, not more, on the screens that stand a whole view tall", () => {
+    for (const screen of [".center", ".auth-layout", ".shell"]) {
+      expect([screen, decl(screen, "min-height")]).toEqual([screen, "calc(100dvh - var(--safe-top) - var(--safe-bottom))"]);
+    }
+  });
+
+  // A WebView without dvh (Chrome < 108, iOS < 15.4) drops the whole declaration: vh stands before it.
+  it("keeps those screens a view tall where dvh is not known", () => {
+    for (const [file, screen] of [["styles/page.css", ".center"], ["features/identity/identity.css", ".auth-layout"], ["styles/shell.css", ".shell"]] as const) {
+      const rule = strip(readFileSync(`${src}/${file}`, "utf8")).split(`${screen} {`)[1]!.split("}")[0]!;
+      const heights = rule.split(";").map((d) => d.trim()).filter((d) => d.startsWith("min-height:"));
+      expect([screen, heights]).toEqual([screen, ["100vh", "100dvh"].map((unit) => `min-height: calc(${unit} - var(--safe-top) - var(--safe-bottom))`)]);
+    }
+  });
+
   it("lets the page reach under the notch and keeps it clear with the safe-area insets", () => {
     const html = readFileSync(`${src}/../index.html`, "utf8");
     expect(html).toMatch(/<meta name="viewport" content="[^"]*viewport-fit=cover/);
@@ -155,21 +171,20 @@ describe("phones and the Telegram Mini App", () => {
     expect(decl("li > a", "display", TOUCH)).toBeUndefined();
   });
 
+  // KIN-435: a message's icons may wait for the pointer where there is one, if the keyboard's focus shows them too.
   it("has no hover-only affordances: nothing is shown only on hover", () => {
     const hoverOnly = all.filter(
-      (r) => /:hover/.test(r.selector) && /^(display|visibility|opacity)$/.test(Object.keys(r.decls).join("|")),
+      (r) => /:hover/.test(r.selector) && !(r.media === "@media (hover: hover) and (pointer: fine)" && r.selector.includes(":focus-within")) && /^(display|visibility|opacity)$/.test(Object.keys(r.decls).join("|")),
     );
     expect(hoverOnly.map((r) => `${r.file}: ${r.selector}`)).toEqual([]);
   });
 });
 
-// KIN-501: the "Jump to latest" button floats over the bottom of the message list; a focused fold head never ends up under it.
+// KIN-501, KIN-582: the "Jump to latest" button stands in a row under the list: nothing is ever under it.
 describe("message list", () => {
-  it("keeps the focus clear of the floating jump button (WCAG 2.4.11)", () => {
-    expect(decl(".message-list-jump", "position")).toBe("absolute");
-    expect(decl(".message-list", "scroll-padding-bottom")).toBe("var(--jump-clear)");
-    expect(decl(".message-list-frame", "--jump-clear")).toBe("calc(var(--control-h) + var(--space-16) + var(--space-8))");
-    expect(decl(".message-list-jump", "bottom")).toBe("var(--space-16)");
+  it("gives the jump button its own room (WCAG 2.4.11)", () => {
+    expect(decl(".message-list-frame[data-away]", "padding-block-end")).toBe("calc(var(--control-h) + var(--space-8))");
+    expect(decl(".message-list-jump", "bottom")).toBe("var(--space-4)");
   });
 });
 
@@ -179,7 +194,7 @@ describe("tab bar", () => {
     expect(decl(".tab-bar", "position")).toBe("fixed");
     expect(decl(".tab-bar", "padding")).toBe("0 var(--safe-right) var(--safe-bottom) var(--safe-left)");
     expect(decl(".tab-link", "min-height")).toBe("var(--control-h)");
-    expect(parseInt(decl(":root:has(.tab-bar)", "--bottom-bar") ?? "", 10)).toBeGreaterThan(44);
+    expect(decl(":root:has(.tab-bar)", "--bottom-bar")).toBe("calc(60px - var(--typing-room))"); // over 44 px
     expect(decl(":root", "--bottom-bar")).toBe("0px");
     expect(decl(".shell", "padding-bottom")).toBe("var(--bottom-bar)");
     expect(decl(":root:has(.tab-bar)", "scroll-padding-bottom")).toBe("calc(var(--bottom-bar) + var(--safe-bottom))");
@@ -189,7 +204,45 @@ describe("tab bar", () => {
     expect(decl(":root[data-tg-main-button] .tab-bar", "display")).toBe("none");
     expect(decl(":root[data-tg-main-button]:has(.tab-bar)", "--bottom-bar")).toBe("0px");
     const keyboard = all.filter((r) => r.media === "@media (pointer: coarse)" && /:focus\) \.tab-bar$/.test(r.selector));
-    expect(keyboard.map((r) => r.decls.display)).toEqual(["none"]);
+    expect(keyboard.map((r) => r.decls.visibility)).toEqual(["hidden"]);
+  });
+});
+
+// KIN-577: with the on-screen keyboard up nothing is left under the composer.
+describe("phone composer", () => {
+  const coarse = all.filter((r) => r.media === "@media (pointer: coarse)");
+
+  const focused = "textarea, input:not([type=\"checkbox\"], [type=\"radio\"], [type=\"file\"], [type=\"range\"])";
+  const rule = (selector: string) => coarse.find((r) => r.selector === selector)?.decls;
+
+  it("gives the tab bar's room back while the bar is hidden by focus, by the same condition", () => {
+    expect(rule(`.shell:has(main :is(${focused}):focus) .tab-bar`)?.visibility).toBe("hidden");
+    expect(rule(`:root:has(.tab-bar):has(main :is(${focused}):focus)`)?.["--typing-room"]).toBe("60px");
+    expect(decl(":root:has(.tab-bar)", "--bottom-bar")).toBe("calc(60px - var(--typing-room))");
+  });
+
+  // A tap elsewhere takes the focus at its mousedown: the page must not move before its click is delivered.
+  it("brings the bar and its room back late, and hides them at once, reduced motion or not", () => {
+    for (const [selector, property] of [[":root", "--typing-room"], [".tab-bar", "visibility"]] as const) {
+      expect(rule(selector)?.["transition-property"]).toBe(`${property} !important`);
+      expect(rule(selector)?.["transition-delay"]).toBe("var(--motion-slow) !important");
+    }
+    for (const hidden of coarse.filter((r) => r.selector.endsWith(":focus)") || r.selector.endsWith(":focus) .tab-bar"))) {
+      expect(hidden.decls["transition-property"]).toBe("none !important");
+    }
+  });
+
+  it("keeps a gap under the field when the page scrolls to it, so its focus ring is whole", () => {
+    expect(rule(".composer")?.["scroll-margin-block-end"]).toBe("calc(var(--space-16) + var(--safe-bottom, 0px))");
+    expect(rule(".composer-text")?.["scroll-margin-block-end"]).toBe("calc(var(--control-h) + var(--space-32) + var(--safe-bottom, 0px))");
+  });
+
+  it("lets an empty chat grow past its column, so nothing that follows lies on the field", () => {
+    expect(decl(".chat-column:has(> .chat-welcome)", "min-block-size")).toBe("max-content");
+  });
+
+  it("does not count the safe area twice under the keyboard", () => {
+    expect(decl(".composer", "margin-bottom")).toBe("max(0px, calc(var(--keyboard-inset) - var(--safe-bottom, 0px)))");
   });
 });
 
@@ -244,6 +297,9 @@ const SCALE: Record<string, [string, string]> = {
   code: ["13px", "21px"],
   // KIN-485: the text of a control (button, field, tab, menu item); compact density sets it to the compact step.
   control: ["16px", "24px"],
+  // KIN-567: text by role; compact density sets the interface to the compact step (direction.test.ts).
+  ui: ["16px", "24px"],
+  read: ["16px", "24px"],
 };
 
 describe("type scale", () => {
@@ -354,11 +410,8 @@ describe("motion", () => {
     expect(r?.decls["border-color"]).toBe("var(--border)");
   });
 
-  it("stacks the machine load meters as rows only in compact density, behind the gate (KIN-468)", () => {
-    const r = all.find((x) => x.selector.includes(".machine-tiles.card-rows"));
-    expect(r?.media).toContain("(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))");
-    expect(r?.selector).toContain(":root:not([data-tg]) [data-density=\"compact\"]");
-    expect(r?.decls["grid-template-columns"]).toBe("1fr");
+  it("draws the machine load meters without boxes (KIN-486)", () => {
+    expect(all.filter((x) => x.selector.includes(".machine-tiles.card-rows"))).toEqual([]);
   });
 
   it("gives feedback to press, hover, state change, toasts, the drawer, skeletons and new timeline items (KIN-161)", () => {
@@ -453,9 +506,9 @@ describe("atoms (KIN-485)", () => {
     }
   });
 
-  it("gives keys a lip and fields a well; only floating layers cast a shadow, cards stay flat", () => {
-    expect(decl(".button", "box-shadow")).toBe("var(--shadow-lip)");
-    expect(decl(".button.primary", "box-shadow")).toBe("var(--shadow-lip-strong)");
+  it("gives the main key a lip; only floating layers cast a shadow, cards stay flat", () => {
+    expect(decl(".button", "box-shadow")).toBeUndefined();
+    expect(decl(".button.primary", "box-shadow")).toBe("var(--shadow-lip)");
     expect(decl(".button:active:not(:disabled)", "box-shadow")).toBe("none");
     expect(find(".card").some((r) => r.decls["box-shadow"] !== undefined)).toBe(false);
     for (const sel of [".menu", ".popover", ".tooltip", ".dialog"]) expect([sel, decl(sel, "box-shadow")]).toEqual([sel, "var(--shadow-float)"]);
@@ -468,7 +521,7 @@ describe("atoms (KIN-485)", () => {
       expect(decl(`.tone-${tone}`, "background-color")).toBe(`color-mix(in srgb, var(--${tone}) var(--tint), transparent)`);
       expect(decl(`.tone-${tone}`, "color")).toBeUndefined();
     }
-    expect(decl(".tone-warning", "background-color")).toBe("color-mix(in srgb, var(--warn-border) var(--tint), transparent)");
+    expect(decl(".tone-warning", "background-color")).toBe("var(--warn-tint)"); // KIN-567: with its own text roles
   });
 
   it("shows the tooltip in reverse: page colour on text colour (the --bg on --text pair)", () => {
@@ -503,14 +556,14 @@ describe("atoms (KIN-485)", () => {
     expect([decl(sel, "min-height"), decl(sel, "padding-block"), decl(sel, "line-height")]).toEqual(["var(--control-h)", "0", "normal"]);
   });
 
-  it("frames text ghost buttons always and icon ghosts where there is no fine pointer", () => {
-    expect(decl(".button.ghost", "border-color")).toBeUndefined(); // the --border-strong frame of .button stays
-    expect(find(".button.ghost.icon-button").some((r) => r.media === "" && r.decls["border-color"] === "transparent")).toBe(false);
-    expect(decl(".button.ghost.icon-button", "border-color", "@media (hover: hover) and (pointer: fine)")).toBe("transparent");
+  it("keeps the buttons under a list of facts off its last row (KIN-567)", () => {
+    expect(decl(".details + .form-actions", "margin-block-start")).toBe("var(--space-12)");
   });
-
-  it("presses the primary key down by its whole 2 px lip", () => {
-    expect(decl(".button.primary:active:not(:disabled)", "transform")).toBe("translateY(calc(2 * var(--lip)))");
+  // KIN-567: an icon has a shape of its own: no frame and no fill at rest, the text colour; the veil answers the pointer.
+  it("draws an icon ghost in the text colour, without a frame", () => {
+    expect(decl(".button.ghost.icon-button", "color")).toBe("var(--text)");
+    expect(all.filter((r) => r.selector.includes(".button.ghost.icon-button") && (r.decls["border-color"] ?? r.decls.background))).toEqual([]);
+    expect(decl(".button.ghost:hover:not(:disabled)", "background-color")).toBe("var(--state-hover)");
   });
 
   it("edges floating layers with a hairline in light and --border-strong in dark, where shadows do not show", () => {
@@ -526,8 +579,8 @@ describe("atoms (KIN-485)", () => {
 
   it("leaves the chat composer's text at the body size and without a well (its frame is the composer)", () => {
     expect([decl(".composer-text", "font-size"), decl(".composer-text", "line-height"), decl(".composer-text", "box-shadow")]).toEqual([
-      "var(--size-body)",
-      "var(--leading-body)",
+      "var(--size-read)",
+      "var(--leading-read)",
       "none",
     ]);
   });
@@ -537,4 +590,20 @@ describe("atoms (KIN-485)", () => {
     expect(decl(".wb-tab-close", "flex")).toBe("none");
     for (const side of ["width", "height"]) expect(parseFloat(decl(".wb-tab-close", side) ?? "0")).toBeGreaterThanOrEqual(24);
   });
+
+  it("KIN-635: makes the open-tab close button a touch target under a coarse pointer", () => {
+    for (const side of ["width", "height"]) expect(decl(".wb-tab-close", side, "@media (pointer: coarse)")).toBe("var(--tap)");
+  });
+
+  // What stands under the desk's lazy feed (the files, the tracker's actions) must not be seen before the feed is there:
+  // the feed pushes it down when it comes, and `make test-visual` counts that shift. An open dialog stays rendered.
+  it("KIN-635: keeps what stands under the desk's tabs out of sight while the feed loads", () => {
+    const rule = find(".wb-desk > .tabs:has(.wb-feed-wait) ~ :not(:has(dialog[open]))");
+    // In the desk's own sheet: below 1024 px the desk is drawn without the workbench frame and its stylesheet.
+    expect(rule.map((r) => [r.file, r.decls.display])).toEqual([["features/workbench/taskDesk.css", "none"]]);
+    const desk = readFileSync(`${src}/features/workbench/TaskDesk.tsx`, "utf8");
+    expect(desk).toContain('import "./taskDesk.css";');
+    expect(desk).toContain('<div className="wb-feed-wait">');
+  });
+
 });

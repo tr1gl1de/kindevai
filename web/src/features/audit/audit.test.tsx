@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -111,6 +111,21 @@ describe("audit log (owner)", () => {
     expect(await screen.findByText("3 events shown.")).toBeInTheDocument(); // unfiltered pages come back from the cache
     expect(within(form).getByLabelText("Project")).toHaveValue("");
     expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
+  });
+
+  it("KIN-635: says once that more events could not be loaded, and keeps the loaded ones", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/audit/kinds", () => json([])),
+      http.get("/api/audit", ({ request }) =>
+        new URL(request.url).searchParams.get("before") ? apiError(500, "internal") : json<AuditPage>({ events: [ev(2, "user.created")], next: "2" })),
+    );
+    await renderApp("/audit");
+    await userEvent.click(await screen.findByRole("button", { name: "Load more events" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Load more events" })).toBeEnabled());
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByText("1 event shown.")).toBeInTheDocument();
   });
 
   it("sends the date range as local day bounds and rejects an inverted range", async () => {

@@ -55,8 +55,8 @@ test("filters open in a sheet at the bottom edge and apply at once", async ({ pa
   expect(Math.round(box.y + box.height)).toBe(variant.viewport.height);
   expect(unknownViolations(await axeViolations(page), "tasks", variant)).toEqual([]);
   expect(await smallTouchTargets(page)).toEqual([]);
-  await sheet.getByLabel(ru ? "Состояние" : "State").selectOption("COMPLETED");
-  await expect(page).toHaveURL(/state=COMPLETED/);
+  await sheet.getByLabel(ru ? "Состояние" : "State").selectOption("done");
+  await expect(page).toHaveURL(/state=done/);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: ru ? "Фильтры: 1" : "Filters: 1" })).toBeFocused();
   expect(errors).toEqual([]);

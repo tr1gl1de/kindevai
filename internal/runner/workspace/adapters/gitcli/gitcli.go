@@ -422,10 +422,22 @@ func (g *Git) AddWorktree(ctx context.Context, mirror, dir, branch, baseSHA stri
 	return fork, admin, checkSHA(fork)
 }
 
+// Exists implements app.Git.
+func (g *Git) Exists(dir string) bool { return exists(dir) }
+
 // owns reports that admin is dir's administrative directory.
 func (g *Git) owns(admin, dir string) bool {
 	b, err := os.ReadFile(filepath.Join(admin, "gitdir")) //nolint:gosec // G304: our cache
 	return err == nil && strings.TrimSpace(string(b)) == filepath.Join(dir, ".git")
+}
+
+// UnlockIndex implements app.IndexUnlocker.
+func (g *Git) UnlockIndex(admin string) error {
+	err := os.Remove(filepath.Join(admin, "index.lock"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // Snapshot implements app.Git.

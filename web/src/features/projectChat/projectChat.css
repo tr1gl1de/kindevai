@@ -1,28 +1,39 @@
 /* KIN-542: the project's orchestrator chat. Layout comes from .chat-column; only what is its own is here. */
-.project-chat-text {
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-  margin: 0;
-}
-.project-chat-empty {
-  margin: 0;
-  padding: var(--space-16) 0;
-}
-.project-chat > button {
+.project-chat-older {
   align-self: center;
 }
+/* The page of its own: the history (or its placeholder) takes what the view leaves, the composer stands under it. */
+.chat-column.project-chat-screen {
+  min-block-size: calc(100dvh - var(--page-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - 8rem);
+}
+.project-chat-screen > .message-list-frame,
+.project-chat-screen > .skeleton,
+.wb-side > .project-chat > .message-list-frame,
+.wb-side > .project-chat > .skeleton {
+  flex: 1 1 0;
+  max-block-size: none;
+}
 
-/* KIN-543: action cards and the live steps. Mobile first: one column, wrapping, nothing wider than the line. */
+/* KIN-582: what the orchestrator did stands under its words: tiles for new tasks, lines for the rest, a card only for
+   what waits or went wrong. */
 .action-cards {
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
   gap: var(--space-8);
-  margin: var(--space-8) 0 0;
+  margin: 0;
 }
-.action-card {
-  display: grid;
-  gap: var(--space-4);
+.action-cards > li {
   min-width: 0;
-  padding: var(--space-8) var(--space-12);
+}
+.action-card,
+.action-line {
+  grid-column: 1 / -1;
+}
+/* A tile and a card are both `.stack`; this is their surface. */
+.action-card,
+.action-tile {
+  align-content: start;
+  padding: var(--space-12) var(--space-16);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -30,17 +41,68 @@
 .action-card-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-4) var(--space-8);
 }
-.action-card-type {
-  font-weight: 600;
+.action-card-type,
+.action-card-title,
+.action-task-title {
+  font-weight: var(--weight-label);
+  overflow-wrap: anywhere;
 }
-.action-card-task {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
+.action-line > p,
+.action-tasks {
+  margin: 0;
+}
+/* An item's title as its link: the text's colour, underlined at the pointer and the focus (`.tap-link`). */
+.chat-task-link {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.action-quote {
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius);
+  background: var(--action-fill);
+}
+.action-removed > p {
+  margin: 0;
+  color: var(--danger);
+}
+.action-full {
+  max-height: 16rem;
+  overflow: auto;
+}
+.action-steps {
+  margin: 0;
+  padding-inline-start: var(--space-24);
+}
+.chat-notice-task_merged > .chat-notice-icon,
+.chat-notice-task_completed > .chat-notice-icon {
+  color: var(--success);
+}
+.chat-notice-task_failed > .chat-notice-icon,
+.chat-notice-run_failed > .chat-notice-icon {
+  color: var(--danger);
 }
 
-.action-card-buttons { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-8); }
+/* The working line and a platform's word from the orchestrator are not an answer: no card around them. */
+.project-chat .message-agent > .message-answer:has(.run-line),
+.project-chat .message-agent > .message-answer:has(.chat-notice) {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.project-chat .message-answer:has(.run-line) > .message-caret {
+  display: none;
+}
+.run-line {
+  column-gap: var(--space-12);
+}
+.run-line-words {
+  margin: 0;
+}
+.run-line-error {
+  flex-basis: 100%;
+}

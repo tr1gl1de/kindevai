@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // Coordination of a task over several repositories (KIN-326). Each step sees only its own repository, so what the steps
@@ -87,7 +89,7 @@ func coordinationBlock(p Plan, earlier []EarlierStep, reads bool, room int) stri
 				text += "\nOpen question: " + q
 			}
 			if n := len(s.Files); n > 0 {
-				text += "\nChanged files: " + strings.Join(s.Files[:min(n, maxEarlierFiles)], ", ")
+				text += "\nChanged files: " + strings.Join(plaintext.ShownPaths(s.Files[:min(n, maxEarlierFiles)]), ", ")
 				if n > maxEarlierFiles {
 					text += fmt.Sprintf(" and %d more", n-maxEarlierFiles)
 				}
@@ -236,6 +238,6 @@ func PartlyMerged(arts []GitArtifact) string {
 		}
 	}
 	return "Merged and staying merged: " + named(merged) + ". Not merged: " + named(left) +
-		". Remove the cause on GitHub and retry the merge, or merge the pull request there yourself and then retry; " +
+		". Remove the cause on GitHub and retry the merge, or merge the pull request there yourself: the task notices it and goes on; " +
 		"to go back, revert the merged ones on GitHub."
 }

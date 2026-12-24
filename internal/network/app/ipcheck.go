@@ -407,7 +407,8 @@ func (s *Service) egressIPAlert(ctx context.Context, runnerID, state, code strin
 		return err
 	}
 	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterAlerts, Topic: topic,
-		Key: "egress-ip/" + runnerID + "/" + s.NewID(), Payload: b}); err != nil {
+		Key: "egress-ip/" + runnerID + "/" + s.NewID(), Payload: b,
+		OrderingKey: "runner/" + runnerID + "/egress"}); err != nil { // as egressAlert's (KIN-635)
 		return fmt.Errorf("enqueueing %s: %w", topic, err)
 	}
 	return nil

@@ -19,11 +19,12 @@ type placer struct {
 	ready   bool
 	err     error
 	cancels []string
+	wait    domain.WaitReason // why it is not ready
 }
 
 func (p *placer) Place(_ context.Context, r app.PlaceRequest) (app.Placement, bool, error) {
 	if p.err != nil || !p.ready {
-		return app.Placement{}, false, p.err
+		return app.Placement{Wait: p.wait}, false, p.err
 	}
 	p.reqs = append(p.reqs, r)
 	return app.Placement{RunnerID: "r1", Agent: "claude", Timeout: time.Minute}, true, nil
@@ -570,23 +571,23 @@ func TestConfirmAndDismissHeldActions(t *testing.T) {
 	ctx := t.Context()
 	f.runs.Svc.Access = access{"p1/u-owner": true, "p1/u-second": true}
 	second := auth.Principal{UserID: "u-second", Login: "second"}
-	rec, err := f.runs.Svc.Confirm(ctx, second, "p1", held[0].ID)
+	rec, err := f.runs.Svc.Confirm(ctx, second, "p1", held[0].ID, app.Seen{PayloadHash: held[0].PayloadHash})
 	if err != nil || rec.Status != domain.StatusApplied || len(f.ex.got) != 1 || f.ex.actors[0] != "u-second" {
 		t.Fatalf("%+v %v actors %v", rec, err, f.ex.actors)
 	}
-	if _, err := f.runs.Svc.Confirm(ctx, owner, "p1", held[0].ID); !errors.Is(err, domain.ErrConflict) {
+	if _, err := f.runs.Svc.Confirm(ctx, owner, "p1", held[0].ID, app.Seen{PayloadHash: held[0].PayloadHash}); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("a second tap: %v", err)
 	}
 	if rec, err = f.runs.Svc.Dismiss(ctx, owner, "p1", held[1].ID); err != nil || rec.Status != domain.StatusDismissed || len(f.ex.got) != 1 {
 		t.Fatalf("%+v %v", rec, err)
 	}
-	if _, err := f.runs.Svc.Confirm(ctx, owner, "p1", held[1].ID); !errors.Is(err, domain.ErrConflict) {
+	if _, err := f.runs.Svc.Confirm(ctx, owner, "p1", held[1].ID, app.Seen{PayloadHash: held[1].PayloadHash}); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("confirm after dismiss: %v", err)
 	}
-	if _, err := f.runs.Svc.Confirm(ctx, member, "p1", held[0].ID); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := f.runs.Svc.Confirm(ctx, member, "p1", held[0].ID, app.Seen{PayloadHash: held[0].PayloadHash}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("a stranger: %v", err)
 	}
-	if _, err := f.runs.Svc.Confirm(ctx, owner, "p2", held[0].ID); !errors.Is(err, domain.ErrConflict) && !errors.Is(err, domain.ErrNotFound) {
+	if _, err := f.runs.Svc.Confirm(ctx, owner, "p2", held[0].ID, app.Seen{PayloadHash: held[0].PayloadHash}); !errors.Is(err, domain.ErrConflict) && !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("another project: %v", err)
 	}
 	kinds := map[string]int{}
@@ -714,7 +715,8 @@ func TestFailedRunRestartsByItselfWithinTheBound(t *testing.T) {
 	}
 }
 
-// The lock is not held while actions run: an executor that waits for another message (Kick) does not deadlock.
+// The lock is not held while actions run: another runner's event is checked meanwhile, and a message (Kick) that waits for
+// the answer's transaction is served after it.
 func TestActionsRunWithoutHoldingTheLoopLock(t *testing.T) {
 	t.Parallel()
 	f := newRuns(t)
@@ -722,11 +724,12 @@ func TestActionsRunWithoutHoldingTheLoopLock(t *testing.T) {
 	kicked := make(chan error, 1)
 	f.ex.hook = func() {
 		go func() { kicked <- f.runs.Kick(context.Background(), owner, "p1") }()
+		checked := make(chan error, 1)
+		go func() { checked <- f.runs.Check("orch-other", "r2", 1) }()
 		select {
-		case err := <-kicked:
-			kicked <- err
+		case <-checked:
 		case <-time.After(2 * time.Second):
-			t.Error("Kick blocked while an action ran")
+			t.Error("the lock is held while an action runs")
 		}
 	}
 	f.answer(t, `{"reply":"ok","actions":[`+act("pause_task", "t1")+`]}`)

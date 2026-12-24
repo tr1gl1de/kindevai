@@ -1,6 +1,6 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
-import { IconButton } from "./Button";
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { Button, IconButton } from "./Button";
 import { moreIcon } from "./icons";
 import { Icon } from "./Icon";
 import { useOverlayHost } from "./overlayHost";
@@ -21,10 +21,15 @@ export interface MenuItem {
  * it. Choosing an item puts focus back on the button before the action runs, so a confirm dialog returns focus there.
  * Not modal: a modal Radix menu locks scrolling with an inline <style>, which the CSP refuses.
  */
-export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
+export function Menu({ label, items, textIcon }: {
+  label: string;
+  items: MenuItem[];
+  /** A button that shows the label as its text, after this icon, in place of the "…" (KIN-575). */
+  textIcon?: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const [host, hostRef] = useOverlayHost();
+  const [host, hostRef, density] = useOverlayHost();
   const content = useRef<HTMLDivElement>(null);
 
   // Closes when the page scrolls or resizes, as the old menu did (KIN-156): Radix would keep it open, following a button
@@ -61,7 +66,11 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
     <DropdownMenu.Root open={open} onOpenChange={setOpen} modal={false}>
       <span className="menu-wrap">
         <DropdownMenu.Trigger asChild ref={hostRef}>
-          <IconButton ref={trigger} label={label} icon={<Icon of={moreIcon} />} />
+          {textIcon ? (
+            <Button ref={trigger} icon={textIcon}>{label}</Button>
+          ) : (
+            <IconButton ref={trigger} label={label} icon={<Icon of={moreIcon} />} />
+          )}
         </DropdownMenu.Trigger>
       </span>
       <DropdownMenu.Portal container={host}>
@@ -69,6 +78,7 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
           ref={content}
           aria-label={label}
           className="menu"
+          data-density={density}
           side="bottom"
           align="end"
           sideOffset={4}

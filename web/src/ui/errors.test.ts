@@ -18,6 +18,7 @@ describe("messages of a failed request", () => {
     ["invitation_expired", "invite.invitation_expired"],
     ["recovery_used", "recover.recovery_used"],
     ["already_decided", "approvals.err_already_decided"],
+    ["hidden_text", "approvals.err_hidden_text"],
     ["active_tasks", "errors.active_tasks"],
   ])("a page explains %s; the first visit has no string for it", (code, key) => {
     expect(errorMessage(t, refused(code))).toBe(key);

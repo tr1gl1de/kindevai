@@ -37,7 +37,7 @@ describe("demo mode", () => {
     expect(await within(await screen.findByRole("banner")).findByText("Demo data")).toBeInTheDocument();
     const demo = await screen.findByRole("button", { name: "Demo" });
     expect(demo).not.toHaveClass("primary"); // a secondary action next to the real ones (KIN-159)
-    expect(screen.getByRole("button", { name: "Plan with AI" })).toHaveClass("primary");
+    expect(screen.getByRole("button", { name: "Make a plan" })).toHaveClass("primary");
     await expectAccessible(container);
   });
 
@@ -53,7 +53,7 @@ describe("demo mode", () => {
     await renderApp("/tasks/t1");
     expect(await screen.findByRole("heading", { level: 1, name: "Export disputes to CSV" })).toBeInTheDocument();
     expect(screen.queryByText("Demo data")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Plan with AI" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Make a plan" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Demo" })).not.toBeInTheDocument();
   });
 

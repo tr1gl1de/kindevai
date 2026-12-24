@@ -52,6 +52,19 @@ describe("Telegram launch data", () => {
     expect(open("board_p1/../x")).toBeNull();
   });
 
+  // KIN-575: a task message names the place its news is in; task_ links already sent keep opening the plan chat.
+  it("maps work_ to the task page and chat_ to the project chat, keeping task_ (KIN-575)", () => {
+    const open = (param: string) => {
+      const target = startTarget(param);
+      return target && startPath(target);
+    };
+    expect(open("task_T1")).toBe("/tasks/T1#chat");
+    expect(open("work_T1")).toBe("/tasks/T1");
+    expect(open("chat_p-1_a")).toBe("/projects/p-1_a/chat");
+    expect(open("work_")).toBeNull();
+    expect(open("chat_p1/../x")).toBeNull();
+  });
+
   it("applies only colour theme params as --tg-theme-* variables", () => {
     const el = document.createElement("div");
     applyThemeParams(JSON.stringify({ bg_color: "#112233", button_text_color: "#fff", evil: "red;}", "x-y": "#000" }), el);
@@ -93,6 +106,20 @@ describe("Mini App sign-in", () => {
     await renderApp("/", "en", launch());
     expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
     expect(sent).toEqual({ initData: INIT });
+  });
+
+  // KIN-575: a start link only navigates; a foreign or unknown id gets the page's own "not found".
+  it.each([
+    ["chat_nope", "/api/projects/nope", "Project not found"],
+    ["work_nope", "/api/tasks/nope", "Task not found"],
+  ])("opens %s as a plain not-found page", async (param, api, heading) => {
+    server.use(
+      http.get("/api/auth/me", () => json(alice)),
+      http.post("/api/telegram/login", () => json({ user: alice })),
+      http.get(api, () => apiError(404, "not_found")),
+    );
+    await renderApp("/", "en", launch(param));
+    expect(await screen.findByText(heading)).toBeInTheDocument();
   });
 
   it("explains an unlinked Telegram account and offers the password (RU)", async () => {
@@ -210,6 +237,28 @@ describe("Link Telegram — website side", () => {
     expect(within(section).getByText("Waiting for the confirmation in Telegram…")).toBeInTheDocument();
   });
 
+  it.each([
+    ["awaiting_code", "This is not me — cancel"],
+    ["awaiting_telegram", "Cancel linking"],
+  ] as const)("KIN-635: says when the link could not be cancelled (%s)", async (state, button) => {
+    let status: TelegramLinkStatus = { configured: true, identity: null, request: null };
+    server.use(
+      http.get("/api/auth/me", () => json(alice)),
+      http.get("/api/telegram/link", () => json(status)),
+      http.post("/api/telegram/link", () => {
+        status = { ...status, request: { state, expiresAt: "2026-11-24T12:10:00Z" } };
+        return json({ state: "awaiting_telegram", expiresAt: "2026-11-24T12:10:00Z", url: "https://t.me/kindev_bot/app?startapp=link_tok" }, 201);
+      }),
+      http.post("/api/telegram/link/cancel", () => apiError(500, "internal")),
+    );
+    await renderApp("/account/password");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Telegram" });
+    await user.click(await within(section).findByRole("button", { name: "Link Telegram" }));
+    await user.click(await within(section).findByRole("button", { name: button }));
+    expect(await within(section).findByRole("alert")).toBeInTheDocument();
+  });
+
   it("says when Telegram is not set up", async () => {
     server.use(http.get("/api/auth/me", () => json(alice)));
     await renderApp("/account/password");
@@ -235,6 +284,38 @@ describe("Link Telegram — website side", () => {
 });
 
 describe("Telegram settings (owner)", () => {
+  it.each([
+    ["folds the BotFather steps once the bot is saved (KIN-585)", 0, false],
+    ["leaves the BotFather steps open when the person opened them (KIN-585)", 2, true],
+  ])("%s", async (_name, clicks, staysOpen) => {
+    let settings: TelegramSettings = { configured: false, botUsername: "", appShortName: "", tokenSet: false, updatedAt: null };
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/telegram/settings", () => json(settings)),
+      http.put("/api/telegram/settings", () => {
+        settings = { configured: true, botUsername: "kindev_bot", appShortName: "app", tokenSet: true, updatedAt: "2026-11-24T12:00:00Z" };
+        return json(settings);
+      }),
+    );
+    await renderApp("/settings/telegram");
+    const user = userEvent.setup();
+    const form = await screen.findByRole("form", { name: "Telegram" });
+    const summary = screen.getByText(/send \/newbot/).closest("details")!.querySelector("summary")!;
+    const steps = summary.closest("details")!;
+    expect(steps).toHaveAttribute("open");
+    // Shutting and opening them again is the person's own choice.
+    for (let i = 0; i < clicks; i++) {
+      await user.click(summary);
+      await waitFor(() => expect(steps.hasAttribute("open")).toBe(i % 2 === 1));
+    }
+    await fill(user, within(form).getByLabelText("Bot username"), "@kindev_bot");
+    await fill(user, within(form).getByLabelText("Mini App short name"), "app");
+    await fill(user, within(form).getByLabelText("Bot token"), "123456789:TEST_token-for-unit-tests_only_000");
+    await user.click(within(form).getByRole("button", { name: "Save Telegram settings" }));
+    await screen.findByText("Set up");
+    await waitFor(() => expect(steps.hasAttribute("open")).toBe(staysOpen));
+  });
+
   it("saves the bot and keeps the token write-only", async () => {
     let settings: TelegramSettings = { configured: false, botUsername: "", appShortName: "", tokenSet: false, updatedAt: null };
     let saved: unknown;
@@ -255,6 +336,8 @@ describe("Telegram settings (owner)", () => {
     expect(screen.getByText(/send \/newbot/)).toBeInTheDocument(); // KIN-279: where each value comes from
     expect(within(form).getByLabelText("Bot token")).toHaveAccessibleDescription(/\/mybots.*API Token/);
     await expectAccessible(container);
+    // KIN-567: the page has this one action, so it is the main one before anything is typed.
+    expect(within(form).getByRole("button", { name: "Save Telegram settings" })).toHaveClass("primary");
     await user.click(within(form).getByRole("button", { name: "Save Telegram settings" }));
     expect(within(form).getByLabelText("Bot username")).toHaveFocus();
     expect(within(form).getByText("Paste the bot token from BotFather.")).toBeInTheDocument();

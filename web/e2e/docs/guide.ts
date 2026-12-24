@@ -21,7 +21,7 @@ export function translate(lang: Lang): T {
   };
 }
 
-/** What the reader looks for in the text: the fixed start of a string with values in it ("Approve revision {{number}}"). */
+/** What the reader looks for in the text: the fixed start of a string with values in it ("Approve version {{number}}"). */
 export const visibleName = (s: string) => s.split("{{")[0]!.trim();
 
 export interface Mark {
@@ -46,7 +46,7 @@ export interface Shot {
 }
 
 const start = (t: string) => new RegExp(`^${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
-/** A button by its whole name; a name with a value in it ("Approve revision {{number}}") by its start. */
+/** A button by its whole name; a name with a value in it ("Approve version {{number}}") by its start. */
 const button = (key: string): Mark => ({
   key,
   find: (s, t) => (t(key).includes("{{") ? s.getByRole("button", { name: start(visibleName(t(key))) }) : s.getByRole("button", { name: t(key), exact: true })),
@@ -109,21 +109,15 @@ const withProfile: Open = {
 
 const card = { title: "Show a receipt link after payment", text: "After a successful payment the page shows a **Download receipt** link.\n\nDone when:\n- the link opens the PDF receipt;\n- a failed payment shows no link;\n- `npm test` covers both cases." };
 
-/** The wizard of GitHub Actions runners, walked to step `n` (1–4) with a plan that fits the server. */
-async function wizard(page: Page, t: T, n: number) {
-  const next = page.getByRole("button", { name: t("ghDeploy.next") });
-  if (n > 1) await next.click();
-  if (n > 2) {
-    await page.getByRole("radio", { name: "acme-payments/checkout-web" }).check();
-    await next.click();
-    // KIN-409: sliders (ui/Slider); the range takes the value like a person's drag would.
-    for (const [key, value] of [["ghDeploy.count", "1"], ["ghDeploy.cpu", "2"], ["ghDeploy.memory", "4"]] as const) {
-      await page.getByRole("slider", { name: t(key), exact: true }).fill(value);
-    }
+/** The deploy form of GitHub Actions runners, filled with a plan that fits the server. */
+async function deployFilled(page: Page, t: T) {
+  await page.getByRole("combobox", { name: t("ghDeploy.repository") }).click();
+  await page.getByRole("option", { name: "acme-payments/checkout-web" }).click();
+  // KIN-409: sliders (ui/Slider); the range takes the value like a person's drag would.
+  for (const [key, value] of [["ghDeploy.count", "1"], ["ghDeploy.cpu", "2"], ["ghDeploy.memory", "4"]] as const) {
+    await page.getByRole("slider", { name: t(key), exact: true }).fill(value);
   }
-  if (n > 3) await next.click();
 }
-const stepCard = (page: Page, t: T) => page.locator(".card").filter({ has: page.getByRole("button", { name: t("ghDeploy.next") }) }).last();
 const deploy: Open = { path: (ids: Ids) => `/github-runners/new?server=${ids.runner}` };
 
 export const shots: Shot[] = [
@@ -203,10 +197,10 @@ export const shots: Shot[] = [
   },
 
   {
-    // A new machine behind a VPN: online, its address measured, nothing chosen yet.
+    // A new machine behind a VPN: online, its address measured, the check still off.
     key: "runner-ipv4",
     screen: {
-      path: (ids) => `/machines/${ids.runner}`,
+      path: (ids) => `/machines/${ids.runner}?tab=access`,
       answer: {
         path: /^\/api\/network\/runner-checks$/,
         json: async (get, path) => ((await get(path)) as { runnerId: string }[]).map((c) => ({
@@ -216,7 +210,7 @@ export const shots: Shot[] = [
       },
     },
     crop: (page, t) => page.locator(".card").filter({ has: page.getByRole("heading", { name: t("egressCheck.title") }) }).last(),
-    marks: [button("egressCheck.confirm"), at("egressCheck.manual", (s, t) => s.getByText(t("egressCheck.manual"), { exact: true })), choice("egressCheck.skip")],
+    marks: [button("egressCheck.turnOn"), at("egressCheck.manual", (s, t) => s.getByText(t("egressCheck.manual"), { exact: true }))],
   },
   {
     // A machine without Claude Code, with Codex ready.
@@ -291,13 +285,9 @@ export const shots: Shot[] = [
   {
     key: "repository-list",
     screen: { path: (ids) => `/projects/${ids.project}/repositories` },
-    // KIN-542: the project's chat stands in the right panel and narrows the centre to the card layout; the table needs the room.
-    act: async (page, t) => {
-      const toggle = page.getByRole("button", { name: t("workbench.toggleRight") });
-      if ((await toggle.getAttribute("aria-pressed")) === "true") await toggle.click();
-    },
-    crop: (page, t) => page.getByRole("region", { name: t("integrations.repositories"), exact: true }).getByRole("table"),
-    marks: [labelled("repositories.edit"), at("ui.details", (s) => s.locator(".details-toggle").first())],
+    // KIN-632: in a window of this width the repositories are a list; their toggle is the arrow at the end of a row.
+    crop: (page, t) => page.getByRole("region", { name: t("integrations.repositories"), exact: true }).getByRole("list", { name: t("integrations.repositories"), exact: true }),
+    marks: [labelled("repositories.edit"), at("ui.details", (s, t) => s.getByRole("button", { name: start(`${t("ui.details")}:`) }).first())],
   },
   {
     key: "repository-command",
@@ -327,12 +317,12 @@ export const shots: Shot[] = [
   },
   {
     key: "youtrack-project",
-    screen: { path: (ids) => `/projects/${ids.project}/repositories`, answers: {
+    screen: { ...visual("project-youtrack-link"), answers: {
       "/api/integrations": { youtrack, github: null },
       "/api/integrations/youtrack/projects": youtrackProjects,
     }, write: { method: "POST", path: "/api/integrations/youtrack/projects/refresh", status: 202, json: youtrackProjects } },
     act: async (page, t) => {
-      await page.getByRole("button", { name: t("integrations.changeYoutrackProject") }).click();
+      await page.getByRole("button", { name: t("integrations.youtrackOfferChoose") }).click();
       await page.getByRole("radio", { name: "SHOP" }).check();
     },
     crop: dialog,
@@ -421,7 +411,8 @@ export const shots: Shot[] = [
     act: async (page, t) => {
       await page.goto("/tasks?state=all");
       await page.getByRole("link", { name: "Save cards for returning customers" }).first().click();
-      await page.getByRole("heading", { name: t("tasks.doneTitle") }).waitFor(); // KIN-396: the task without code
+      // KIN-563: the finished task's steps (a lazy chunk) with what the agent reported and who checked it.
+      await page.getByRole("region", { name: t("tasks.stepsTitle"), exact: true }).getByText(t("tasks.doneReview"), { exact: true }).first().waitFor();
     },
     crop: main,
     height: 900,
@@ -437,10 +428,8 @@ export const shots: Shot[] = [
   { key: "queues", screen: { path: () => "/queues" }, crop: main, height: 900 },
 
   // GitHub Actions runners
-  { key: "deploy-server", screen: deploy, act: (page, t) => wizard(page, t, 1), crop: stepCard, height: 470, marks: [field("ghDeploy.server"), link("ghDeploy.editBudget")] },
-  { key: "deploy-repository", screen: deploy, act: (page, t) => wizard(page, t, 2), crop: stepCard, marks: [at("ghDeploy.repository", (s) => s.getByText("acme-payments/checkout-web").first()), button("ghDeploy.next")] },
-  { key: "deploy-size", screen: deploy, act: (page, t) => wizard(page, t, 3), crop: stepCard, marks: [field("ghDeploy.count"), field("ghDeploy.cpu"), field("ghDeploy.memory"), button("ghDeploy.next")] },
-  { key: "deploy-plan", screen: deploy, act: (page, t) => wizard(page, t, 4), crop: (page, t) => page.locator(".card").filter({ has: page.getByRole("button", { name: t("ghDeploy.copyRunsOn") }) }).last(), marks: [button("ghDeploy.copyRunsOn"), button("ghDeploy.deploy_one")] },
+  { key: "deploy-form", screen: deploy, act: deployFilled, crop: (page) => page.locator(".gh-deploy-fields"), marks: [field("ghDeploy.server"), at("ghDeploy.repository", (sc, t) => sc.getByRole("combobox", { name: t("ghDeploy.repository") })), field("ghDeploy.count"), field("ghDeploy.cpu"), field("ghDeploy.memory")] },
+  { key: "deploy-review", screen: deploy, act: deployFilled, crop: (page) => page.locator(".gh-summary-panel"), marks: [button("ghDeploy.copyRunsOn")] },
   { key: "server-budget", screen: visual("server-policy"), crop: region("ghPolicy.budgetTitle"), marks: [field("ghPolicy.f_budgetCpu"), field("ghPolicy.f_budgetMemory")] },
   {
     key: "server-schedule",

@@ -32,10 +32,10 @@ flowchart LR
 
 | Layer | What it does |
 |---|---|
-| **Approvals and risk policy** | A deterministic evaluator applies the project's rules (paths, migrations, auth/security, schema); it can only raise the AI's proposed risk. L2/L3 plans and their merges wait for the Owner, unless the Owner turned on [agent autonomy](autonomy.md) for the project (step-up, audited, read again at every start and merge; nothing in a task or repository can change it). Approvals are bound to a plan revision and its hash. |
-| **Scope check** | A step that changes files outside its approved scope (or above the approved risk) is stopped until the Owner approves the extra files. |
+| **Approvals and risk policy** | A deterministic evaluator applies the project's rules (paths, migrations, auth/security, schema); it can only raise the AI's proposed risk. Work starts without asking; a merge into `dev` waits for the Owner with review, and at L2/L3 also with **Full** [agent autonomy](autonomy.md) (changing it needs a step-up, is audited, and is read again at every merge; nothing in a task or repository can change it). Approvals are bound to a plan version and its hash. |
+| **Scope check** | Files changed outside the plan's list are shown to you when a merge waits for your review, but do not stop the step; the merge gate rates every changed file against the risk policy. Only an attempt that ends without a changes report is stopped. |
 | **Independent review and real tests** | The runner runs the repository's test command itself; a separate reviewer (another CLI when possible, read-only) must approve. |
-| **CI and merge gate** | Only green CI merges, as a merge commit pinned to the expected head SHA. A repository without CI is never merged automatically. |
+| **CI and merge gate** | Failing or running CI is never merged; a merge is a merge commit pinned to the expected head SHA. A repository without any CI is merged after a wait, unless **Require CI** is on. |
 | **`main`/`master` guard** | Every GitHub request passes a default-deny guard in code: only the platform's known writes are allowed and any write targeting `main`/`master` is refused. Plus the required [rulesets](installation.md#protect-main). |
 | **Least-privilege GitHub tokens** | Installation tokens are minted per repository with minimal permissions, cached in memory only, and handed to git through a credential helper — never in arguments, environment, files or remote URLs. Agents never get *Administration*. |
 | **Encrypted vault** | Credentials (GitHub App key, YouTrack and Telegram tokens, proxy passwords) are encrypted with AES-256-GCM under `master.key` and are write-only in the API. |
@@ -147,7 +147,7 @@ On every machine:
 - The copy holds the files of the integration branch and nothing else: no `.git`, so no remote, hooks or git settings; no
   links, no submodules, no executable files; large-file (LFS) pointers stay pointers. `CLAUDE.md`, `AGENTS.md`, `.claude`,
   `.codex`, `.mcp.json` and the like are left out, so no AI program loads them as instructions. **Any other file is still text the agent
-  reads**: a README can try to talk it into something. The agent is told that it is data; scope check, review and CI decide.
+  reads**: a README can try to talk it into something. The agent is told that it is data; the merge gate, review and CI decide.
 - The copy is deleted when the attempt ends, also after a crash of the runner. Limits: 512 MB and 100,000 files per
   repository, 1 GB and 200,000 files per attempt, five minutes for all of them. Nothing is copied when the disk is below the
   runner's `--workspace-min-free-mib`. On Linux git may also take at most 256 MB of memory per repository; macOS has no such cap.
@@ -196,7 +196,7 @@ reads it.
 
 ## What the agent thinks { #thinking }
 
-While an attempt runs, the panel **Talk with the agent** beside the task has a folded block **Thinking** (also for the
+While an attempt runs, the **Task chat** beside the task has a folded block **Thinking** (also for the
 planner's attempt in the plan chat). It shows what Claude Code or Codex says about its thinking.
 
 - **Live only.** The runner cuts the thoughts out of the CLI's output before anything is written to its disk and sends

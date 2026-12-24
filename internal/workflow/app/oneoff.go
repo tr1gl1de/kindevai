@@ -34,8 +34,8 @@ type OneOffPlacement struct {
 	RunnerID string
 	Agent    string
 	Resumed  bool
-	// Waiting is the routing's reason when nothing could take the run (placed false).
-	Waiting string
+	// Waiting is why nothing could take the run (placed false).
+	Waiting domain.ChatWait
 	// Timeout is the run's time limit (the task chat's answer limit).
 	Timeout int64 // seconds
 }
@@ -52,7 +52,9 @@ func (s *Service) PlaceOneOff(ctx context.Context, r OneOffRun) (OneOffPlacement
 		sess := chatSession{Session: r.Resume, RunnerID: r.ResumeRunner, Agent: r.ResumeAgent}
 		cand, choice, why, ok, err := s.routeChat(ctx, t, sess)
 		if err != nil || !ok {
-			out.Waiting = string(why.Code) // says why nothing was sent
+			if err == nil {
+				out.Waiting, err = s.oneOffWait(ctx, r.ProjectID, why)
+			}
 			return err
 		}
 		resume := ""
@@ -82,6 +84,38 @@ func (s *Service) PlaceOneOff(ctx context.Context, r OneOffRun) (OneOffPlacement
 		return nil
 	})
 	return out, placed, err
+}
+
+// oneOffWait words routing's reason for a run nothing could take. Routing names a held CLI before a full runner; here a
+// runner that could answer once a slot is free counts first (KIN-576), as the run then waits for that, not for the CLI.
+func (s *Service) oneOffWait(ctx context.Context, projectID string, why domain.Reason) (domain.ChatWait, error) {
+	if why.Code != domain.WaitCLILimit {
+		return domain.ChatWaitFor(1, true, why), nil
+	}
+	route, err := s.Agents.Route(ctx, projectID, RoleTaskChat, "")
+	if err != nil {
+		return "", fmt.Errorf("routing the task chat: %w", err)
+	}
+	all, err := s.Runners.Candidates(ctx, projectID)
+	if err != nil {
+		return "", fmt.Errorf("runners of project %s: %w", projectID, err)
+	}
+	held, err := s.chatHeld(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range chatCandidates(all) {
+		for _, choice := range route.Chain {
+			cooling := false
+			if route.Cooling != nil {
+				_, cooling = route.Cooling(c.ID, choice.Agent)
+			}
+			if !cooling && c.EligibleForCLI(choice.Agent, nil) && c.Full(held[c.ID]) {
+				return domain.ChatWaitBusy, nil
+			}
+		}
+	}
+	return domain.ChatWaitCLILimit, nil
 }
 
 // CancelOneOff asks the runner to stop the run's CLI.
@@ -128,11 +162,28 @@ func (s *Service) PlanStepsJSON(ctx context.Context, taskID string, max int) (st
 	return string(b), nil
 }
 
+// CurrentSteps is the running task's current plan and its revision (0: no plan that can be revised), for what a proposed
+// revision changes (KIN-582). Read-only; for the project's tasks the caller lists.
+func (s *Service) CurrentSteps(ctx context.Context, taskID string) (int, []domain.PlanStep, error) {
+	t, err := s.Repo.Task(ctx, taskID)
+	if err != nil {
+		return 0, nil, err
+	}
+	if t.State != domain.TaskRunning || t.PlanRevision == 0 {
+		return 0, nil, nil
+	}
+	rev, err := s.Repo.Revision(ctx, t.ID, t.PlanRevision)
+	if err != nil {
+		return 0, nil, err
+	}
+	return rev.Number(), rev.Plan().Normalize().Steps, nil
+}
+
 // ReviseStepsAs replaces the steps of a RUNNING task's current plan with the given JSON steps (strict: no unknown field)
 // as the next revision, on behalf of p, who must be allowed to work on the task. Everything else of the plan stays, and
 // ReviseRunningPlan (KIN-534) applies every one of its checks: no widening, no change of the effective risk, the policy,
 // paused tasks refused. The steps are the model's untrusted text, so a violation is only a refusal.
-func (s *Service) ReviseStepsAs(ctx context.Context, p auth.Principal, taskID string, steps json.RawMessage, messageID string) (domain.PlanRevision, error) {
+func (s *Service) ReviseStepsAs(ctx context.Context, p auth.Principal, taskID string, steps json.RawMessage, messageID string, base int) (domain.PlanRevision, error) {
 	t, err := s.Repo.Task(ctx, taskID)
 	if err != nil {
 		return domain.PlanRevision{}, err
@@ -163,5 +214,5 @@ func (s *Service) ReviseStepsAs(ctx context.Context, p auth.Principal, taskID st
 		}
 	}
 	plan.Steps = next
-	return s.ReviseRunningPlan(ctx, taskID, plan, p.UserID, messageID)
+	return s.ReviseRunningPlan(ctx, taskID, plan, p.UserID, messageID, base)
 }

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // Conflict resolution by the agent (KIN-389, KB KIN-A-20). When a published step's pull request conflicts with the
@@ -33,8 +35,8 @@ const (
 	MaxConflictLines  = 400
 	// ConflictTimeout bounds the AI CLI of a conflict resolution attempt.
 	ConflictTimeout = 45 * time.Minute
-	// maxConflictPaths bounds the conflicted paths a step keeps.
-	maxConflictPaths = 200
+	// MaxConflictPaths bounds the conflicted paths a step keeps.
+	MaxConflictPaths = 200
 )
 
 // Why a conflict resolution round stopped and the person is asked (Step.ConflictStop).
@@ -91,6 +93,20 @@ func (s *Step) AllowConflictRound() bool {
 	return true
 }
 
+// CanResolveAgain reports that a person's retry of this step's refused merge can start a resolution round: the step
+// published and was reviewed, and either a round stopped (retrying is the leave to go beyond the limits) or a round
+// is left.
+func (e *Execution) CanResolveAgain(stepID string) bool {
+	s := e.Step(stepID)
+	if s == nil || e.State != ExecutionSucceeded || s.State != StepSucceeded || !s.Review {
+		return false
+	}
+	if _, ok := s.Published(); !ok {
+		return false
+	}
+	return s.ConflictStop != "" || s.ConflictAllowed || s.ConflictRound < MaxConflictRounds
+}
+
 // MergesBase reports that the step's next implementation attempt merges the integration branch: the first
 // implementation of a conflict resolution round (its fix rounds continue the merged branch).
 func (s *Step) MergesBase() bool {
@@ -109,7 +125,7 @@ func (e *Execution) RecordConflicts(stepID, runnerID string, fence int64, files 
 		return "", "", fmt.Errorf("step %s merges nothing: %w", s.Key, ErrInvalidTransition)
 	}
 	s.Conflicts = s.Conflicts[:0]
-	for _, f := range files[:min(len(files), maxConflictPaths)] {
+	for _, f := range files[:min(len(files), MaxConflictPaths)] {
 		s.Conflicts = append(s.Conflicts, cutUTF8(f.Path, 300))
 	}
 	if s.ConflictBeyond {
@@ -153,7 +169,7 @@ func fileCount(n int) string {
 
 func listPaths(paths []string) string {
 	const shown = 5
-	s := strings.Join(paths[:min(len(paths), shown)], ", ")
+	s := strings.Join(plaintext.ShownPaths(paths[:min(len(paths), shown)]), ", ")
 	if len(paths) > shown {
 		s += fmt.Sprintf(" and %d more", len(paths)-shown)
 	}

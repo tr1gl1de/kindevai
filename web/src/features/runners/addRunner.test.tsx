@@ -66,7 +66,7 @@ describe("add machine", () => {
     expect(within(dialog).queryByText(/development build/)).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("note")).not.toBeInTheDocument(); // a public HTTPS address needs no notice
     expect(within(dialog).getByRole("link", { name: "Connect over SSH" })).toHaveAttribute("href", "/machines/add");
-    expect(within(dialog).getByText("Waiting for the runner…")).toBeInTheDocument();
+    expect(within(dialog).getByText("Waiting for the machine…")).toBeInTheDocument();
     expect(cp.tokens).toHaveLength(1); // one token per opening
     expect(JSON.stringify(client.getMutationCache().getAll().map((m) => m.state.data))).not.toContain("secret-token");
     expect(primaryOverflow(document.body)).toEqual([]);
@@ -113,7 +113,7 @@ describe("add machine", () => {
   it("warns that plain HTTP to another machine is refused", async () => {
     controlPlane({ ...dev, server: "http://192.168.1.5:8080" });
     const { dialog } = await open();
-    expect(within(dialog).getByRole("note")).toHaveTextContent("refuses plain HTTP");
+    expect(within(dialog).getByRole("note")).toHaveTextContent("does not connect over plain HTTP");
     expect(within(dialog).getByRole("button", { name: "Copy command" })).toBeEnabled(); // a notice, not a block
   });
 
@@ -134,8 +134,12 @@ describe("add machine", () => {
     expect(await within(dialog).findByText("build-box is approved. Waiting for it to come online…")).toBeInTheDocument();
     expect(cp.approved).toEqual({ projectIds: ["p1"] });
 
-    cp.runner = { ...cp.runner!, availability: "online" };
+    const claude = { name: "claude", installed: true, version: "2.0.1", login: "signed_in" as const, reportedAt: null, signIn: null, installable: true, install: null };
+    cp.runner = { ...cp.runner!, availability: "online", clis: [claude] };
     expect(await within(dialog).findByText("build-box is online and ready for work.", undefined, poll)).toBeInTheDocument();
+    // KIN-571: the IPv4 check is optional, so adding a machine asks nothing about it.
+    expect(await within(dialog).findByRole("region", { name: "AI programs" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("region", { name: "Public IPv4 for AI programs" })).not.toBeInTheDocument();
     expect(within(dialog).getByRole("link", { name: "Open machine" })).toHaveAttribute("href", "/machines/r1");
     await user.click(within(dialog).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

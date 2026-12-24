@@ -96,7 +96,7 @@ Each user picks the types in **User menu → Notifications** and can mute single
 | A pull request was opened | |
 | Work was merged into dev | |
 | A task needs your input | |
-| A task or card is blocked | An AI task stopped (runner, network, CLI limit, CI, approval or agent), or a card of the [built-in board](#tracker-mini-app) waits for you. |
+| A task or card is blocked | An AI task stopped (machine, network, AI program limit, CI, approval or agent), or a card of the [built-in board](#tracker-mini-app) waits for you. |
 | The agent returned files | The bot also sends the files: one as a document, several as an album; over 50 MiB as a "Download in the app" button (never a public link). |
 
 !!! note
@@ -131,4 +131,4 @@ blocker lifted within a minute is not announced. The button opens the card where
     - `/setuserpic` → send `bot-avatar-640.png` as a photo.
     - `/setname`, `/setabouttext`, `/setdescription` → the `en.*` texts from `bot-profile.json`.
     - Russian texts for users with Russian Telegram are set through the Bot API; the full snippet (the token goes to
-      `curl` through stdin, never to the shell history) is in the repository README, section *Telegram*.
+      `curl` through stdin, never to the shell history) is in [docs/brand/telegram](https://github.com/tr1gl1de/kindevai/blob/dev/docs/brand/telegram/README.md).

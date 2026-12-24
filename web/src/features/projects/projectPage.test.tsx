@@ -1,13 +1,13 @@
-// KIN-160: the project page as a header with counters and tabs (Overview, Members, Repositories & YouTrack, Risk
+// KIN-160: the project page as a header with counters and tabs (Overview, Members, Repositories, Risk
 // policy, AI agents) with deep links, one Save per form that turns primary only with unsaved changes, and a guard
 // that asks before unsaved changes are thrown away.
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Me, Member, Project, RiskPolicy, TaskList, TaskListItem } from "../../api/types";
 import { primaryOverflow } from "../../test/hierarchy";
-import { json, owner, server } from "../../test/msw";
+import { apiError, heldAnswer, json, owner, server } from "../../test/msw";
 import { expectAccessible, fill, renderApp } from "../../test/render";
 import { baseCss } from "../../test/baseCss";
 
@@ -29,6 +29,8 @@ const tasks: TaskList = {
     task("t4", "Flaky test", "FAILED", "2026-12-02T10:00:00Z"),
   ],
   total: { ms: 5_400_000, status: "complete" },
+  // The server's: over every task of the project, more than the ones listed (KIN-627).
+  counts: { waiting: 1, working: 1, failed: 1, done: 240 },
 };
 const policy: RiskPolicy = {
   custom: false,
@@ -36,6 +38,10 @@ const policy: RiskPolicy = {
     { category: "paths", risk: "L2", patterns: ["**/auth/**"] },
     { category: "migrations", risk: "L2", patterns: [] },
   ],
+  defaults: [],
+  version: "v1",
+  maxPatterns: 32,
+  defaultsVersion: "d1",
 };
 
 function setup(me: Me = owner, project: Project = web) {
@@ -56,7 +62,7 @@ function setup(me: Me = owner, project: Project = web) {
       ] }),
     ),
     http.get("/api/projects/p1/risk-policy", () => json(policy)),
-    http.put("/api/projects/p1/risk-policy", async ({ request }) => json({ custom: true, ...((await request.json()) as object) })),
+    http.put("/api/projects/p1/risk-policy", async ({ request }) => json({ ...policy, custom: true, ...((await request.json()) as object) })),
     http.get("/api/projects/p1/tracker", () =>
       json({ projectId: "p1", provider: "local", key: "WEB", keyLocked: false, version: 1, stateMap: {}, defaultStateMap: {},
         columns: [{ id: "c1", name: "To do", category: "unstarted", wipLimit: 0, cards: 0 }] }),
@@ -75,15 +81,76 @@ function stat(label: string, group = "Project at a glance"): string {
 const tabNames = () => screen.getAllByRole("tab").map((x) => x.textContent);
 
 describe("project page (KIN-160)", () => {
+  // KIN-631: drawn one after another, what is set up and the latest tasks push each other about.
+  it("shows what is set up and the latest tasks together", async () => {
+    setup();
+    const late = heldAnswer();
+    server.use(http.get("/api/projects/p1/members", async () => {
+      await late.opened();
+      return json(members);
+    }));
+    await renderApp("/projects/p1");
+    await waitFor(() => expect(late.asked()).toBe(true));
+    await waitFor(() => expect(stat("Waiting for you")).toBe("1"));
+    expect(screen.queryByRole("link", { name: "Fix VAT rounding" })).toBeNull();
+    late.open();
+    expect(await screen.findByRole("link", { name: "Fix VAT rounding" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "What is set up" })).toBeInTheDocument();
+  });
+
+  // KIN-627: the figures and the badges come from one read of the server's, made now and then; the list moves as before.
+  it("reads the figures apart from the list, and shows each recent task in the group the server counted it in", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    setup();
+    let listed = 0;
+    let counted = 0;
+    const stopped = task("t9", "Sync orders", "BLOCKED", "2026-12-06T10:00:00Z");
+    stopped.blockReason = "runner";
+    server.use(
+      http.get("/api/blockers", () => apiError(500, "internal")),
+      http.get("/api/tasks", ({ request }) => {
+        const counts = new URL(request.url).searchParams.has("counts");
+        if (counts) counted++;
+        else listed++;
+        const rows = [stopped, task("t1", "Fix VAT rounding", "RUNNING", "2026-12-05T10:00:00Z")];
+        return json<TaskList>({ total: { ms: 0, status: "none" }, tasks: counts ? rows.map((x) => ({ ...x, group: x.id === "t9" ? "waiting" : "working" })) : rows,
+          counts: counts ? { waiting: 1, working: 1 } : undefined });
+      }),
+    );
+    await renderApp("/projects/p1");
+    await waitFor(() => expect(stat("Waiting for you")).toBe("1"));
+    const row = screen.getByRole("link", { name: "Sync orders" }).closest("tr") as HTMLElement;
+    await waitFor(() => expect(within(row).getByText("Waiting")).toBeInTheDocument());
+    const seen = { listed, counted };
+    await act(() => vi.advanceTimersByTimeAsync(9_500));
+    expect(listed).toBeGreaterThanOrEqual(seen.listed + 2);
+    expect(counted).toBe(seen.counted);
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    await waitFor(() => expect(counted).toBeGreaterThan(seen.counted));
+  });
+
+  // KIN-486: sections under a line, not cards; an empty list says what to do next.
+  it("draws its overview without cards and offers the first task of an empty project", async () => {
+    setup();
+    server.use(http.get("/api/tasks", () => json({ tasks: [], total: { ms: 0, status: "none" } })));
+    const { container } = await renderApp("/projects/p1");
+    expect(await screen.findByRole("link", { name: "New task" })).toHaveAttribute("href", "/tasks?new=1&projectId=p1");
+    expect(container.querySelector(".project-overview .card")).toBeNull();
+    expect(container.querySelector(".project-overview .empty-state-inline")).not.toBeNull();
+  });
+
   it("has one summary, on the overview, and nothing but the name above the tabs (KIN-315)", async () => {
     const api = setup();
     const { container } = await renderApp("/projects/p1");
     expect(await screen.findByRole("heading", { level: 1, name: "Web" })).toBeInTheDocument();
     expect(screen.getByText("web")).toBeInTheDocument();
     await waitFor(() => expect(stat("In progress")).toBe("1"));
-    expect(stat("Awaiting approval")).toBe("1");
+    expect(stat("Waiting for you")).toBe("1");
     expect(stat("Failed")).toBe("1");
-    expect(stat("Completed")).toBe("1");
+    expect(stat("Done")).toBe("240");
+    expect(stat("Preparing")).toBe("0");
+    expect(api.queried()).toContain("counts=1");
     expect(container.querySelectorAll(".project-kpis, .project-stats")).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: "Overview" })).not.toBeInTheDocument();
     expect(api.queried()).toContain("projectId=p1");
@@ -121,7 +188,7 @@ describe("project page (KIN-160)", () => {
     expect(within(card).getByRole("link", { name: "acme/web" })).toHaveAttribute("href", "/projects/p1/repositories");
     expect(within(card).getByRole("link", { name: "build-01" })).toHaveAttribute("href", "/machines/r1?tab=access");
     expect(within(card).queryByText(/build-0[23]/)).not.toBeInTheDocument(); // another project's, and a revoked one
-    expect(within(card).getByRole("link", { name: "Full (no release PR)" })).toHaveAttribute("href", "/projects/p1/autonomy");
+    expect(within(card).getByRole("link", { name: "Full (no release pull request)" })).toHaveAttribute("href", "/projects/p1/autonomy");
     expect(within(card).getByText("Paused")).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "bob, alice" })).toHaveAttribute("href", "/projects/p1/members");
   });
@@ -137,14 +204,14 @@ describe("project page (KIN-160)", () => {
     setup();
     const first = await renderApp("/projects/p1");
     expect(await screen.findByRole("tablist", { name: "Project sections" })).toBeInTheDocument();
-    expect(tabNames()).toEqual(["Overview", "Members", "Repositories & YouTrack", "Tracker", "Autonomy", "Risk policy", "AI agents"]);
+    expect(tabNames()).toEqual(["Overview", "Members", "Repositories", "Tracker", "Autonomy", "Risk policy", "Agents"]);
     expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
     first.unmount();
 
     setup(bob, { ...web, myRole: "member" });
     await renderApp("/projects/p1");
     await screen.findByRole("tablist", { name: "Project sections" });
-    expect(tabNames()).toEqual(["Overview", "Members", "Repositories & YouTrack", "Tracker"]);
+    expect(tabNames()).toEqual(["Overview", "Members", "Tracker"]);
     // What only those who manage the project may read is left out rather than shown as empty.
     const card = await screen.findByRole("region", { name: "What is set up" });
     expect(within(card).getAllByRole("term").map((x) => x.textContent)).toEqual(["Members"]);
@@ -164,8 +231,8 @@ describe("project page (KIN-160)", () => {
     // Arrow keys follow WAI-ARIA tabs: the selection moves and focus stays on the tab.
     screen.getByRole("tab", { name: "Members" }).focus();
     await user.keyboard("{ArrowRight}");
-    expect(screen.getByRole("tab", { name: "Repositories & YouTrack" })).toHaveFocus();
-    expect(screen.getByRole("tab", { name: "Repositories & YouTrack" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Repositories" })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "Repositories" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("falls back to the overview for an unknown or forbidden tab", async () => {
@@ -180,23 +247,70 @@ describe("project page (KIN-160)", () => {
     const { container } = await renderApp("/projects/p1");
     const overview = await screen.findByRole("tabpanel", { name: "Overview" });
     expect(await within(overview).findByRole("link", { name: "Fix VAT rounding" })).toHaveAttribute("href", "/tasks/t1");
-    expect(within(overview).getByRole("article", { name: "Awaiting approval" })).toBeInTheDocument();
+    expect(within(overview).getByRole("article", { name: "Waiting for you" })).toBeInTheDocument();
     expect(within(overview).getByRole("article", { name: "Failed" })).toBeInTheDocument();
     expect(within(overview).getByText("1 hr 30 min")).toBeInTheDocument();
     expect(within(overview).getByRole("link", { name: "All tasks of this project" })).toHaveAttribute("href", "/tasks?projectId=p1&state=all");
     await expectAccessible(container);
   });
 
-  it("keeps YouTrack in one place, next to the repositories", async () => {
+  const after = (a: HTMLElement, b: HTMLElement) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+
+  it("sets up YouTrack on the Tracker tab alone, in the order it is done (KIN-589)", async () => {
     setup();
-    const { container } = await renderApp("/projects/p1/repositories");
-    const youtrack = await screen.findByRole("region", { name: "YouTrack" });
-    expect(await within(youtrack).findByText("KIN")).toBeInTheDocument();
+    const first = await renderApp("/projects/p1/repositories");
     expect(await screen.findByRole("region", { name: "Repositories" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Integrations" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument(); // KIN-315: every form opens from its button
+    expect(screen.queryByRole("button", { name: "Change the YouTrack project" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open YouTrack settings" })).toHaveAttribute("href", "/projects/p1/tracker#youtrack");
+    first.unmount();
+
+    server.use(http.get("/api/projects/p1/youtrack", () =>
+      json({ connected: true, binding: { shortName: "KIN", triggerTag: "kindevai", autoPlan: false, states: {} }, status: "ok", lastPolledAt: null, recent: [] })),
+      http.get("/api/projects/p1/tracker/import", () => json({ available: true, sourceProject: "KIN", import: null })));
+    const { container } = await renderApp("/projects/p1/tracker");
+    const project = await screen.findByRole("region", { name: "YouTrack project" });
+    expect(await within(project).findByText("KIN")).toBeInTheDocument();
+    const parts = [project, await screen.findByRole("region", { name: "Built-in board" }), screen.getByRole("region", { name: "Issues that become tasks" }), screen.getByRole("region", { name: "YouTrack states" }), await screen.findByRole("region", { name: "Import from YouTrack" })];
+    parts.slice(1).forEach((part, n) => expect(after(parts[n]!, part)).toBeTruthy());
     expect(primaryOverflow(container)).toEqual([]);
     await expectAccessible(container);
+  });
+
+  it("leads the old addresses of YouTrack to the new place (KIN-589)", async () => {
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) { seen.push(this.id); };
+    onTestFinished(() => void Reflect.deleteProperty(Element.prototype, "scrollIntoView"));
+    setup();
+    const first = await renderApp("/projects/p1/repositories#youtrack");
+    expect(await screen.findByRole("tab", { name: "Tracker" })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(seen).toEqual(["youtrack"]));
+    first.unmount();
+
+    // A member had only YouTrack on that tab.
+    setup(bob, { ...web, myRole: "member" });
+    await renderApp("/projects/p1/repositories");
+    expect(await screen.findByRole("tab", { name: "Tracker" })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(seen).toEqual(["youtrack", "youtrack"]));
+  });
+
+  it("leads the Owner to Integrations while YouTrack is not connected (KIN-589)", async () => {
+    setup();
+    server.use(http.get("/api/projects/p1/integrations", () => json({ projectId: "p1", youtrackProject: "", youtrackLink: "", repositories: [] })));
+    await renderApp("/projects/p1/tracker");
+    const project = await screen.findByRole("region", { name: "YouTrack project" });
+    expect(within(project).getByRole("link", { name: "Connect it in Integrations" })).toHaveAttribute("href", "/integrations#youtrack-title");
+    expect(within(project).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("does not change the link over unsaved board settings (KIN-589)", async () => {
+    setup();
+    await renderApp("/projects/p1/tracker");
+    const { key } = await tracker();
+    const change = screen.getByRole("button", { name: "Change the YouTrack project" });
+    expect(change).toBeEnabled();
+    await fill(userEvent.setup(), key, "2");
+    expect(change).toBeDisabled();
+    expect(change).toHaveAccessibleDescription("Save or discard the board changes below first.");
   });
 
   const tracker = async () => {
@@ -274,15 +388,15 @@ describe("project page (KIN-160)", () => {
       await screen.findByRole("link", { name: "All tasks of this project" }),
     ];
     for (const link of links) expect(link).toHaveClass("tap-link");
-    const css = baseCss();
-    expect(css).toMatch(/\.tap-link \{[^}]*min-height: var\(--tap\);/);
+    // For a finger (base.css); a mouse gets the height of a small button (KIN-567).
+    expect(baseCss()).toMatch(/@media \(pointer: coarse\), \(max-width: 767\.98px\) \{[^}]*a\.tap-link,[^}]*min-height: var\(--tap\);/);
   });
 
   it("is translated into Russian", async () => {
     setup();
     const { container } = await renderApp("/projects/p1", "ru");
     expect(await screen.findByRole("tablist", { name: "Разделы проекта" })).toBeInTheDocument();
-    expect(tabNames()).toEqual(["Обзор", "Участники", "Репозитории и YouTrack", "Трекер", "Самостоятельность", "Политика риска", "ИИ-агенты"]);
+    expect(tabNames()).toEqual(["Обзор", "Участники", "Репозитории", "Трекер", "Самостоятельность", "Политика риска", "Агенты"]);
     await waitFor(() => expect(stat("В работе", "Проект кратко")).toBe("1"));
     expect(await screen.findByRole("link", { name: "Все задачи проекта" })).toBeInTheDocument();
     await expectAccessible(container);

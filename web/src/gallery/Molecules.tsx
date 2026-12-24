@@ -19,6 +19,7 @@ import { Slider } from "../ui/Slider";
 import { FieldGroup } from "../ui/FieldGroup";
 import { FilePicker, FileRow } from "../ui/FilePicker";
 import { Breadcrumb, EmptyState, ErrorState, FormAlert, Loading } from "../ui/feedback";
+import { Disclosure } from "../ui/Disclosure";
 import { Intro } from "../ui/Intro";
 import { ItemAbout } from "../ui/ItemAbout";
 import { LimitGauge } from "../ui/LimitGauge";
@@ -26,6 +27,7 @@ import { Markdown } from "../ui/Markdown";
 import { Menu } from "../ui/Menu";
 import { MessageActions } from "../ui/MessageActions";
 import { Meter } from "../ui/Meter";
+import { NotApplied } from "../ui/NotApplied";
 import { PathChips } from "../ui/PathChips";
 import { Popover } from "../ui/Popover";
 import { useNotify } from "../ui/notify";
@@ -87,6 +89,14 @@ export function Molecules({ s }: { s: Strings }) {
           </Specimen>
           <Specimen wide label={s.chat.streamingState}>
             <PlayComposer label={s.chat.composer} initial={s.chat.draft} streaming onStop={nothing} />
+          </Specimen>
+          <Specimen wide label={s.chat.effectState}>
+            <PlayComposer label={s.chat.composer} placeholder={s.chat.placeholder} effect={<p>{s.chat.effect}</p>} sendLabel={s.chat.ask} />
+          </Specimen>
+          <Specimen wide label={s.chat.modesState}>
+            <PlayComposer label={s.chat.composer} placeholder={s.chat.placeholder} hint={s.chat.effect} sendLabel={s.chat.ask} sendIcon effect={
+              <Segmented label={s.chat.modesState} hideLegend fill className="gallery-composer-modes" value="ask" onChange={nothing} options={[{ value: "ask", label: s.chat.ask }, { value: "note", label: s.chat.instruct },
+                { value: "stop", label: s.chat.interrupt, unavailable: s.chat.closed }]} />} />
           </Specimen>
           <Specimen wide label={s.chat.attachments}>
             <PlayComposer label={s.chat.composer} placeholder={s.chat.filesHint} attachments={files} />
@@ -281,8 +291,11 @@ export function Molecules({ s }: { s: Strings }) {
           <Specimen label={s.disabled}>
             <Segmented label={s.view} options={[views[0]!, { ...views[1]!, disabled: true }]} value="list" onChange={nothing} />
           </Specimen>
-          <Specimen label="dotless">
-            <Segmented label={s.view} dotless options={views} value={view} onChange={setView} />
+          <Specimen label={s.unavailable}>
+            <Segmented label={s.view} options={[views[0]!, { ...views[1]!, unavailable: s.chat.closed }]} value="list" onChange={nothing} />
+          </Specimen>
+          <Specimen label={s.legendHidden}>
+            <Segmented label={s.view} hideLegend options={views} value={view} onChange={setView} />
           </Specimen>
         </Part>
         <Part name="Tabs">
@@ -373,6 +386,11 @@ export function Molecules({ s }: { s: Strings }) {
       </Group>
 
       <Group title={s.groups.content}>
+        <Part name="NotApplied">
+          <Specimen wide label={s.invalid}>
+            <NotApplied q={{ notApplied: true, error: new Error(s.reason), refetch: nothing }} />
+          </Specimen>
+        </Part>
         <Part name="DescriptionList">
           <Specimen wide label={s.filled}>
             <DescriptionList items={[
@@ -406,6 +424,28 @@ export function Molecules({ s }: { s: Strings }) {
               <span>{s.value}</span>
               <Badge tone="info">{s.states.info}</Badge>
             </ItemAbout>
+          </Specimen>
+        </Part>
+        <Part name="Disclosure">
+          <Specimen wide label={s.rest}>
+            <div>
+              <Disclosure title={s.details}>
+                <p>{s.body}</p>
+              </Disclosure>
+              <Disclosure variant="technical" title={s.details}>
+                <p className="muted small">{s.muted}</p>
+              </Disclosure>
+            </div>
+          </Specimen>
+          <Specimen wide label={s.value}>
+            <div className="card disclosure-group">
+              <Disclosure variant="section" title={s.details} meta={s.value}>
+                <p>{s.body}</p>
+              </Disclosure>
+              <Disclosure variant="section" title={s.details} meta={<Badge tone="info">{s.states.info}</Badge>} defaultOpen>
+                <p>{s.body}</p>
+              </Disclosure>
+            </div>
           </Specimen>
         </Part>
         <Part name="Intro">

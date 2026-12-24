@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -91,6 +92,10 @@ func (r *recordingSync) Article(_ context.Context, key, _, _ string, issue workf
 	return nil
 }
 
+func (r *recordingSync) OwnArticles(context.Context, string, workflow.IssueRef, []string) ([]string, error) {
+	return nil, nil
+}
+
 func (r *recordingSync) Publication(context.Context, string) (workflowapp.Publication, error) {
 	return workflowapp.Publication{Published: 1}, nil
 }
@@ -169,5 +174,22 @@ func TestTrackerRouterContext(t *testing.T) {
 	}
 	if _, err := wf.IssueContext.IssueContext(t.Context(), "yt", workflow.YouTrackRef("KIN-7")); !errors.Is(err, workflowapp.ErrContextUnavailable) {
 		t.Fatalf("no youtrack reader: %v", err)
+	}
+}
+
+// KIN-635: only what goes to the Knowledge Base is limited to the bound YouTrack project; a local card's article
+// change is a comment on the card.
+func TestTrackerRouterLimitsOnlyKnowledgeBaseArticles(t *testing.T) {
+	t.Parallel()
+	wf, _, _ := newRoute(t)
+	ids := []string{"HR-A-3"}
+	got, err := wf.IssueSync.OwnArticles(t.Context(), "yt", workflow.YouTrackRef("KIN-7"), ids)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("youtrack: %v %v", got, err)
+	}
+	got, err = wf.IssueSync.OwnArticles(t.Context(), "loc",
+		workflow.IssueRef{Provider: workflow.IssueProviderLocal, Key: "L-1"}, ids)
+	if err != nil || !slices.Equal(got, ids) {
+		t.Fatalf("local: %v %v", got, err)
 	}
 }

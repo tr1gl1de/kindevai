@@ -6,6 +6,8 @@
 export type ThemeChoice = "system" | "light" | "dark";
 export const THEMES: readonly ThemeChoice[] = ["system", "light", "dark"];
 export const THEME_KEY = "kindevai.theme";
+/** The header's colour (--surface in tokens.css) per theme. */
+const BAR = { light: "#ffffff", dark: "#242420" };
 
 export function readTheme(): ThemeChoice {
   try {
@@ -19,6 +21,11 @@ export function readTheme(): ThemeChoice {
 export function applyTheme(choice: ThemeChoice, root: HTMLElement = document.documentElement) {
   if (choice === "system") delete root.dataset.theme;
   else root.dataset.theme = choice;
+  // The browser's bar (index.html) has one colour per system theme; a chosen theme wins over both.
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+    const scheme = choice === "system" ? (meta.getAttribute("media")?.includes("dark") ? "dark" : "light") : choice;
+    meta.setAttribute("content", BAR[scheme]);
+  }
 }
 
 export function saveTheme(choice: ThemeChoice) {

@@ -91,6 +91,15 @@ type Boxes interface {
 // ErrUnsupported: the profile is strict and this runner cannot enforce it (fail-closed: the attempt does not run).
 var ErrUnsupported = errors.New(domain.CodeUnsupported)
 
+// ErrConfigTooLarge: the Control Plane could not fit this scope's network profile into the configuration and sent
+// protocol.BlockedProfileName instead; the attempt does not run.
+var ErrConfigTooLarge = errors.New("network_config_too_large: the network configuration is too large for this scope; " +
+	"shorten the allowlists of its network profiles")
+
+func blocked(p protocol.NetworkProfile) bool {
+	return p.Name == protocol.BlockedProfileName && p.Proxy == nil && p.Enforcement == domain.EnforcementStrict
+}
+
 // Sandboxes decides per attempt whether to confine it and reports the strict_egress capability.
 type Sandboxes struct {
 	Config func() (protocol.ConfigUpdate, bool, error)
@@ -157,6 +166,9 @@ func (s *Sandboxes) StrictProfile(ctx context.Context, project, role string) (pr
 	if p.Enforcement != domain.EnforcementStrict {
 		return p, false, nil
 	}
+	if blocked(p) {
+		return p, true, ErrConfigTooLarge
+	}
 	if ok, why := s.Supported(ctx); !ok {
 		return p, true, fmt.Errorf("%w: %s", ErrUnsupported, why)
 	}
@@ -193,6 +205,9 @@ func (s *Sandboxes) Reattach(ctx context.Context, project, role, dir, endpoint, 
 		return nil, errors.New("no network configuration stored")
 	}
 	p := ProfileFor(cu.Network, project, role)
+	if blocked(p) {
+		return nil, ErrConfigTooLarge
+	}
 	if p.Enforcement != domain.EnforcementStrict {
 		return nil, errors.New("the attempt's network profile is no longer strict")
 	}

@@ -8,12 +8,13 @@
 }
 .project-overview {
   display: grid;
-  gap: var(--space-16);
+  gap: var(--gap-section) var(--space-32);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
   align-items: start;
   margin-top: var(--space-16);
 }
-.project-overview > * {
+.project-overview > *,
+.project-overview > .page-section {
   min-width: 0;
   margin: 0;
 }
@@ -23,6 +24,14 @@
 /* "2 days 6 hr (running)": the words after the figure go to a line of their own instead of being cut. */
 .project-kpis .stat-value {
   white-space: normal;
+}
+/* KIN-632: six in one row leave each some 90 px beside the panels, and the agents' time stood on four lines: until
+   there is room for all six, three to a row. */
+@container stats (min-width: 500px) and (max-width: 799px) {
+  .project-kpis .stat-tiles {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 .project-setup .details {
   align-items: center;
@@ -39,9 +48,26 @@
 .project-tabs {
   margin-top: var(--space-16);
 }
+/* KIN-486: seven sections do not fit a pane or a phone: they take a second line, none runs out of sight. */
+.project-tabs > .tabs > .tab-list {
+  flex-wrap: wrap;
+}
+@media (max-width: 600px) {
+  .project-tabs > .tabs > .tab-list > .tab {
+    flex-direction: row;
+    padding-inline: var(--space-8);
+  }
+  .project-tabs > .tabs > .tab-list > .tab > svg {
+    display: none;
+  }
+}
 /* KIN-245: "Open board" right after the role, at the far end of the heading row. */
 @media (min-width: 768px) {
   .project-board-link {
     margin-inline-start: auto;
   }
+}
+/* A list of records under a section's line needs no line of its own over its first row. */
+.project-overview .data-list {
+  border-top: 0;
 }

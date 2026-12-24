@@ -40,6 +40,13 @@ func (r *memRepo) SavePolicy(_ context.Context, projectID string, p domain.Polic
 	return nil
 }
 
+func (r *memRepo) DeletePolicy(_ context.Context, projectID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.policies, projectID)
+	return nil
+}
+
 func (r *memRepo) Create(_ context.Context, a domain.Approval) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

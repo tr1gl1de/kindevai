@@ -51,7 +51,15 @@ func (s *GitHubService) CIAlerts(ctx context.Context, r domain.Repository, e dom
 	sum := sha256.Sum256([]byte(e.Delivery + "\x00" + r.FullName() + "\x00" + e.Branch + "\x00" + strconv.Itoa(pr) +
 		"\x00" + e.HeadSHA + "\x00" + e.Conclusion))
 	key := "ci/" + hex.EncodeToString(sum[:])
-	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterAlerts, Topic: topic, Key: key, Payload: b}); err != nil {
+	// One queue per pull request, or per branch outside one, as the Alert Center groups them (KIN-635): a success
+	// run before its failure resolves nothing and leaves the alert open. Hashed for the key limit, as above.
+	target := "branch\x00" + e.Branch
+	if pr > 0 {
+		target = "pr\x00" + strconv.Itoa(pr)
+	}
+	group := sha256.Sum256([]byte(r.FullName() + "\x00" + target))
+	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterAlerts, Topic: topic, Key: key, Payload: b,
+		OrderingKey: "ci/" + hex.EncodeToString(group[:])}); err != nil {
 		return fmt.Errorf("enqueueing %s: %w", topic, err)
 	}
 	return nil
@@ -71,4 +79,14 @@ func (s *GitHubService) BaseMoved(ctx context.Context, r domain.Repository, e do
 		return nil
 	}
 	return s.IntegrationMoved(ctx, r.FullName(), e.Branch, e.HeadSHA, e.Delivery)
+}
+
+// PullMerged is a GitHubEventHandler (KIN-611): a merged pull request goes to the workflow, which finds out whether it
+// is one of a task. The event only says where to look: who merged what is read from GitHub.
+func (s *GitHubService) PullMerged(ctx context.Context, r domain.Repository, e domain.GitHubEvent) error {
+	if s.PullRequestMerged == nil || e.Event != domain.EventPullRequest || e.Action != "closed" || !e.Merged ||
+		e.PullRequest <= 0 || e.Branch == "" {
+		return nil
+	}
+	return s.PullRequestMerged(ctx, r.FullName(), e.Branch, e.PullRequest, e.Delivery)
 }

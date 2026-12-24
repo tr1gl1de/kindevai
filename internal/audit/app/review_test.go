@@ -72,6 +72,8 @@ func newReview(t *testing.T) (*ReviewService, *kindRepo, map[domain.ReviewType]*
 	rec(UserActor(owner), "invitation.created", "invitation:i1", map[string]string{"role": "member"})
 	rec(UserActor(owner), "runner.token_created", "runner_enrollment:t1", nil)
 	rec(UserActor(owner), "user.password_reset", "user:u-bob", map[string]string{"login": "bob"})
+	rec(UserActor(owner), "integration.youtrack_change_requested", "integration:youtrack", map[string]string{"baseUrl": "https://new.example"}) // KIN-589
+	rec(UserActor(owner), "integration.github_change_requested", "integration:github", map[string]string{"appId": "43"})                        // KIN-613
 	rec(UserActor(owner), "artifact.share_created", "task:k1", map[string]string{"share": "s1", "name": "a.md"})
 	targets := map[domain.ReviewType]*fakeTarget{
 		domain.ReviewAccount:         {state: map[string]domain.ReviewState{"u-old": domain.ReviewActive, "u-mal": domain.ReviewActive, "u-own": domain.ReviewProtected}},
@@ -111,7 +113,8 @@ func TestReviewListsWhatWasCreatedInTheWindow(t *testing.T) {
 			t.Errorf("item %d = %+v, want %+v", i, r.Items[i], w)
 		}
 	}
-	if len(r.Changes) != 1 || r.Changes[0].Kind != "user.password_reset" {
+	if len(r.Changes) != 3 || r.Changes[0].Kind != "user.password_reset" || r.Changes[1].Kind != "integration.youtrack_change_requested" ||
+		r.Changes[2].Kind != "integration.github_change_requested" || r.Changes[1].Actor.Label != "owner" || r.Changes[2].Actor.Label != "owner" {
 		t.Errorf("changes = %+v", r.Changes)
 	}
 	if !r.Since.Equal(since) || r.Truncated {

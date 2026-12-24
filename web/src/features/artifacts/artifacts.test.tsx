@@ -4,7 +4,7 @@ import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Artifact, ArtifactList, ArtifactShare, DiscussionMessage, DiscussionThread, Project, TaskDetail } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
-import { expectAccessible, renderApp } from "../../test/render";
+import { expectAccessible, expectStatus, renderApp } from "../../test/render";
 
 const alpha: Project = { id: "p1", slug: "alpha", name: "Alpha", myRole: "owner", createdAt: "2026-11-24T10:00:00Z" };
 const detail: TaskDetail = {
@@ -123,12 +123,18 @@ describe("artifacts panel", () => {
     expect(within(p).getByText(/1 byte\b/)).toBeInTheDocument();
   });
 
-  it("says in one line that there are no files, without a large empty state (KIN-277)", async () => {
+  it("shows no section for a task with no files (KIN-563)", async () => {
+    let asked = false;
     page({ groups: [], canDelete: false });
+    server.use(http.get("/api/tasks/t1/artifacts", () => {
+      asked = true;
+      return json({ groups: [], canDelete: false });
+    }));
     await renderApp("/tasks/t1");
-    const p = await panel();
-    expect(await within(p).findByText("Files the AI returns with an answer or a step show up here.")).toBeInTheDocument();
-    expect(p.querySelector("svg, .empty-state")).toBeNull();
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(asked).toBe(true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("region", { name: "Files" })).toBeNull();
   });
 
   it("shows an error with retry when the list fails", async () => {
@@ -371,6 +377,15 @@ describe("share links (KIN-133)", () => {
     await userEvent.click(within(items[1]!).getByRole("button", { name: /Revoke/ }));
     await waitFor(() => expect(revoked).toEqual(["sh1"]));
     await waitFor(() => expect(within(region).getAllByRole("listitem")).toHaveLength(1));
+    // KIN-635: said, the focus stays in the section, and the link just made is still offered while it lives.
+    await expectStatus("Link revoked.");
+    const heading = within(region).getByRole("heading", { name: "Share link" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(within(region).getByDisplayValue("https://kin.example/s/tok123")).toBeInTheDocument();
+    await userEvent.click(within(region).getByRole("button", { name: /Revoke/ }));
+    await waitFor(() => expect(within(region).queryByRole("listitem")).not.toBeInTheDocument());
+    expect(within(region).queryByDisplayValue("https://kin.example/s/tok123")).not.toBeInTheDocument();
+    expect(heading).toHaveFocus();
   });
 
   it("explains why links are unavailable inside the preview and hides the card's Share button", async () => {

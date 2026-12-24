@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
@@ -59,16 +60,25 @@ func (c *Client) PullRequest(ctx context.Context, tok domain.Secret, owner, name
 		Merged         bool   `json:"merged"`
 		MergeCommitSHA string `json:"merge_commit_sha"`
 		MergeableState string `json:"mergeable_state"`
-		Head           ghRef  `json:"head"`
-		Base           ghRef  `json:"base"`
+		URL            string `json:"html_url"`
+		MergedBy       *struct {
+			Login string `json:"login"`
+			Type  string `json:"type"`
+		} `json:"merged_by"`
+		Head ghRef `json:"head"`
+		Base ghRef `json:"base"`
 	}
 	if _, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+"/pulls/"+strconv.Itoa(number), tok.Reveal(), nil, &p,
 		http.StatusOK); err != nil {
 		return domain.PullRequestState{}, err
 	}
-	return domain.PullRequestState{Number: p.Number, State: p.State, Merged: p.Merged, MergeCommitSHA: p.MergeCommitSHA,
-		HeadRef: p.Head.Ref, HeadSHA: p.Head.SHA, Base: p.Base.Ref,
-		MergeableState: p.MergeableState}, nil
+	st := domain.PullRequestState{Number: p.Number, State: p.State, Merged: p.Merged, MergeCommitSHA: p.MergeCommitSHA,
+		HeadRef: p.Head.Ref, HeadSHA: p.Head.SHA, Base: p.Base.Ref, URL: p.URL,
+		MergeableState: p.MergeableState}
+	if p.MergedBy != nil {
+		st.MergedBy, st.MergedByBot = domain.BoundMergeMessage(p.MergedBy.Login), p.MergedBy.Type == "Bot"
+	}
+	return st, nil
 }
 
 // HasWorkflows reports whether branch holds anything in .github/workflows.
@@ -123,6 +133,8 @@ func (c *Client) MergePullRequest(ctx context.Context, tok domain.Secret, owner,
 				ref.Message = mf.message
 			}
 			return "", ref
+		case (code == http.StatusForbidden || code == http.StatusNotFound) && !errors.Is(err, domain.ErrGitHubRateLimited):
+			return "", lastingRefusal(err)
 		case err != nil:
 			return "", err
 		case !out.Merged:
@@ -130,6 +142,27 @@ func (c *Client) MergePullRequest(ctx context.Context, tok domain.Secret, owner,
 		}
 		return out.SHA, nil
 	}
+}
+
+// lastingRefusal is a 403 or 404 of the merge call that asking again does not lift: the permission where the answer
+// names one (a missing right, a suspended installation), else forbidden, whose cause is not known.
+func lastingRefusal(err error) *domain.MergeRefusal {
+	ref := &domain.MergeRefusal{Reason: domain.MergeRefusedForbidden}
+	var f *failure
+	if errors.As(err, &f) {
+		ref.Message = f.detail
+		if f.code == "permission_missing" || f.code == "suspended" || f.code == "not_installed" {
+			ref.Reason = domain.MergeRefusedPermission
+		}
+	}
+	var mf *messagedFailure
+	if errors.As(err, &mf) && mf.message != "" {
+		ref.Message = mf.message
+		if strings.Contains(mf.message, "`workflows` permission") {
+			ref.Reason = domain.MergeRefusedPermission
+		}
+	}
+	return ref
 }
 
 const (

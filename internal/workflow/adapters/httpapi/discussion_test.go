@@ -171,6 +171,13 @@ func TestDiscussionAPIRequestKey(t *testing.T) {
 	if c := do("owner", "GET", base, "", &th); c != http.StatusOK || len(th.Messages) != 1 || th.Used != 1 {
 		t.Fatalf("stored once: %d %+v", c, th)
 	}
+	if th.Messages[0].RequestKey != "draft-0001" { // KIN-620
+		t.Fatalf("the author's key: %+v", th.Messages[0])
+	}
+	var other ThreadView
+	if c := do("admin", "GET", base, "", &other); c != http.StatusOK || other.Messages[0].RequestKey != "" {
+		t.Fatalf("another person sees the key: %d %+v", c, other)
+	}
 	if c := do("owner", "POST", base+"/messages", `{"text":"x","requestKey":"bad key"}`, nil); c != http.StatusUnprocessableEntity {
 		t.Fatalf("malformed key %d", c)
 	}

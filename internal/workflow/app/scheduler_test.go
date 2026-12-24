@@ -582,6 +582,9 @@ func TestRepeatedNetworkHoldsBackOffAndAlert(t *testing.T) {
 		m.Adapter != AdapterAlerts {
 		t.Fatalf("alert %s %s", m.Topic, m.Payload)
 	}
+	if m.OrderingKey != "runner/r1/egress" { // KIN-635: the runner's "check passed" must not overtake it
+		t.Fatalf("ordering key %q", m.OrderingKey)
+	}
 }
 
 // KIN-51: holding a step whose runner changed files beyond the approved scope tells the runner to stop the

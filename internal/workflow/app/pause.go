@@ -55,6 +55,16 @@ func (s *Service) PauseTaskAs(ctx context.Context, p auth.Principal, taskID stri
 	return t, err
 }
 
+// TaskWithPause reads a task with its pause flag (KIN-582), for a caller that has already checked the rights.
+func (s *Service) TaskWithPause(ctx context.Context, taskID string) (domain.Task, error) {
+	t, err := s.Repo.Task(ctx, taskID)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	t.Paused, err = s.Repo.TaskPaused(ctx, taskID)
+	return t, err
+}
+
 // ResumeTaskAs is POST /api/tasks/{id}/resume: it lifts a task's pause (the managers, or the member who created it, as
 // for the pause: a member whose starts were turned off still lifts their own pause); a task that is not paused is
 // resumed as one BLOCKED on CI (KIN-105), as before. Resuming a task that is neither is domain.ErrInvalidTransition.

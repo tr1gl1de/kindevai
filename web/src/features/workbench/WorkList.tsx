@@ -7,6 +7,8 @@ import { ErrorState } from "../../ui/feedback";
 import { Icon, type IconNode } from "../../ui/Icon";
 import { agentIcon, blockedIcon, decisionsIcon, errorIcon, inboxIcon, queuesIcon } from "../../ui/icons";
 import { Skeleton } from "../../ui/Skeleton";
+import { useCappedWait } from "../../ui/useCappedWait";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import { errorMessage } from "../../ui/errors";
 import { taskOf } from "../inbox/WaitingList";
 import { useWaiting } from "../inbox/useWaiting";
@@ -58,7 +60,8 @@ export function WorkList({ userId }: { userId: string }) {
   const active = projects.data?.some((p) => p.id === project) ? project : "";
   const keep = (r: Row) => !active || !r.projectId || r.projectId === active;
   // KIN-481: a step whose agent waits for the person's answer needs them, not the queue: it stands under "Needs you".
-  const asks = (q: QueueItem) => q.waitReason === "decision";
+  // Only for who may answer it (KIN-591, the server's canWork): for others it is one more task that waits.
+  const asks = (q: QueueItem) => q.waitReason === "decision" && q.canWork;
   const waitingRows = waiting.items.map(needRow);
   const asked = taskRows((queues.data?.queue ?? []).filter(asks), () => t("decisions.waitsForYou"))
     .filter((r) => !waitingRows.some((w) => w.href === r.href))
@@ -67,9 +70,16 @@ export function WorkList({ userId }: { userId: string }) {
   const running = taskRows(queues.data?.running ?? [], (q) => q.stepTitle ?? "").filter(keep);
   const next = taskRows((queues.data?.queue ?? []).filter((q) => !asks(q)), (q) => (q.position > 0 ? t("workbench.position", { n: q.position }) : t("workbench.held"))).filter(keep);
   const parts = [waiting.approvals, waiting.blockers, waiting.alerts];
+  // KIN-604: a group is as tall as its rows, so one that fills after the others moves them: all show together. Not for
+  // long: a source that hangs must not hide "Needs you"; each group then shows as it comes.
+  const loading = useCappedWait(useFirstLoad(projects, ...parts, queues));
   const waitFailed = parts.find((q) => q.isError && !q.data);
 
-  return (
+  return loading ? (
+    <div className="stack wb-worklist">
+      <Skeleton variant="card" lines={8} />
+    </div>
+  ) : (
     <div className="stack wb-worklist">
       {(projects.data?.length ?? 0) > 1 && (
         <SelectField id={filterId} label={t("workbench.project")} value={active} onChange={(e) => setProject(e.target.value)} measure="full">
@@ -96,13 +106,15 @@ export function WorkList({ userId }: { userId: string }) {
   function needRow(item: WaitingItem): Row {
     const task = taskOf(item);
     const first = item.entries[0]!;
+    // KIN-568: a task with the agent's question needs an answer: say so, whatever else holds it.
+    const asking = item.entries.some((e) => e.type === "blocker" && e.blocker.kind === "decision");
     const projectId = item.entries
       .map((e) => (e.type === "approval" ? e.approval.projectId : e.type === "blocker" ? e.blocker.projectId : e.alert.projectId))
       .find(Boolean);
     // Without a task: a blocker by its own title, a failure by what it says.
     const title = task?.title || (first.type === "alert" ? alertText(first.alert) : first.type === "blocker" ? first.blocker.title : "");
     return { key: item.key, title, href: task?.href ?? (first.type === "alert" ? "/alerts" : "/inbox"), project: task?.project,
-      projectId, kind: KIND[first.type] };
+      projectId, kind: asking ? KIND.approval : KIND[first.type], note: asking ? t("decisions.waitsForYou") : undefined };
   }
 }
 

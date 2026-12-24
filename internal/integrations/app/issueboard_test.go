@@ -270,8 +270,7 @@ func TestBoardCopyGoesWithWhatItCameFrom(t *testing.T) {
 			return err
 		},
 		"another token": func(e *boardEnv) error {
-			_, err := e.svc.ConfigureYouTrack(t.Context(), owner, e.yt.URL, "perm:another.token")
-			return err
+			return e.replaceConnection(t.Context(), e.yt.URL, "perm:another.token")
 		},
 		"disconnected": func(e *boardEnv) error { return e.svc.DisconnectYouTrack(t.Context(), owner) },
 		"built-in board": func(e *boardEnv) error {
@@ -308,7 +307,7 @@ func TestBoardDropsAnAnswerThatArrivesAfterTheTokenChanged(t *testing.T) {
 	e.fill(5)
 	src := e.board.Source
 	e.board.Source = lateSource{BoardIssueSource: src, before: func() {
-		if _, err := e.svc.ConfigureYouTrack(t.Context(), owner, e.yt.URL, "perm:another.token"); err != nil {
+		if err := e.replaceConnection(t.Context(), e.yt.URL, "perm:another.token"); err != nil {
 			t.Error(err)
 		}
 	}}

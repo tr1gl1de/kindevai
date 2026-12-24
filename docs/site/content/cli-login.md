@@ -8,9 +8,9 @@ this sign-in. One of the two programs is enough. With both, one writes the code 
 
 ## Check and install { #install }
 
-**Where it is:** menu **Machines** → the machine's name → the card **AI CLIs**. The dialog **Add machine** shows it too.
+**Where it is:** menu **Machines** → the machine's name → the card **AI programs**. The dialog **Add machine** shows it too.
 
-![The card AI CLIs: 1 the state of each program, 2 the Install button, 3 the command to install it by hand](shot:runner-clis)
+![The card AI programs: 1 the state of each program, 2 the Install button, 3 the command to install it by hand](shot:runner-clis)
 
 1. Look at the mark next to the program's name:
 
@@ -19,7 +19,7 @@ this sign-in. One of the two programs is enough. With both, one writes the code 
     | **Ready** | Nothing: agents can use it |
     | **Sign-in needed** | [Sign in](#claude-code) on the machine. The card shows the command |
     | **Not installed** | Install it, next point |
-    | **Not visible to the runner** | It is on the machine, but the runner's service does not see its folder. [Add the folder](runners-reference.md#cli-path) or click **Install a separate copy** |
+    | **Kindevai does not see it** | It is on the machine, but the Kindevai program's service does not see its folder. [Add the folder](runners-reference.md#cli-path) or click **Install a separate copy** |
     | **Sign-in unknown** | The machine could not tell. Sign in again if tasks ask for it |
     | **No data yet** | Wait until the machine is online |
 
@@ -29,7 +29,7 @@ this sign-in. One of the two programs is enough. With both, one writes the code 
 
 **You should see** "Sign-in needed" next to the name.
 
-**If not:** the card says what went wrong. Without a button this machine takes only the command: its runner is older, or
+**If not:** the card says what went wrong. Without a button this machine takes only the command: its Kindevai program is older, or
 installing is [switched off there](runners-reference.md#cli-install).
 
 A program installed this way does not update itself: click **Update** in the same card. One you installed yourself is
@@ -46,7 +46,7 @@ never changed.
     The browser opens. Confirm, and the terminal prints a token. It works for about a year.
 
     Installed from the panel? Then your terminal does not know the word `claude`. Copy the full command from the card
-    **AI CLIs**: `~/.local/share/kindevai-clis/bin/claude setup-token`.
+    **AI programs**: `~/.local/share/kindevai-clis/bin/claude setup-token`.
 
 2. On the machine run:
 
@@ -111,13 +111,13 @@ ai-runner cli-login status
 
 The panel learns about a new sign-in within about 15 seconds, without a restart. On a Mac it can take up to 5 minutes.
 
-The card **AI CLIs** then says **Ready**. Below it, **Capabilities** lists every program found on the machine.
+The card **AI programs** then says **Ready**. Below it, **Capabilities** lists every program found on the machine.
 
 ![The Capabilities card: versions of claude, codex, git and docker on the machine](shot:runner-tools)
 
-## A task stopped with "The AI CLI cannot run: usage limit or sign-in"
+## A task stopped with "The AI program cannot run: usage limit or sign-in"
 
-1. Open **Machines**, the machine and the tab **Limits and policy**. Under **CLI limits** you see how much of the subscription is used and when it resets.
+1. Open **Machines**, the machine and the tab **Limits and policy**. Under **Limits of AI programs** you see how much of the subscription is used and when it resets.
 2. Is it a limit? Wait. The task continues by itself after the reset.
 3. Did the sign-in end? Sign in again on the machine. Then open **Agents** in the panel and click the button "… is ready
    again" next to the program.

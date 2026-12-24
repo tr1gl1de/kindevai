@@ -4,7 +4,7 @@ import { Link, Navigate, useParams } from "react-router";
 import { isApiError } from "../../../api/client";
 import type { AgentQueues, Me, Project } from "../../../api/types";
 import { EmptyState, ErrorState, PageError, PageHeading, PageSkeleton } from "../../../ui/feedback";
-import { errorMessage } from "../../../ui/errors";
+import { errorMessage, useLoadFailed, useShownData } from "../../../ui/errors";
 import { Button, buttonClass } from "../../../ui/Button";
 import { PageHeader } from "../../../ui/PageHeader";
 import { Skeleton } from "../../../ui/Skeleton";
@@ -38,6 +38,7 @@ function BoardOfProject({ me }: { me: Me }) {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const project = useProject(id);
+  const failed = useLoadFailed(project);
   const back = { to: `/projects/${encodeURIComponent(id)}`, label: t("projects.back"), className: "tap-link" };
 
   useEffect(() => {
@@ -46,7 +47,7 @@ function BoardOfProject({ me }: { me: Me }) {
 
   if (project.isPending) return <PageSkeleton back={back} title={t("board.title")} />;
   if (isApiError(project.error, "not_found")) return <NotFoundPage />;
-  if (project.isError) {
+  if (failed || !project.data) {
     return <PageError title={t("board.title")} back={back} message={errorMessage(t, project.error)} onRetry={() => void project.refetch()} />;
   }
   return <ProjectBoard me={me} project={project.data} />;
@@ -65,10 +66,11 @@ function ProjectBoard({ me, project }: { me: Me; project: Project }) {
   const [holding, setHolding] = useState(false);
   const archive = params.has("archive");
   const board = useBoard(project.id, filters, holding, archive);
+  const read = useShownData(board); // KIN-574: a refused board leaves no labels or project name of its own behind
   // The line about the agent changes a card's height: the board, and the note above it, wait for it once, not for a queue that fails.
-  const queue = useAgentQueues(BOARD_POLL_MS, (archive || board.data?.provider !== "youtrack") && hasAgentWork(board.data));
+  const queue = useAgentQueues(BOARD_POLL_MS, (archive || read?.provider !== "youtrack") && hasAgentWork(read));
   const loading = useFirstLoad(board, queue);
-  if (!archive && board.data?.provider === "youtrack") return <YouTrackBoardPage project={project} isOwner={me.role === "owner"} />;
+  if (!archive && read?.provider === "youtrack") return <YouTrackBoardPage project={project} isOwner={me.role === "owner"} />;
 
   return (
     <div className="board-page">
@@ -76,12 +78,12 @@ function ProjectBoard({ me, project }: { me: Me; project: Project }) {
         back={{ to: `/projects/${encodeURIComponent(project.id)}`, label: project.name, className: "tap-link" }}
         title={t("board.pageTitle", { project: project.name })}
       />
-      {!loading && board.data?.provider === "youtrack" ? (
-        <ArchiveNotice what="board" projectId={project.id} youtrack={board.data.youtrackProject} />
+      {!loading && read?.provider === "youtrack" ? (
+        <ArchiveNotice what="board" projectId={project.id} youtrack={read.youtrackProject} />
       ) : (
         !editable && <p className="muted board-intro">{t("board.readOnly")}</p>
       )}
-      <BoardFilterBar filters={filters} onChange={setFilters} members={members.data ?? []} labels={board.data?.labels ?? []} />
+      <BoardFilterBar filters={filters} onChange={setFilters} members={members.data ?? []} labels={read?.labels ?? []} />
       <BoardData project={project} board={board} queue={queue.data} loading={loading} filters={filters} editable={editable} onHold={setHolding} onClear={() => setFilters(NO_FILTERS)} />
     </div>
   );
@@ -108,6 +110,7 @@ function BoardData({
 }) {
   const { t } = useTranslation();
   const work = useMemo(() => workByTask(queue), [queue]);
+  const failed = useLoadFailed(board);
   if (board.isPending || (loading && board.isSuccess)) {
     return (
       <div className="board-loading" aria-busy="true" aria-label={t("app.loading")}>
@@ -117,7 +120,7 @@ function BoardData({
       </div>
     );
   }
-  if (board.isError) {
+  if (failed || !board.data) {
     return <ErrorState title={t("board.loadFailed")} message={errorMessage(t, board.error)} onRetry={() => void board.refetch()} />;
   }
   const filtered = activeFilterCount(filters) > 0;
@@ -143,8 +146,9 @@ function BoardData({
 export function BoardRedirectPage({ isOwner }: { isOwner: boolean }) {
   const { t } = useTranslation();
   const projects = useProjects();
+  const failed = useLoadFailed(projects);
   if (projects.isPending) return <PageSkeleton title={t("board.title")} />;
-  if (projects.isError) {
+  if (failed || !projects.data) {
     return <PageError title={t("board.title")} message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />;
   }
   const list = projects.data;

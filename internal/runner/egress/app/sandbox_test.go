@@ -212,3 +212,26 @@ func TestReattach(t *testing.T) {
 		})
 	}
 }
+
+// KIN-635: a scope the Control Plane blocked because the configuration did not fit does not run, and says why.
+func TestABlockedScopeSaysTheConfigurationIsTooLarge(t *testing.T) {
+	t.Parallel()
+	blocked := protocol.NetworkProfile{Name: protocol.BlockedProfileName, Enforcement: "strict", DNS: "proxy",
+		FailClosed: true, Restricted: true}
+	s := &Sandboxes{Boxes: &fakeBoxes{ok: false, why: "no namespaces"}, Config: func() (protocol.ConfigUpdate, bool, error) {
+		return protocol.ConfigUpdate{Network: protocol.NetworkConfig{Default: named("d", "off"),
+			Scoped: []protocol.ScopedNetworkProfile{{Project: "p1", Profile: blocked}}}}, true, nil
+	}}
+	if _, strict, err := s.StrictProfile(t.Context(), "p1", "claude"); !strict || !errors.Is(err, ErrConfigTooLarge) {
+		t.Fatalf("StrictProfile: %v %v", strict, err)
+	}
+	if box, err := s.Confine(t.Context(), "p1", "claude", BoxRequest{Dir: "/d"}); box != nil || !errors.Is(err, ErrConfigTooLarge) {
+		t.Fatalf("Confine: %v %v", box, err)
+	}
+	if _, err := s.Reattach(t.Context(), "p1", "claude", "/d", "/s", "x"); !errors.Is(err, ErrConfigTooLarge) {
+		t.Fatalf("Reattach: %v", err)
+	}
+	if _, strict, err := s.StrictProfile(t.Context(), "p2", "claude"); strict || err != nil {
+		t.Fatalf("another scope: %v %v", strict, err)
+	}
+}

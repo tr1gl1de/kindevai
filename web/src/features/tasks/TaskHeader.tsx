@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Approval, Blocker, MockScenario, PullRequest, TaskDetail } from "../../api/types";
@@ -15,13 +15,18 @@ import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { blockerAction, blockerTodo } from "../blockers/BlockerItem";
-import { blockerDetail, destination, detailIsAnswer } from "../blockers/model";
+import { blockerDetail, destination, detailIsAnswer, detailLabel, detailLang } from "../blockers/model";
 import { whoIs } from "../blockers/who";
 import { useMockControls } from "../demo/api";
+import { decideHash, holdHash, placeId } from "../taskFeed/places";
 import {
   tasksPath, useCancelTask, useMergeWithoutCI, usePauseTask, useResumeTask, useMockRun, usePlanTask, useResumeCI, useRetryMerge, useRetryTask,
 } from "./api";
 import { AgentTimeValue, TaskStateBadge } from "./badges";
+import { ownerState } from "./ownerState";
+import { FailureStatus } from "./FailureBlock";
+import { failureOf, refusalSaid } from "./failure";
+import { retryMergeWords } from "./mergeRefusal";
 import { useRepositoryChoices } from "./RepositoryField";
 import { canStop, canWork, decidable, taskActions, taskControls, type TaskActionId } from "./taskActivity";
 import { PrBadges, VerdictBadge } from "./workBadges";
@@ -34,22 +39,29 @@ import "./tasks.css"; // KIN-393: it stands outside the task page too (the workb
  * primary next action (the rest is in the menu); then the facts: project, YouTrack issue, pull requests with CI and
  * merge, the review, agent time. The mock planner is a secondary "Demo" action, only in demo mode or a developer build
  * (KIN-154).
+ *
+ * `plain` is the workbench's desk (KIN-563): title, then the facts with the state among them, then what waits and what
+ * happens; one primary button beside the reason, every other action in the "…" menu.
  */
-export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain = false, decision, summary }: {
+export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain = false, first, decision, summary, decides = false }: {
   d: TaskDetail;
   projectName: string;
   approvals?: Approval[];
   blockers?: Blocker[];
   isOwner: boolean;
-  /** KIN-393: only the platform's own words: no CLI, GitHub or log text, which may quote code (owner, 15.12.2026). */
+  /** KIN-393: the workbench's desk. Only the platform's own words: no CLI, GitHub or log text, which may quote code (owner, 15.12.2026). */
   plain?: boolean;
+  /** KIN-569: what waits for the reader's answer, right under the title, so it is in view on a phone. */
+  first?: ReactNode;
   /**
-   * KIN-399, the workbench's desk: the decision that waits, in place of the note of what happens now; the header's other
-   * actions (cancel) then follow the facts, away from it.
+   * KIN-399, the desk: the decision that waits, in place of the note of what happens now; the header's own actions then
+   * stand in the menu beside the title, away from it.
    */
   decision?: ReactNode;
-  /** KIN-399: what was done, right after what is needed from the person and before the facts. */
+  /** KIN-399, the desk: what belongs right after the status: the pull requests, the ways to the chat. */
   summary?: ReactNode;
+  /** KIN-435: "Approve" is where a plan is decided: the links of the task's chat lead to it. */
+  decides?: boolean;
 }) {
   const { t } = useTranslation();
   const task = d.task;
@@ -57,69 +69,104 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
   // A blocker read before the task's last change no longer holds: only one that knows the same state is shown.
   const held = (blockers ?? []).filter((b) => b.taskId === task.id && (!b.taskState || b.taskState === task.state))
     .sort((x, y) => Number(y.actionable) - Number(x.actionable));
-  const needsPerson = held.some((b) => b.who.kind !== "system") || !!task.blockReason;
+  const needsPerson = held.some((b) => b.who.kind !== "system") || ownerState(task.state, { reason: task.blockReason, holds: held }).state === "waiting";
+  // KIN-583: a stopped task is explained in three parts instead of the note of what happens now.
+  const failure = failureOf(d, blockers ?? []);
+  // KIN-528: a refused merge links to its pull request on GitHub, so the header needs no second way to it.
+  const refusedOnGitHub = !!refusalSaid(d, failure)?.pr.url;
+  const why = !canWork(d) && (task.state === "CREATED" || task.state === "FAILED") && d.whyNot
+    && <p className="muted small">{t(`taskPage.whyNot_${d.whyNot}`)}</p>;
+  // The desk's button stands with the reason it answers; without one the menu stands beside the title.
+  const button = !plain || (!decision && (!!actions.primary || taskControls(d).resume));
+  // One owner for the whole life of the header: what was typed, asked or refused stays when the button and the menu
+  // change place (KIN-563).
+  const own = useTaskActions({ d, primary: actions.primary, more: actions.more, approval: decidable(d, approvals), decides, isOwner,
+    variant: !plain ? "classic" : button ? "desk" : "menu" });
+  const offered = (canWork(d) || canStop(d)) && own.controls;
+  const bar = offered && (
+    <div className={plain && !button ? "task-actions-bar task-actions-head" : "task-actions-bar"}>
+      {!plain && own.alert}
+      {own.controls}
+    </div>
+  );
+  const header = useKeptFocus();
+  // Nothing is needed from anybody: the desk says what happens in a line, not in a box.
+  const loud = failure ? "card warn task-now failure" : needsPerson ? "card warn task-now" : plain ? "task-now quiet" : "card task-now";
+  const facts = (
+    <ul className="plain-list actions touch-links" aria-label={t("taskPage.facts")}>
+      {plain && (
+        <li className="task-chip">
+          <TaskStateBadge state={task.state} reason={task.blockReason} holds={held} />
+          {task.paused && <Badge tone="warning">{t("tasks.paused")}</Badge>}
+        </li>
+      )}
+      <li className="task-chip">
+        <span className="task-chip-label">{t("tasks.project")}</span>{" "}
+        <Link to={tasksPath(task)}>{projectName}</Link>
+      </li>
+      {task.youtrackIssue && (
+        <li className="task-chip">
+          <span className="task-chip-label">{t("taskPage.youtrack")}</span>{" "}
+          <code>{task.youtrackIssue}</code>
+        </li>
+      )}
+      {task.issue?.provider === "local" && (
+        <li className="task-chip">
+          <span className="task-chip-label">{t("issue.title")}</span>{" "}
+          <Link to={`/issues/${encodeURIComponent(task.issue.key)}`}>{task.issue.key}</Link>
+        </li>
+      )}
+      {/* On the desk (plain) the pull requests and the review have their own places: one of each (KIN-399). */}
+      {!plain && (d.pullRequests ?? []).filter((p) => p.number).map((p) => (
+        <PrChip key={`${p.repository}/${p.branch}`} p={p} />
+      ))}
+      {!plain && <ReviewChip d={d} />}
+      {d.startedBy && (
+        <li className="task-chip">
+          <span className="task-chip-label">{t(d.planning ? "taskPage.startedBy" : "taskPage.createdBy")}</span>{" "}
+          <span>{d.startedBy}</span>
+        </li>
+      )}
+      <li className="task-chip">
+        <span className="task-chip-label">{t("tasks.agentTime")}</span>{" "}
+        <AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} />
+      </li>
+    </ul>
+  );
   return (
-    <header className="task-header">
+    <header ref={header.ref} onFocus={header.onFocus} className={plain ? "task-header desk-head" : "task-header"}>
       <div className="row task-title-row">
         <PageHeading>{task.title}</PageHeading>
-        <TaskStateBadge state={task.state} />
-        {task.paused && <Badge tone="warning">{t("tasks.paused")}</Badge>}
+        {!plain && <TaskStateBadge state={task.state} reason={task.blockReason} holds={held} />}
+        {!plain && task.paused && <Badge tone="warning">{t("tasks.paused")}</Badge>}
+        {plain && !button && bar}
       </div>
+      {/* Under the title and as wide as the page: beside the menu it would squeeze the title on a phone. */}
+      {plain && own.alert}
+      {plain && facts}
+      {first}
       {decision ? (
         decision
       ) : (
-      <div className={needsPerson ? "card warn task-now" : "card task-now"}>
+      <div className={loud} id={failure && placeId(holdHash)} tabIndex={failure && -1}>
         <div className="task-now-text">
           {/* KIN-164: one polite status region (<output>, implicit role="status") that stays in place, so a state change
               is announced (a region inserted together with its text is not). */}
-          <output className="task-status">
-            {held.length > 0 ? held.map((b) => <HeldBy key={b.id} b={b} />) : <StatusText d={d} plain={plain} />}
+          <output className={failure ? "task-status failure-facts" : "task-status"}>
+            {failure ? <FailureStatus d={d} failure={failure} known={!!blockers} work={canWork(d)} />
+              : held.length > 0 ? held.map((b) => <HeldBy key={b.id} b={b} />) : <StatusText d={d} plain={plain} />}
           </output>
-          {held.map((b) => <HeldDetail key={b.id} b={b} taskId={task.id} covered={actions.primary === "approve"} plain={plain} />)}
+          {held.map((b) => <HeldDetail key={b.id} b={b} taskId={task.id} covered={actions.primary === "approve"} linked={refusedOnGitHub && b.kind === "merge_failed"} plain={plain || !!failure} />)}
+          {/* The original text of a stopped task: untrusted, folded. */}
+          {failure?.detail && <TechnicalDetails>{failure.detail}</TechnicalDetails>}
         </div>
-        {!canWork(d) && (task.state === "CREATED" || task.state === "FAILED") && d.whyNot && <p className="muted small">{t(`taskPage.whyNot_${d.whyNot}`)}</p>}
-        {(canWork(d) || canStop(d)) && (
-          <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
-        )}
+        {why}
+        {button && bar}
       </div>
       )}
       {summary}
-      <ul className="plain-list actions touch-links" aria-label={t("taskPage.facts")}>
-        <li className="task-chip">
-          <span className="task-chip-label">{t("tasks.project")}</span>{" "}
-          <Link to={tasksPath(task)}>{projectName}</Link>
-        </li>
-        {task.youtrackIssue && (
-          <li className="task-chip">
-            <span className="task-chip-label">{t("taskPage.youtrack")}</span>{" "}
-            <code>{task.youtrackIssue}</code>
-          </li>
-        )}
-        {task.issue?.provider === "local" && (
-          <li className="task-chip">
-            <span className="task-chip-label">{t("issue.title")}</span>{" "}
-            <Link to={`/issues/${encodeURIComponent(task.issue.key)}`}>{task.issue.key}</Link>
-          </li>
-        )}
-        {/* On the desk (plain) the pull requests and the review have their own places: one of each (KIN-399). */}
-        {!plain && (d.pullRequests ?? []).filter((p) => p.number).map((p) => (
-          <PrChip key={`${p.repository}/${p.branch}`} p={p} />
-        ))}
-        {!plain && <ReviewChip d={d} />}
-        {d.startedBy && (
-          <li className="task-chip">
-            <span className="task-chip-label">{t(d.planning ? "taskPage.startedBy" : "taskPage.createdBy")}</span>{" "}
-            <span>{d.startedBy}</span>
-          </li>
-        )}
-        <li className="task-chip">
-          <span className="task-chip-label">{t("tasks.agentTime")}</span>{" "}
-          <AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} />
-        </li>
-      </ul>
-      {decision && (canWork(d) || canStop(d)) && (
-        <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
-      )}
+      {!plain && facts}
+      {own.dialogs}
     </header>
   );
 }
@@ -141,20 +188,21 @@ function HeldBy({ b }: { b: Blocker }) {
 }
 
 /** The technical reason, the next try and the place to act, where that is not this page or its main button. */
-function HeldDetail({ b, taskId, covered, plain }: { b: Blocker; taskId: string; covered: boolean; plain: boolean }) {
+function HeldDetail({ b, taskId, covered, linked, plain }: { b: Blocker; taskId: string; covered: boolean; linked: boolean; plain: boolean }) {
   const { t, i18n } = useTranslation();
-  const detail = plain ? undefined : blockerDetail(b);
+  // KIN-569: the agent's question stands once, on its card with the answers; the header does not repeat it.
+  const detail = plain || b.kind === "decision" ? undefined : blockerDetail(b);
   const to = b.where.href;
-  const elsewhere = to !== `/tasks/${taskId}` && !(covered && destination(to) === "approval");
+  const elsewhere = !linked && to !== `/tasks/${taskId}` && !(covered && destination(to) === "approval");
   if (!detail && !b.retryAt && !elsewhere) return null;
   return (
     <>
-      {/* The platform and GitHub write the detail in English. Untrusted: text only. */}
+      {/* Untrusted: text only. */}
       {detail && !detailIsAnswer(b) && <TechnicalDetails>{detail}</TechnicalDetails>}
       {detail && detailIsAnswer(b) && (
         <p className="small">
-          <span className="muted">{t("blockers.detail")}: </span>
-          <span lang={i18n.language === "en" ? undefined : "en"}><CliText>{detail}</CliText></span>
+          <span className="muted">{t(detailLabel(b))}: </span>
+          <span lang={detailLang(b, i18n.language)}><CliText>{detail}</CliText></span>
         </p>
       )}
       {b.retryAt && <p className="small">{t("blockers.retryAt")}: <RelativeTime iso={b.retryAt} /></p>}
@@ -181,7 +229,7 @@ function StatusText({ d, plain }: { d: TaskDetail; plain: boolean }) {
       </>
     );
   }
-  return <>{t(`taskPage.status_${task.state}`)}{task.state === "FAILED" && reason && <span>{reason}</span>}</>;
+  return <>{t(`taskPage.status_${task.state}`)}</>;
 }
 
 function PrChip({ p }: { p: PullRequest }) {
@@ -216,11 +264,37 @@ function ReviewChip({ d }: { d: TaskDetail }) {
 
 const scenarios: MockScenario[] = ["success", "fail", "flaky", "crash", "hang", "gate", "scope"];
 
-function ActionBar({ d, primary, more, approval, isOwner }: {
+/**
+ * The focus was on one of the header's actions or in its dialog and that element went away (the button and the menu
+ * changed place, a dialog closed over a moved trigger): it goes to the menu button, or to the heading.
+ */
+function useKeptFocus() {
+  const ref = useRef<HTMLElement>(null);
+  const last = useRef<Element | null>(null);
+  const onFocus = (e: FocusEvent) => {
+    last.current = e.target.closest(".task-actions-bar, dialog, [role=menu]") ? e.target : null;
+  };
+  useLayoutEffect(() => {
+    if (!last.current || last.current.isConnected || document.activeElement !== document.body) return;
+    last.current = null;
+    const to = ref.current?.querySelector<HTMLElement>('.task-actions-bar [aria-haspopup="menu"]') ?? ref.current?.querySelector("h1");
+    to?.focus({ preventScroll: true });
+  });
+  return { ref, onFocus };
+}
+
+/** The task's actions: the mutations, what is being confirmed or typed and what was refused; the parts to place. */
+function useTaskActions({ d, primary, more, approval, decides, isOwner, variant }: {
+  /**
+   * `classic`: the buttons in a row, the rest in the menu. `desk`: the one main button, the rest in the menu.
+   * `menu`: the menu alone, the main action first in it (a decision beside it has the page's button).
+   */
+  variant: "classic" | "desk" | "menu";
   d: TaskDetail;
   primary?: TaskActionId;
   more: TaskActionId[];
   approval?: Approval;
+  decides: boolean;
   isOwner: boolean;
 }) {
   const { t } = useTranslation();
@@ -248,7 +322,7 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
     replanAI: { busy: planAI.isPending, go: () => planAI.mutate(undefined, done(t("tasks.planAIDone"))) },
     resumeCI: { busy: resumeCI.isPending, go: () => resumeCI.mutate(undefined, done(t("tasks.resumeCIDone"))) },
     retry: { busy: retry.isPending, go: () => retry.mutate(undefined, done(t("tasks.retryDone"))) },
-    retryMerge: { busy: retryMerge.isPending, go: () => retryMerge.mutate(undefined, done(t("tasks.retryMergeDone"))) },
+    retryMerge: { busy: retryMerge.isPending, go: () => retryMerge.mutate(undefined, done(retryMergeWords(t, d).done)) },
     mergeWithoutCI: { busy: mergeWithoutCI.isPending, go: () => mergeWithoutCI.mutate(undefined, done(t("tasks.mergeWithoutCIDone"))) },
     cancel: { busy: cancel.isPending, go: () => cancel.mutate(t("tasks.cancelReason"), done(t("tasks.cancelDone"))) },
   };
@@ -266,7 +340,7 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
       case "replanAI": return t("tasks.replanAI");
       case "resumeCI": return t("tasks.resumeCI");
       case "retry": return t("tasks.retry");
-      case "retryMerge": return t("tasks.retryMerge");
+      case "retryMerge": return retryMergeWords(t, d).label;
       case "mergeWithoutCI": return t("tasks.mergeWithoutCI");
       case "cancel": return t("tasks.cancel");
     }
@@ -279,7 +353,7 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
       case "replanAI": return t("tasks.replanAIHint");
       case "resumeCI": return t("tasks.resumeCIHint");
       case "retry": return t("tasks.retryHint");
-      case "retryMerge": return t("tasks.retryMergeHint");
+      case "retryMerge": return retryMergeWords(t, d).hint;
       case "mergeWithoutCI": return t("tasks.mergeWithoutCIText");
       case "cancel": return t("tasks.cancelText");
     }
@@ -287,73 +361,86 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
   // Planning reads a repository: without one it can only fail, so the next step is to add it.
   const repositories = useRepositoryChoices(primary === "planAI" ? task.projectId : "").data;
   const noRepository = primary === "planAI" && repositories?.length === 0;
-  const inMenu = more.filter((a) => a !== "cancel");
-  if (!primary && more.length === 0 && !showDemo && !controls.interrupt && !controls.pause && !controls.resume) return null;
-
-  return (
-    <div className="task-actions-bar">
-      <FormAlert message={error} />
+  const folded = variant !== "classic";
+  const inMenu = folded ? more : more.filter((a) => a !== "cancel");
+  const press = (a: Exclude<TaskActionId, "approve">) => {
+    setError(undefined);
+    // A replan drops the current revision's approvals, and a merge changes dev: they confirm even as the next action.
+    if (a === "replanAI" || a === "retryMerge") setConfirming(a);
+    else run[a].go();
+  };
+  const doPause = () => {
+    setError(undefined);
+    pause.mutate(undefined, done(t("tasks.pauseDone")));
+  };
+  const doResume = () => {
+    setError(undefined);
+    unpause.mutate(undefined, done(t("tasks.resumeDone")));
+  };
+  const doInterrupt = () => {
+    setError(undefined);
+    setInterrupting(true);
+  };
+  const items = [
+    ...(variant === "menu" && primary && primary !== "approve" ? [{ id: primary, label: label(primary), onSelect: () => press(primary), disabled: run[primary].busy }] : []),
+    ...(variant === "menu" && controls.resume ? [{ id: "resume", label: t("tasks.resumeTask"), onSelect: doResume, disabled: unpause.isPending }] : []),
+    ...(folded && controls.pause ? [{ id: "pause", label: t("tasks.pause"), onSelect: doPause, disabled: pause.isPending }] : []),
+    ...(folded && controls.interrupt ? [{ id: "interrupt", label: t("tasks.interrupt"), onSelect: doInterrupt }] : []),
+    ...inMenu.map((a) => ({ id: a, label: label(a), danger: a === "mergeWithoutCI" || a === "cancel", onSelect: () => setConfirming(a) })),
+    ...(folded && showDemo ? [{ id: "demo", label: t("tasks.demoLabel"), onSelect: () => setConfirming("demo") }] : []),
+  ];
+  const offered = !!primary || more.length > 0 || showDemo || controls.interrupt || controls.pause || controls.resume;
+  const buttons = offered && (
+    <>
       <div className="row task-actions-row">
-        {primary === "approve" && approval ? (
-          <Link to={`/approvals/${encodeURIComponent(approval.id)}`} className={buttonClass("primary")}>
+        {variant === "menu" ? null : primary === "approve" && approval ? (
+          <Link id={decides ? placeId(decideHash) : undefined} to={`/approvals/${encodeURIComponent(approval.id)}`} className={buttonClass("primary")}>
             {label("approve")}
           </Link>
         ) : noRepository ? (
           isOwner && <Link to={`/projects/${encodeURIComponent(task.projectId)}/repositories`} className={buttonClass("primary")}>{t("tasks.addRepository")}</Link>
         ) : primary && primary !== "approve" ? (
-          <Button variant="primary" loading={run[primary].busy} onClick={() => {
-            setError(undefined);
-            // A replan drops the current revision's approvals, and a merge changes dev: they confirm even as the next action.
-            if (primary === "replanAI" || primary === "retryMerge") setConfirming(primary);
-            else run[primary].go();
-          }}>
+          <Button variant="primary" loading={run[primary].busy} onClick={() => press(primary)}>
             {label(primary)}
           </Button>
         ) : null}
-        {showDemo && (
+        {!folded && showDemo && (
           <Button variant="secondary" onClick={() => setConfirming("demo")}>
             {t("tasks.demoLabel")}
           </Button>
         )}
         {/* The way out is always in view, not behind "…" (Nielsen 3). */}
-        {more.includes("cancel") && (
+        {!folded && more.includes("cancel") && (
           <Button variant="ghost" onClick={() => setConfirming("cancel")}>
             {label("cancel")}
           </Button>
         )}
-        {controls.interrupt && (
-          <Button variant="secondary" onClick={() => { setError(undefined); setInterrupting(true); }}>
+        {!folded && controls.interrupt && (
+          <Button variant="secondary" onClick={doInterrupt}>
             {t("tasks.interrupt")}
           </Button>
         )}
-        {controls.pause && (
-          <Button variant="secondary" loading={pause.isPending} onClick={() => {
-            setError(undefined);
-            pause.mutate(undefined, done(t("tasks.pauseDone")));
-          }}>
+        {!folded && controls.pause && (
+          <Button variant="secondary" loading={pause.isPending} onClick={doPause}>
             {t("tasks.pause")}
           </Button>
         )}
-        {controls.resume && (
-          <Button variant="primary" loading={unpause.isPending} onClick={() => {
-            setError(undefined);
-            unpause.mutate(undefined, done(t("tasks.resumeDone")));
-          }}>
+        {variant !== "menu" && controls.resume && (
+          <Button variant="primary" loading={unpause.isPending} onClick={doResume}>
             {t("tasks.resumeTask")}
           </Button>
         )}
-        {inMenu.length > 0 && (
-          <Menu
-            label={t("taskPage.more")}
-            items={inMenu.map((a) => ({ id: a, label: label(a), danger: a === "mergeWithoutCI", onSelect: () => setConfirming(a) }))}
-          />
-        )}
+        {items.length > 0 && <Menu label={t("taskPage.more")} items={items} />}
       </div>
       {noRepository ? (
         <p className="muted small task-action-hint">{t(isOwner ? "tasks.noRepository" : "tasks.noRepositoryAsk")}</p>
       ) : (
-        primary && hint(primary) && <p className="muted small task-action-hint">{hint(primary)}</p>
+        variant !== "menu" && primary && hint(primary) && <p className="muted small task-action-hint">{hint(primary)}</p>
       )}
+    </>
+  );
+  const dialogs = (
+    <>
       {interrupting && (
         <Suspense fallback={null}>
           <InterruptDialog taskId={task.id} onClose={() => setInterrupting(false)} />
@@ -384,7 +471,8 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
       )}
       {confirming && confirming !== "demo" && confirming !== "approve" && (
         <ConfirmDialog
-          title={confirming === "cancel" ? t("tasks.cancelTitle", { title: task.title }) : t(`taskPage.confirm_${confirming}`)}
+          title={confirming === "cancel" ? t("tasks.cancelTitle", { title: task.title })
+            : confirming === "retryMerge" ? retryMergeWords(t, d).title : t(`taskPage.confirm_${confirming}`)}
           text={hint(confirming) ?? ""}
           confirmLabel={label(confirming)}
           cancelLabel={confirming === "cancel" ? t("tasks.cancelKeep") : confirming === "mergeWithoutCI" ? t("tasks.mergeWithoutCIKeep") : t("taskPage.keep")}
@@ -397,6 +485,7 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
           }}
         />
       )}
-    </div>
+    </>
   );
+  return { alert: <FormAlert message={error} />, controls: buttons, dialogs };
 }

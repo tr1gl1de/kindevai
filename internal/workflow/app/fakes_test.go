@@ -434,11 +434,36 @@ func (r *memRepo) ListTasks(_ context.Context, f TaskFilter, limit int) ([]domai
 			out = append(out, t)
 		}
 	}
-	slices.SortFunc(out, func(a, b domain.Task) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	at := func(t domain.Task) TaskCursor { return TaskCursor{CreatedAt: t.CreatedAt, ID: t.ID} }
+	if f.Before != nil {
+		out = slices.DeleteFunc(out, func(t domain.Task) bool { return newestFirst(*f.Before, at(t)) >= 0 })
+	}
+	slices.SortFunc(out, func(a, b domain.Task) int { return newestFirst(at(a), at(b)) })
 	if len(out) > limit {
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+func (r *memRepo) TaskStandings(_ context.Context, projectIDs []string, states []domain.TaskState) ([]TaskStanding, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []TaskStanding
+	for _, t := range r.tasks {
+		if (TaskFilter{ProjectIDs: projectIDs, States: states}).matches(t) {
+			out = append(out, TaskStanding{ID: t.ID, State: t.State, Reason: t.BlockReason, CreatedAt: t.CreatedAt})
+		}
+	}
+	return out, nil
+}
+
+func (r *memRepo) TaskCounts(ctx context.Context, projectIDs []string, states []domain.TaskState) (map[domain.TaskState]int, error) {
+	standings, err := r.TaskStandings(ctx, projectIDs, states)
+	out := map[domain.TaskState]int{}
+	for _, t := range standings {
+		out[t.State]++
+	}
+	return out, err
 }
 
 // AgentTimes scans every attempt (the calculation the SQLite aggregate must equal).

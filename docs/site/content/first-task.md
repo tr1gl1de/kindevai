@@ -9,12 +9,12 @@ text, a button, a fix with a clear result.
 ## Before you start
 
 - [ ] The project has [a repository with a test command](first-project.md).
-- [ ] [A machine](runners.md) is **Online**, approved for this project, its [IP address is confirmed](network.md#ipv4) and
+- [ ] [A machine](runners.md) is **Online**, approved for this project and
       the agent is [signed in](cli-login.md).
 - [ ] The repository has automatic checks on pull requests.
 
 !!! tip "The very first time"
-    The [setup guide](quick-start.md#sample) has a safe example ready: one click, and you see the whole way on your own
+    The [step-by-step setup](quick-start.md#sample) has a safe example ready: one click, and you see the whole way on your own
     repository.
 
 Does the project take its tasks from YouTrack? Then [start the agent on an issue](youtrack-issues.md#run) and continue with
@@ -59,8 +59,8 @@ The agent reads the card and the repository and writes a plan. This takes a few 
 
 | Level | What it usually is | What happens |
 |---|---|---|
-| **L0, L1** | Text, a small fix, tests | Work starts by itself |
-| **L2, L3** | Database, sign-in and security, automatic checks | It waits for the Owner |
+| **L0, L1** | Text, a small fix, tests | Work starts by itself; with **Full**, it also merges by itself |
+| **L2, L3** | Database, sign-in and security, automatic checks | Work starts by itself; the merge into `dev` waits for the Owner |
 
 ## 4. Approve { #approve }
 
@@ -73,15 +73,15 @@ The agent starts on its own. It asks you before starting only if you set "Ask me
 
 The first card says what you decide: what will be done, every file the plan may change, by repository, the risk and why, and
 what happens after you approve. Beside it (on a phone, below it) stand what you asked for, the plan step by step and the plan
-chat. If the plan is a new revision, its changes come first, and files that were not in the last one are marked **new**.
+chat. If the plan is a new version, its changes come first, and files that were not in the last one are marked **new**.
 
 ![Your decision under what it applies to: 1 approve, 2 ask for changes, 3 reject](shot:approval)
 
 Then answer:
 
-1. **Approve revision**: the agent starts to work.
+1. **Approve version**: the agent starts to work.
 2. **Ask for changes**: write in the comment what to change. The planner answers in the plan chat and may propose a new
-   revision; it comes back to you for a new decision.
+   version; it comes back to you for a new decision.
 3. **Reject**: write in the comment why. Nothing runs. A new plan has to be requested on the task page.
 
 The same page decides the other requests. **Merge into dev** shows the pull requests, their checks and what the second agent
@@ -99,29 +99,65 @@ The task moves by itself:
 2. Your tests run. If they fail, the agent fixes its work.
 3. A second agent reviews the change.
 4. A pull request into `dev` opens on GitHub, and your automatic checks run.
-5. Everything is green: the change is merged into `dev`.
+5. The change is merged into `dev`: by you (**With review**, the usual setting) or by itself (**Full**, low-risk tasks only).
 
-Want to look over the agent's shoulder? The panel **Talk with the agent** beside the task (on a phone, the button of that
-name) shows **Thinking** while a step runs. It is shown [live only and never stored](security.md#thinking). Something to
-add? Write a **Message to the agent**: it reads it at the start of its next attempt.
+The **Steps** tab of the task fills in as it goes. When a merge waits for you, the task's page shows **Pull request ready
+for your review** with **Merge into dev** and **Rework**.
 
-**You should see** the state **Completed** and the mark **Merged** next to the pull request.
+## 6. Talk to the agent { #chat }
 
-![A finished task: the pull requests are merged, and "What was done" tells each step in plain words](shot:task-done)
+A task has one chat, **Task chat**: beside the task on a computer, behind the **Task chat** button on a phone. Everything said
+and done about the task is there in one list. Choose what your message is above the field; the line by the field says what
+it will do. Only what fits the task's stage can be chosen.
 
-## 6. Look at the result
+| Mode | When | What happens |
+|---|---|---|
+| **Ask** | Any time | The agent answers. The code and the plan stay as they are |
+| **Discuss the plan** | A plan is ready and work has not started | The agent may change the plan. A new plan needs approval |
+| **Instruct** | The agent works on the task | The agent reads it at the start of its next attempt |
+| **Interrupt** | An agent is changing code right now | It names the steps that will stop; confirm with **Interrupt and pass it on**. The agent goes on with your message |
 
-**What was done** on the task's page tells each step in plain words, with the number of changed files, the tests and
-the second agent's review. Whoever wants the lines themselves opens the link **PR #…**: GitHub shows every changed line. The change is in `dev`, not in `main`. You
+While a merge waits for your decision, ask for changes with **Rework**. Only the Owner, project admins and the task's
+author, if the Owner lets members start agents, can use the last three.
+
+- **Drafts.** Words you have not sent stay on this device for a day. Text that looks like a password or a key is not stored.
+- **No network.** A message shows **Waiting for the network**, with **Cancel**, and goes once when the connection returns, as long as the page stays open. After
+  a reload or closing the app the words are back in the field: send them again. If
+  the plan or the work changed meanwhile, it asks you first. **Interrupt**, approvals, merges and cancelling do not wait:
+  do them again when you are back.
+
+While a step runs, the chat shows **Thinking**, [live only and never stored](security.md#thinking).
+
+## 7. Look at the result
+
+**You should see** the state **Done** and **Merged** next to the pull request.
+
+![A finished task: its pull requests are merged, and the steps tell in plain words what the agent did](shot:task-done)
+
+Each step under **Steps** says what the agent did, whether the tests passed, what the second agent's review said and how
+many files changed. For the lines themselves open the pull request on GitHub. The change is in `dev`, not in `main`. You
 decide when to release it.
+
+## Where a task stands { #states }
+
+Every screen shows one of these states. The exact server state is under **About the task**.
+
+| State | What it asks of you |
+|---|---|
+| **Preparing** | Nothing while the agent reads and plans. A task from **Tasks → New task** that says "Work has not started yet" waits for **Make a plan** |
+| **Waiting for you** | Decide, answer a question or remove what holds the task. The page says which. "Waiting for the Owner" or another name means somebody else has to |
+| **In progress** | Nothing. You may ask, instruct or interrupt. If it waits for a machine, the network or a usage limit, the reason stands beside it and it goes on by itself |
+| **Done** | Nothing. The change is in `dev`; releasing it to `main` is your decision |
+| **Failed** | Read why, then **Retry task** on its page (**Retry with agent** on the card). If it failed before there was a plan, click **Make a plan** |
+| **Closed** | Nothing: the task was cancelled |
 
 ## If the task stops
 
-It says why. Open **Waiting for you → Blockers**: each entry names the reason, who has to act and the button that leads there. See
-[Blockers and queue](blockers.md).
+It says why. Open **Waiting for you → Blockers**: each entry names the reason, what to do and the button that leads there.
+See [Blockers and queue](blockers.md).
 
 | You want to | What to do |
 |---|---|
-| Try again after a failure | **Retry with agent** on the card |
-| Stop the work | Open the task and cancel it |
+| Try again after a failure | **Retry task** on the task, or **Retry with agent** on the card |
+| Pause or stop the work | Open the task, then **More actions** → **Pause** or **Cancel task** |
 | Change something in the result | Write a comment on the card and click **Run again** |

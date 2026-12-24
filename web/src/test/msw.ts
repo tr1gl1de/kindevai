@@ -32,6 +32,10 @@ export const handlers = [
   http.get("/api/projects", () => json([])),
   // KIN-371: the agent has no thoughts to show unless a test says otherwise.
   http.get("/api/tasks/:id/steps/:step/attempts/:fence/thinking", () => json({ state: "waiting", from: 0, next: 0, active: false })),
+  // KIN-435: a task nobody has talked about; a message to it is a question unless a test says otherwise.
+  http.get("/api/tasks/:id/talk", () => json({ kind: "question", maxMessageChars: 4000, hour: { used: 0, max: 30 } })),
+  http.get("/api/tasks/:id/chat", () => json({ messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 })),
+  http.get("/api/tasks/:id/notes", () => json({ notes: [], canWrite: false, maxMessageChars: 1000 })),
   http.get("/api/invitations", () => json([])),
   http.get("/api/projects/:id/youtrack", () => json({ connected: false, binding: null, status: "ok", lastPolledAt: null, recent: [] })),
   // KIN-248: a project takes its tasks from YouTrack unless a test says otherwise.
@@ -119,6 +123,10 @@ export const handlers = [
       leadTimeSeconds: { current: null, previous: null }, approvalsWaiting: 0, openAlerts: 0, runners: null, tasksByState: [],
       agentSecondsByDay: [], activity: [] }),
   ),
+  // KIN-584: nothing ended since the last visit unless a test says otherwise.
+  http.get("/api/overview/news", () =>
+    json({ now: "2026-12-07T12:00:00Z", since: null, clamped: false, finished: { tasks: [], more: false }, failed: { tasks: [], more: false } }),
+  ),
   http.get("/api/storage/overview", () =>
     json({ generatedAt: "2026-11-24T12:00:00Z", machines: [],
       thresholds: { warningPercent: 75, highPercent: 85, criticalPercent: 95, minHeadroomBytes: 2147483648 } }),
@@ -126,3 +134,18 @@ export const handlers = [
 ];
 
 export const server = setupServer(...handlers);
+
+/** An answer the test holds back: the handler awaits `opened()`, the test sees it was asked for and lets it go. */
+export function heldAnswer() {
+  let open = () => {};
+  let asked = false;
+  const opening = new Promise<void>((resolve) => { open = resolve; });
+  return {
+    open: () => open(),
+    asked: () => asked,
+    opened: () => {
+      asked = true;
+      return opening;
+    },
+  };
+}

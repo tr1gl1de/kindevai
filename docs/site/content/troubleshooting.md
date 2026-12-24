@@ -11,7 +11,7 @@ that stands still, open [Blockers & queue](blockers.md).
 |---|---|
 | The panel does not start or does not open | [The panel does not start](#panel), [The address does not open](#https) |
 | "Wrong login or password." and no way in | [You cannot sign in](#sign-in) |
-| "Waiting for the runner…" and nothing happens | [The machine does not appear](#machine) |
+| "Waiting for the machine…" and nothing happens | [The machine does not appear](#machine) |
 | The machine is online but does nothing | [The machine gets no work](#no-work) |
 | "Not found" next to claude or codex | [The program is not found](#cli-missing) |
 | GitHub answers with an error | [GitHub does not connect](#github) |
@@ -101,17 +101,17 @@ there? Then check from top to bottom:
 
 1. Is it **Online**?
 2. Is your project ticked on the tab **Access and details**, under **Projects this machine may work on**?
-3. Does the card **Public IPv4 for AI** say **Confirmed** or **Check skipped**? "AI is paused" means that the VPN or proxy is
+3. Does the card **Public IPv4 for AI programs** say **Off**, **Confirmed** or **Check skipped**? "AI is paused" means that the VPN or proxy is
    off or the address has changed: turn it on, or [confirm the new address](network.md#ipv4).
 4. Does **Capabilities** on the same tab show a version next to `claude` or `codex`? If not: [The program is not found](#cli-missing).
-5. Is a limit used up on the tab **Limits and policy**, under **CLI limits**? The work starts again after the reset.
+5. Is a limit used up on the tab **Limits and policy**, under **Limits of AI programs**? The work starts again after the reset.
 6. Is the program switched on under **Agents**?
 
 ## The program is not found { #cli-missing }
 
-Open the machine's page and the card **AI CLIs**. **Not installed**? [Install it from there](cli-login.md#install).
+Open the machine's page and the card **AI programs**. **Not installed**? [Install it from there](cli-login.md#install).
 
-**Not visible to the runner**, although `claude --version` works in your terminal? The reason: the runner is a service, and
+**Kindevai does not see it**, although `claude --version` works in your terminal? The reason: the Kindevai program is a service, and
 it looks in fewer folders than your terminal.
 
 1. Find the folder: `which claude`. It prints, for example, `/home/maria/.local/bin/claude`.
@@ -129,7 +129,7 @@ it looks in fewer folders than your terminal.
 | "The App has no access to this repository…" | [Add the repository](github.md#connect) to the App's installation, then click **Refresh** |
 | "GitHub did not let the App in…" (HTTP 403) | Open the App's installation on GitHub: the repository must be selected and new permissions accepted |
 | "The GitHub App lacks a permission…" | Add it and [approve the change](github.md#administration) |
-| "… has no branch “dev” yet" in the setup guide | Open the repository on GitHub, click the branch name, type `dev` and click **Create branch**. Then click **Check again** in the guide |
+| "… has no branch “dev” yet" in the step-by-step setup | Open the repository on GitHub, click the branch name, type `dev` and click **Create branch**. Then click **Check again** on that step |
 | "Not protected on GitHub: main…" | [Protect the main branch](installation.md#protect-main) |
 | "The Kindevai server could not open GitHub…" | The panel's computer has no way to `api.github.com` |
 | "No webhook received yet." | On your own computer this is normal. On a server check the webhook address and that the secret is the same in both places |
@@ -140,7 +140,7 @@ Open **Waiting for you → Blockers** and read the bold line. [The most frequent
 
 | What happens | Why, and what to do |
 |---|---|
-| A new task stays at "Created" | Nobody has started it. Click **Plan with AI** on its page |
+| A new task stays at "Created" | Nobody has started it. Click **Make a plan** on its page |
 | A YouTrack issue does not become a task | The person who put the tag is not linked: [step 4](tracker.md#connect-youtrack). The project's page names the reason |
 | It waits under **Waiting for you → Decisions** | Only the Owner can approve |
 | The tests always fail | Run the test command on the machine yourself. Often a program such as Node.js is missing there |
@@ -151,11 +151,11 @@ Open **Waiting for you → Blockers** and read the bold line. [The most frequent
 
 | What happens | What to do |
 |---|---|
-| Your server is missing in the wizard, or Docker is "not available" | It was added without the option for runners. [Switch it on](upgrading-reference.md#ci-workloads) |
+| Your server is missing in the deploy form, or Docker is "not available" | It was added without the option for GitHub runners. [Switch it on](upgrading-reference.md#ci-workloads) |
 | The list of repositories is empty | The App needs **Administration** and must be installed on the repository: [how](github.md#administration) |
 | "Image could not be pulled" | The server cannot reach the registry `ghcr.io`. Check its internet access |
-| "Suspended", "Low memory" | The server protects itself. It continues by itself; give the runners less memory if this repeats |
-| A check waits forever on GitHub | The words in `runs-on` must all be in the runner's **Labels**. Stopped runners do not count |
+| "Suspended", "Low memory" | The server protects itself. It continues by itself; give the GitHub runners less memory if this repeats |
+| A check waits forever on GitHub | The words in `runs-on` must all be in the GitHub runner's **Labels**. Stopped runners do not count |
 | `docker compose: command not found` in a check | Install it in a step of the workflow |
 
 ## The panel does not start after an update { #after-update }
@@ -174,24 +174,24 @@ last 30 lines of the log. **Remove tokens, passwords and addresses first**: ever
 
 ## FAQ
 
-??? question "Which AI CLIs are supported?"
-    Claude Code (`claude`) and Codex (`codex`), installed on the runner's `PATH` and logged in with
+??? question "Which AI programs are supported?"
+    Claude Code (`claude`) and Codex (`codex`), installed on the machine's `PATH` and logged in with
     `ai-runner cli-login`. Roles (planner, implementer, reviewer) are routed on the **Agents** page.
 
-??? question "Does my code or my CLI login leave my machines?"
-    The CLIs run on your runners with your logins; the Claude token stays on the runner host. The Control Plane
+??? question "Does my code or my AI program login leave my machines?"
+    The AI programs run on your machines with your logins; the Claude token stays on the machine. The Control Plane
     stores plans, task output (masked) and artifacts, on your server.
 
 ??? question "Can an agent push to `main`?"
-    No. The platform refuses every write to `main`/`master` in code, the runner refuses to push there, and the
+    No. The platform refuses every write to `main`/`master` in code, the Kindevai program refuses to push there, and the
     required GitHub ruleset stops even a leaked token.
 
 ??? question "Do I need YouTrack?"
     No. Tasks can be created in the Dashboard. YouTrack adds intake by tag, write-back comments and Knowledge Base
     context.
 
-??? question "Can a runner be a laptop or WSL2?"
-    Yes. WSL2 with systemd is supported (a user service uses your CLI logins). A sleeping laptop's attempts become
+??? question "Can a machine be a laptop or WSL2?"
+    Yes. WSL2 with systemd is supported (a user service uses your AI program logins). A sleeping laptop's attempts become
     `UNKNOWN` and are reconciled when it returns. The strict sandbox needs Linux/WSL2; macOS runs without it.
 
 ??? question "Are self-hosted GitHub Actions runners safe for a public repository?"
@@ -199,7 +199,7 @@ last 30 lines of the log. **Remove tokens, passwords and addresses first**: ever
     or keep the repository private.
 
 ??? question "How much does the Control Plane need?"
-    1 vCPU / 1 GB RAM is plenty: measured peak about 50 MiB RAM with 8 busy runners.
+    1 vCPU / 1 GB RAM is plenty: measured peak about 50 MiB RAM with 8 busy machines.
 
 ## All messages and codes { #codes }
 
@@ -217,24 +217,24 @@ Exact wording for administrators and for searching on this page.
 | `install.sh`: `unknown command "attestation" for "gh"`, then `the build provenance could not be verified` | The v0.1.0 installer with a GitHub CLI that is too old for `gh attestation` (Ubuntu's package, e.g. 2.45.0). The download is fine: its SHA-256 was already checked. Update `gh` from the [official repository](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) and run the installer again. Newer installers check the SHA-256 only and say so. |
 | `install.sh`: `GitHub could not be asked for the build provenance` | A network, proxy or GitHub API error, not a failed check. Check `gh auth status` and [GitHub's status](https://www.githubstatus.com), then run it again. |
 | `install.sh`: `the build provenance could not be verified` without the line about `attestation` | The archive is not confirmed as built by Kindevai's release workflow. Do not install it; report it. |
-| `install.sh`: `cannot reach the Control Plane at …` | Nothing answers at the `--server` address. `127.0.0.1` and `localhost` mean the machine the runner is being installed on: when the Control Plane runs elsewhere, pass its public `https://` URL. |
+| `install.sh`: `cannot reach the Control Plane at …` | Nothing answers at the `--server` address. `127.0.0.1` and `localhost` mean the machine the Kindevai program is being installed on: when the Control Plane runs elsewhere, pass its public `https://` URL. |
 | `database schema is newer` | You started an older binary on a newer database. Use the newer release, or restore a backup taken before the upgrade. |
 
-### Runners
+### Machines
 
 | Symptom | Cause and fix |
 |---|---|
-| Remote runner refused | The Control Plane is plain HTTP or the proxy is not trusted. Use HTTPS and set `--trusted-proxies`. |
-| Runner connects but gets nothing | It is **pending** or not approved for that project. Compare the fingerprint and approve it for the project. |
-| Runner stops with exit code 78 | Revoked, a TLS verification failure, or a challenge for another address. Re-enroll with a new key if revoked; check `--public-url`. |
-| Task `BLOCKED` (`runner`) | No approved, connected runner granted the project has the CLI. Check Machines and Agents. |
-| A CLI is installed, but the panel says it is not | Its directory is not on the `PATH` of the runner's **service**, which is not your shell's `PATH` (typical for nvm, npm in your home and `~/.local/bin`). The runner never runs it from there; its log names the place. [Add the directory](runners-reference.md#cli-path). |
-| "the AI CLI is not installed on this runner, or not on the PATH of its service" | The CLI was removed, or is being updated, just as the task started. The task does not fail: it tries again after 2 minutes, on another CLI or runner if there is one. |
-| Task `BLOCKED` (`cli_limit`) | The CLI hit a usage limit or is logged out. It resumes after the reset, or at once on another CLI/runner; after a re-login press **ready again** on Agents. |
+| Remote machine refused | The Control Plane is plain HTTP or the proxy is not trusted. Use HTTPS and set `--trusted-proxies`. |
+| A machine connects but gets nothing | It is **pending** or not approved for that project. Compare the fingerprint and approve it for the project. |
+| `ai-runner` stops with exit code 78 | Revoked, a TLS verification failure, or a challenge for another address. Re-enroll with a new key if revoked; check `--public-url`. |
+| Task `BLOCKED` (`runner`) | No approved, connected machine granted the project has the AI program. Check Machines and Agents. |
+| An AI program is installed, but the panel says it is not | Its directory is not on the `PATH` of the Kindevai program's **service**, which is not your shell's `PATH` (typical for nvm, npm in your home and `~/.local/bin`). Kindevai never runs it from there; its log names the place. [Add the directory](runners-reference.md#cli-path). |
+| "the AI CLI is not installed on this runner, or not on the PATH of its service" | The AI program was removed, or is being updated, just as the task started. The task does not fail: it tries again after 2 minutes, with another program or on another machine if there is one. |
+| Task `BLOCKED` (`cli_limit`) | The AI program hit a usage limit or is logged out. It resumes after the reset, or at once with another program or machine; after a re-login press **ready again** on Agents. |
 | Step `WAITING` (`network`), reason `egress_…` | The machine's public address is not the confirmed one. Turn the VPN or proxy on, or [confirm the new address](network.md#ipv4). The step continues by itself. |
 | Step `WAITING` (`network`) | The strict sandbox preflight failed (proxy, egress IP, allowlist). Run **Test the network** / `ai-runner test-network`. |
 | Strict egress unavailable | Needs Linux 5.12+, `nft` and unprivileged user namespaces; on Ubuntu 24.04 set `kernel.apparmor_restrict_unprivileged_userns=0`. |
-| The CLI has no login in the sandbox | Use `ai-runner cli-login` with a long-lived token (`claude setup-token`); interactive logins refreshed inside the sandbox are lost. |
+| The AI program has no login in the sandbox | Use `ai-runner cli-login` with a long-lived token (`claude setup-token`); interactive logins refreshed inside the sandbox are lost. |
 | The user service stops when you log out | `sudo loginctl enable-linger "$(id -un)"`. |
 
 ### GitHub and CI
@@ -243,25 +243,25 @@ Exact wording for administrators and for searching on this page.
 |---|---|
 | "main/master not protected" | Add the [ruleset](installation.md#protect-main) and press **Refresh**. |
 | "GitHub does not offer branch rules for private repositories on your plan" | The repository works. GitHub Free has [no such rules for private repositories](installation.md#protect-main): a paid plan, a public repository, or accept the risk. |
-| Task `BLOCKED` (`ci`) | Red CI after 3 fix rounds, or no check runs for 30 minutes (a repository without CI is never merged). Fix CI, then **Resume**; after a refused merge, **Retry merge**. |
-| "No CI checks" | CI must report **check runs** (GitHub Actions does); legacy commit statuses are not read. |
+| Task `BLOCKED` (`ci`) | Red CI after 3 fix rounds, or no check runs for 30 minutes where CI is expected (a repository without any CI is merged after a short wait, unless **Require CI** is on). Fix CI, then **Resume**; after a refused merge, **Retry merge**. |
+| "No CI checks" | CI must report **check runs** (GitHub Actions does) or commit statuses. Statuses are read only when the commit has no check run, and need the App permission *Commit statuses: read*. |
 | Merge refused | The head moved or the base is protected — the task blocks with the reason instead of forcing. |
-| "Merge conflict with dev: the agent stopped" | The conflict was too large, touched protected or generated files, or the agent could not resolve it. **Retry merge** lets the agent resolve it anyway (its merge then waits for the Owner's approval); or merge `dev` into the branch yourself, merge the pull request on GitHub and cancel the task. |
+| "Merge conflict with dev: the agent stopped" | The conflict was too large, touched protected or generated files, or the agent could not resolve it. **Retry merge** lets the agent resolve it anyway (its merge then waits for the Owner's approval); or merge `dev` into the branch yourself and merge the pull request on GitHub: the task notices it within a few minutes and goes on. Reverting that merge later does not reopen the task. |
 | Webhooks return 401 | The webhook secret on GitHub and on Integrations differ. |
 
 ### GitHub Actions runners 
 
 | Symptom | Cause and fix |
 |---|---|
-| `409 workloads_unsupported` | The server's runner does not run with `--ci-workloads`, or the Docker mode is unavailable: `docker_unavailable`, `cgroup_unsupported` (no polkit rule), `strict_sandbox_required`. The agent re-checks every minute. |
+| `409 workloads_unsupported` | The Kindevai program on the server does not run with `--ci-workloads`, or the Docker mode is unavailable: `docker_unavailable`, `cgroup_unsupported` (no polkit rule), `strict_sandbox_required`. The agent re-checks every minute. |
 | SSH wizard fails with "its service starts without --ci-workloads" | An override in `/etc/systemd/system/kindevai-runner.service.d/` sets its own `ExecStart` without the flag. Add `--ci-workloads` there (or remove the override) and run the wizard again. |
 | `host_key_mismatch` | The server's SSH key changed. Verify it; after a reinstall forget the stored key and confirm the new one. |
 | `permission_missing` / no repositories in the wizard | Add *Administration: Read and write* to the App, approve it on the installation, install the App on the repository. |
 | `409 oversubscribed` | The limits exceed the server's CI budget; lower them or confirm. |
-| `host-socket` "Not available on this machine" | The runner was not started with `--allow-host-socket`. Add it to `ExecStart`, or use `dind`. |
+| `host-socket` "Not available on this machine" | `ai-runner` was not started with `--allow-host-socket`. Add it to `ExecStart`, or use `dind`. |
 | "dind sidecar image not allowed" | Only `docker:<version>-dind@sha256:…` from an allowed repository; list a mirror with `--dind-image-repos`. |
 | `409 public_repository_dind` | `dind` for a public repository needs the Owner's confirmation and a step-up. Prefer `isolated`. |
-| Runner `suspended` | The governor protects the server (the runner page names the threshold), or it is outside its schedule / just booted (120 s settle). |
-| A job waits in GitHub's queue | No online runner has **all** the `runs-on` labels. A drained or stopped runner has no labels. |
+| GitHub runner `suspended` | The governor protects the server (the GitHub runner page names the threshold), or it is outside its schedule / just booted (120 s settle). |
+| A job waits in GitHub's queue | No online GitHub runner has **all** the `runs-on` labels. A drained or stopped GitHub runner has no labels. |
 | Action failed with `expired` | It reached the server 15+ minutes after it was sent (server offline); repeat it. |
 | `docker compose: command not found` in a job | The official image has no compose plugin; install it in a step. |

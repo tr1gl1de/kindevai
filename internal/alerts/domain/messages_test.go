@@ -62,7 +62,7 @@ func TestRenderMergeApproval(t *testing.T) {
 	if en := domain.RenderApproval(domain.LangEN, n); !strings.Contains(en, "merge into dev") || !strings.Contains(en, "Shop") {
 		t.Fatalf("en = %q", en)
 	}
-	if ru := domain.RenderApproval(domain.LangRU, n); !strings.Contains(ru, "мерж в dev") || !strings.Contains(ru, "t1") {
+	if ru := domain.RenderApproval(domain.LangRU, n); !strings.Contains(ru, "слияние в dev") || !strings.Contains(ru, "t1") {
 		t.Fatalf("ru = %q", ru)
 	}
 }
@@ -89,10 +89,10 @@ func TestRenderAlertNewSources(t *testing.T) {
 		details map[string]string
 		en, ru  string
 	}{
-		{domain.KindEgressCheckFailed, "r1", map[string]string{"code": "egress_ip_mismatch"}, "egress check failed", "проверка egress"},
-		{domain.KindCIFailed, "acme/shop#7", map[string]string{"conclusion": "failure"}, "CI failed", "CI упал"},
+		{domain.KindEgressCheckFailed, "r1", map[string]string{"code": "egress_ip_mismatch"}, "public address check failed", "проверка исходящего трафика"},
+		{domain.KindCIFailed, "acme/shop#7", map[string]string{"conclusion": "failure"}, "CI failed", "CI не прошёл"},
 		{domain.KindIntegrationCircuitOpen, "youtrack", nil, "suspended", "приостановлены"},
-		{domain.KindTaskBlocked, "t1", map[string]string{"reason": "runner"}, "is blocked", "заблокирована"},
+		{domain.KindTaskBlocked, "t1", map[string]string{"reason": "runner"}, "Task t1 waits: no machine is available", "Задача t1 ждёт: нет доступной машины"},
 		{domain.KindYouTrackWriteFailed, "KIN-7", map[string]string{"code": "unauthorized"}, "YouTrack write-back", "в YouTrack"},
 		{domain.KindOwnerRecovered, "owner", nil, "recovered from the host shell", "восстановлена из консоли хоста"},
 		{domain.KindTerminalOpened, "r1", map[string]string{"login": "max"}, "Terminal opened on r1 by max", "Открыт терминал на r1 пользователем max"},
@@ -161,7 +161,7 @@ func TestRenderCLIHeld(t *testing.T) {
 			[]string{"claude на машине r1 не авторизован", "Войдите в claude на машине r1", "3 раз подряд"}},
 		{"billing", "true", []string{"refused by its subscription or billing", "Automatic retries have stopped"},
 			[]string{"подписка или оплата", "Автоматические повторы остановлены"}},
-		{"rate_limit", "false", []string{"keeps hitting its usage limit", "bind another CLI"}, []string{"упирается в лимит"}},
+		{"rate_limit", "false", []string{"keeps hitting its usage limit", "choose another AI program"}, []string{"упирается в лимит"}},
 	}
 	for _, c := range cases {
 		a, err := domain.NewAlert("a", domain.Occurrence{Kind: domain.KindCLIHeld, Severity: domain.SeverityCritical,

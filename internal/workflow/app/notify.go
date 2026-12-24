@@ -52,9 +52,17 @@ type TaskEvent struct {
 	Artifacts    []string // artifacts: their ids, in the order of Names (KIN-134: the bot sends the files)
 	Participants []string // plan_answer: the discussion's participants not on its page (the only recipients); decision:
 	// besides the managers, the creator who may answer (KIN-482)
-	Summary  string          // completed, merged: domain.Execution.HumanSummary (untrusted, at most domain.MaxSummary)
-	Question string          // decision: the agent's question (untrusted plain text, at most domain.MaxDecisionQuestion)
-	Decision *DecisionNotice // decision: the request and whether a chat may answer it (KIN-498)
+	Summary string // completed, merged: domain.Execution.HumanSummary (untrusted, at most domain.MaxSummary)
+	// Unchecked are the merged pull requests somebody merged on GitHub at another commit than the checked one (KIN-611).
+	Unchecked []UncheckedMerge
+	Question  string          // decision: the agent's question (untrusted plain text, at most domain.MaxDecisionQuestion)
+	Decision  *DecisionNotice // decision: the request and whether a chat may answer it (KIN-498)
+}
+
+// UncheckedMerge is a pull request the platform checked at one commit and somebody merged at another.
+type UncheckedMerge struct {
+	PullRequest     int
+	Checked, Merged string // commit SHAs
 }
 
 // DecisionNotice is the request a decision event is about (KIN-498): its id, its options (the agent's untrusted

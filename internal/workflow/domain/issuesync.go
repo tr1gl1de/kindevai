@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // YouTrack write-back (KIN-38, KB KIN-A-19): what the platform tells the task's issue — the plan with the approval
@@ -33,6 +35,9 @@ func boundArticles(cs []ArticleChange) []ArticleChange {
 	for _, c := range cs {
 		if len(out) == maxArticleChanges {
 			break
+		}
+		if plaintext.HiddenInPath(c.Article) { // an id is refused, not rewritten
+			continue
 		}
 		c.Article = boundText(c.Article, maxHandoffItem)
 		c.Section = strings.Join(strings.Fields(boundText(c.Section, maxArticleSection)), " ")
@@ -87,15 +92,26 @@ func ValidArticleID(s string) bool {
 	return m != "" && m == s
 }
 
+// ScopeArticles are the article ids a plan's documentation impact names, in order, each once.
+func ScopeArticles(scope []string) []string {
+	var out []string
+	for _, d := range scope {
+		for _, id := range articleIDRe.FindAllString(d, -1) {
+			if !slices.Contains(out, id) {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
+}
+
 // DecideDocs takes the implementer's handoff: article changes count only for articles the approved plan names in
 // its documentation impact (normative rules must not change outside the approved scope); without any, the decision
 // is DOCS_NOT_APPLICABLE with the handoff's reason, or unstated.
 func DecideDocs(taskID, executionID string, h Handoff, scope []string) DocsDecision {
 	allowed := map[string]bool{}
-	for _, d := range scope {
-		for _, id := range articleIDRe.FindAllString(d, -1) {
-			allowed[id] = true
-		}
+	for _, id := range ScopeArticles(scope) {
+		allowed[id] = true
 	}
 	d := DocsDecision{TaskID: taskID, ExecutionID: executionID, Status: DocsUnstated}
 	at := map[[2]string]int{} // (article, section) -> index: a later change of the same section wins

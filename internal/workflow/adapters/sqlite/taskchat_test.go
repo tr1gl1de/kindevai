@@ -112,7 +112,7 @@ func TestTaskChatRoundTrip(t *testing.T) {
 	if err := repo.CreateChatMessage(ctx, again); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("one answer per turn: %v", err)
 	}
-	msgs, err := repo.ChatMessages(ctx, task.ID, 2)
+	msgs, err := repo.ChatMessages(ctx, task.ID, "", 2)
 	if err != nil || len(msgs) != 2 || msgs[0].ID != "m3" || msgs[1].ID != "a1" || msgs[1].ReplyTo != "m1" ||
 		msgs[1].Usage.InputTokens != 10 || msgs[1].Work != 3*time.Second || msgs[1].Agent != "claude" {
 		t.Fatalf("messages %+v %v", msgs, err)
@@ -179,7 +179,7 @@ func TestAskTaskChatOneTransaction(t *testing.T) {
 	if _, err := svc.AskTaskChat(ctx, p, task.ID, "Why?", "draft-0001"); err == nil {
 		t.Fatal("the audit failure fails the question")
 	}
-	if msgs, _ := repo.ChatMessages(ctx, task.ID, 10); len(msgs) != 0 {
+	if msgs, _ := repo.ChatMessages(ctx, task.ID, "", 10); len(msgs) != 0 {
 		t.Fatalf("a question without its turn was kept: %+v", msgs)
 	}
 	if _, err := repo.ActiveChatTurn(ctx, task.ID); !errors.Is(err, domain.ErrNotFound) {

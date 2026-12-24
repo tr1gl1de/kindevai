@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
-import type { GitHubApp, Integrations, Me, Project, ProjectIntegrations, YouTrackConnection } from "../../api/types";
+import type { ConnectionCheck, GitHubApp, Integrations, Me, Project, ProjectIntegrations, YouTrackConnection } from "../../api/types";
 import { json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 
@@ -110,6 +110,74 @@ describe("integrations page (owner)", () => {
     expect(bodies).toEqual([{ baseUrl: "ftp://acme", token: "" }]);
   });
 
+  const candidate = (check: Partial<ConnectionCheck>) => ({ baseUrl: "https://new.youtrack.cloud", check: { status: "failed", requestedAt: null, checkedAt: null, ...check } as ConnectionCheck });
+
+  it("keeps the working connection while a new one is tested, and says when it is refused (KIN-589)", async () => {
+    const ok = connection({ check: { status: "ok", detail: "robot", requestedAt: null, checkedAt: "2026-11-24T10:00:01Z" }, projects: [{ id: "p1", name: "Alpha", shortName: "KIN" }], candidate: null });
+    let state: Integrations = { github: null, youtrack: ok };
+    let polls = 0;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/integrations", () => {
+        if (state.youtrack?.candidate?.check.status === "pending" && ++polls > 1) state = { github: null, youtrack: { ...ok, candidate: candidate({ code: "unauthorized", detail: "HTTP 401" }) } };
+        return json(state);
+      }),
+      http.put("/api/integrations/youtrack", () => {
+        state = { github: null, youtrack: { ...ok, candidate: candidate({ status: "pending" }) } };
+        return json(state.youtrack);
+      }),
+    );
+    const { container } = await renderApp("/integrations");
+    const user = userEvent.setup();
+    const card = await screen.findByRole("region", { name: "YouTrack" });
+    await user.click(within(card).getByRole("button", { name: "Set up YouTrack" }));
+    const dialog = screen.getByRole("dialog", { name: "YouTrack connection" });
+    expect(within(dialog).getByRole("list", { name: "Projects that use this connection" })).toHaveTextContent("Alpha (KIN)");
+    expect(within(dialog).getByText(/keeps the old ones until YouTrack accepts it/)).toBeInTheDocument();
+    await expectAccessible(dialog);
+    await user.clear(within(dialog).getByLabelText("Base URL"));
+    await fill(user, within(dialog).getByLabelText("Base URL"), "https://new.youtrack.cloud");
+    await fill(user, within(dialog).getByLabelText("Permanent token"), TOKEN);
+    await user.click(within(dialog).getByRole("button", { name: "Save connection" }));
+    await expectStatus("YouTrack is checking the new settings. Until then the old ones are used.");
+    expect(within(card).getByText(/Testing the new settings for https:\/\/new\.youtrack\.cloud/)).toBeInTheDocument();
+    expect(await within(card).findByRole("heading", { name: "The new settings are not in use" }, { timeout: 10_000 })).toBeInTheDocument();
+    expect(within(card).getByText(/new\.youtrack\.cloud: YouTrack rejected the token/)).toBeInTheDocument();
+    expect(within(card).getByText("Connected as robot.")).toBeInTheDocument();
+    expect(within(card).getByText("https://acme.youtrack.cloud")).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain(TOKEN);
+    await expectAccessible(container);
+  });
+
+  it("says that YouTrack at the new address did not answer (KIN-589)", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/integrations", () => json({ github: null, youtrack: connection({ candidate: candidate({ code: "timeout" }) }) })),
+    );
+    await renderApp("/integrations", "ru");
+    expect(await screen.findByText("YouTrack (https://new.youtrack.cloud) не ответил за 2 минуты.")).toBeInTheDocument();
+  });
+
+  it("names the projects a disconnection touches, the first eight of many, and links each project's two places (KIN-589)", async () => {
+    const projects = Array.from({ length: 10 }, (_, n) => ({ id: `p${n + 1}`, name: n ? `Project ${n + 1}` : "Alpha", shortName: `K${n + 1}` }));
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha, { ...alpha, id: "p99", name: "Beta" }])),
+      http.get("/api/integrations", () => json({ github: null, youtrack: connection({ projects }) })),
+    );
+    await renderApp("/integrations");
+    const user = userEvent.setup();
+    expect(await screen.findByRole("link", { name: "Repositories, project Alpha" })).toHaveAttribute("href", "/projects/p1/repositories");
+    expect(screen.getByRole("link", { name: "YouTrack: K1, project Alpha" })).toHaveAttribute("href", "/projects/p1/tracker#youtrack");
+    expect(screen.getByRole("link", { name: "YouTrack: not linked, project Beta" })).toHaveAttribute("href", "/projects/p99/tracker#youtrack");
+    await user.click(screen.getByRole("button", { name: "More actions: YouTrack" }));
+    await user.click(screen.getByRole("menuitem", { name: "Disconnect" }));
+    const list = within(screen.getByRole("alertdialog")).getByRole("list", { name: "Projects that use this connection" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(9);
+    expect(list).toHaveTextContent("and 2 more");
+  });
+
   it("disconnects after confirmation", async () => {
     let state: Integrations = { github: null, youtrack: connection() };
     server.use(
@@ -174,6 +242,7 @@ describe("project integrations (owner)", () => {
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/projects/p1", () => json(alpha)),
       http.get("/api/projects/p1/members", () => json([])),
+      http.get("/api/projects/p1/youtrack", () => json({ connected: true, binding: null, status: "ok", lastPolledAt: null, recent: [] })),
       http.get("/api/projects/p1/integrations", () => json(state)),
       http.put("/api/projects/p1/integrations/youtrack", async ({ request }) => {
         const { shortName } = (await request.json()) as { shortName: string };
@@ -197,19 +266,21 @@ describe("project integrations (owner)", () => {
         return new Response(null, { status: 204 });
       }),
     );
-    const { container } = await renderApp("/projects/p1/repositories");
+    const first = await renderApp("/projects/p1/tracker");
     const user = userEvent.setup();
-    const youtrack = await screen.findByRole("region", { name: "YouTrack" });
-    const section = await screen.findByRole("region", { name: "Repositories" });
-    expect(await within(section).findByText("No repositories yet")).toBeInTheDocument();
-    await expectAccessible(container);
-
-    await user.click(await within(youtrack).findByRole("button", { name: "Change the YouTrack project" }));
+    const youtrack = await screen.findByRole("region", { name: "YouTrack project" });
+    await user.click(await within(youtrack).findByRole("button", { name: "Choose a YouTrack project" }));
     const link = screen.getByRole("dialog");
     await fill(user, await within(link).findByLabelText("Short name in YouTrack"), "kin");
     await user.click(within(link).getByRole("button", { name: "Save YouTrack project" }));
     await expectStatus("Alpha is linked to YouTrack project KIN.");
     expect(await within(youtrack).findByText("KIN")).toBeInTheDocument();
+    first.unmount();
+
+    const { container } = await renderApp("/projects/p1/repositories");
+    const section = await screen.findByRole("region", { name: "Repositories" });
+    expect(await within(section).findByText("No repositories yet")).toBeInTheDocument();
+    await expectAccessible(container);
 
     await user.click(within(section).getByRole("button", { name: "Add repositories" }));
     const add = screen.getByRole("dialog", { name: "Add repositories" });
@@ -433,10 +504,10 @@ describe("GitHub App (owner)", () => {
       notes: [/existing App: Permissions & events/, /Installed GitHub Apps, or in an organisation/], error: /not a GitHub App private key.*client secret/i,
     },
     {
-      lang: "ru" as const, key: "Закрытый ключ", guide: "Как настроить GitHub App", link: "Открыть ваши приложения GitHub",
+      lang: "ru" as const, key: "Закрытый ключ", guide: "Как настроить приложение GitHub", link: "Открыть ваши приложения GitHub",
       path: /PEM-файл из «Credentials → Key pairs» целиком; «client secret» не подойдёт\.$/, appId: /«General → About».*не «Client ID»/,
-      steps: [/«GitHub App name».*«Homepage URL»/, /Включите вебхук/, /^Права на репозиторий/, /^Подпишитесь на события/, /«Only on this account».*«Create GitHub App»/, /«Credentials → Key pairs → New key» \(не вкладка «Client secrets».*внизу страницы «General → Private keys», кнопка «Generate a private key»/, /App ID.*«General → About»/, /«Install App» в меню приложения/, /«Сохранить GitHub App»\. Kindevai сразу проверит подключение/, /зарегистрируйте репозиторий/],
-      notes: [/у существующего приложения — «Permissions & events»/, /«Settings → Applications → Installed GitHub Apps», у организации/], error: /не закрытый ключ GitHub App.*client secret/i,
+      steps: [/«GitHub App name».*«Homepage URL»/, /Включите вебхук/, /^Права на репозиторий/, /^Подпишитесь на события/, /«Only on this account».*«Create GitHub App»/, /«Credentials → Key pairs → New key» \(не вкладка «Client secrets».*внизу страницы «General → Private keys», кнопка «Generate a private key»/, /App ID.*«General → About»/, /«Install App» в меню приложения/, /«Сохранить приложение GitHub»\. Kindevai сразу проверит подключение/, /зарегистрируйте репозиторий/],
+      notes: [/у существующего приложения — «Permissions & events»/, /«Settings → Applications → Installed GitHub Apps», у организации/], error: /не закрытый ключ приложения GitHub.*client secret/i,
     },
   ])("says where GitHub keeps the App's private key, also when replacing it ($lang)", async ({ lang, key, guide, link, path, appId, steps, notes, error }) => {
     server.use(
@@ -454,12 +525,12 @@ describe("GitHub App (owner)", () => {
     expect(within(section).getByRole("link", { name: link })).toHaveAttribute("href", "https://github.com/settings/apps");
     await user.click(within(section).getByText(guide));
     // The README and the docs site list the same steps in the same order.
-    const items = [...section.querySelectorAll("details > ol > li")].map((li) => li.textContent);
+    const items = [...section.querySelectorAll("details ol > li")].map((li) => li.textContent);
     steps.forEach((step, i) => expect(items[i]).toMatch(step));
     for (const note of notes) expect(within(section).getByText(note)).toBeInTheDocument();
 
     await fill(user, field, "not-a-pem-client-secret");
-    await user.click(within(section).getByRole("button", { name: lang === "en" ? "Save GitHub App" : "Сохранить GitHub App" }));
+    await user.click(within(section).getByRole("button", { name: lang === "en" ? "Save GitHub App" : "Сохранить приложение GitHub" }));
     expect(await within(section).findByText(error)).toBeInTheDocument();
     expect(field).toHaveAccessibleDescription(path); // the way to the right key stays next to the error
     await expectAccessible(section);

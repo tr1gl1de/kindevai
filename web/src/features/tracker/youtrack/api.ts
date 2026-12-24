@@ -3,6 +3,7 @@ import { api } from "../../../api/client";
 import type { BoardAccess, YouTrackBoard, YouTrackIssueList, YouTrackIssuePage, YouTrackRunChoices, YouTrackRunResult } from "../../../api/types";
 import { BOARD_POLL_MS, fetchBoard } from "../board/api";
 import { issuesBase, moveIssue, writeIssueFilters, type IssueFilters } from "./model";
+import { useLastShown } from "../../../ui/lastShown";
 
 // KIN-380: a YouTrack project's issues. The panel answers from its copy; only an issue's page has YouTrack asked.
 
@@ -18,26 +19,30 @@ const query = (f: IssueFilters, more?: Record<string, string>) => {
 export function useYouTrackBoard(projectId: string, filters: IssueFilters, enabled: boolean, holding: boolean) {
   const paused = useIsMutating({ mutationKey: moveKey(projectId) }) > 0 || holding;
   const path = `${issuesBase(projectId)}/board${query(filters)}`;
-  return useQuery({
+  const q = useQuery({
     queryKey: [...youtrackKey(projectId), "board", path],
+    meta: { scope: `youtrack ${projectId}` },
     queryFn: ({ signal }) => fetchBoard<YouTrackBoard>(path, signal),
     enabled,
     refetchInterval: paused ? false : BOARD_POLL_MS,
     refetchIntervalInBackground: false,
     placeholderData: (prev) => prev,
   });
+  return useLastShown(q, projectId, path);
 }
 
 export function useYouTrackIssues(projectId: string, filters: IssueFilters, offset: number, enabled: boolean) {
   const path = `${issuesBase(projectId)}/issues${query(filters, offset ? { offset: String(offset) } : undefined)}`;
-  return useQuery({
+  const q = useQuery({
     queryKey: [...youtrackKey(projectId), "list", path],
+    meta: { scope: `youtrack ${projectId}` },
     queryFn: ({ signal }) => api<YouTrackIssueList>("GET", path, undefined, signal),
     enabled,
     refetchInterval: BOARD_POLL_MS,
     refetchIntervalInBackground: false,
     placeholderData: (prev) => prev,
   });
+  return useLastShown(q, projectId, path);
 }
 
 const issuePath = (projectId: string, issueId: string) => `${issuesBase(projectId)}/issues/${encodeURIComponent(issueId)}`;

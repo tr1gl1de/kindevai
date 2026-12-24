@@ -1,10 +1,10 @@
 // KIN-380: the issues of a project's YouTrack as a board, a list and a page, and the agent on them.
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Me, Project, YouTrackBoard, YouTrackIssuePage, YouTrackRunChoices } from "../../../api/types";
-import { apiError, json, owner, server } from "../../../test/msw";
+import { apiError, heldAnswer, json, owner, server } from "../../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../../test/render";
 import { boardFixture } from "../board/fixtures";
 import { issue, issuePage, status, youtrackBoard } from "./fixtures";
@@ -110,6 +110,30 @@ describe("the board of a project on YouTrack", () => {
     await user.click(screen.getByRole("button", { name: "Show them to the project's members" }));
     expect(await screen.findByText("The Owner and the project's members see these issues.")).toBeInTheDocument();
     expect(sent).toEqual([{ what: "access", body: { access: "members" } }]);
+  });
+
+  it("KIN-635: the switch of who sees the issues keeps the focus, and the new state is announced", async () => {
+    const { now } = setup({ board: youtrackBoard({ status: status({ access: "owner" }) }) });
+    // Held back: the switch is disabled while it saves, and a disabled button lets the focus fall.
+    const saved = heldAnswer();
+    server.use(http.put("/api/projects/p1/youtrack/board/access", async ({ request }) => {
+      const { access } = (await request.json()) as { access: "owner" | "members" };
+      await saved.opened();
+      now.board = { ...now.board, status: { ...now.board.status, access } };
+      return json({ access });
+    }));
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board");
+    await user.click(await screen.findByRole("button", { name: "Show them to the project's members" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled());
+    saved.open();
+    const hide = await screen.findByRole("button", { name: /^Hide them/ });
+    await waitFor(() => expect(hide).toHaveFocus());
+    expect(screen.getByText("The Owner and the project's members see these issues.").closest("output")).not.toBeNull();
+    await user.click(hide);
+    const show = await screen.findByRole("button", { name: "Show them to the project's members" });
+    await waitFor(() => expect(show).toHaveFocus());
+    expect(screen.getByText(/may be more than a project member may see/).closest("output")).not.toBeNull();
   });
 
   it("says what is wrong with the reading and who can act, and keeps the issues", async () => {
@@ -246,6 +270,26 @@ describe("the page of a YouTrack issue", () => {
     expect(await screen.findByRole("region", { name: "SHOP-1 is not here" })).toBeInTheDocument();
   });
 
+  it("KIN-635: says that reading again runs, and why it failed", async () => {
+    const page = issuePage({ detail: null, readAt: null, problem: "unreachable" });
+    setup({ page });
+    await renderApp("/projects/p1/youtrack/SHOP-1");
+    await screen.findByRole("alert");
+    let answer: (() => void) | undefined;
+    server.use(
+      http.get("/api/projects/p1/youtrack/issues/SHOP-1", async () => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        return apiError(500, "internal");
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const busy = await screen.findByRole("button", { name: "Refreshing…" });
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    await waitFor(() => expect(answer).toBeDefined());
+    answer!();
+    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2));
+  });
+
   it("runs the agent with a repository and a tool, says why another tool cannot be chosen, and shows the work", async () => {
     const { sent } = setup();
     const user = userEvent.setup();
@@ -319,5 +363,34 @@ describe("the model", () => {
       { other: "Other states", noState: "No state", restricted: "Limited", moving: "Waiting", refused: (c) => c });
     expect(b.columns[0]?.name).toBe("Other states");
     expect(b.issues[0]?.labelIds.map((id) => b.labels.find((l) => l.id === id)?.name)).toEqual(["Limited", "a"]);
+  });
+});
+
+describe("the run form when its choices are read again (KIN-574)", () => {
+  const open = async () => {
+    setup();
+    let answer = 200;
+    server.use(http.get("/api/projects/p1/youtrack/run-choices", () => (answer === 200 ? json(choices) : apiError(answer, answer === 500 ? "internal" : "forbidden"))));
+    const { client } = await renderApp("/projects/p1/youtrack/SHOP-1");
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Run the agent" }));
+    const dialog = await screen.findByRole("dialog", { name: "Run the agent on SHOP-1" });
+    await within(dialog).findByRole("radio", { name: "Claude Code" });
+    return async (next: number) => {
+      answer = next;
+      await act(() => client.refetchQueries({ type: "active" }));
+      return dialog;
+    };
+  };
+
+  it("keeps the choices and says they may be out of date when the server fails", async () => {
+    const dialog = await (await open())(500);
+    expect(await within(dialog).findByText("This may be out of date")).toBeInTheDocument();
+    expect(within(dialog).getByRole("radio", { name: "Claude Code" })).toBeInTheDocument();
+  });
+
+  it("takes the choices away and says why when the server refuses them", async () => {
+    const dialog = await (await open())(403);
+    await waitFor(() => expect(within(dialog).queryByRole("radio", { name: "Claude Code" })).not.toBeInTheDocument());
+    expect(within(dialog).getByRole("alert")).toBeInTheDocument();
   });
 });

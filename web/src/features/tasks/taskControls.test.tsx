@@ -94,7 +94,7 @@ describe("task controls (KIN-551)", () => {
     serve(() => detail("RUNNING"));
     const { unmount } = await renderApp("/tasks/t1", "ru");
     expect(await screen.findByRole("button", { name: "Прервать" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Приостановить" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Поставить на паузу" })).toBeInTheDocument();
     unmount();
     serve(() => detail("RUNNING", {}, { canManage: false }));
     await renderApp("/tasks/t1");
@@ -163,7 +163,7 @@ describe("task controls (KIN-551)", () => {
     await user.type(within(dialog).getByLabelText("Your message to the agent"), "Keep me");
     const send = within(dialog).getByRole("button", { name: "Send and interrupt" });
     await user.click(send);
-    expect(await within(dialog).findByText(/runners cannot be reached/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/machines cannot be reached/)).toBeInTheDocument();
     await user.click(send);
     expect(await within(dialog).findByText("You reached the hourly limit of 30 messages. Try again in 10 min.")).toBeInTheDocument();
     await user.click(send);

@@ -206,7 +206,7 @@ var codeErrors = map[string]error{
 	"unavailable":        domain.ErrGitHubUnavailable,
 	"unreachable":        domain.ErrGitHubUnavailable,
 	"too_large":          errAnswerTooLarge,
-	"suspended":          domain.ErrGitHubForbidden,
+	"suspended":          domain.ErrGitHubSuspended,
 	"not_installed":      domain.ErrNotInstalled,
 	"renamed":            domain.ErrGitHubRepositoryRenamed,
 }
@@ -371,8 +371,8 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, scope [s
 		return code, -1, &failure{"not_installed", "the App has no access to the repository under this name (" + status + ")"}
 	case code == http.StatusForbidden && planLimit(msg.Message):
 		return code, -1, &failure{"plan_limit", status}
-	case code == http.StatusForbidden:
-		return code, -1, &failure{"forbidden", status}
+	case code == http.StatusForbidden: // the merge call reads why (KIN-528)
+		return code, -1, &messagedFailure{&failure{"forbidden", status}, domain.BoundMergeMessage(msg.Message)}
 	case code == http.StatusNotFound:
 		return code, -1, &failure{"not_found", status}
 	case code == http.StatusUnprocessableEntity:
@@ -431,7 +431,8 @@ func (c *Client) rateLimited(code int, h http.Header, msg string) (time.Duration
 	if primary {
 		return c.resetWait(h), true, true
 	}
-	if code == http.StatusTooManyRequests || strings.Contains(strings.ToLower(msg), "rate limit") {
+	if code == http.StatusTooManyRequests || strings.Contains(strings.ToLower(msg), "rate limit") ||
+		strings.Contains(strings.ToLower(msg), "abuse detection") {
 		return secondaryWait, false, true
 	}
 	return 0, false, false
@@ -666,26 +667,41 @@ func (c *Client) refusedAt(ctx context.Context, creds app.AppCredentials, step s
 	return domain.SyncResult{CheckResult: res}
 }
 
-// ReadRepository finds the App's installation on the repository (App JWT), then, with a token restricted to it,
-// reads the default branch, whether main/master exist and are protected by a ruleset or branch protection, and whether
-// the integration branch exists. A repository GitHub knows under another name by now is not read: the result is "renamed"
-// with the new owner/name as its detail (empty when the App cannot see it there), and the Owner decides (KIN-362).
-func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, owner, name, branch string) domain.SyncResult {
+// RepositoryInstallation asks for the App's installation on the repository (App JWT); domain.ErrNotInstalled when it has none.
+func (c *Client) RepositoryInstallation(ctx context.Context, creds app.AppCredentials, owner, name string) (int64, error) {
 	jwt, err := AppJWT(creds, c.now())
 	if err != nil {
-		return domain.SyncResult{CheckResult: domain.CheckResult{Code: "bad_key"}}
+		return 0, err
 	}
 	var inst struct {
 		ID int64 `json:"id"`
 	}
 	code, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+"/installation", jwt, nil, &inst, http.StatusOK, http.StatusNotFound)
 	if err != nil {
-		return c.refusedAt(ctx, creds, "installation", err)
+		return 0, err
 	}
 	if code == http.StatusNotFound || inst.ID == 0 {
-		return domain.SyncResult{CheckResult: domain.CheckResult{Code: "not_installed", Detail: "the App is not installed on the repository"}}
+		return 0, &failure{"not_installed", "the App is not installed on the repository"}
 	}
-	tok, err := c.InstallationToken(ctx, creds, inst.ID, name)
+	return inst.ID, nil
+}
+
+// ReadRepository finds the App's installation on the repository (App JWT), then, with a token restricted to it,
+// reads the default branch, whether main/master exist and are protected by a ruleset or branch protection, and whether
+// the integration branch exists. A repository GitHub knows under another name by now is not read: the result is "renamed"
+// with the new owner/name as its detail (empty when the App cannot see it there), and the Owner decides (KIN-362).
+func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, owner, name, branch string) domain.SyncResult {
+	if _, err := domain.ParsePrivateKey(creds.PrivateKey); err != nil {
+		return domain.SyncResult{CheckResult: domain.CheckResult{Code: "bad_key"}}
+	}
+	installation, err := c.RepositoryInstallation(ctx, creds, owner, name)
+	if errors.Is(err, domain.ErrNotInstalled) {
+		return domain.SyncResult{CheckResult: result(err)}
+	}
+	if err != nil {
+		return c.refusedAt(ctx, creds, "installation", err)
+	}
+	tok, err := c.InstallationToken(ctx, creds, installation, name)
 	if err != nil {
 		return c.refusedAt(ctx, creds, "token", err)
 	}
@@ -702,7 +718,7 @@ func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, o
 	if repo.Archived { // GitHub refuses every write there
 		return domain.SyncResult{CheckResult: domain.CheckResult{Code: "archived"}}
 	}
-	state := domain.RepoState{RepositoryID: repo.ID, InstallationID: inst.ID, DefaultBranch: repo.DefaultBranch, Description: repo.Description}
+	state := domain.RepoState{RepositoryID: repo.ID, InstallationID: installation, DefaultBranch: repo.DefaultBranch, Description: repo.Description}
 	if repo.Private != nil {
 		public := !*repo.Private
 		state.Public = &public

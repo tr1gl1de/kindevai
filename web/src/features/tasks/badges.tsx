@@ -3,24 +3,19 @@ import type { AttemptState, StepState, TaskState, TaskTime, WorkStatus } from ".
 import { Badge, LevelBadge, type Tone } from "../../ui/Badge";
 import { formatDuration } from "../../ui/format";
 import type { IconNode } from "../../ui/Icon";
-import { blockedIcon, decisionsIcon } from "../../ui/icons";
+import { ciCancelledIcon, errorIcon, inboxIcon, issueBacklogIcon, issueInProgressIcon, successIcon } from "../../ui/icons";
+import { useMe } from "../identity/api";
+import { inGroup, ownerState, stateWord, type Held, type OwnerState } from "./ownerState";
 
-// Brand System components.md: queued → neutral, planning/running → info, awaiting approval → warning,
-// succeeded → success, failed → danger, cancelled → neutral. BLOCKED, WAITING and UNKNOWN need attention → warning.
-const TASK_TONE: Record<TaskState, Tone> = {
-  CREATED: "neutral",
-  ANALYZING: "info",
-  READY: "neutral",
-  AWAITING_APPROVAL: "warning",
-  RUNNING: "info",
-  VERIFYING: "info",
-  COMPLETED: "success",
-  BLOCKED: "warning",
-  FAILED: "danger",
-  CANCELLED: "neutral",
+// Brand System components.md: a wait for a person → warning, work → info, done → success, failed → danger. One sign per state.
+const TASK_LOOK: Record<OwnerState, { tone: Tone; icon: IconNode }> = {
+  preparing: { tone: "neutral", icon: issueBacklogIcon },
+  waiting: { tone: "warning", icon: inboxIcon },
+  working: { tone: "info", icon: issueInProgressIcon },
+  done: { tone: "success", icon: successIcon },
+  failed: { tone: "danger", icon: errorIcon },
+  closed: { tone: "neutral", icon: ciCancelledIcon },
 };
-/** What waits for a person has the sign it has in "Waiting for you"; the others have the one of their tone. */
-const TASK_ICON: Partial<Record<TaskState, IconNode>> = { AWAITING_APPROVAL: decisionsIcon, BLOCKED: blockedIcon };
 const STEP_TONE: Record<StepState, Tone> = {
   PENDING: "neutral",
   READY: "neutral",
@@ -39,10 +34,15 @@ const ATTEMPT_TONE: Record<AttemptState, Tone> = {
   UNKNOWN: "warning",
 };
 
-/** States are always text, never colour alone. */
-export function TaskStateBadge({ state }: { state: TaskState }) {
+/**
+ * A task's state in the owner's words (KIN-590, ownerState.ts). Always text, never colour alone. A place that knows why the
+ * task waits passes it: without the holds, a merge that waits for a person reads as work.
+ */
+export function TaskStateBadge({ state, reason, holds, group }: { state: TaskState; group?: OwnerState } & Held) {
   const { t } = useTranslation();
-  return <Badge tone={TASK_TONE[state]} icon={TASK_ICON[state]}>{t(`tasks.state_${state}`)}</Badge>;
+  const owner = useMe(false).data?.role === "owner"; // the signed-in user App already loaded
+  const shown = inGroup(ownerState(state, { reason, holds }), group);
+  return <Badge {...TASK_LOOK[shown.state]}>{stateWord(t, shown, owner)}</Badge>;
 }
 
 export function StepStateBadge({ state }: { state: StepState }) {

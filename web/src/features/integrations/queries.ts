@@ -18,7 +18,7 @@ export function useIntegrations({ enabled = true, interval = false }: { enabled?
     queryFn: ({ signal }) => api<Integrations>("GET", "/api/integrations", undefined, signal),
     // The test runs in the background (outbox); poll until it has a result.
     refetchInterval: (q) =>
-      q.state.data?.youtrack?.check.status === "pending" || q.state.data?.github?.check.status === "pending" ? CHECK_POLL_MS : interval,
+      q.state.data?.youtrack?.check.status === "pending" || q.state.data?.youtrack?.candidate?.check.status === "pending" || q.state.data?.github?.check.status === "pending" || q.state.data?.github?.candidate?.check.status === "pending" ? CHECK_POLL_MS : interval,
   });
 }
 

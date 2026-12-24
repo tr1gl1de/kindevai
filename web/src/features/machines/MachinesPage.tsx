@@ -7,7 +7,8 @@ import { Section } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, DENSE_LIST_BELOW, type Column } from "../../ui/DataTable";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
+import { closeWhenRefused } from "../../ui/refusal";
 import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
 import { FilterBar, FilterCheck } from "../../ui/FilterBar";
 import { formatBytes, formatDateTime } from "../../ui/format";
@@ -51,7 +52,7 @@ export function MachinesPage() {
   return (
     <>
       <PageHeader title={t("machines.title")} secondary={listed && <UpdateOutdatedAgents runners={listed} />} action={listed && !empty && add} />
-      <Intro text={t("machines.intro")} more={t("machines.introMore")} />
+      {empty && <Intro text={t("machines.intro")} more={t("machines.introMore")} />}
       <MachineList runners={runners} add={add} />
       <PendingJobs />
       <PendingTokens />
@@ -200,8 +201,10 @@ function PendingTokens() {
   const { t, i18n } = useTranslation();
   const notify = useNotify();
   const tokens = useEnrollmentTokens();
+  const tokensFailed = useLoadFailed(tokens);
   const revoke = useRevokeEnrollmentToken();
   const [confirm, setConfirm] = useState<EnrollmentToken | null>(null);
+  closeWhenRefused(tokens, confirm !== null, () => setConfirm(null));
   const [error, setError] = useState<string>();
   const motion = useListMotion();
   const pending = tokens.data?.filter((tok) => tok.state === "pending") ?? [];
@@ -221,7 +224,7 @@ function PendingTokens() {
     }
   }
 
-  if (tokens.isError) return <ErrorState message={errorMessage(t, tokens.error)} onRetry={() => void tokens.refetch()} />;
+  if (tokensFailed) return <ErrorState message={errorMessage(t, tokens.error)} onRetry={() => void tokens.refetch()} />;
   if (pending.length === 0) return <FormAlert message={error} />;
   const columns: Column<EnrollmentToken>[] = [
     { key: "state", header: t("runners.tokenState"), render: (tok) => t(`runners.tokenState_${tok.state}`) },

@@ -158,6 +158,31 @@ describe("workbench (KIN-391)", () => {
     expect(JSON.parse(localStorage.getItem(`kindevai.workbench.tabs.${owner.id}`)!)).toEqual([{ id: "t2", title: "Export CSV" }]);
   });
 
+  it("KIN-635: closing a tab the page does not show hands the focus to its neighbour's tab", async () => {
+    restore = stubViewport(1440);
+    signedIn();
+    localStorage.setItem(`kindevai.workbench.tabs.${owner.id}`, JSON.stringify([{ id: "t1", title: "Add login" }, { id: "t2", title: "Export CSV" }]));
+    const user = userEvent.setup();
+    await renderApp("/?shell=ide");
+    const tabs = await screen.findByRole("navigation", { name: "Open tasks" });
+    await user.click(within(tabs).getByRole("button", { name: "Close Add login" }));
+    await waitFor(() => expect(within(tabs).getByRole("link", { name: /Export CSV/ })).toHaveFocus());
+    await user.click(within(tabs).getByRole("button", { name: "Close Export CSV" }));
+    await waitFor(() => expect(within(tabs).getByRole("link", { name: "Overview" })).toHaveFocus());
+  });
+
+  it("KIN-635: after \"close the other tabs\" the focus is on the current tab", async () => {
+    restore = stubViewport(1440);
+    signedIn();
+    localStorage.setItem(`kindevai.workbench.tabs.${owner.id}`, JSON.stringify([{ id: "t2", title: "Export CSV" }, { id: "t1", title: "Add login" }]));
+    const user = userEvent.setup();
+    await renderApp("/tasks/t1?shell=ide");
+    const tabs = await screen.findByRole("navigation", { name: "Open tasks" });
+    await user.click(await within(tabs).findByRole("button", { name: "All open tasks" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Close the other tabs" }));
+    await waitFor(() => expect(within(tabs).getByRole("link", { name: /Add login/ })).toHaveFocus());
+  });
+
   it("folds panels with the toggles and Alt+1, Alt+2, Alt+0, and remembers the choice", async () => {
     sessionStorage.setItem("kindevai.shell", "ide");
     restore = stubViewport(1440);
@@ -376,21 +401,5 @@ describe("workbench skeleton: floating panels and pills", () => {
     const comfy = tokens.split("@media")[0]!;
     expect(comfy).toMatch(/--radius-xl:\s*20px/);
     expect(tokens).toMatch(/\[data-density="compact"\][^{]*\{[^}]*--radius-xl:\s*16px/);
-  });
-
-  it("makes buttons and one-line fields pills; a box of several lines keeps the control radius", () => {
-    expect(rule(read("../../styles/buttons.css"), ".button")).toMatch(/border-radius:\s*var\(--radius-full\)/);
-    const forms = read("../../styles/forms.css");
-    expect(forms).toMatch(/input,\s*select,\s*textarea\s*\{[^}]*border-radius:\s*var\(--radius-full\)/);
-    expect(forms).toMatch(/textarea,\s*select\[multiple\],\s*select\[size\]\s*\{[^}]*border-radius:\s*var\(--radius\)/);
-  });
-
-  it("fills the workbench's main action with the dark ink pair, unless Telegram sets its own button colour", () => {
-    const frame = rule(wb, ".workbench");
-    expect(frame).toMatch(/--primary:\s*var\(--tg-theme-button-color,\s*var\(--ink-fill\)\)/);
-    expect(frame).toMatch(/--primary-text:\s*var\(--tg-theme-button-text-color,\s*var\(--ink-fill-text\)\)/);
-    expect(frame).toMatch(/--primary-hover:\s*var\(--tg-theme-button-color,\s*var\(--ink-fill-hover\)\)/);
-    expect(tokens).toMatch(/--ink-fill:\s*var\(--text\)/);
-    expect(tokens).toMatch(/--ink-fill-text:\s*var\(--bg\)/);
   });
 });

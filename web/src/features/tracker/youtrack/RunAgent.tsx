@@ -6,8 +6,9 @@ import type { TaskState, YouTrackIssue } from "../../../api/types";
 import { Button, buttonClass } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
 import { Radio, RadioGroup } from "../../../ui/Choice";
-import { errorMessage } from "../../../ui/errors";
+import { errorMessage, useShownData } from "../../../ui/errors";
 import { ExternalLink } from "../../../ui/ExternalLink";
+import { FormAlert } from "../../../ui/feedback";
 import { FormDialog } from "../../../ui/FormDialog";
 import { agentLabel } from "../../../ui/labels";
 import { useNotify } from "../../../ui/notify";
@@ -19,6 +20,7 @@ import { PrBadges } from "../../tasks/workBadges";
 import { HeldBy, TaskStateLine } from "../issue/AgentPanel";
 import { newRequestKey } from "../../request/requestKey";
 import { useRunChoices, useRunIssue } from "./api";
+import { refused } from "../../../ui/stale";
 
 const ended = (s: TaskState) => s === "COMPLETED" || s === "FAILED" || s === "CANCELLED";
 
@@ -45,7 +47,7 @@ export function RunAgent({ projectId, issue }: { projectId: string; issue: YouTr
   return (
     <Card title={t("issue.agentPanel")} className="issue-agent">
       <output ref={state} tabIndex={-1} className="row issue-task">
-        {task && <TaskStateLine state={task.state} reason={task.blockReason} />}
+        {task && <TaskStateLine state={task.state} reason={task.blockReason} holds={held} />}
       </output>
       {task && (
         <p>
@@ -104,6 +106,7 @@ function RunForm({ projectId, issue, label, onStarted, onClose }: { projectId: s
   const { t } = useTranslation();
   const notify = useNotify();
   const choices = useRunChoices(projectId);
+  const offered = useShownData(choices);
   const run = useRunIssue(projectId, issue.id);
   const [repository, setRepository] = useState("");
   const [agent, setAgent] = useState("");
@@ -112,7 +115,7 @@ function RunForm({ projectId, issue, label, onStarted, onClose }: { projectId: s
   // One key for this form's run (KIN-397): a retry after a lost answer gets the task the first try started.
   const [requestKey] = useState(newRequestKey);
   // What was chosen may go away while the form is open: the choice falls back, and the list says why.
-  const chosen = choices.data?.agents.find((a) => a.agent === agent)?.available === false ? "" : agent;
+  const chosen = offered?.agents.find((a) => a.agent === agent)?.available === false ? "" : agent;
 
   const submit = async () => {
     setWrong({});
@@ -143,22 +146,24 @@ function RunForm({ projectId, issue, label, onStarted, onClose }: { projectId: s
       onSubmit={() => void submit()}
       onClose={onClose}
     >
-      <p>{t(choices.data?.plans === false ? "youtrackIssues.runTextMember" : "youtrackIssues.runText")}</p>
+      <p>{t(offered?.plans === false ? "youtrackIssues.runTextMember" : "youtrackIssues.runText")}</p>
       <RepositoryField projectId={projectId} value={repository} error={wrong.repository} onChange={setRepository} />
       {choices.isPending ? (
         <Skeleton variant="text" />
-      ) : choices.isSuccess ? (
+      ) : offered ? (
         <RadioGroup legend={t("youtrackIssues.tool")} hint={t("youtrackIssues.toolHint")} error={wrong.agent} name="agent" ref={agentGroup}
           value={chosen || PROJECT_DEFAULT} onValueChange={(v) => setAgent(v === PROJECT_DEFAULT ? "" : v)}>
           <Radio value={PROJECT_DEFAULT}>
             {t("youtrackIssues.toolDefault")}
           </Radio>
-          {choices.data.agents.map((a) => (
+          {offered.agents.map((a) => (
             <Radio key={a.agent} value={a.agent} disabled={!a.available} note={a.reason && t(`youtrackIssues.tool_${a.reason}`)}>
               {agentLabel(t, a.agent)}
             </Radio>
           ))}
         </RadioGroup>
+      ) : refused(choices.error) ? (
+        <FormAlert message={errorMessage(t, choices.error)} />
       ) : (
         <p className="muted">{t("youtrackIssues.toolUnknown")}</p>
       )}

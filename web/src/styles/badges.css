@@ -7,6 +7,7 @@
   padding: var(--hairline) var(--space-8);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
+  color: var(--text); /* also in a muted line: on its tint the quieter colour is too faint (KIN-631) */
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
   font-weight: var(--weight-label);
@@ -46,7 +47,11 @@
 }
 .tone-warning {
   border-color: transparent;
-  background-color: color-mix(in srgb, var(--warn-border) var(--tint), transparent);
+  background-color: var(--warn-tint); /* the brand's own warning ground: a tint of the dark amber turns to mud */
+  color: var(--warn-text);
+  --text: var(--warn-text);
+  --muted: var(--warn-muted);
+  --link: var(--warn-link);
 }
 .tone-warning .badge-icon {
   color: var(--warn-border);
@@ -76,4 +81,6 @@
   height: 8px;
   border-radius: var(--radius-full);
   background: var(--muted);
+  /* KIN-635: a label's colour is stored by the person, one for both themes: a ring keeps the dot seen on either. */
+  box-shadow: 0 0 0 1px var(--field-edge);
 }

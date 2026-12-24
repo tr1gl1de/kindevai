@@ -112,3 +112,40 @@ func TestCIOfPlatformPullRequestsSkipsTheAlertCenter(t *testing.T) {
 		t.Fatalf("hook calls %q", seen)
 	}
 }
+
+// KIN-635: the failure and the success of one pull request (or branch) are delivered in order: a success run first
+// resolves nothing and leaves the alert open. The key stays within the outbox's limit however long the branch is.
+func TestCIAlertsOfOnePullRequestOrBranchAreDeliveredInOrder(t *testing.T) {
+	t.Parallel()
+	e := newGitHubEnv(t)
+	long := "release/" + strings.Repeat("x", 300) // the integration branch: the only one alerted outside a PR
+	repo := domain.Repository{ID: "r1", ProjectID: "p1", Owner: "acme", Name: "api", IntegrationBranch: long}
+	suite := func(delivery, branch string, pr int, conclusion string) domain.GitHubEvent {
+		return domain.GitHubEvent{Event: domain.EventCheckSuite, Action: "completed", Repository: "acme/api",
+			Branch: branch, PullRequest: pr, HeadSHA: "abc", Status: "completed", Conclusion: conclusion, Delivery: delivery}
+	}
+	for _, ev := range []domain.GitHubEvent{
+		suite("d1", "fix", 4, "failure"), suite("d2", "fix", 4, "success"),
+		suite("d3", long, 0, "failure"), suite("d4", long, 0, "success"),
+		suite("d5", "fix", 5, "failure"), suite("d6", "other", 6, "failure"),
+	} {
+		if err := e.gh.CIAlerts(t.Context(), repo, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.out.mu.Lock()
+	defer e.out.mu.Unlock()
+	var keys []string
+	for _, m := range e.out.msgs {
+		if m.OrderingKey == "" || len(m.OrderingKey) > 256 {
+			t.Fatalf("%s: ordering key %q", m.Topic, m.OrderingKey)
+		}
+		keys = append(keys, m.OrderingKey)
+	}
+	if len(keys) != 6 || keys[0] != keys[1] || keys[2] != keys[3] {
+		t.Fatalf("a pair is not ordered: %v", keys)
+	}
+	if distinct := []string{keys[0], keys[2], keys[4], keys[5]}; len(slices.Compact(slices.Sorted(slices.Values(distinct)))) != 4 {
+		t.Fatalf("unrelated alerts share a queue: %v", keys)
+	}
+}

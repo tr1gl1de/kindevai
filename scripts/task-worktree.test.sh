@@ -150,6 +150,16 @@ check "dry-run reports" contains "$out" "would prune feature/KIN-9009-dry"
 check "dry-run keeps worktree" has_dir "$(wt KIN-9009)"
 check "dry-run keeps branch" has_branch feature/KIN-9009-dry
 
+# 9b. KIN-635: a mistyped --dry-run (or any extra argument) is a usage error, never a real prune.
+for args in --dryrun -n dry-run '--dry-run --force'; do
+  # shellcheck disable=SC2086 # several arguments on purpose
+  out=$(prune $args); rc=$?
+  check "--prune $args: exit 2" test "$rc" -eq 2
+  check "--prune $args: usage" contains "$out" "usage:"
+  check "--prune $args: keeps worktree" has_dir "$(wt KIN-9009)"
+  check "--prune $args: keeps branch" has_branch feature/KIN-9009-dry
+done
+
 # 10. A merged branch without a worktree is deleted; a fresh one next to it is kept.
 setup no-worktree
 new_task KIN-9010 nw
@@ -233,6 +243,50 @@ while [ ! -e "$tmp/held" ]; do sleep 0.05; done
 pkill -9 -P "$holder" 2>/dev/null; kill -9 "$holder" 2>/dev/null; { wait "$holder"; } 2>/dev/null
 new_task KIN-9592 killed
 check "killed holder leaves no stale lock" test -s "$(wt KIN-9592)/.worktree.env"
+
+# KIN-635: .worktreeinclude never aborts the creation, and every worktree ends up with its isolation file.
+mkdir -p "$tmp/bsd"
+cat >"$tmp/bsd/cp" <<'EOF'
+#!/bin/sh
+for a in "$@"; do case $a in --*) echo "cp: illegal option -- $a" >&2; exit 64 ;; esac; done # BSD cp has no long options
+exec /bin/cp "$@"
+EOF
+chmod +x "$tmp/bsd/cp"
+setup include-missing
+printf '# ignored local files\n.env\n' >"$repo/.worktreeinclude"
+check "no .env: creation succeeds" new_task KIN-9601 noenv
+check "no .env: .worktree.env written" test -s "$(wt KIN-9601)/.worktree.env"
+printf '# nothing yet\n' >"$repo/.worktreeinclude"
+check "only comments in .worktreeinclude: creation succeeds" new_task KIN-9602 comments
+setup include-present
+printf '.env\nmissing.local\n' >"$repo/.worktreeinclude"
+echo KEY=1 >"$repo/.env"
+PATH="$tmp/bsd:$PATH" new_task KIN-9603 bsd; rc=$?
+check "BSD cp: creation succeeds" test "$rc" -eq 0
+check "BSD cp: .env copied" grep -qx KEY=1 "$(wt KIN-9603)/.env"
+check "BSD cp: .worktree.env written" test -s "$(wt KIN-9603)/.worktree.env"
+# "exists": a missing isolation file (an earlier aborted run) is written; existing files are never overwritten.
+rm -f "$(wt KIN-9603)/.worktree.env"; echo KEY=local >"$(wt KIN-9603)/.env"
+check "exists: succeeds" new_task KIN-9603 bsd
+check "exists: .worktree.env restored" grep -qx 'COMPOSE_PROJECT_NAME=kindevai-kin-9603' "$(wt KIN-9603)/.worktree.env"
+check "exists: local .env kept" grep -qx KEY=local "$(wt KIN-9603)/.env"
+echo KINDEV_PORT=1 >"$(wt KIN-9603)/.worktree.env"; new_task KIN-9603 bsd
+check "exists: own .worktree.env kept" grep -qx KINDEV_PORT=1 "$(wt KIN-9603)/.worktree.env"
+
+# KIN-635: run from inside a task worktree, everything still happens under the main checkout.
+setup from-worktree
+new_task KIN-9701 outer
+out=$(cd "$(wt KIN-9701)" && "$script" KIN-9702 inner 2>&1)
+check "from a worktree: created under the main checkout" test -s "$(wt KIN-9702)/.worktree.env"
+check "from a worktree: nothing nested" no_dir "$(wt KIN-9701)/.claude"
+check "from a worktree: main path reported" contains "$out" "worktree: .*/repo/.claude/worktrees/KIN-9702$"
+check "from a worktree: next step is a usable path" contains "$out" "next:     cd /.*/repo/.claude/worktrees/KIN-9702 "
+(cd "$(wt KIN-9701)" && "$script" --remove KIN-9702) >/dev/null 2>&1
+check "from a worktree: --remove removes the sibling" no_dir "$(wt KIN-9702)"
+# the python lock path re-executes the script: a relative path to it must survive the change to the root
+mkdir -p "$repo/tools" "$repo/sub/dir" && cp "$script" "$repo/tools/tw.sh"
+(cd "$repo/sub/dir" && TASK_WORKTREE_NO_FLOCK=1 ../../tools/tw.sh KIN-9703 relative) >/dev/null 2>&1
+check "python lock, relative script path from a subdirectory" test -s "$(wt KIN-9703)/.worktree.env"
 
 [ $fail -eq 0 ] && echo "task-worktree.sh tests: ok"
 exit $fail

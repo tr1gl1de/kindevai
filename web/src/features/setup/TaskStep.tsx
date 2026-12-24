@@ -7,6 +7,7 @@ import type { SetupGuide } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { errorMessage } from "../../ui/errors";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
+import { useTaskBlockers } from "../blockers/api";
 import { isTerminal, useTask, useTaskApprovals } from "../tasks/api";
 import { TaskStateBadge } from "../tasks/badges";
 import { guideKey } from "./api";
@@ -111,12 +112,15 @@ function Running({ id }: { id: string }) {
   const state = data!.task.state;
   const asks = state === "AWAITING_APPROVAL";
   const approvals = useTaskApprovals(id, asks);
+  // Who lifts the wait: a machine that is off waits for the Owner, though its reason alone sounds like it ends by itself.
+  const blockers = useTaskBlockers(id, state === "BLOCKED");
+  const reading = state === "BLOCKED" && blockers.isPending && blockers.errorUpdateCount === 0;
   const plan = asks ? approvals.data?.find((a) => a.state === "pending" && a.scope === "execute") : undefined;
   const says = asks ? "approve" : state === "BLOCKED" ? "blocked" : state === "CREATED" || state === "ANALYZING" ? "planning" : "working";
   return (
     <>
       <output className="row setup-task">
-        <TaskStateBadge state={state} /> <span>{t(`setupGuide.sampleState_${says}`)}</span>
+        {!reading && <TaskStateBadge state={state} reason={data!.task.blockReason} holds={blockers.data?.blockers} />} <span>{t(`setupGuide.sampleState_${says}`)}</span>
       </output>
       <div className="form-actions">
         {plan && (

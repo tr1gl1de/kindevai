@@ -34,7 +34,7 @@
   margin: 0;
   font-size: var(--size-body);
   line-height: var(--leading-body);
-  font-weight: 600;
+  font-weight: var(--weight-label);
   overflow-wrap: anywhere;
 }
 .file-card-meta {
@@ -52,6 +52,12 @@
   text-decoration: underline;
   overflow-wrap: anywhere;
 }
+/* KIN-563: a 44 px target on a phone and in the Mini App, like any link that is the way into something. */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .file-card-open {
+    min-height: var(--tap);
+  }
+}
 .artifact-filter {
   margin-bottom: var(--space-12);
 }
@@ -63,7 +69,7 @@
   color: var(--muted);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .artifact-text {
   margin: 0;

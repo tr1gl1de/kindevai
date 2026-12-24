@@ -30,9 +30,10 @@ import { useNotify } from "../../../ui/notify";
 import { boardViewKey, useMoveIssue, type MoveVars } from "./api";
 import { BoardCardBody, columnTitle } from "./BoardCard";
 import { useCardMotion, useChangedCards } from "./motion";
+import { useMyBlockers } from "../../inbox/useWaiting";
 import { AddCard } from "./AddCard";
 import { RequestDialog } from "../../request/RequestDialog";
-import { boardPath, columnCards, keyboardStep, moveRequest, moveTo, spotOf, wipState, type BoardFilters, type MoveKey, type Spot } from "./model";
+import { boardPath, columnCards, keyboardStep, moveRequest, moveTo, needsPerson, personBlocker, spotOf, wipState, type BoardFilters, type MoveKey, type Spot } from "./model";
 import { Icon } from "../../../ui/Icon";
 import { dragIcon } from "../../../ui/icons";
 
@@ -111,6 +112,12 @@ export function BoardView({
   const switcherRef = useRef<HTMLFieldSetElement>(null);
   const expectMove = useCardMotion(boardRef);
   const ownChange = useChangedCards(boardRef, board, settled ? (viewKey ?? boardPath(projectId, filters)) : null);
+  // KIN-586: what the caller may lift themselves is the server's word, in the query the shell's counter already keeps.
+  const lifts = useMyBlockers(60_000).data?.blockers;
+  const mine = useMemo(
+    () => new Set(lifts?.filter((b) => b.actionable && b.projectId === board.projectId).map((b) => `${b.issue?.key}\n${b.kind}`)),
+    [lifts, board.projectId],
+  );
   const move = useMoveIssue(projectId, boardViewKey(projectId, filters), { beforeReturn: expectMove, beforeSaved: ownChange });
   const [announcement, setAnnouncement] = useState("");
   const [picked, setPicked] = useState<Picked | null>(null);
@@ -437,7 +444,6 @@ export function BoardView({
       {oneColumn && (
         <Segmented
           ref={switcherRef}
-          dotless
           className="board-switcher"
           label={t("board.switcher")}
           value={shown ?? ""}
@@ -478,10 +484,12 @@ export function BoardView({
                 board={board}
                 work={work}
                 refused={refused}
+                mine={mine}
                 editable={editable}
                 elsewhere={!!elsewhere}
                 filtered={filtered}
                 doneTruncated={board.doneTruncated && col.category === "done"}
+                over={drag?.spot.columnId === col.id}
                 pickedId={picked?.cardId ?? null}
                 draggingId={drag?.cardId ?? null}
                 instructionsId={instructionsId}
@@ -495,8 +503,8 @@ export function BoardView({
         </div>
         <DragOverlay dropAnimation={reducedMotion() ? null : DROP}>
           {dragged ? (
-            <div className="board-card board-card-overlay">
-              <BoardCardBody card={dragged} boardLabels={board.labels} work={dragged.task && work.get(dragged.task.id)} />
+            <div className="board-card board-card-overlay" data-waits={needsPerson(dragged) || undefined}>
+              <BoardCardBody card={dragged} boardLabels={board.labels} work={dragged.task && work.get(dragged.task.id)} mine={isMine(mine, dragged)} />
             </div>
           ) : null}
         </DragOverlay>
@@ -535,6 +543,8 @@ function BoardColumnView({
   board,
   work,
   refused,
+  mine,
+  over,
   editable,
   elsewhere,
   filtered,
@@ -555,6 +565,9 @@ function BoardColumnView({
   board: Board;
   work: Map<string, QueueItem[]>;
   refused: Record<string, string>;
+  mine: Set<string>;
+  /** The dragged card would drop into this column. */
+  over: boolean;
   editable: boolean;
   elsewhere: boolean;
   filtered: boolean;
@@ -584,8 +597,8 @@ function BoardColumnView({
     list.current?.children[from]?.querySelector<HTMLElement>(".board-card-open")?.focus({ preventScroll: true });
   }, [cards.length]);
   return (
-    <section className="board-column" aria-labelledby={headingId} data-column={column.id} data-wip={wip} data-over={isOver || undefined}>
-      <header className="board-column-head">
+    <section className="board-column page-section" aria-labelledby={headingId} data-column={column.id} data-wip={wip} data-over={isOver || over || undefined}>
+      <header className="section-head board-column-head">
         <h2 id={headingId}>{title}</h2>
         {column.wipLimit ? (
           <span className={wip === "over" ? "board-column-count warn-surface" : "board-column-count"} data-wip={wip}>
@@ -621,6 +634,7 @@ function BoardColumnView({
               labels={board.labels}
               work={c.task && work.get(c.task.id)}
               refused={refused[c.id]}
+              mine={isMine(mine, c)}
               first={i === 0}
               last={c.id === lastId}
               editable={editable}
@@ -660,6 +674,12 @@ function BoardColumnView({
   );
 }
 
+/** Whether the caller may lift what a person has to settle on the card. */
+const isMine = (mine: Set<string>, card: IssueCard) => {
+  const waiting = personBlocker(card);
+  return !!waiting && mine.has(`${card.key}\n${waiting.kind}`);
+};
+
 /** The other cards make room while one is dragged over them. */
 const ROOM = { duration: DURATION.base, easing: EASE.move };
 
@@ -669,6 +689,7 @@ interface CardProps {
   labels: Board["labels"];
   work?: QueueItem[];
   refused?: string;
+  mine: boolean;
   /** Its place among all the cards of its column. */
   first: boolean;
   last: boolean;
@@ -682,7 +703,7 @@ interface CardProps {
 }
 
 const SortableCard = memo(function SortableCard(props: CardProps) {
-  const { card, labels, work, refused, editable, picked, dragging } = props;
+  const { card, labels, work, refused, mine, editable, picked, dragging } = props;
   const { setNodeRef, listeners, transform, transition } = useSortable({ id: card.id, disabled: !editable, transition: reducedMotion() ? null : ROOM });
   const style = { transform: CSS.Translate.toString(transform), transition };
   return (
@@ -691,12 +712,12 @@ const SortableCard = memo(function SortableCard(props: CardProps) {
       style={style}
       className="board-card"
       data-card={card.id}
-      data-priority={card.priority}
+      data-waits={needsPerson(card) || undefined}
       data-picked={picked || undefined}
       data-dragging={dragging || undefined}
       {...(editable ? listeners : {})}
     >
-      <BoardCardBody card={card} boardLabels={labels} work={work} refused={refused} link href={props.cardHref?.(card)} actions={editable && <CardActions {...props} />} />
+      <BoardCardBody card={card} boardLabels={labels} work={work} refused={refused} mine={mine} link href={props.cardHref?.(card)} actions={editable && <CardActions {...props} />} />
     </li>
   );
 });

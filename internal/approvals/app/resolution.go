@@ -82,7 +82,7 @@ func (s *Service) AuthorizeResolution(ctx context.Context, in ResolutionInput) (
 	res.Repository = in.Repository
 	err = s.request(ctx, domain.Request{ID: s.NewID(), ProjectID: ev.ProjectID, TaskID: ev.TaskID, TaskTitle: ev.TaskTitle,
 		Revision: ev.Revision, PlanHash: ev.PlanHash, Scope: domain.ScopeIntegrateDev, Reason: domain.ReasonConflictResolved,
-		StepKey: in.StepKey, StepID: in.StepID, Paths: in.Files, Risk: ev.Risk, Resolution: &res}, now, true)
+		StepKey: in.StepKey, StepID: in.StepID, Paths: in.Files, Risk: ms.Risk, Resolution: &res}, now, true)
 	if err != nil {
 		return false, "", err
 	}

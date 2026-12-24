@@ -10,6 +10,7 @@ import (
 	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -173,6 +174,8 @@ func chatWaitWords(w domain.ChatWait) string {
 
 // chatSession is the native CLI session of the task's latest attempt that reported one: the runner and CLI that ran
 // it, and the step's repository. Only the task's own executions are read, so a session never comes from another task.
+// A session the work is in, or may go on in, is not lent (KIN-422, domain.SessionFree): a question must leave no trace
+// there. It is then answered in a fresh session from the context package.
 type chatSession struct {
 	Session    string
 	RunnerID   string
@@ -193,8 +196,11 @@ func (s *Service) chatSession(ctx context.Context, t domain.Task) (chatSession, 
 	var out chatSession
 	var at time.Time
 	for _, st := range e.Steps {
+		if !st.SessionFree() {
+			continue
+		}
 		for _, a := range st.Attempts {
-			if a.Report.Session != "" && a.Agent != "" && a.RunnerID != "" && !a.StartedAt.Before(at) {
+			if a.State != domain.AttemptRunning && a.Report.Session != "" && a.Agent != "" && a.RunnerID != "" && !a.StartedAt.Before(at) {
 				at = a.StartedAt
 				out = chatSession{Session: a.Report.Session, RunnerID: a.RunnerID, Agent: a.Agent, Repository: st.Repository}
 			}
@@ -274,7 +280,7 @@ func (s *Service) chatInput(ctx context.Context, t domain.Task, c domain.ChatTur
 		if err != nil {
 			return in, err
 		}
-		in.Revision, in.Risk, in.Plan = rev.Number(), rev.Risk(), redactPlan(rev.Plan())
+		in.Revision, in.Risk, in.Plan = rev.Number(), rev.Risk(), redactPlan(rev.Plan().Cleaned())
 	}
 	if err := s.chatSteps(ctx, t, &in); err != nil {
 		return in, err
@@ -300,7 +306,7 @@ func (s *Service) chatInput(ctx context.Context, t domain.Task, c domain.ChatTur
 			in.Notes = append(in.Notes, n)
 		}
 	}
-	hist, err := s.Chats.ChatMessages(ctx, t.ID, domain.MaxChatHistory+2)
+	hist, err := s.Chats.ChatMessages(ctx, t.ID, "", domain.MaxChatHistory+2)
 	if err != nil {
 		return in, err
 	}
@@ -367,7 +373,7 @@ func (s *Service) chatSteps(ctx context.Context, t domain.Task, in *domain.ChatI
 			a := st.Attempts[n-1]
 			r.Result, r.HeadSHA, r.FilesTotal = redact.Lines(a.Report.Result), a.HeadSHA, a.FilesTotal
 			for _, f := range a.Files[:min(len(a.Files), maxChatFileList)] {
-				r.Files = append(r.Files, redact.Text(f))
+				r.Files = append(r.Files, redact.Text(plaintext.ShownPath(f)))
 			}
 			if r.Reason == "" && a.Error != "" {
 				r.Reason = redact.Lines(a.Error)

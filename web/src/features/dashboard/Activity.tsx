@@ -3,30 +3,42 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Overview, OverviewActivity } from "../../api/types";
 import { Button } from "../../ui/Button";
-import { Card } from "../../ui/Card";
+import { Section } from "../../ui/Card";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { ColumnChart } from "../../ui/chart/ColumnChart";
+import { Skeleton } from "../../ui/Skeleton";
+import { useMe } from "../identity/api";
+import { countGroups, groupWord } from "../tasks/ownerState";
+import { useHolds } from "../tasks/useHolds";
 import { formatHours } from "./format";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useMediaQuery } from "../../ui/useMediaQuery";
 import { dateFormat, numberFormat } from "../../ui/intl";
 
+/** `quiet`: the figures are of a period that is no longer chosen, so nothing is said about an empty one (KIN-600). */
+type Props = { o: Overview; quiet?: boolean };
+
 /**
  * Tasks by state as a bar list (dataviz: magnitude, one hue): every bar has its name and count in text, so the bar
  * only repeats what the row says; bars share one scale (the largest state).
  */
-export function TasksByState({ o }: { o: Overview }) {
+export function TasksByState({ o, quiet }: Props) {
   const { t, i18n } = useTranslation();
-  const max = Math.max(1, ...o.tasksByState.map((s) => s.count));
+  const { blockers, loading, known } = useHolds();
+  const owner = useMe(false).data?.role === "owner";
+  const { groups, unknown } = countGroups(o.tasksByState, blockers, known);
+  const rows = groups.map((s) => ({ key: s.state as string, name: groupWord(t, s.state, owner), count: s.count }));
+  if (unknown > 0) rows.push({ key: "unknown", name: t("overview.stateUnknown"), count: unknown });
+  const max = Math.max(1, ...rows.map((s) => s.count));
   return (
-    <Card title={t("overview.tasksByState")} actions={<Link to="/tasks?state=all">{t("overview.openTasks")}</Link>}>
-      {o.tasksByState.length === 0 ? (
-        <p className="muted">{t("overview.noTasks")}</p>
+    <Section title={t("overview.tasksByState")} actions={<Link to="/tasks?state=all">{t("overview.openTasks")}</Link>}>
+      {loading ? <Skeleton lines={4} /> : rows.length === 0 ? (
+        !quiet && <p className="muted">{t("overview.noTasks")}</p>
       ) : (
         <ul className="plain-list state-bars" aria-label={t("overview.tasksByState")}>
-          {o.tasksByState.map((s) => (
-            <li key={s.state}>
-              <span className="state-name">{t(`tasks.state_${s.state}`)}</span>
+          {rows.map((s) => (
+            <li key={s.key}>
+              <span className="state-name">{s.name}</span>
               <span className="state-track" aria-hidden="true">
                 <span className="state-bar" style={{ width: `${(100 * s.count) / max}%` }} />
               </span>
@@ -35,14 +47,15 @@ export function TasksByState({ o }: { o: Overview }) {
           ))}
         </ul>
       )}
-    </Card>
+      {!loading && !known && rows.length > 0 && <p className="muted small">{t("tasks.holdsUnknown")}</p>}
+    </Section>
   );
 }
 
 const dayFormat = (lng: string) => dateFormat(lng, { day: "numeric", month: "short", timeZone: "UTC" });
 
 /** Agent hours per UTC day of the period. */
-export function AgentHoursChart({ o }: { o: Overview }) {
+export function AgentHoursChart({ o, quiet }: Props) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const fmtDay = dayFormat(lng);
@@ -55,9 +68,9 @@ export function AgentHoursChart({ o }: { o: Overview }) {
   const days = columns.length;
   const peak = columns.reduce<(typeof columns)[number] | undefined>((a, c) => (a && a.value >= c.value ? a : c), undefined);
   return (
-    <Card title={t("overview.agentHoursTitle")} className="agent-hours">
+    <Section title={t("overview.agentHoursTitle")} className="agent-hours">
       {!peak?.value ? (
-        <p className="muted">{t("overview.noAgentTime", { days })}</p>
+        !quiet && <p className="muted">{t("overview.noAgentTime", { days })}</p>
       ) : (
         <ColumnChart
           columns={columns}
@@ -66,7 +79,7 @@ export function AgentHoursChart({ o }: { o: Overview }) {
           data={{ toggle: t("overview.showData"), caption: t("overview.agentHoursTitle"), columns: [t("overview.colDay"), t("overview.agentHours")] }}
         />
       )}
-    </Card>
+    </Section>
   );
 }
 
@@ -106,7 +119,7 @@ const PREVIEW = 5;
 const PREVIEW_PHONE = 3;
 
 /** The newest merges, approval requests and decisions, and failures of the period, with links. */
-export function ActivityFeed({ o }: { o: Overview }) {
+export function ActivityFeed({ o, quiet }: Props) {
   const { t } = useTranslation();
   const [all, setAll] = useState(false);
   const listId = useId();
@@ -114,7 +127,7 @@ export function ActivityFeed({ o }: { o: Overview }) {
   const shown = all ? o.activity : o.activity.slice(0, preview);
   const more = o.activity.length > preview;
   return (
-    <Card
+    <Section
       title={t("overview.activityTitle")}
       className="activity-card"
       actions={
@@ -132,7 +145,7 @@ export function ActivityFeed({ o }: { o: Overview }) {
         </p>
       )}
       {o.activity.length === 0 ? (
-        <p className="muted">{t("overview.noActivity", { days: o.agentSecondsByDay.length })}</p>
+        !quiet && <p className="muted">{t("overview.noActivity", { days: o.agentSecondsByDay.length })}</p>
       ) : (
         <ol className="plain-list activity-list" id={listId}>
           {shown.map((a, i) => (
@@ -140,6 +153,6 @@ export function ActivityFeed({ o }: { o: Overview }) {
           ))}
         </ol>
       )}
-    </Card>
+    </Section>
   );
 }

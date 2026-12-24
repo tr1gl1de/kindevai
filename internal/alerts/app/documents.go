@@ -14,6 +14,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/alerts/domain"
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 )
 
 // Returned files in Telegram (KIN-134, KB KIN-A-29 §1). When a grouped task message announces returned files, the
@@ -87,11 +88,11 @@ func (f *flush) documents(ctx context.Context, u string, chat int64, prefs domai
 	projectID := g.Notices[len(g.Notices)-1].ProjectID
 	batches, oversize := domain.PlanDocuments(files)
 	for _, b := range batches {
-		p := DocumentPayload{UserID: u, TaskID: g.TaskID, ProjectID: projectID, Title: title,
+		p := DocumentPayload{UserID: u, TaskID: g.TaskID, ProjectID: projectID, Title: redact.Outbound(title),
 			Language: string(prefs.Language)}
 		for _, file := range b {
 			p.Files = append(p.Files, DocumentItem{ArtifactID: file.ID,
-				Caption: domain.DocumentCaption(prefs.Language, file.Name, title)})
+				Caption: redact.Outbound(domain.DocumentCaption(prefs.Language, file.Name, title))})
 		}
 		body, err := json.Marshal(p)
 		if err != nil {
@@ -119,6 +120,7 @@ func (s *Service) enqueueLink(ctx context.Context, key string, chat int64, l dom
 	if web := s.webURL("/tasks/" + taskID + "#file-" + file.ID); web != "" {
 		p.WebURL, p.WebButton = web, domain.WebButtonLabel(l)
 	}
+	p.mask()
 	b, err := json.Marshal(p)
 	if err != nil {
 		return err

@@ -17,16 +17,15 @@ import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { Segmented } from "../../ui/Segmented";
 import { Spinner } from "../../ui/Spinner";
-import { useRunnerChecks } from "../network/runnerChecks";
 import { useCreateEnrollmentToken, useEnrollmentTokens, useRunner, useRunnerAction } from "./api";
 import { addressReach, ciApplies, defaultInstallOptions, installCommand, installDocsUrl, platforms, serverAddress, type InstallOptions } from "./install";
 import { runnersKey } from "./queries";
 import { ProjectsForm } from "./ProjectsForm";
 import { needsCli } from "../machines/readiness";
+import { Disclosure } from "../../ui/Disclosure";
 import "./runners.css";
 
 // KIN-290: the next step after the machine is online; loaded then.
-const EgressCheckSection = lazy(() => import("./EgressCheck").then((m) => ({ default: m.EgressCheckSection })));
 const CliSetupCard = lazy(() => import("./CliSetup").then((m) => ({ default: m.CliSetupCard })));
 
 const POLL_MS = 3000;
@@ -79,8 +78,6 @@ export function AddRunnerDialog({ onClose }: { onClose: () => void }) {
   const runner = useRunner(runnerId ?? "", POLL_MS);
   const r = runnerId ? runner.data : undefined;
   const state = r && stateOf(r);
-  const checks = useRunnerChecks(POLL_MS); // KIN-289: no AI work until the Owner chose about its public IPv4
-  const undecided = checks.data?.some((c) => c.runnerId === runnerId && c.mode === "undecided");
   const asked = useRef(false);
   useEffect(() => {
     if (asked.current) return; // one token per opening, also under StrictMode
@@ -96,7 +93,7 @@ export function AddRunnerDialog({ onClose }: { onClose: () => void }) {
   }, [qc, state]);
 
   const waiting = (issued && !dead && !runnerId) || state === "approved";
-  const online = undecided ? "addRunner.state_online_ipv4" : r && needsCli(r) ? "addRunner.state_online_cli" : "addRunner.state_online";
+  const online = r && needsCli(r) ? "addRunner.state_online_cli" : "addRunner.state_online";
   const text = r ? t(state === "online" ? online : `addRunner.state_${stateOf(r)}`, { name: r.hostname }) : dead ? t("addRunner.tokenDead") : issued ? t("addRunner.waiting") : "";
   return (
     <Dialog
@@ -214,8 +211,7 @@ function Options({ install, value, onChange }: { install: RunnerInstall; value: 
   const ci = ciApplies(install, value);
   const system = value.system || ci;
   return (
-    <details className="learn-more add-runner-options">
-      <summary>{t("addRunner.options")}</summary>
+    <Disclosure className="add-runner-options" title={t("addRunner.options")}>
       <Segmented
         label={t("addRunner.platform")}
         describedBy={value.platform === "linux" ? undefined : `${id}-platform`}
@@ -252,7 +248,7 @@ function Options({ install, value, onChange }: { install: RunnerInstall; value: 
           )}
         </>
       )}
-    </details>
+    </Disclosure>
   );
 }
 
@@ -273,7 +269,6 @@ function EnrolledRunner({ runner: r }: { runner: Runner }) {
       {r.status === "pending" && <Approval runner={r} />}
       {stateOf(r) === "online" && (
         <Suspense fallback={<Loading />}>
-          <EgressCheckSection runner={r} headingLevel={3} />
           <CliSetupCard runner={r} headingLevel={3} />
         </Suspense>
       )}

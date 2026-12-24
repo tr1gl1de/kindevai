@@ -1,6 +1,6 @@
 // KIN-187: when a page's API fails, every routed page keeps its heading (and, on a detail page, its back link) and
 // shows the shared ErrorState card with Try again — never a bare sentence where the page used to be.
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import { apiError, json, owner, server } from "../test/msw";
@@ -25,7 +25,7 @@ const lists: Case[] = [
 const details: Case[] = [
   { route: "/projects/p1", heading: "Project", back: { name: "Projects", href: "/projects" } },
   { route: "/tasks/t1", heading: "Task", back: { name: "Tasks", href: "/tasks" } },
-  { route: "/tasks/t1/plan/revisions/2", heading: "Plan revision 2", back: { name: "Back to the task", href: "/tasks/t1" } },
+  { route: "/tasks/t1/plan/revisions/2", heading: "Plan version 2", back: { name: "Back to the task", href: "/tasks/t1" } },
   { route: "/approvals/a1", heading: "Approval", back: { name: "Decisions", href: "/approvals" } },
   { route: "/machines/r1", heading: "Machine", back: { name: "Machines", href: "/machines" } },
 ];
@@ -46,9 +46,12 @@ async function expectPageError({ route, heading, back }: Case) {
   const main = h1.closest("main")!;
   const backLink = back ? within(main).getByRole("link", { name: back.name }) : null;
   expect(backLink?.getAttribute("href") ?? null).toBe(back?.href ?? null);
-  const alerts = await within(main).findAllByRole("alert");
-  const card = alerts[0]!.closest(".error-state");
-  expect(card).not.toBeNull();
+  // The Overview has a second alert ("Some of it could not be loaded") that may come first.
+  const card = await waitFor(() => {
+    const found = within(main).getAllByRole("alert").map((a) => a.closest(".error-state")).find(Boolean);
+    expect(found).toBeTruthy();
+    return found!;
+  });
   expect(card).toHaveTextContent("This could not be loaded");
   expect(within(card as HTMLElement).getByRole("button", { name: "Try again" })).toBeInTheDocument();
 }

@@ -70,7 +70,7 @@ describe("security review after recovery (KIN-199)", () => {
     expect(rows[1]).toHaveTextContent("Active");
     expect(rows[2]).toHaveTextContent("role member");
     expect(rows[2]).toHaveTextContent("Web");
-    expect(rows[3]).toHaveTextContent("Machine enrollment token");
+    expect(rows[3]).toHaveTextContent("Machine connection token");
     expect(rows[3]).toHaveTextContent("Revoked or no longer valid");
     expect(within(rows[3]!).queryByRole("button")).not.toBeInTheDocument();
     expect(screen.getByText("3 items still grant access.")).toBeInTheDocument();
@@ -94,6 +94,17 @@ describe("security review after recovery (KIN-199)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Disable" }));
     expect(await screen.findByText("2 items still grant access.")).toBeInTheDocument();
     expect(posted).toEqual([[{ type: "account", id: "u2" }]]);
+  });
+
+  it("KIN-635: does not announce that nothing was revoked when every revocation failed", async () => {
+    serve((items) => json({ results: items.map((i) => ({ ...i, status: "failed" })) }));
+    await renderApp("/audit/review");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Disable: Account mallory" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Disable" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("1 item could not be revoked.");
+    // The toasts are a lazy chunk: time for one to show up, were there one.
+    await expect(screen.findByText("0 items revoked.", {}, { timeout: 1500 })).rejects.toThrow("Unable to find");
   });
 
   it("revokes everything active after a step-up", async () => {

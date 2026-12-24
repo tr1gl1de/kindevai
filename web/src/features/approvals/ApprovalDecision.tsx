@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Approval, ApprovalDetail } from "../../api/types";
 import { Button } from "../../ui/Button";
+import { DecisionShell } from "../../ui/DecisionCard";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { TextAreaField } from "../../ui/Field";
 import { FormAlert, Loading } from "../../ui/feedback";
@@ -12,15 +13,21 @@ import { formatDateTime } from "../../ui/format";
 import { approverLabel } from "../../ui/labels";
 import { useNotify } from "../../ui/notify";
 import { Spinner } from "../../ui/Spinner";
+import { useMe } from "../identity/api";
 import { limitHit } from "../planDiscussion/api";
+import { DraftNotice } from "../request/DraftNotice";
+import { LeftDrafts } from "../request/LeftDrafts";
+import { useDraft } from "../request/useDraft";
 import { MergeTogether } from "../tasks/MergeTogether";
 import { PrBadges, VerdictBadge } from "../tasks/workBadges";
 import { useTelegramMainButton } from "../telegram/buttons";
 import { RiskBadge } from "./badges";
 import { Markdown } from "../../ui/Markdown";
 import { Paths } from "./Paths";
+import { SETTLE_MS } from "../../ui/settle";
 import { Resolution } from "./Resolution";
 import type { Review } from "./useApprovalReview";
+import { Disclosure } from "../../ui/Disclosure";
 import "./approvals.css"; // it stands outside the approval page too (the workbench's desk, KIN-393)
 
 /** What is asked: to run a plan, to accept files beyond it, to merge its result, or to merge a conflict resolution (KIN-389). */
@@ -38,8 +45,9 @@ export function ApprovalDecision({ review, onShowChanges }: { review: Review; on
   const about = subject(a);
   const title = useId();
   return (
-    <section aria-labelledby={title} className="card approval-decision">
-      <h2 id={title}>{t(`approvals.subject_${about}`, { number: a.planRevision })}</h2>
+    <DecisionShell className="approval-decision" state={a.state === "pending" ? "open" : "answered"}
+      heading={t(`approvals.subject_${about}`, { number: a.planRevision })} headingId={title} level={2}>
+      <div className="approval-decision-body">
       <Outcome d={d} />
       <Markdown text={d.revision.plan.summary} />
       {d.previous && d.changes.length > 0 && (
@@ -81,7 +89,8 @@ export function ApprovalDecision({ review, onShowChanges }: { review: Review; on
         {a.startedByMember && `${t("approvals.startedByMember", { member: a.startedByMember })} · `}
         <Link to={`/tasks/${encodeURIComponent(d.task.id)}`}>{t("approvals.openTask")}</Link>
       </p>
-    </section>
+      </div>
+    </DecisionShell>
   );
 }
 
@@ -181,11 +190,8 @@ function Risk({ a }: { a: Approval }) {
       </p>
       {a.findings.length > 0 && (
         // What raised the risk, by kind in the summary; the files under it (owner, 15.12.2026: names only folded).
-        <details className="paths-fold">
-          <summary>
-            {t("approvals.findingsFold", { count: a.findings.length,
-              kinds: [...new Set(a.findings.map((f) => t(`approvals.category_${f.category}`)))].join(", ") })}
-          </summary>
+        <Disclosure className="paths-fold" title={t("approvals.findingsFold", { count: a.findings.length,
+          kinds: [...new Set(a.findings.map((f) => t(`approvals.category_${f.category}`)))].join(", ") })}>
           <ul className="paths" aria-label={t("approvals.findingsTitle")}>
             {a.findings.map((f) => (
               <li key={`${f.category}|${f.repository}|${f.path}`}>
@@ -193,7 +199,7 @@ function Risk({ a }: { a: Approval }) {
               </li>
             ))}
           </ul>
-        </details>
+        </Disclosure>
       )}
       <p className="muted">{t(`approvals.why_${subject(a)}`, { step: a.stepKey ?? "" })}</p>
     </>
@@ -251,7 +257,10 @@ function Decision({ review }: { review: Review }) {
   const { d } = review;
   const a = d.approval;
   const [stale, setStale] = useState(false);
-  if (a.state !== "pending") return stale ? <StaleRevision d={d} /> : null;
+  const me = useMe(true).data?.id;
+  // KIN-609: a comment that did not go with a decision is offered for copying, and only that.
+  const left = <LeftDrafts under={me ? `${me}/approval/${a.id}` : ""} sent={a.comment} />;
+  if (a.state !== "pending") return <>{stale && <StaleRevision d={d} />}{left}</>;
   // Merging into dev is decided after verification: until then there is nothing to approve.
   if (a.scope === "integrate_dev" && d.task.state !== "VERIFYING") return <p className="warning">{t("approvals.integrateWait")}</p>;
   if (!d.canDecide) {
@@ -259,21 +268,16 @@ function Decision({ review }: { review: Review }) {
       <div className="approval-form">
         <p className="warning">{t("approvals.ownerOnly")}</p>
         {review.thread?.canWrite && <p className="muted">{t("approvals.ownerOnlyAsk")}</p>}
+        {left}
       </div>
     );
   }
   // A merge is decided with its pull requests in view, or with the notice that they cannot be read.
   if (subject(a) === "merge" && !review.task.data && !review.task.error) return null;
   // Nobody approves a plan other than the one on this page, whatever the answer held.
-  if (d.revision.hash !== a.planHash || d.revision.number !== a.planRevision) return <StaleRevision d={d} />;
+  if (d.revision.hash !== a.planHash || d.revision.number !== a.planRevision) return <><StaleRevision d={d} />{left}</>;
   return <DecisionForm review={review} stale={stale} onStale={setStale} />;
 }
-
-/**
- * A tap that arrives this soon after the buttons appeared was not meant for them: it is the second tap of a double tap
- * on the link that led here, or one aimed at what stood in this place before.
- */
-const SETTLE_MS = 600;
 
 type Answer = "approve" | "ask" | "reject";
 
@@ -283,7 +287,14 @@ function DecisionForm({ review, stale, onStale }: { review: Review; stale: boole
   const { d, thread } = review;
   const a = d.approval;
   const about = subject(a);
-  const [comment, setComment] = useState("");
+  // KIN-609: of this request and the plan it asks about, and of nothing else.
+  const me = useMe(true).data?.id;
+  const draft = useDraft(me ? `${me}/approval/${a.id}/${a.planHash}` : "");
+  const comment = draft.text;
+  // KIN-609: restored words go with the approval, and Telegram's Main button is pressed wherever the page is scrolled to:
+  // until the field was visited or changed, the first press only shows them.
+  const [seen, setSeen] = useState(false);
+  const [check, setCheck] = useState(false);
   const [fieldError, setFieldError] = useState<string>();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState<Answer>();
@@ -322,6 +333,15 @@ function DecisionForm({ review, stale, onStale }: { review: Review; stale: boole
     onStale(false);
     if (answer !== "approve" && comment.trim() === "") return wrong(t(answer === "ask" ? "approvals.askRequired" : "validation.comment_required"));
     setFieldError(undefined);
+    if (answer === "approve" && draft.restored && !seen) {
+      setSeen(true);
+      setCheck(true);
+      shownAt.current = performance.now(); // the second half of a double press approves nothing
+      ref.current?.scrollIntoView?.({ block: "center" });
+      ref.current?.focus();
+      return;
+    }
+    setCheck(false);
     sending.current = true;
     setPending(answer);
     try {
@@ -329,12 +349,13 @@ function DecisionForm({ review, stale, onStale }: { review: Review; stale: boole
         await review.ask(comment.trim());
         sending.current = false;
         shownAt.current = performance.now(); // the second half of a double click asks for nothing
-        setComment("");
+        draft.delivered(comment.trim());
         status.current?.focus(); // the button gives way to "an answer is on its way"
         notify(t("approvals.asked"));
         return;
       }
       await review.decide({ approve: answer === "approve", comment });
+      draft.delivered(comment.trim());
       setRecorded(true); // one decision per request, also when the page could not be read again after it
       notify(t(answer === "approve" ? "approvals.approved" : "approvals.rejected"));
     } catch (err) {
@@ -356,12 +377,14 @@ function DecisionForm({ review, stale, onStale }: { review: Review; stale: boole
       <h3 id={`${id}-title`} className="visually-hidden">{t("approvals.decideTitle")}</h3>
       {stale ? <StaleRevision d={d} /> : <FormAlert message={error} />}
       <div ref={status} tabIndex={-1} aria-live="polite" className="approval-status">
+        {check && <p className="warning">{t("approvals.checkRestored")}</p>}
         {answering && (
           <p className="warning line">
             <Spinner size="sm" /> {t("approvals.answering")}
           </p>
         )}
       </div>
+      <DraftNotice draft={draft} onDiscard={() => ref.current?.focus()} />
       <TextAreaField
         ref={ref}
         label={t("approvals.comment")}
@@ -371,8 +394,10 @@ function DecisionForm({ review, stale, onStale }: { review: Review; stale: boole
         rows={2}
         maxLength={2000}
         value={comment}
+        onFocus={() => setSeen(true)}
         onChange={(e) => {
-          setComment(e.target.value);
+          setCheck(false);
+          draft.setText(e.target.value);
           if (fieldError && e.target.value.trim()) setFieldError(undefined);
         }}
       />

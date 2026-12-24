@@ -42,6 +42,9 @@ type MessageView struct {
 	Artifacts []ArtifactView `json:"artifacts,omitempty"`
 	// Tools are the tool calls of the turn that wrote an answer (KIN-497; the newest answers only).
 	Tools *ToolCallsView `json:"tools,omitempty"`
+	// RequestKey is the asker's own draft key (KIN-620): with it a client tells that a message whose answer was lost
+	// arrived, though the stored text is cleaned. Never another person's.
+	RequestKey string `json:"requestKey,omitempty"`
 }
 
 // LimitsView is the discussion limits.
@@ -60,6 +63,7 @@ type LimitsView struct {
 // ThreadView is GET /api/tasks/{id}/discussion.
 type ThreadView struct {
 	Messages []MessageView `json:"messages"`
+	Earlier  bool          `json:"earlier"` // older messages exist: ?before=<id of the first> gives the page before these
 	Limits   LimitsView    `json:"limits"`
 	CanWrite bool          `json:"canWrite"`
 	InFlight bool          `json:"inFlight"`
@@ -147,12 +151,12 @@ func (h *Handler) thread(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	th, err := h.Service.PlanDiscussion(r.Context(), p, r.PathValue("id"))
+	th, err := h.Service.PlanDiscussionPage(r.Context(), p, r.PathValue("id"), r.URL.Query().Get("before"))
 	if err != nil {
 		h.discussionFail(w, err)
 		return
 	}
-	out := ThreadView{Messages: make([]MessageView, 0, len(th.Messages)), Limits: limitsView(th.Limits), CanWrite: th.CanWrite,
+	out := ThreadView{Messages: make([]MessageView, 0, len(th.Messages)), Earlier: th.Earlier, Limits: limitsView(th.Limits), CanWrite: th.CanWrite,
 		InFlight: th.InFlight, Used: th.Used, HasSession: th.Session, Drafts: attachmentViews(th.Drafts, h.now()),
 		CanDeleteAttachments: th.CanDeleteAttachments}
 	if th.Running != nil {
@@ -161,6 +165,9 @@ func (h *Handler) thread(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, m := range th.Messages {
 		v := messageView(m)
+		if m.Role == domain.RoleUser && m.Author == p.UserID {
+			v.RequestKey = m.RequestKey
+		}
 		if list := th.Attachments[m.ID]; len(list) > 0 {
 			v.Attachments = attachmentViews(list, h.now())
 		}

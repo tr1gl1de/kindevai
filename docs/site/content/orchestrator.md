@@ -42,6 +42,10 @@ automatic actions per project per hour (more are refused, and the chat says so).
 If the server restarts while the assistant is working, it picks up your unanswered messages again by itself. While it
 works, the chat shows a live line with its steps.
 
+An action that was interrupted (by a restart, for example) is finished only when repeating it is safe: creating a task, a note.
+It runs with the rights of the person who asked for it or confirmed it, as they are now. Any other action is marked
+**Failed** with the reason: it may or may not have taken effect, so check the task before you ask again.
+
 ## Stop, pause and change a running task
 
 These are buttons on the task page. The assistant uses the same actions.
@@ -56,7 +60,7 @@ These are buttons on the task page. The assistant uses the same actions.
 
 ## Parallel work and the queue
 
-- Tasks that touch different parts of the repository start together on free runner slots. Tasks that touch the same part,
+- Tasks that touch different parts of the repository start together on free machine slots. Tasks that touch the same part,
   or two tasks that both add database migrations, wait for each other one by one. They do not fail; the queue row says why
   (for example *Waits for another task that changes the same code* or *Waits for another task with database migrations*). See [Blockers and queue](blockers.md).
 - A machine runs **6 steps at once** by default. On the machine's page the Owner can set a lower number for it. The platform
@@ -78,7 +82,7 @@ early.
 
 ## Limits
 
-- The assistant's CLI can read the repository checkout and may repeat some of it in a reply. Replies get only line-level
+- The assistant's AI program can read the repository checkout and may repeat some of it in a reply. Replies get only line-level
   redaction of secrets.
 - "Names a task" means the task id or key appears in the text of the person who wrote the message.
 - *Create a task* runs without a card only for an imperative at the start of a sentence or clause ("create a task ...",

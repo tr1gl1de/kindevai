@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { DataList } from "./DataList";
 import { DescriptionList } from "./DescriptionList";
 import { Icon } from "./Icon";
-import { openIcon } from "./icons";
+import { openIcon, sortAscendingIcon, sortDescendingIcon, sortNoneIcon } from "./icons";
 import { Select } from "./Input";
 import { Skeleton } from "./Skeleton";
 import type { ListMotion } from "./motion/useListMotion";
@@ -202,9 +202,7 @@ export function DataTable<T>({
                   ) : c.sortValue ? (
                     <button type="button" className="sort-button" onClick={() => toggle(c.key)}>
                       {c.header}
-                      <span className="sort-icon" aria-hidden="true">
-                        {dir === "asc" ? "▲" : dir === "desc" ? "▼" : "↕"}
-                      </span>
+                      <Icon of={dir === "asc" ? sortAscendingIcon : dir === "desc" ? sortDescendingIcon : sortNoneIcon} className="sort-icon" size={16} />
                       {!dir && <span className="visually-hidden">{t("ui.sortable")}</span>}
                     </button>
                   ) : (

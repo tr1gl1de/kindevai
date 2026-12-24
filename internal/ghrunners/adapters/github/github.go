@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/ghrunners/domain"
 	iapp "github.com/tr1gl1de/kindevai/internal/integrations/app"
 	idomain "github.com/tr1gl1de/kindevai/internal/integrations/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 )
 
@@ -47,8 +49,13 @@ func mapErr(err error) error {
 		return nil
 	case errors.Is(err, idomain.ErrNotConfigured):
 		return app.ErrGitHubNotSetUp
-	case errors.Is(err, idomain.ErrGitHubPermissionMissing), errors.Is(err, idomain.ErrGitHubForbidden),
-		errors.Is(err, idomain.ErrGitHubUnauthorized):
+	case errors.Is(err, idomain.ErrGitHubSuspended):
+		return fmt.Errorf("%w: %w", app.ErrGitHubSuspended, err)
+	case errors.Is(err, idomain.ErrGitHubPermissionMissing):
+		return fmt.Errorf("%w: %w", app.ErrGitHubPermission, err)
+	case errors.Is(err, idomain.ErrGitHubForbidden):
+		return fmt.Errorf("%w: %w", app.ErrGitHubRefused, err)
+	case errors.Is(err, idomain.ErrGitHubUnauthorized):
 		return fmt.Errorf("%w: %w", app.ErrGitHubPermission, err)
 	case errors.Is(err, idomain.ErrGitHubNotFound), errors.Is(err, idomain.ErrNotInstalled):
 		return fmt.Errorf("%w: %w", app.ErrGitHubNotFound, err)
@@ -68,28 +75,81 @@ func split(full string) (owner, name string, err error) {
 	return owner, name, nil
 }
 
-// Repositories implements app.GitHub: every installation's repositories.
-func (a *Adapter) Repositories(ctx context.Context) ([]domain.Repository, error) {
+// App implements app.GitHub.
+func (a *Adapter) App(ctx context.Context) (int64, error) {
+	creds, err := a.Credentials(ctx)
+	if errors.Is(err, idomain.ErrNotConfigured) {
+		return 0, app.ErrGitHubNotSetUp
+	}
+	return creds.AppID, err
+}
+
+// refusal is why GitHub lastingly refuses one installation, "" for any other failure. A rate limit is a 403 too, but
+// the client tells it apart before this.
+func refusal(err error) string {
+	switch {
+	case errors.Is(err, idomain.ErrGitHubIPAllowList):
+		return domain.RefusalIPAllowList
+	case errors.Is(err, idomain.ErrGitHubPermissionMissing):
+		return domain.RefusalPermission
+	case errors.Is(err, idomain.ErrGitHubForbidden):
+		return domain.RefusalForbidden
+	}
+	return ""
+}
+
+// Repositories implements app.GitHub: every installation's repositories. An installation that is suspended (KIN-619)
+// or that GitHub refuses (KIN-621) is returned apart instead of failing the listing; any other failure fails it, and
+// the installations found by then are returned with it.
+func (a *Adapter) Repositories(ctx context.Context) ([]domain.Repository, domain.Suspensions, error) {
 	creds, err := a.Credentials(ctx)
 	if err != nil {
-		return nil, mapErr(err)
+		return nil, nil, mapErr(err)
 	}
 	insts, err := a.API.Installations(ctx, creds)
 	if err != nil {
-		return nil, mapErr(err)
+		return nil, nil, mapErr(err)
 	}
 	var out []domain.Repository
+	var suspended domain.Suspensions
+	suspend := func(i idomain.Installation, why string) {
+		suspended = append(suspended, domain.Suspension{InstallationID: i.ID, Account: i.Account, Refusal: why})
+	}
 	for _, inst := range insts {
-		rs, err := a.API.InstallationRepositories(ctx, creds, inst.ID, "")
-		if err != nil {
-			return nil, mapErr(err)
+		if inst.Suspended {
+			suspend(inst, "")
 		}
+	}
+	read, refused := 0, []string{}
+	for _, inst := range insts {
+		if inst.Suspended {
+			continue
+		}
+		rs, err := a.API.InstallationRepositories(ctx, creds, inst.ID, "")
+		// Suspended since the installations were listed: GitHub says so in its refusal.
+		if errors.Is(err, idomain.ErrGitHubSuspended) {
+			suspend(inst, "")
+			continue
+		}
+		if why := refusal(err); why != "" {
+			suspend(inst, why)
+			refused = append(refused, inst.Account+" ("+why+")")
+			continue
+		}
+		if err != nil {
+			return nil, suspended, mapErr(err)
+		}
+		read++
 		for _, r := range rs {
 			out = append(out, domain.Repository{ID: r.ID, InstallationID: inst.ID, FullName: r.FullName,
 				Private: r.Private, Archived: r.Archived})
 		}
 	}
-	return out, nil
+	if read == 0 && len(refused) > 0 {
+		slices.Sort(refused) // the same refusals read the same: one dead letter (KIN-630)
+		return out, suspended, fmt.Errorf("%w: %s", app.ErrGitHubNothingRead, strings.Join(refused, ", "))
+	}
+	return out, suspended, nil
 }
 
 // token returns the runner-only installation token of the repository with its owner and name.
@@ -102,7 +162,15 @@ func (a *Adapter) token(ctx context.Context, repo domain.Repository) (idomain.Se
 	if err != nil {
 		return idomain.Secret{}, "", "", mapErr(err)
 	}
+	if repo.InstallationID == 0 { // another App took over; the next sync finds its installation (KIN-613)
+		return idomain.Secret{}, "", "", messaging.NotReady(fmt.Errorf("%w: the app's installation is not known yet", app.ErrGitHubUnavailable))
+	}
 	tok, err := a.API.RunnerToken(ctx, creds, repo.InstallationID, repo.ID)
+	if errors.Is(err, idomain.ErrGitHubNotFound) || errors.Is(err, idomain.ErrNotInstalled) {
+		// Not this App's installation, or no longer: that says nothing about the repository's runners, and nothing about
+		// GitHub being down. The next sync corrects the installation or marks the repository gone.
+		return idomain.Secret{}, "", "", messaging.NotReady(fmt.Errorf("%w: unknown installation", app.ErrGitHubUnavailable))
+	}
 	if err != nil {
 		return idomain.Secret{}, "", "", mapErr(err)
 	}

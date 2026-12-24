@@ -167,17 +167,33 @@ type RuleView struct {
 	Category string   `json:"category"`
 	Risk     string   `json:"risk"`
 	Patterns []string `json:"patterns"`
+	// Suspect names the patterns that do not work as written (KIN-593); a PUT ignores it.
+	Suspect []SuspectView `json:"suspect,omitempty"`
 }
 
-// PolicyView is GET/PUT /api/projects/{id}/risk-policy.
+// SuspectView is a stored pattern that does not work as written; Code is the one a changed list is refused with.
+type SuspectView struct {
+	Pattern string `json:"pattern"`
+	Code    string `json:"code"`
+}
+
+// PolicyView is GET/PUT /api/projects/{id}/risk-policy. Defaults are the recommended rules (domain.DefaultPolicy), which
+// the panel offers per category, MaxPatterns how many paths one may have (KIN-593).
 type PolicyView struct {
-	Custom bool       `json:"custom"`
-	Rules  []RuleView `json:"rules"`
+	Custom   bool       `json:"custom"`
+	Rules    []RuleView `json:"rules"`
+	Defaults []RuleView `json:"defaults"`
+	// Version names these rules; a PUT sends it back and gets 409 policy_changed once they are no longer in force.
+	Version     string `json:"version"`
+	MaxPatterns int    `json:"maxPatterns"`
+	// DefaultsVersion names Defaults; a reset sends it back.
+	DefaultsVersion string `json:"defaultsVersion"`
 }
 
 // PolicyRequest is the body of PUT /api/projects/{id}/risk-policy.
 type PolicyRequest struct {
-	Rules []RuleView `json:"rules"`
+	Version string     `json:"version"`
+	Rules   []RuleView `json:"rules"`
 }
 
 // Register mounts the routes.
@@ -189,6 +205,7 @@ func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("POST /api/tasks/{id}/review/rework", h.rework) // KIN-516
 	mux.HandleFunc("GET /api/projects/{id}/risk-policy", h.policy)
 	mux.HandleFunc("PUT /api/projects/{id}/risk-policy", h.setPolicy)
+	mux.HandleFunc("POST /api/projects/{id}/risk-policy/reset", h.resetPolicy) // KIN-597
 	mux.HandleFunc("GET /api/tasks/{id}/revisions/{n}", h.revision)
 	mux.HandleFunc("GET /api/projects/{id}/autonomy", h.autonomy)
 	mux.HandleFunc("PUT /api/projects/{id}/autonomy", h.setAutonomy)
@@ -222,8 +239,13 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "not found")
 	case errors.Is(err, domain.ErrStaleRevision):
 		httpx.WriteError(w, http.StatusConflict, "stale_revision", "the plan revision is no longer current")
+	case errors.Is(err, domain.ErrHiddenText):
+		httpx.WriteError(w, http.StatusConflict, "hidden_text",
+			"the plan has hidden characters and cannot be approved. Reject it, then request a new plan on the task page.")
 	case errors.Is(err, domain.ErrAlreadyDecided), errors.Is(err, app.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "already_decided", "the approval was already decided")
+	case errors.Is(err, domain.ErrPolicyChanged):
+		httpx.WriteError(w, http.StatusConflict, "policy_changed", "the risk policy was changed meanwhile; read it again")
 	case errors.Is(err, domain.ErrReworkExhausted):
 		httpx.WriteError(w, http.StatusConflict, "rework_exhausted", "no rework round is left; merge or reject")
 	case errors.Is(err, domain.ErrNotReady):
@@ -430,9 +452,19 @@ func approvalScope(a domain.Approval) string {
 }
 
 func policyView(v app.PolicyView) PolicyView {
-	out := PolicyView{Custom: v.Custom, Rules: make([]RuleView, 0, len(v.Policy.Rules))}
-	for _, r := range v.Policy.Rules {
-		out.Rules = append(out.Rules, RuleView{Category: string(r.Category), Risk: string(r.Risk), Patterns: orEmpty(r.Patterns)})
+	return PolicyView{Custom: v.Custom, Rules: ruleViews(v.Policy), Defaults: ruleViews(domain.DefaultPolicy()),
+		Version: v.Version, MaxPatterns: domain.MaxPatterns,
+		DefaultsVersion: domain.DefaultPolicy().Version(false)}
+}
+
+func ruleViews(p domain.Policy) []RuleView {
+	out := make([]RuleView, 0, len(p.Rules))
+	for _, r := range p.Rules {
+		v := RuleView{Category: string(r.Category), Risk: string(r.Risk), Patterns: orEmpty(r.Patterns)}
+		for _, x := range r.Suspect() {
+			v.Suspect = append(v.Suspect, SuspectView{Pattern: x.Pattern, Code: x.Code})
+		}
+		out = append(out, v)
 	}
 	return out
 }
@@ -464,12 +496,44 @@ func (h *Handler) setPolicy(w http.ResponseWriter, r *http.Request) {
 		rules = append(rules, domain.Rule{Category: domain.Category(x.Category), Risk: domain.Risk(x.Risk), Patterns: x.Patterns})
 	}
 	id := r.PathValue("id")
-	if err := h.Service.CheckSetPolicy(r.Context(), p, id, rules); err != nil { // before the step-up
+	if err := h.Service.CheckSetPolicy(r.Context(), p, id, req.Version, rules); err != nil { // before the step-up
 		h.fail(w, err)
 		return
 	}
 	h.confirmed(w, r, RiskPolicyScope(id), func(w http.ResponseWriter, r *http.Request) {
-		v, err := h.Service.SetPolicy(r.Context(), p, id, rules)
+		v, err := h.Service.SetPolicy(r.Context(), p, id, req.Version, rules)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, policyView(v))
+	})
+}
+
+// PolicyResetRequest is the body of POST /api/projects/{id}/risk-policy/reset.
+type PolicyResetRequest struct {
+	Version string `json:"version"`
+	// DefaultsVersion is the view's: the defaults the person was shown.
+	DefaultsVersion string `json:"defaultsVersion"`
+}
+
+// resetPolicy returns the project to the default rules, confirmed like a change of them (KIN-597).
+func (h *Handler) resetPolicy(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	var req PolicyResetRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	id := r.PathValue("id")
+	if err := h.Service.CheckResetPolicy(r.Context(), p, id, req.Version, req.DefaultsVersion); err != nil { // before the step-up
+		h.fail(w, err)
+		return
+	}
+	h.confirmed(w, r, RiskPolicyScope(id), func(w http.ResponseWriter, r *http.Request) {
+		v, err := h.Service.ResetPolicy(r.Context(), p, id, req.Version, req.DefaultsVersion)
 		if err != nil {
 			h.fail(w, err)
 			return

@@ -20,7 +20,7 @@ textarea.code-value {
 }
 /* KIN-28: the GitHub status of a registered repository. */
 .repo-github {
-  font-weight: normal;
+  font-weight: var(--weight-text);
   display: grid;
   gap: var(--space-4);
   justify-items: start;
@@ -36,15 +36,10 @@ textarea.code-value {
 .github-guide code {
   overflow-wrap: anywhere;
 }
-.github-way > summary {
-  padding-block: var(--space-12);
-  cursor: pointer;
-  font-weight: 600;
-}
 .github-connect p {
   margin: 0;
 }
-.github-way > * + * {
+.github-way > .disclosure-body > * + * {
   margin-top: var(--space-16);
 }
 .github-notice p {
@@ -104,10 +99,6 @@ p.system-state {
   flex: 1 1 16rem;
   min-width: 0;
 }
-.system-row-title {
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
-}
 /* In a dialog the form needs no surface of its own. */
 .dialog .github-connect {
   margin: 0;
@@ -143,7 +134,7 @@ p.system-state {
 .repo-about {
   display: -webkit-box;
   overflow: hidden;
-  font-weight: normal;
+  font-weight: var(--weight-text);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
 }
@@ -169,4 +160,60 @@ p.system-state {
 .read-access > * {
   min-width: 0;
   margin: 0;
+}
+
+/* KIN-589: how to grant the permission that GitHub runners need. */
+.runner-right,
+.candidate-notice {
+  margin-bottom: var(--gap-section);
+}
+/* KIN-613: a new App or key that is not in use, the last part of its card. */
+.github-candidate {
+  margin-top: var(--space-12);
+}
+/* KIN-613: what each repository loses with a new App. */
+.losses {
+  display: grid;
+  gap: var(--space-16);
+  margin-bottom: var(--space-16);
+}
+.losses p {
+  margin: 0 0 var(--space-4);
+}
+.runner-right-steps {
+  display: grid;
+  gap: var(--space-8);
+  margin-block: var(--space-12);
+}
+/* KIN-589: a project with its two places, on a phone one under the other. */
+.project-links li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-4) var(--space-16);
+}
+.project-links-name {
+  flex: 1 1 12rem;
+  font-weight: var(--weight-label);
+  overflow-wrap: anywhere;
+}
+.touched-projects p {
+  margin: 0 0 var(--space-4);
+}
+
+/* KIN-589: the parts of the Tracker tab, in the order they are set up. */
+.tracker-part {
+  margin-block: var(--gap-section);
+}
+.tracker-part > h3 {
+  margin: 0 0 var(--gap-head);
+}
+.tracker-part .system-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+@media (max-width: 767.98px) {
+  .project-links-name {
+    flex-basis: 100%; /* its two links stand together under it */
+  }
 }

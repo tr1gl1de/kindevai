@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { OverviewPeriod } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
+import { Disclosure } from "../../ui/Disclosure";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { coreErrorMessage } from "../../ui/coreErrors";
 import { Skeleton } from "../../ui/Skeleton";
@@ -40,6 +41,9 @@ export function OverviewPage() {
   const hasAlert = waiting.items.slice(0, SHOWN).some((i) => i.alert);
   const alertText = useAlertTexts(hasAlert);
   const queues = useAgentQueues(WORKING_POLL_MS);
+  const [since, setSince] = useState<string>(); // KIN-584: what waits since then is marked new
+  const [newsSettled, setNewsSettled] = useState(!me);
+  const onNews = useCallback(() => setNewsSettled(true), []);
 
   // KIN-187: the content shows in one step, once what decides its height is known; until then a skeleton of the whole
   // page holds the place, so nothing moves while it loads.
@@ -64,7 +68,7 @@ export function OverviewPage() {
   const details = useOnDemand(loadDetails);
   const missing = details.got === null && <ErrorState message={t("errors.network")} onRetry={details.retry} />;
   const settled =
-    firstMergeSettled && setupSettled && capacitySettled && ((integrationsSettled && startsSettled) || details.got === null) && keptSettled && !listsLoading &&
+    firstMergeSettled && setupSettled && capacitySettled && ((integrationsSettled && startsSettled) || details.got === null) && keptSettled && !listsLoading && (newsSettled || firstRun || details.got === null) &&
     details.got !== undefined && (!hasAlert || alertText !== undefined);
   // A failed metrics read shows its error at once; once shown, the content never goes back under the skeleton.
   const [ready, setReady] = useState(false);
@@ -84,13 +88,21 @@ export function OverviewPage() {
   );
   return (
     <>
-      <PageHeading>{t("overview.title")}</PageHeading>
+      {/* Not a PageHeader: the heading's action arrives with the content, the heading stays the same element. */}
+      <div className="page-head">
+        <PageHeading>{t("overview.title")}</PageHeading>
+        {ready && details.got && <details.got.ProjectChatEntry />}
+      </div>
       {!ready && <OverviewSkeleton owner={owner} />}
       <div className="overview" hidden={!ready}>
         {firstRun && (owner ? setup : <NoProjects />)}
-        {(!firstRun || waiting.items.length > 0) && <WaitingCard waiting={waiting} owner={owner} alertText={alertText} primary={!firstRun} />}
+        {(!firstRun || waiting.items.length > 0) && <WaitingCard waiting={waiting} owner={owner} alertText={alertText} since={since} />}
+        {!firstRun && me && details.got && (
+          <details.got.SinceVisit userId={me.id} waiting={waiting} shown={ready} onSince={setSince} onSettled={onNews} />
+        )}
         {/* The checklist and the notices come after what waits for the user, on every screen. */}
         {!firstRun && owner && setup}
+        {!firstRun && owner && details.got && <details.got.IntegrationsCard part="attention" onSettled={onIntegrations} />}
         {me && <FirstMergeCard userId={me.id} onSettled={onFirstMerge} />}
         {owner && details.got && <details.got.MemberStartsNotice onSettled={onStarts} />}
         {kept.data && notice && <notice.KeptFilesNotice kept={kept.data} />}
@@ -111,19 +123,22 @@ export function OverviewPage() {
               {q.isError && !q.data && <ErrorState message={coreErrorMessage(t, q.error)} onRetry={() => void q.refetch()} />}
               {q.isError && q.data && (
                 <div className="warning overview-stale">
-                  <p role="alert">{t("overview.stale", { error: coreErrorMessage(t, q.error) })}</p>
+                  <p role="alert">{t(q.notApplied ? "app.notApplied" : "overview.stale", { error: coreErrorMessage(t, q.error) })}</p>
                   <Button size="sm" onClick={() => void q.refetch()}>{t("app.retry")}</Button>
                 </div>
               )}
               {q.data && <KpiRow o={q.data} />}
             </KpiCard>
-            <div className="overview-grid">
-              {q.data && details.got && <details.got.AgentHoursChart o={q.data} />}
-              {q.data && details.got && <details.got.TasksByState o={q.data} />}
-              {owner && details.got && <details.got.IntegrationsCard onSettled={onIntegrations} />}
-              {q.data && details.got && <details.got.ActivityFeed o={q.data} />}
-              {missing}
-            </div>
+            {/* KIN-486: first what waits and what runs; the rest is read when wanted. */}
+            <Disclosure variant="section" title={t("overview.moreTitle")}>
+              <div className="overview-grid">
+                {q.data && details.got && <details.got.AgentHoursChart o={q.data} quiet={q.notApplied} />}
+                {q.data && details.got && <details.got.TasksByState o={q.data} quiet={q.notApplied} />}
+                {owner && details.got && <details.got.IntegrationsCard part="healthy" />}
+                {q.data && details.got && <details.got.ActivityFeed o={q.data} quiet={q.notApplied} />}
+              </div>
+            </Disclosure>
+            {missing}
           </>
         )}
       </div>
@@ -142,7 +157,7 @@ function NoProjects({ owner }: { owner?: boolean }) {
   );
 }
 
-/** The blocks in their places: waiting, the pair under it, the metrics and the row of details. */
+/** The blocks in their places: waiting, the pair under it, the metrics and the folded details. */
 function OverviewSkeleton({ owner }: { owner: boolean }) {
   const { t } = useTranslation();
   const blocks = (n: number, lines: number) => Array.from({ length: n }, (_, i) => <Skeleton key={i} variant="card" lines={lines} />);
@@ -152,7 +167,7 @@ function OverviewSkeleton({ owner }: { owner: boolean }) {
       {blocks(1, 6)}
       <div className="overview-now">{blocks(owner ? 2 : 1, 5)}</div>
       {blocks(1, 2)}
-      <div className="overview-grid">{blocks(owner ? 3 : 2, 6)}</div>
+      <Skeleton lines={1} />
     </div>
   );
 }

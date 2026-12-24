@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { AgentUsage, Attempt, Verdict } from "../../api/types";
@@ -13,6 +14,8 @@ import { RuleFiles } from "./RuleFiles";
 import { AgentTimeValue, AttemptStateBadge } from "./badges";
 import { VerdictBadge } from "./workBadges";
 import { numberFormat } from "../../ui/intl";
+import { FieldError } from "../../ui/FieldError";
+import { Disclosure } from "../../ui/Disclosure";
 
 /** Where an attempt's log and workspace are read from. */
 export interface AttemptRef {
@@ -29,14 +32,17 @@ export interface AttemptRef {
  * One attempt is one line that opens (KIN-277): the line says what ran and how it went, the facts, the log and the
  * workspace are inside. They load only when opened, so a long page does not poll every attempt.
  */
-export function AttemptDisclosure({ line, facts, of: { agent, ...of } }: { line: ReactNode; facts?: ReactNode; of: AttemptRef }) {
+export function AttemptDisclosure({ line, facts, of: { agent, ...of }, id }: {
+  line: ReactNode;
+  facts?: ReactNode;
+  of: AttemptRef;
+  /** What a link to the attempt names (KIN-583). */
+  id?: string;
+}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
-    <details className="attempt-details" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>
-        <span className="attempt-line">{line}</span>
-      </summary>
+    <Disclosure id={id} className="attempt-details" open={open} onOpenChange={setOpen} title={<span className="attempt-line">{line}</span>}>
       {open && (
         <div className="attempt-body">
           {facts}
@@ -47,12 +53,16 @@ export function AttemptDisclosure({ line, facts, of: { agent, ...of } }: { line:
           <AttemptWorkspace {...of} />
         </div>
       )}
-    </details>
+    </Disclosure>
   );
 }
 
-/** An attempt of a plan step. An error stays in view under the line: nobody should have to open it to learn what failed. */
-export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog }: {
+/**
+ * An attempt of a plan step. An error stays in view under the line: nobody should have to open it to learn what failed.
+ * In the desk's feed (`foldError`) it is another program's text on demand only (KIN-393), and not said again when the
+ * header already holds the same words.
+ */
+export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog, foldError }: {
   taskId: string;
   stepId: string;
   a: Attempt;
@@ -63,6 +73,7 @@ export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog }:
   isOwner: boolean;
   /** Inside the activity's live region: a running time would be read out on every refresh, so it waits for the end. */
   inLog?: boolean;
+  foldError?: { told?: string };
 }) {
   const { t } = useTranslation();
   const live = a.state === "RUNNING" || a.state === "UNKNOWN";
@@ -72,6 +83,7 @@ export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog }:
   return (
     <>
       <AttemptDisclosure
+        id={`attempt-${stepId}-${a.number}`}
         of={{ taskId, stepId, fence: a.fence, number: a.number, live, agent: a.agent }}
         line={
           <>
@@ -119,7 +131,8 @@ export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog }:
       />
       {a.interruptPending && <output className="muted attempt-note">{t("tasks.attemptInterruptPending")}</output>}
       {a.interrupted && <p className="muted attempt-note">{t("tasks.attemptInterrupted")}</p>}
-      {a.error && <p className="field-error attempt-error">{a.error}</p>}
+      {a.error && !foldError && <FieldError className="attempt-error">{a.error}</FieldError>}
+      {a.error && foldError && a.error !== foldError.told && <TechnicalDetails>{a.error}</TechnicalDetails>}
     </>
   );
 }

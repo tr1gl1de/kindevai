@@ -50,8 +50,8 @@ describe("reading the project's other repositories (KIN-329)", () => {
     expect(within(s).getByRole("heading", { name: "Agents read only the repository they work in" })).toBeInTheDocument();
     const row = (name: string) => within(s).getByRole("row", { name: new RegExp(`^${name} `) });
     expect(row("box")).toHaveTextContent(/Strict sandbox.*mounted read-only/);
-    expect(row("laptop")).toHaveTextContent(/No strict sandbox.*runs as the runner's user/);
-    expect(row("old-box")).toHaveTextContent(/Not active.*update its agent/);
+    expect(row("laptop")).toHaveTextContent(/No strict sandbox.*runs as the same user as the Kindevai program/);
+    expect(row("old-box")).toHaveTextContent(/Not active.*update it/);
     await expectAccessible(container);
 
     await user.click(within(s).getByRole("button", { name: "Let agents read them" }));

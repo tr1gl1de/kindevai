@@ -155,8 +155,12 @@ type GitArtifact struct {
 	Merge            MergeState
 	MergeSHA         string
 	MergeError       string
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	// MergeCause is why a refused merge was refused (KIN-528); "" otherwise, or for a refusal stored before causes were.
+	MergeCause MergeCause
+	// MergedHead is the head somebody merged on GitHub when it is not HeadSHA, the one the platform checked (KIN-611).
+	MergedHead string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 // NewGitArtifact records step s's publication in e's change set, its pull request still to be opened.

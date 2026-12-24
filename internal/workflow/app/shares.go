@@ -352,6 +352,14 @@ func (s *Service) UseShare(ctx context.Context, token string, c ShareClient) (do
 		return a, nil, err
 	}
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
+		// Read again: a concurrent use may have counted itself since sharedArtifact, and UsedAt decides the audit.
+		sh, err := s.Shares.Share(ctx, sh.ID)
+		if errors.Is(err, domain.ErrNotFound) {
+			return ErrShareGone
+		}
+		if err != nil {
+			return err
+		}
 		ok, err := s.Shares.ConsumeShare(ctx, sh.ID, s.now())
 		if err != nil {
 			return err

@@ -15,6 +15,9 @@ type TaskFilter struct {
 	TaskIDs       []string
 	LocalIssueIDs []string // tracker_issues.id (KIN-244)
 	OfYouTrack    bool     // only tasks of a YouTrack issue (KIN-378)
+	// Before keeps the tasks that come after it in the list's order, newest first (KIN-627). The list only: the sums
+	// and counts of a filter do not take it.
+	Before *TaskCursor
 }
 
 // ExecutionSpan is when a task's first execution was created and its last one finished (nil while one runs).

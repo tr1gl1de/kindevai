@@ -143,19 +143,54 @@ type PullRequestState struct {
 	HeadRef        string
 	HeadSHA        string
 	Base           string
+	MergedBy       string // the login of who merged it ("" when GitHub does not say)
+	MergedByBot    bool   // an App merged it
+	URL            string
 	MergeableState string // clean | has_hooks | unstable | blocked | behind | dirty | draft | unknown ("" while computed)
+}
+
+// PullRequestMerge is the merge of a pull request as GitHub reports it (KIN-611): Merged only with its merge commit, a
+// pull request closed without a merge is not merged. HeadSHA and Base are what was merged and where. ByPlatform: the
+// platform's own App merged it.
+type PullRequestMerge struct {
+	Merged     bool
+	Commit     string
+	By         string
+	ByPlatform bool
+	HeadSHA    string
+	Base       string
+	URL        string
+	// Integration is the repository's integration branch: where the platform's pull requests go.
+	Integration string
+}
+
+// MergedOnGitHub is the answer to a merge the platform asked for when somebody else had merged the pull request, or
+// it was merged at another commit or into another branch than asked: it is no merge of the platform's.
+type MergedOnGitHub struct{ Merge PullRequestMerge }
+
+func (m *MergedOnGitHub) Error() string {
+	return fmt.Sprintf("the pull request was merged on GitHub at %s into %q", m.Merge.HeadSHA, m.Merge.Base)
 }
 
 // MergeRefusalReason says why GitHub refused a merge (KIN-364), for the UI or chat to render.
 type MergeRefusalReason string
 
 const (
-	MergeRefusedCommitsDisabled MergeRefusalReason = "merge_commits_disabled"
-	MergeRefusedReviewRequired  MergeRefusalReason = "review_required"
-	MergeRefusedCheckRequired   MergeRefusalReason = "check_required"
-	MergeRefusedMergeQueue      MergeRefusalReason = "merge_queue"
-	MergeRefusedBaseModified    MergeRefusalReason = "base_modified"
-	MergeRefusedUnknown         MergeRefusalReason = "unknown"
+	MergeRefusedCommitsDisabled  MergeRefusalReason = "merge_commits_disabled"
+	MergeRefusedChangesRequested MergeRefusalReason = "changes_requested"
+	MergeRefusedReviewRequired   MergeRefusalReason = "review_required"
+	MergeRefusedCheckRequired    MergeRefusalReason = "check_required"
+	MergeRefusedMergeQueue       MergeRefusalReason = "merge_queue"
+	MergeRefusedBaseModified     MergeRefusalReason = "base_modified"
+	MergeRefusedProtectedBranch  MergeRefusalReason = "protected_branch"
+	// Permission and Forbidden are lasting refusals of the merge call itself (403, 404): the text names a missing right,
+	// or it does not.
+	MergeRefusedPermission MergeRefusalReason = "permission"
+	MergeRefusedForbidden  MergeRefusalReason = "forbidden"
+	// Closed and BaseChanged are what the pull request itself says before the merge is asked for (KIN-528).
+	MergeRefusedClosed      MergeRefusalReason = "closed"
+	MergeRefusedBaseChanged MergeRefusalReason = "base_changed"
+	MergeRefusedUnknown     MergeRefusalReason = "unknown"
 )
 
 // MergeRefusal is a refused merge with its classified reason; it is an ErrNotMergeable. Message is GitHub's own
@@ -198,10 +233,15 @@ func ClassifyMergeRefusal(message string) MergeRefusalReason {
 		return MergeRefusedMergeQueue
 	case has("merge commits are not allowed", "merge commit is not allowed", "merge commits not allowed"):
 		return MergeRefusedCommitsDisabled
-	case has("approving review", "review is required", "reviews are required", "changes requested", "review required"):
+	case has("changes requested", "changes have been requested"):
+		return MergeRefusedChangesRequested
+	case has("approving review", "review is required", "reviews are required", "review required"):
 		return MergeRefusedReviewRequired
 	case has("status check", "check is expected", "checks are expected", "checks have not", "required check"):
 		return MergeRefusedCheckRequired
+	// "Protected branch update failed for …" is only GitHub's prefix: the rule follows it, so it says nothing by itself.
+	case has("not authorized to push"):
+		return MergeRefusedProtectedBranch
 	}
 	return MergeRefusedUnknown
 }

@@ -46,13 +46,25 @@ describe("agent autonomy on the task page", () => {
     const { container } = await renderApp("/tasks/t1");
     const done = await screen.findByRole("region", { name: "Done without your approval" });
     const [start, merge] = within(done).getAllByRole("listitem");
-    expect(start).toHaveTextContent(/Started plan revision 2.*allowed by the project's setting of max/);
+    expect(start).toHaveTextContent(/Started plan version 2.*allowed by the project's setting of max/);
     expect(merge).toHaveTextContent(/Merged into dev: acme\/web/);
     expect(within(done).getAllByRole("listitem")[3]).toHaveTextContent(
       /Merged without CI \(no CI checks configured\): acme\/docs.*CI is not required in this project/);
     expect(within(done).getByRole("link", { name: "Pull request into main: acme/web" })).toHaveAttribute("href", "https://github.com/acme/web/pull/40");
     expect(screen.getByText(/Automatic work in this project is paused/)).toBeInTheDocument();
     await expectAccessible(container);
+  });
+
+  it("says that the task starts on its own and waits before the merge with review, whatever the old start switch says (KIN-570)", async () => {
+    setup({ inForce: { ...dev, start: false, merge: false, level: "review" } });
+    await renderApp("/tasks/t1?tab=details");
+    expect(await screen.findByText(/starts on its own and merges nothing by itself/)).toBeInTheDocument();
+  });
+
+  it("does not say that the task starts on its own while the project is paused (KIN-570)", async () => {
+    setup({ pause: { by: "max", at: "2026-12-12T11:00:00Z" } });
+    await renderApp("/tasks/t1?tab=details");
+    expect(await screen.findByText(/starts on its own|merges into dev by itself/)).toHaveTextContent(/^Paused now\. After you resume:/);
   });
 
   it("asks about one task at once, and only after a confirmation lets it follow the project again", async () => {

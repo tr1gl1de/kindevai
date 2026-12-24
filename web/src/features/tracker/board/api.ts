@@ -1,7 +1,9 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, api } from "../../../api/client";
+import { ApiError, api, unanswered } from "../../../api/client";
+import { answered } from "../../../api/connection";
 import type { Board, IssueDetail, MoveIssueRequest } from "../../../api/types";
 import { boardPath, moveTo, spotOf, type BoardFilters } from "./model";
+import { useLastShown } from "../../../ui/lastShown";
 
 // KIN-245: the board's data — a conditional GET polled while the page is visible, quick create and moves with an
 // optimistic update.
@@ -28,10 +30,12 @@ export async function fetchBoard<T = Board>(path: string, signal?: AbortSignal):
       headers: known ? { Accept: "application/json", "If-None-Match": known.etag } : { Accept: "application/json" },
     });
   } catch (e) {
-    if (signal?.aborted) throw e;
-    throw new ApiError(0, "network");
+    return unanswered(signal, e);
   }
-  if (res.status === 304 && known) return known.board as T;
+  if (res.status === 304 && known) {
+    answered(true);
+    return known.board as T;
+  }
   if (!res.ok || res.status === 304) {
     // An error body is read like api() reads it; a 304 without a board we know is retried without the validator.
     if (res.status === 304) {
@@ -39,9 +43,16 @@ export async function fetchBoard<T = Board>(path: string, signal?: AbortSignal):
       return fetchBoard<T>(path, signal);
     }
     const body = (await res.json().catch(() => undefined)) as { error?: string; field?: string; message?: string } | undefined;
+    answered(!!body);
     throw new ApiError(res.status, body?.error ?? "unknown", body?.field, body?.message);
   }
-  const board = (await res.json()) as T;
+  let board: T;
+  try {
+    board = (await res.json()) as T;
+  } catch (e) {
+    return unanswered(signal, e);
+  }
+  answered(true);
   const etag = res.headers.get("ETag");
   if (etag) {
     validators.delete(path);
@@ -60,14 +71,16 @@ const moveKey = (projectId: string) => ["board-move", projectId] as const;
 export function useBoard(projectId: string, filters: BoardFilters, holding: boolean, archive = true) {
   const path = boardPath(projectId, filters);
   const paused = useIsMutating({ mutationKey: moveKey(projectId) }) > 0 || holding;
-  return useQuery({
+  const read = useQuery({
     queryKey: boardViewKey(projectId, filters),
     queryFn: ({ signal }) => fetchBoard(path, signal),
+    meta: { scope: `board ${projectId}` }, // a refusal of one search is a refusal of the board (app/queryClient.ts)
     // A project on YouTrack shows that board instead; its old one is asked for again only when somebody opens it (archive).
     refetchInterval: (q) => (paused || (!archive && q.state.data?.provider === "youtrack") ? false : BOARD_POLL_MS),
     refetchIntervalInBackground: false, // a hidden tab does not poll
     placeholderData: (prev) => prev, // a filter change keeps the old board on screen until the new one arrives
   });
+  return useLastShown(read, projectId, path);
 }
 
 export interface MoveVars {

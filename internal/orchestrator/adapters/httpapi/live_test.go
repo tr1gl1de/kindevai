@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -82,6 +83,79 @@ func TestPostStartsRunAndLiveServesToolsFromCursor(t *testing.T) {
 	}
 }
 
+// KIN-576: stop ends the current run for whoever may write to the chat; another run is a 409, a stranger's a 404.
+func TestStopRoute(t *testing.T) {
+	t.Parallel()
+	d := dbtest.Open(t)
+	if _, err := d.ExecContext(t.Context(), "INSERT INTO projects(id, slug, name, created_at) VALUES ('p1','a','A','x')"); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	svc := &app.Service{Repo: sqlite.New(d), Audit: &auditapp.Service{Repo: auditdb.New(d), Now: time.Now}, Tx: db.Transactor{DB: d},
+		Access: access{}, Tasks: noTasks{}, Now: time.Now, NewID: func() string { n++; return fmt.Sprint("id", n) }}
+	runs := &app.Runs{Svc: svc, Placer: noPlacer{}, Brief: oneBrief{}}
+	mux := http.NewServeMux()
+	(&httpapi.Handler{Service: svc, Runs: runs}).Register(mux)
+	const base = "/api/projects/p1/orchestrator/"
+	live := func() (v httpapi.LiveView) {
+		t.Helper()
+		rec := do(mux, "owner", "GET", base+"live", "")
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &v) != nil {
+			t.Fatalf("live %d %s", rec.Code, rec.Body)
+		}
+		return v
+	}
+	if rec := do(mux, "owner", "POST", base+"messages", `{"text":"hi"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("post %d", rec.Code)
+	}
+	v := live()
+	if v.State != "waiting" || v.Wait != "runners_busy" {
+		t.Fatalf("live %+v", v)
+	}
+	body := `{"runId":"` + v.RunID + `"}`
+	for _, c := range []struct {
+		user, body string
+		code       int
+		err        string
+	}{
+		{"", body, 401, "unauthenticated"}, {"stranger", body, 404, "not_found"}, {"stranger", `{"runId":"nope"}`, 404, "not_found"},
+		{"owner", `{"runId":"nope"}`, 409, "not_running"}, {"owner", `{}`, 409, "not_running"}, {"owner", `[`, 400, ""},
+	} {
+		if rec := do(mux, c.user, "POST", base+"stop", c.body); rec.Code != c.code || !strings.Contains(rec.Body.String(), c.err) {
+			t.Fatalf("%q %s: %d %s", c.user, c.body, rec.Code, rec.Body)
+		}
+	}
+	var m httpapi.MessageView
+	rec := do(mux, "owner", "POST", base+"stop", body)
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &m) != nil || m.Code != "stopped" || m.Cursor == 0 || m.Params == nil {
+		t.Fatalf("stop %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(mux, "owner", "POST", base+"stop", body); rec.Code != 409 {
+		t.Fatalf("twice %d", rec.Code)
+	}
+	if v := live(); v.State != "stopped" || v.Running || v.Wait != "" {
+		t.Fatalf("live %+v", v)
+	}
+	// In the database too the message counts as answered (a restart finds nothing to do) and the audit has its entry.
+	if ids, err := sqlite.New(d).ProjectsWithUnanswered(t.Context()); err != nil || len(ids) != 0 {
+		t.Fatalf("unanswered %v %v", ids, err)
+	}
+	var kinds int
+	if err := d.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM audit_events WHERE kind = 'orchestrator.run_stopped'").Scan(&kinds); err != nil || kinds != 1 {
+		t.Fatalf("audit %d %v", kinds, err)
+	}
+	if msgs := do(mux, "owner", "GET", base+"messages", "").Body.String(); !strings.Contains(msgs, `"code":"stopped"`) {
+		t.Fatalf("messages %s", msgs)
+	}
+}
+
+type noPlacer struct{}
+
+func (noPlacer) Place(context.Context, app.PlaceRequest) (app.Placement, bool, error) {
+	return app.Placement{Wait: domain.WaitRunnersBusy}, false, nil
+}
+func (noPlacer) Cancel(context.Context, string, string, int64, string) error { return nil }
+
 // KIN-539: confirm and dismiss are routes of the people who may use the project; a decided action is a 409.
 func TestConfirmAndDismissRoutes(t *testing.T) {
 	t.Parallel()
@@ -122,7 +196,7 @@ func TestConfirmAndDismissRoutes(t *testing.T) {
 		t.Fatalf("unknown %d", rec.Code)
 	}
 	// With no executor wired the confirmed action is accepted and nothing else happens.
-	rec = do(mux, "owner", "POST", base+recs[1].ID+"/confirm", "{}")
+	rec = do(mux, "owner", "POST", base+recs[1].ID+"/confirm", fmt.Sprintf(`{"payloadHash":%q}`, recs[1].PayloadHash))
 	v = httpapi.ActionView{}
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &v) != nil || v.Status != "accepted" {
 		t.Fatalf("confirm %d %s", rec.Code, rec.Body)

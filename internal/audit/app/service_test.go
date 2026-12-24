@@ -261,3 +261,21 @@ func TestAddListKeepsEveryItemOfALongList(t *testing.T) {
 		t.Error("a name as a key was taken")
 	}
 }
+
+func TestListValueSaysHowManyItemsItLeavesOut(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("ж", 400) // 800 bytes
+	for _, tt := range []struct {
+		items []string
+		want  string
+	}{
+		{nil, ""},
+		{[]string{"a", "b"}, "a; b"},
+		{[]string{"a", long, "b"}, "a (+2 more)"},
+		{[]string{long, "b"}, strings.Repeat("ж", 249) + "… (+1 more)"},
+	} {
+		if got := ListValue(tt.items); got != tt.want || len(got) > domain.MaxDetailLen {
+			t.Errorf("ListValue = %q (%d), want %q", got, len(got), tt.want)
+		}
+	}
+}

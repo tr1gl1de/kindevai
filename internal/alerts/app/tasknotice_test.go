@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -163,7 +164,7 @@ func TestTaskEventsGroupWithinTheWindow(t *testing.T) {
 		t.Fatalf("sent = %+v", sent)
 	}
 	m := sent[0]
-	if m.StartParam != "task_T1" || m.Button != "Open task" || strings.Index(m.Text, "Merged") > strings.Index(m.Text, "#12") ||
+	if m.StartParam != "work_T1" || m.Button != "Open task" || strings.Index(m.Text, "Merged") > strings.Index(m.Text, "#12") ||
 		!strings.Contains(m.Text, "Fix login") || !strings.Contains(m.Text, "Shop") {
 		t.Fatalf("message = %+v", m)
 	}
@@ -202,7 +203,7 @@ func TestTaskEventsRateCapFoldsIntoADigest(t *testing.T) {
 		d.WebURL != "https://ai.example.com/tasks" || d.WebButton != "Open in browser" {
 		t.Fatalf("digest = %+v", d)
 	}
-	if first := sent[0]; first.WebURL != "https://ai.example.com/tasks/Ta#chat" || first.WebButton != "Open in browser" {
+	if first := sent[0]; first.WebURL != "https://ai.example.com/tasks/Ta" || first.WebButton != "Open in browser" {
 		t.Fatalf("task web link = %+v", first)
 	}
 	if n, _ := f.svc.FlushTaskNotices(ctx); n != 0 {
@@ -320,7 +321,7 @@ func TestTaskEventsRecheckRecipientsAtDelivery(t *testing.T) {
 	}
 	f.flushAfterWindow(t)
 	sent := f.out.sent(t)
-	if len(sent) != 1 || sent[0].ChatID != 100 || !strings.Contains(sent[0].Text, "revision 2") {
+	if len(sent) != 1 || sent[0].ChatID != 100 || !strings.Contains(sent[0].Text, "Plan version 2") {
 		t.Fatalf("sent = %+v", sent)
 	}
 }
@@ -343,7 +344,7 @@ func TestPlanAnswerReachesParticipantsOnly(t *testing.T) {
 	}
 	f.flushAfterWindow(t)
 	sent := f.out.sent(t)
-	if len(sent) != 1 || sent[0].ChatID != 200 || !strings.Contains(sent[0].Text, "чате плана") || sent[0].Button != "Открыть задачу" {
+	if len(sent) != 1 || sent[0].ChatID != 200 || !strings.Contains(sent[0].Text, "обсуждении плана") || sent[0].Button != "Открыть задачу" {
 		t.Fatalf("sent = %+v", sent)
 	}
 }
@@ -406,8 +407,8 @@ func TestADecisionNoticeLinksToTheTask(t *testing.T) {
 		t.Fatalf("sent %d", n)
 	}
 	m := f.out.sent(t)[0]
-	if !strings.Contains(m.Text, "asks for your decision") || !strings.Contains(m.Text, "SQLite or files?") ||
-		m.StartParam != "task_T1" || m.WebURL != "https://ai.example.com/tasks/T1#chat" {
+	if !strings.Contains(m.Text, "waits for your answer") || !strings.Contains(m.Text, "SQLite or files?") ||
+		m.StartParam != "work_T1" || m.WebURL != "https://ai.example.com/tasks/T1" {
 		t.Fatalf("message %+v", m)
 	}
 }
@@ -439,5 +440,58 @@ func TestADecisionNoticeReachesOnlyWhoMayAnswer(t *testing.T) {
 		if !slices.Equal(chats, want) {
 			t.Fatalf("named %v: chats %v, want %v", named, chats, want)
 		}
+	}
+}
+
+// KIN-575 AC1: a message opens the place its news is in: an answer in the plan chat opens the chat, every other
+// event the task page. In a group the last event decides, but an open decision comes first.
+func TestATaskNoticeOpensTheRightPlace(t *testing.T) {
+	t.Parallel()
+	ev := func(k domain.TaskEventKind) domain.TaskEvent {
+		return domain.TaskEvent{Kind: k, Question: "SQLite or files?"}
+	}
+	cases := []struct {
+		name   string
+		events []domain.TaskEventKind
+		chat   bool
+	}{
+		{name: "plan answer", events: []domain.TaskEventKind{domain.TaskEventPlanAnswer}, chat: true},
+		{name: "plan answer last", events: []domain.TaskEventKind{domain.TaskEventMerged, domain.TaskEventPlanAnswer}, chat: true},
+		{name: "plan answer then merged", events: []domain.TaskEventKind{domain.TaskEventPlanAnswer, domain.TaskEventMerged}},
+		{name: "decision then plan answer", events: []domain.TaskEventKind{domain.TaskEventDecision, domain.TaskEventPlanAnswer}},
+	}
+	for _, k := range []domain.TaskEventKind{domain.TaskEventDecision, domain.TaskEventAwaitingApproval, domain.TaskEventFailed,
+		domain.TaskEventCompleted, domain.TaskEventMerged, domain.TaskEventBlocked, domain.TaskEventPROpened, domain.TaskEventArtifacts,
+		domain.TaskEventReleasePR, domain.TaskEventReleasePRFailed, domain.TaskEventConflictResolved, domain.TaskEventConflictStopped} {
+		cases = append(cases, struct {
+			name   string
+			events []domain.TaskEventKind
+			chat   bool
+		}{name: string(k), events: []domain.TaskEventKind{k}})
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture()
+			f.svc.People = fakePeople{owners: []string{"owner"}, chats: map[string]int64{"owner": 100}}
+			f.svc.PublicURL = "https://ai.example.com"
+			for i, k := range tc.events {
+				e := event("T1", strconv.Itoa(i), ev(k))
+				e.Participants = []string{"owner"} // who a plan answer reaches
+				if err := f.svc.NotifyTaskEvent(t.Context(), e); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if n := f.flushAfterWindow(t); n != 1 {
+				t.Fatalf("sent %d", n)
+			}
+			param, web := "work_T1", "https://ai.example.com/tasks/T1"
+			if tc.chat {
+				param, web = "task_T1", "https://ai.example.com/tasks/T1#chat"
+			}
+			if m := f.out.sent(t)[0]; m.StartParam != param || m.WebURL != web {
+				t.Fatalf("param %q, web %q; want %q, %q", m.StartParam, m.WebURL, param, web)
+			}
+		})
 	}
 }

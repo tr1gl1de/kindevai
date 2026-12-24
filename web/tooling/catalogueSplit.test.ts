@@ -1,6 +1,6 @@
 // KIN-174: the first visit loads only the strings of the shell, sign-in and Overview; the rest arrives with any other page.
 import { describe, expect, it } from "vitest";
-import { splitCatalogue, uncoveredKeys, usesUncheckedKeys } from "./catalogueSplit";
+import { catalogueModule, splitCatalogue, uncoveredKeys, usesUncheckedKeys } from "./catalogueSplit";
 
 const messages = {
   app: { title: "Kindevai", loading: "Loading…" },
@@ -17,6 +17,16 @@ describe("splitCatalogue", () => {
 
   it("refuses a core prefix that matches no key, so the list cannot rot", () => {
     expect(() => splitCatalogue(messages, ["app.", "gone."])).toThrow(/gone\./);
+  });
+});
+
+describe("catalogueModule", () => {
+  it("is the half as an object literal: a JSON string would escape every quote and cost the first visit bytes (KIN-598)", async () => {
+    const tree = { app: { title: 'A "quoted" name', line: "one\u2028two" } };
+    const code = catalogueModule(tree);
+    expect(code).not.toContain("JSON.parse");
+    const mod = (await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`)) as { default: unknown };
+    expect(mod.default).toEqual(tree);
   });
 });
 

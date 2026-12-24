@@ -4,7 +4,7 @@ import type {
   DockerModes,
   GHBulkResults,
   GHDeployRequest,
-  GHRepository,
+  GHBlockedAccount, GHRepository,
   GHRunner,
   GHRunnerLogs,
   GHRunnerOp,
@@ -16,6 +16,7 @@ import type {
   Schedule,
 } from "../../api/types";
 import { ghRunnersKey } from "./queries";
+import { useLastShown } from "../../ui/lastShown";
 
 // KIN-219: the GitHub Actions runners of the Owner (KIN-214 API). Shared by the pages and the Overview tile.
 
@@ -107,13 +108,14 @@ export function useResourcePolicy(nodeId: string, enabled = true) {
 
 /** The repositories the GitHub App reaches, from the last sync (the server filters by name). */
 export function useRepositories(query: string) {
-  return useQuery<GHRepository[]>({
-    queryKey: ["github", "repositories", query],
+  const q = useQuery<{ repositories: GHRepository[]; installations?: GHBlockedAccount[] }>({
+    // Its own key: the integrations page keeps the bare list under ["github", "repositories", ""].
+    queryKey: ["github", "repositories", "picker", query],
+    meta: { scope: "github repositories" },
     placeholderData: (prev) => prev,
-    queryFn: async ({ signal }) =>
-      (await api<{ repositories: GHRepository[] }>("GET", `/api/github/repositories?query=${encodeURIComponent(query)}`, undefined, signal))
-        .repositories,
+    queryFn: ({ signal }) => api("GET", `/api/github/repositories?query=${encodeURIComponent(query)}`, undefined, signal),
   });
+  return useLastShown(q, "", query, true);
 }
 
 /** Asks the Control Plane to sync the App's repositories with GitHub now (an outbox job). */
@@ -133,7 +135,11 @@ export function useDeploy() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (req: GHDeployRequest) => api<{ runners: GHRunner[] }>("POST", "/api/ghrunners", req),
-    onSettled: () => qc.invalidateQueries({ queryKey: ghRunnersKey }),
+    onSettled: (_data, _error, req) =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ghRunnersKey }),
+        ...req.nodeIds.map((id) => qc.invalidateQueries({ queryKey: ["runners", id, "budget"] })),
+      ]),
   });
 }
 

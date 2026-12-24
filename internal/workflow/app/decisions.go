@@ -60,6 +60,9 @@ const MaxAutoDecisions = 3
 // DecisionRunnerLost is why a request is cancelled when the runner that held its session and branch is released.
 const DecisionRunnerLost = "runner_lost"
 
+// DecisionPRMerged (a sentence, shown as it is) is why a request is cancelled when its step's pull request was merged meanwhile (KIN-611).
+const DecisionPRMerged = "the pull request was merged on GitHub meanwhile"
+
 // MaxTaskDecisions bounds the requests a task lists; maxStepDecisions those an attempt's prompt carries.
 const (
 	MaxTaskDecisions = 50
@@ -587,6 +590,7 @@ func (s *Service) SweepDecisions(ctx context.Context) (int, error) {
 	expired := 0
 	var failed []error
 	for _, d := range open {
+		expiring := false
 		err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 			d, err := s.Decisions.Decision(ctx, d.ID)
 			if err != nil || d.State != domain.DecisionOpen {
@@ -604,11 +608,14 @@ func (s *Service) SweepDecisions(ctx context.Context) (int, error) {
 			if now.Before(d.ExpiresAt) {
 				return nil
 			}
-			expired++
+			expiring = true
 			return s.expireDecision(ctx, &d, now)
 		})
-		if err != nil {
+		switch {
+		case err != nil:
 			failed = append(failed, fmt.Errorf("closing decision request %s: %w", d.ID, err))
+		case expiring: // counted only once the expiry is committed (KIN-635)
+			expired++
 		}
 	}
 	return expired, errors.Join(failed...)
@@ -657,9 +664,10 @@ func waitingDecisions(e *domain.Execution) map[string]int64 {
 	return out
 }
 
-// decisionsLost cancels, audited, the open requests of the steps that waited for a decision before a runner release
-// and no longer do: the runner holding their session and branch is gone, the steps start over.
-func (s *Service) decisionsLost(ctx context.Context, before map[string]int64, after *domain.Execution, now time.Time) error {
+// decisionsLost cancels, audited, the open requests of the steps that waited for a decision before the change and no
+// longer do: the runner holding their session and branch is gone and the steps start over (DecisionRunnerLost), or
+// their round ended (DecisionPRMerged).
+func (s *Service) decisionsLost(ctx context.Context, before map[string]int64, after *domain.Execution, reason string, now time.Time) error {
 	if s.Decisions == nil {
 		return nil
 	}
@@ -673,7 +681,7 @@ func (s *Service) decisionsLost(ctx context.Context, before map[string]int64, af
 			return err
 		}
 		for _, d := range ds {
-			if d.Fence != fence || !d.Cancel(DecisionRunnerLost, now) {
+			if d.Fence != fence || !d.Cancel(reason, now) {
 				continue
 			}
 			if err := s.saveClosed(ctx, d); err != nil {
@@ -681,7 +689,7 @@ func (s *Service) decisionsLost(ctx context.Context, before map[string]int64, af
 			}
 			if err := s.record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindDecisionCancelled, ProjectID: d.ProjectID,
 				Subject: auditSubjectTaskPrefix + d.TaskID, Details: map[string]string{"decision": d.ID, "step": d.StepKey,
-					"reason": DecisionRunnerLost}}); err != nil {
+					"reason": reason}}); err != nil {
 				return err
 			}
 		}

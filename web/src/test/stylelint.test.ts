@@ -58,6 +58,9 @@ describe("stylesheet lint", () => {
   });
 
   it.each([
+    "font-weight: var(--weight-label)",
+    "font-weight: inherit",
+    "font: inherit",
     "margin: 0 auto",
     "margin: calc(-1 * var(--space-8)) 0",
     "padding: var(--space-4) var(--space-12)",
@@ -72,6 +75,26 @@ describe("stylesheet lint", () => {
     "animation: pulse calc(var(--motion-slow) * 5) var(--ease-move) infinite alternate",
   ])("accepts %s", async (declaration) => {
     expect((await lintCode(`.a {\n  ${declaration};\n}\n`)).warnings).toEqual([]);
+  });
+
+  // KIN-573: a weight is one of the roles, by itself: no number, keyword, arithmetic or fallback gets past.
+  it.each([
+    "font-weight: 600",
+    "font-weight: 400",
+    "font-weight: bold",
+    "font-weight: normal",
+    "font-weight: bolder",
+    "font-weight: calc(600)",
+    "font-weight: calc(var(--weight-label) + 100)",
+    "font-weight: var(--x, 600)",
+    "font-weight: var(--weight-label, 600)",
+    "font-weight: var(--x)",
+    "font: 700 14px sans-serif",
+    "font: bold 14px sans-serif",
+  ])("takes a weight only from a role: %s", async (declaration) => {
+    const result = await lintCode(`.a {\n  ${declaration};\n}\n`);
+
+    expect(result.warnings.map((w) => w.rule)).toEqual(["declaration-property-value-allowed-list"]);
   });
 
   it("passes for every stylesheet under src", async () => {

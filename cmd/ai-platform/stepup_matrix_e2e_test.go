@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	approvalsdomain "github.com/tr1gl1de/kindevai/internal/approvals/domain"
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	identity "github.com/tr1gl1de/kindevai/internal/identity/domain"
 	integrationshttp "github.com/tr1gl1de/kindevai/internal/integrations/adapters/httpapi"
@@ -270,8 +271,10 @@ func (f *stepUpMatrixFixture) cases() map[string]stepUpMatrixCase {
 		"PUT /api/projects/{id}/read-access": {method: "PUT", path: "/api/projects/" + p + "/read-access", body: map[string]any{"enabled": true}, scope: "read_access:" + p},
 		"PUT /api/projects/{id}/repositories/{repo}": {method: "PUT", path: "/api/projects/" + p + "/repositories/" + r,
 			body: map[string]string{"integrationBranch": "next"}, scope: "repository_update:" + p + "." + r},
-		"PUT /api/projects/{id}/risk-policy": {method: "PUT", path: "/api/projects/" + p + "/risk-policy", body: map[string]any{"rules": []map[string]any{
+		"PUT /api/projects/{id}/risk-policy": {method: "PUT", path: "/api/projects/" + p + "/risk-policy", body: map[string]any{"version": approvalsdomain.DefaultPolicy().Version(false), "rules": []map[string]any{
 			{"category": "paths", "risk": "L3", "patterns": []string{"billing/**"}}}}, scope: "risk_policy:" + p},
+		"POST /api/projects/{id}/risk-policy/reset": {method: "POST", path: "/api/projects/" + p + "/risk-policy/reset",
+			body: map[string]string{"version": approvalsdomain.DefaultPolicy().Version(false), "defaultsVersion": approvalsdomain.DefaultPolicy().Version(false)}, scope: "risk_policy:" + p},
 		"PUT /api/projects/{id}/youtrack/board/access": {method: "PUT", path: "/api/projects/" + p + "/youtrack/board/access",
 			body: map[string]string{"access": "members"}, scope: "board_access:" + p},
 		"PUT /api/runners/{id}/resource-policy": {method: "PUT", path: "/api/runners/" + run + "/resource-policy", body: map[string]any{}, scope: "ghrunners_policy:" + run},

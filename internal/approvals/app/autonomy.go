@@ -308,6 +308,16 @@ func (s *Service) AuthorizeMerge(ctx context.Context, taskID string) (MergeGrant
 	return MergeGrant{Basis: MergeByAutonomy, Setting: st.setting}, nil
 }
 
+// AutonomyPaused reports the pause of the task's project; unlike AuthorizeMerge it asks and records nothing.
+func (s *Service) AutonomyPaused(ctx context.Context, taskID string) (bool, error) {
+	t, err := s.Workflow.Task(ctx, taskID)
+	if err != nil {
+		return false, err
+	}
+	pause, err := s.Autonomy.Pause(ctx, t.ProjectID)
+	return pause != nil, err
+}
+
 // MayMergeWithoutCI reports whether the task's work may be merged into the repository although it has no CI at all,
 // and the setting that says so (KIN-436: by default, unless the setting requires CI; a default nobody set has no
 // author). It never allows the merge itself: AuthorizeMerge still decides that. A pause or "ask me" keeps the Owner's.

@@ -5,12 +5,6 @@
    --radius-lg; a corner inside another is the outer radius less the gap between them, so both stay concentric.
    KIN-431 (compact density tokens) replaces the radii and gaps marked "KIN-431" with its own tokens. */
 
-/* The soft lift of the chat's cards (a message, the composer, a suggestion), defined once (owner, 18.12.2026): the ink
-   token at a low alpha, both themes. */
-:root {
-  --chat-lift: 0 1px 2px color-mix(in srgb, var(--shadow-ink) 8%, transparent), 0 4px 16px -8px color-mix(in srgb, var(--shadow-ink) 16%, transparent);
-}
-
 /* The list fills its column and scrolls inside it; the screen gives the column its height. */
 .message-list-frame {
   position: relative;
@@ -18,18 +12,18 @@
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
-  /* The room the floating "Jump to latest" button takes at the bottom edge: its offset, its height and a gap (KIN-501). */
-  --jump-clear: calc(var(--control-h) + var(--space-16) + var(--space-8));
 }
 .message-list {
+  /* The names for a screen reader are positioned: they scroll with the list and add nothing to the page's height. */
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   /* Takes the column's width: a long line of code scrolls in its block, never widens the list (WCAG 1.4.10). */
   contain: inline-size;
   overflow-y: auto;
   overscroll-behavior: contain;
+  overflow-anchor: none; /* MessageList keeps the reader's line itself (KIN-435) */
   /* A focused row never rests under the jump button (WCAG 2.4.11): the list scrolls it clear of it. */
-  scroll-padding-bottom: var(--jump-clear);
   border-radius: var(--radius-sm); /* only the focus ring shows it */
 }
 /* A message that is scrolled under the top edge fades into it instead of being cut through (KIN-492); only while there
@@ -38,14 +32,16 @@
   mask-image: linear-gradient(to bottom, transparent, var(--bg) var(--space-24));
 }
 .message-list:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: calc(-1 * var(--hairline));
+  outline: var(--focus-ring) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-ring));
 }
 .message-list-content {
   display: flex;
   flex-direction: column;
   gap: var(--space-24); /* KIN-431 */
   padding: var(--space-16) var(--space-4);
+  font-size: var(--size-read);
+  line-height: var(--leading-read);
 }
 .message {
   display: flex;
@@ -66,10 +62,16 @@
   /* A tint of the ink: it shows on the ground and on a surface (the workbench panel), in both themes. */
   background: color-mix(in srgb, var(--text) 6%, var(--surface));
   border: 1px solid transparent;
-  box-shadow: var(--chat-lift);
+  box-shadow: var(--shadow-lift);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.5;
+}
+/* KIN-581: not in the conversation yet: an outline where a message will be. */
+.message[data-pending] > .message-bubble {
+  background: none;
+  border: 1px dashed var(--border-strong);
+  box-shadow: none;
 }
 .message-answer {
   min-width: 0;
@@ -80,30 +82,37 @@
   border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-sm);
   background: var(--surface);
   border: 1px solid var(--border);
-  box-shadow: var(--chat-lift);
+  box-shadow: var(--shadow-lift);
 }
 /* The cursor of an answer still being written: a still block, nothing blinks beside the reading. */
 .message-caret {
   display: inline-block;
   width: var(--space-8);
   height: 1em;
-  margin-left: var(--space-4);
+  margin-inline-start: var(--space-4);
   vertical-align: text-bottom;
   background: var(--muted);
 }
 .message-error {
   color: var(--danger);
 }
+/* "Jump to latest" has a row of its own under the list while the reader is away from the end: it never lies over a
+   message or a control of one (WCAG 2.4.11, KIN-582). */
+.message-list-frame[data-away] {
+  padding-block-end: calc(var(--control-h) + var(--space-8));
+}
 .message-list-jump {
   position: absolute;
-  bottom: var(--space-16);
+  bottom: var(--space-4);
   left: 50%;
   translate: -50% 0;
   z-index: var(--z-raised);
 }
+/* A round key of what floats: an opaque ground, the frame and the shadow. */
 .message-list-jump .icon-button {
-  border-radius: var(--radius-full);
   background: var(--surface);
+  border-color: var(--float-edge);
+  box-shadow: var(--shadow-float);
 }
 
 /* KIN-430: a quiet line over a message (who exactly, when, its state) and a notice of the chat (a new plan revision),
@@ -130,6 +139,45 @@
   margin: 0;
 }
 
+/* Words shown as they are, never as Markdown: their lines stay. */
+.chat-plain-text {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+/* What the platform tells in a chat: a mark, what happened, the way to it. */
+.chat-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  min-width: 0;
+}
+.chat-notice-icon {
+  flex: none;
+  color: var(--muted);
+}
+.chat-notice-success {
+  color: var(--success);
+}
+.chat-notice-danger {
+  color: var(--danger);
+}
+.chat-notice-warning {
+  color: var(--warn-border);
+}
+.chat-notice-body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chat-notice-body > p {
+  margin: 0;
+}
+.chat-notice-head {
+  margin: 0;
+  font-weight: var(--weight-label);
+}
+
 /* KIN-430: a chat inside a page (the plan discussion, the workbench talk): the list and the composer in one column, as
    tall as what it holds. The list is at most the view's height less the composer's room, then scrolls inside; never
    less than a few lines. Nothing is clipped: what stands under the list (the composer, an alert, the files being sent,
@@ -145,10 +193,25 @@
 }
 .chat-column > .message-list-frame {
   min-block-size: 8rem;
-  max-block-size: max(8rem, calc(100dvh - var(--header) - var(--bottom-bar) - var(--safe-bottom, 0px) - 16rem));
+  max-block-size: max(8rem, calc(100dvh - var(--page-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - 16rem));
 }
 
-/* The actions under a message (with .row-actions): always there, for touch and keyboard too. */
+/* The actions under a message (with .row-actions): quiet icons, always there for a finger; with a mouse they show on the
+   message under the pointer or with the focus in it, and keep their room, so nothing moves (KIN-435). */
+.message-actions {
+  transition: opacity var(--motion-fast) var(--ease-enter);
+}
+.message-actions .button.ghost.icon-button {
+  color: var(--muted);
+}
+.message-actions .button.ghost.icon-button:hover {
+  color: var(--text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .message:not(:hover, :focus-within) .message-actions {
+    opacity: 0;
+  }
+}
 .message-user .message-actions {
   justify-content: flex-end;
 }
@@ -178,9 +241,10 @@
   font: inherit;
   text-align: start;
   cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-enter);
 }
 .activity-fold-head:hover {
-  background: var(--surface);
+  background: var(--state-hover);
 }
 .activity-fold-chevron {
   flex: none;
@@ -198,7 +262,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .activity-fold-status {
   flex: none;
@@ -225,9 +289,10 @@
   white-space: nowrap;
 }
 .activity-fold-body {
-  padding: var(--space-4) 0 var(--space-8) var(--space-24);
-  border-left: 2px solid var(--border);
-  margin-left: var(--space-12);
+  padding-block: var(--space-4) var(--space-8);
+  padding-inline: var(--space-24) 0;
+  border-inline-start: 2px solid var(--border);
+  margin-inline-start: var(--space-12);
   min-width: 0;
 }
 .activity-fold-body[hidden] {
@@ -285,7 +350,7 @@
   white-space: nowrap;
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
-  font-weight: 600;
+  font-weight: var(--weight-label);
   color: var(--muted);
 }
 .md .code-block pre {
@@ -354,7 +419,7 @@
 .tok-function,
 .tok-bullet {
   color: var(--syntax-title);
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .tok-deletion {
   color: var(--syntax-deleted);
@@ -363,16 +428,19 @@
   font-style: italic;
 }
 .tok-strong {
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 
 /* The composer: one surface at the bottom of the chat column, which the screen gives the height of the view (the list
    above it scrolls). On a phone ui/Composer keeps the keyboard's height in --keyboard-inset: the composer lifts by that
-   margin and the list gives up the room, so nothing is pinned over the conversation. */
+   margin and the list gives up the room, so nothing is pinned over the conversation. Less the safe area, which the column
+   already leaves and the keyboard covers (KIN-577). */
 .composer {
   --keyboard-inset: 0px;
+  container: composer / inline-size;
   flex: none;
-  margin-bottom: var(--keyboard-inset);
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a floor of zero, not a spacing */
+  margin-bottom: max(0px, calc(var(--keyboard-inset) - var(--safe-bottom, 0px)));
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
@@ -380,11 +448,11 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg); /* KIN-431: the message surface */
   background: var(--surface);
-  box-shadow: var(--chat-lift);
+  box-shadow: var(--shadow-lift);
 }
 .composer:focus-within {
   border-color: var(--border-strong);
-  outline: 2px solid var(--focus);
+  outline: var(--focus-ring) solid var(--focus);
   outline-offset: var(--hairline);
 }
 .composer.drag-over {
@@ -393,26 +461,22 @@
 }
 .composer-text {
   resize: none;
-  min-height: calc(2 * var(--leading-body) * 1em);
+  min-height: calc(var(--leading-read) + 2 * var(--space-4)); /* one line; ui/Composer grows it */
   max-height: 40dvh;
   overflow-y: auto;
   padding: var(--space-4) var(--space-8);
   border: 0;
   background: transparent;
   box-shadow: none; /* KIN-485: the composer is the frame; no well inside it */
-  font-size: var(--size-body); /* the chat's text keeps the body size in compact density (KIN-485) */
-  line-height: var(--leading-body);
+  font-size: var(--size-read); /* the chat's text keeps its size in compact density (KIN-485) */
+  line-height: var(--leading-read);
   border-radius: calc(var(--radius-lg) - var(--space-8)); /* KIN-431: concentric inside the composer */
-}
-/* KIN-463: the placeholder is the visible cue: --muted (4.5:1 on --surface in both themes, contrast.test.ts), not the browser's grey. */
-.composer-text::placeholder {
-  color: var(--muted);
-  opacity: 1;
 }
 /* The composer's own frame shows the focus. */
 .composer-text:focus-visible {
   outline: none;
 }
+.composer-attach,
 .composer-pill,
 .composer-actions > .button {
   border-radius: var(--radius-full);
@@ -420,11 +484,52 @@
 .composer-hint {
   flex: 1 1 10rem;
   min-width: 0;
+  padding-inline-start: var(--space-8); /* in line with the text above (KIN-577) */
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
 }
+/* KIN-422: what the message will do, beside the key that sends it. */
+.composer-does {
+  color: var(--text);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+/* KIN-435: how Enter behaves is read with the field; it is in sight where there is room for it, while it helps: with the
+   focus in the field, or before anything is typed. */
+.composer-keys {
+  display: none;
+}
+@container composer (width >= 32rem) {
+  .composer-text:is(:focus, :placeholder-shown) + .composer-bar .composer-keys {
+    display: revert;
+  }
+}
+/* KIN-577: on a phone, beside pill actions the line has the width to itself, above them: between them and Send it was a
+   narrow column of short lines. */
+@media (max-width: 767.98px) {
+  .composer-actions + .composer-hint {
+    order: -1;
+    flex-basis: 100%;
+  }
+  /* KIN-422: what the message will do is read beside the key that sends it; the actions are one icon there. */
+  .composer-actions + .composer-does {
+    order: 0;
+    flex-basis: 8rem;
+  }
+}
+/* KIN-577: brought to the edge of the screen (a browser does so to the focused field), the composer keeps a gap, so its
+   focus ring is whole; the field also keeps the row with Send under it in view. */
+@media (pointer: coarse) {
+  .composer {
+    scroll-margin-block-end: calc(var(--space-16) + var(--safe-bottom, 0px));
+  }
+  .composer-text {
+    scroll-margin-block-end: calc(var(--control-h) + var(--space-32) + var(--safe-bottom, 0px));
+  }
+}
 .composer-counter {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
   color: var(--muted);
@@ -433,34 +538,41 @@
 /* Over the limit: colour, weight and a text for a screen reader (not colour alone). */
 .composer-counter.over {
   color: var(--danger);
-  font-weight: 600;
+  font-weight: var(--weight-label);
   text-decoration: underline wavy;
   text-underline-offset: 0.2em;
 }
-/* Send: a square key at the row's end, its corner concentric with the composer's (KIN-470), so it reads round at this
-   size; the main one is ink on the ground (14:1 in both themes), as in the owner's sample. A quiet composer (KIN-277:
-   the page's main button is elsewhere) keeps the secondary colours in the same shape. */
+/* Send: a square key at the row's end, its corner concentric with the composer's (KIN-470). It is Honey, as every main
+   button; a quiet composer (KIN-277: the page's main button is elsewhere) keeps the ordinary fill in the same shape. */
 .composer-send {
   flex: none;
-  margin-left: auto;
+  margin-inline-start: auto;
   inline-size: var(--control-h);
   padding: 0;
   border-radius: calc(var(--radius-lg) - var(--space-8)); /* KIN-431: concentric inside the composer */
 }
-.button.primary.composer-send {
-  background: var(--text);
-  border-color: var(--text);
-  color: var(--bg);
+/* KIN-435: Send in words where a message can be several things. */
+.composer-send-words {
+  inline-size: auto;
+  padding-inline: var(--space-12); /* beside "Attach files" on a phone */
+  border-radius: var(--radius-full); /* as every button with words */
 }
-.button.primary.composer-send:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text) 82%, var(--bg));
-  border-color: color-mix(in srgb, var(--text) 82%, var(--bg));
+/* What the message will do: the head of the composer, over the text it speaks of. */
+.composer-effect {
+  padding: var(--space-4) var(--space-8) 0;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.composer-effect > p {
+  margin: 0;
 }
 .composer-attach {
+  flex: none;
   cursor: pointer;
 }
 .composer-files:focus-visible + .composer-attach {
-  outline: 2px solid var(--focus);
+  outline: var(--focus-ring) solid var(--focus);
   outline-offset: var(--hairline);
 }
 
@@ -475,6 +587,11 @@
   gap: var(--space-8);
   padding: var(--space-16) var(--space-4);
   text-align: center;
+}
+/* KIN-577: an empty chat taller than the height its screen gives it (a small phone) makes the page longer, so the field
+   is never under what follows the chat. */
+.chat-column:has(> .chat-welcome) {
+  min-block-size: max-content;
 }
 .chat-welcome + .message-list-frame {
   flex: 0 1 auto;
@@ -510,7 +627,7 @@
   border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--text);
-  box-shadow: var(--chat-lift);
+  box-shadow: var(--shadow-lift);
   cursor: pointer;
   transition: border-color var(--motion-fast) var(--ease-move);
 }
@@ -518,7 +635,7 @@
   border-color: var(--border-strong);
 }
 .chat-suggestion:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: var(--focus-ring) solid var(--focus);
   outline-offset: var(--hairline);
 }
 .chat-suggestion-icon {
@@ -562,6 +679,6 @@
 @media (max-width: 767.98px) {
   .chat-column.discussion-chat > .message-list-frame {
     min-block-size: 24rem;
-    max-block-size: max(24rem, calc(100dvh - var(--header) - var(--bottom-bar) - var(--safe-bottom, 0px) - 16rem));
+    max-block-size: max(24rem, calc(100dvh - var(--page-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - 16rem));
   }
 }

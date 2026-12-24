@@ -74,6 +74,17 @@ export function RequestFields({ form, id }: { form: RequestForm; id: string }) {
           </Button>
         </p>
       )}
+      <div aria-live="polite" className="draft-notices">
+        {form.other && (
+          <p className="row draft-notice small">
+            {t("request.draftOther")}
+            <Button size="sm" variant="ghost" onClick={form.takeOther}>
+              {t("request.draftTake")}
+            </Button>
+          </p>
+        )}
+        {form.secret && <p className="draft-notice small">{t("request.draftSecret")}</p>}
+      </div>
       <TextField
         ref={(el) => {
           title.current = el;

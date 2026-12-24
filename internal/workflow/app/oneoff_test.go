@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -15,8 +16,8 @@ func TestPlaceOneOffIsAReadOnlyChatAssignment(t *testing.T) {
 	t.Parallel()
 	e := newChatEnv()
 	run := OneOffRun{ProjectID: "p1", StepID: "orch-1", Fence: 7, Prompt: "hello"}
-	if _, ok, err := e.svc.PlaceOneOff(t.Context(), run); err != nil || ok {
-		t.Fatalf("placed without a runner: %v %v", ok, err)
+	if pl, ok, err := e.svc.PlaceOneOff(t.Context(), run); err != nil || ok || pl.Waiting != domain.ChatWaitNoRunner {
+		t.Fatalf("placed without a runner: %+v %v %v", pl, ok, err)
 	}
 	e.pool.set("p1", oldRunner("old"))
 	if _, ok, _ := e.svc.PlaceOneOff(t.Context(), run); ok {
@@ -50,6 +51,43 @@ func TestPlaceOneOffIsAReadOnlyChatAssignment(t *testing.T) {
 	}
 }
 
+// KIN-576: a run that nothing could take says why: every runner at its limit, its CLI held, or no CLI for the chat.
+func TestPlaceOneOffSaysWhyItWaits(t *testing.T) {
+	t.Parallel()
+	e := newChatEnv()
+	run := OneOffRun{ProjectID: "p1", StepID: "orch-1", Fence: 7, Prompt: "hello"}
+	want := func(w domain.ChatWait) {
+		t.Helper()
+		if pl, ok, err := e.svc.PlaceOneOff(t.Context(), run); err != nil || ok || pl.Waiting != w {
+			t.Fatalf("%+v %v %v, want %q", pl, ok, err, w)
+		}
+	}
+	busy := chatRunner("r1")
+	busy.MaxParallel = 1
+	e.pool.set("p1", busy)
+	e.task(t, onlyStepAt("src"))
+	e.schedule(t) // the task's step takes the only slot
+	want(domain.ChatWaitBusy)
+	e.pool.set("p1", chatRunner("r2"))
+	e.router.set(func(r *fakeRouter) { r.cooling = map[string]time.Time{"r2/claude": t0.Add(time.Hour)} })
+	want(domain.ChatWaitCLILimit)
+	// One CLI is held, another could answer but its runner is full: that is waiting for the runner, not for the CLI.
+	e.pool.set("p1", chatRunner("r2"), busy)
+	want(domain.ChatWaitBusy)
+	e.router.set(func(r *fakeRouter) {
+		r.chains[RoleTaskChat] = []domain.AgentChoice{{Agent: "codex"}, {Agent: "claude"}}
+		r.cooling = map[string]time.Time{"r1/codex": t0.Add(time.Hour)}
+	})
+	both := cliRunner("r1", "codex", "claude")
+	both.MaxParallel = 1
+	e.pool.set("p1", both)
+	want(domain.ChatWaitBusy)
+	e.router.set(func(r *fakeRouter) { r.cooling["r1/claude"] = t0.Add(time.Hour) }) // full, but no CLI of it could answer
+	want(domain.ChatWaitCLILimit)
+	e.svc.Agents = nil
+	want(domain.ChatWaitNoAgent)
+}
+
 // KIN-539: the orchestrator's revise_plan goes through ReviseRunningPlan with all of its checks, under the actor's rights.
 func TestReviseStepsAsKeepsRevisionChecks(t *testing.T) {
 	t.Parallel()
@@ -63,24 +101,24 @@ func TestReviseStepsAsKeepsRevisionChecks(t *testing.T) {
 		}
 		return b
 	}
-	if _, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, json.RawMessage(`[{"key":"only","bogus":1}]`), "m1"); err == nil {
+	if _, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, json.RawMessage(`[{"key":"only","bogus":1}]`), "m1", 0); err == nil {
 		t.Fatal("an unknown field was accepted")
 	}
 	// Widening: a scope outside the approved plan is refused and nothing changes.
 	wide := domain.PlanStep{Key: "x", Title: "X", Repository: "api", Scope: []string{".github/"}}
-	if _, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(wide), "m1"); err == nil {
+	if _, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(wide), "m1", 0); err == nil {
 		t.Fatal("a widening revision was applied")
 	}
 	if task, _ := e.state(t, e.task.ID); task.PlanRevision != 1 {
 		t.Fatalf("revision %d", task.PlanRevision)
 	}
 	next := domain.PlanStep{Key: "tests", Title: "Tests", Repository: "api", Scope: []string{"src/x_test.go"}, DependsOn: []string{"only"}}
-	rev, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(next), "m1")
+	rev, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(next), "m1", 0)
 	if err != nil || rev.Number() != 2 {
 		t.Fatalf("%v %v", rev, err)
 	}
 	// The same call again (an executor retry) adds no third revision.
-	if rev, err = e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(next), "m1"); err != nil || rev.Number() != 2 {
+	if rev, err = e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(next), "m1", 0); err != nil || rev.Number() != 2 {
 		t.Fatalf("retry: %v %v", rev, err)
 	}
 	if got, err := e.svc.PlanStepsJSON(ctx, e.task.ID, 1<<20); err != nil || got == "" {
@@ -94,11 +132,32 @@ func TestReviseStepsAsKeepsRevisionChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	more := domain.PlanStep{Key: "docs", Title: "Docs", Repository: "api", Scope: []string{"src/y_test.go"}, DependsOn: []string{"only"}}
-	if _, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(next, more), "m2"); err == nil {
+	if _, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(next, more), "m2", 0); err == nil {
 		t.Fatal("a paused task was revised")
 	}
 	// A stranger may not.
-	if _, err := e.svc.ReviseStepsAs(ctx, auth.Principal{UserID: "zoe"}, e.task.ID, steps(next, more), "m2"); err == nil {
+	if _, err := e.svc.ReviseStepsAs(ctx, auth.Principal{UserID: "zoe"}, e.task.ID, steps(next, more), "m2", 0); err == nil {
 		t.Fatal("a stranger revised the plan")
+	}
+}
+
+// KIN-582: a revision confirmed against revision N does not replace a later one.
+func TestReviseStepsAsRefusesAStaleBase(t *testing.T) {
+	t.Parallel()
+	e, _ := revisionEnv(t)
+	owner := auth.Principal{UserID: "owner"}
+	steps, err := json.Marshal(append(onlyStep().Steps, domain.PlanStep{Key: "tests", Title: "Tests", Repository: "api",
+		Scope: []string{"src/x_test.go"}, DependsOn: []string{"only"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rev, cur, err := e.svc.CurrentSteps(t.Context(), e.task.ID); err != nil || rev != 1 || len(cur) != 1 {
+		t.Fatalf("%d %v %v", rev, cur, err)
+	}
+	if _, err := e.svc.ReviseStepsAs(t.Context(), owner, e.task.ID, steps, "m1", 7); !errors.Is(err, domain.ErrInvalidTransition) {
+		t.Fatalf("stale base: %v", err)
+	}
+	if rev, err := e.svc.ReviseStepsAs(t.Context(), owner, e.task.ID, steps, "m1", 1); err != nil || rev.Number() != 2 {
+		t.Fatalf("%v %v", rev, err)
 	}
 }

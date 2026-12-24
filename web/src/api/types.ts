@@ -686,6 +686,16 @@ export interface YouTrackConnection {
   token: SecretMeta;
   updatedAt: string;
   check: ConnectionCheck;
+  /** New settings that YouTrack has not accepted (yet): "pending" or "failed". The ones above stay in use until then (KIN-589). */
+  candidate?: { baseUrl: string; check: ConnectionCheck } | null;
+  /** The projects linked to a YouTrack project: a change of the connection touches them. */
+  projects?: YouTrackLinkedProject[];
+}
+
+export interface YouTrackLinkedProject {
+  id: string;
+  name: string;
+  shortName: string;
 }
 
 /** The installation's GitHub App (KIN-28); key and webhook secret are write-only. */
@@ -702,6 +712,33 @@ export interface GitHubApp {
   slug?: string;
   /** Where the App is installed, as of the last successful test; null or absent: not read yet (KIN-280). */
   installations?: GitHubInstallation[] | null;
+  /** A new App or key that is not in use (yet); the one above works on (KIN-613). */
+  candidate?: GitHubCandidate | null;
+}
+
+/** A new App or key: under test, waiting for the Owner because repositories would lose access, or refused (check.code). */
+export interface GitHubCandidate {
+  appId: number;
+  slug?: string;
+  state: "testing" | "waiting" | "refused";
+  check: ConnectionCheck;
+  webhookSecret: boolean;
+  /** GitHub accepted it before; it waits until then, also while it is tested again. */
+  waitsUntil?: string;
+  losing: LosingRepository[];
+  /** The Owner agreed to the losses; it is tested once more and then takes over. */
+  switching: boolean;
+  /** That test found more than the Owner agreed to (see LosingRepository.new). */
+  changed: boolean;
+}
+
+/** A repository that loses access with the new App. */
+export interface LosingRepository {
+  fullName: string;
+  project?: string;
+  reason: "not_installed" | "suspended" | "permission_missing" | "runners" | "unchecked";
+  missing?: (GitHubInstallation["missing"][number] | "administration")[];
+  new?: boolean;
 }
 
 /** An account the GitHub App is installed on. */
@@ -998,12 +1035,22 @@ export interface RiskRule {
   category: RiskCategory;
   risk: RiskLevel;
   patterns: string[];
+  /** Stored paths that do not work as written, each with the validation code a changed list is refused with (KIN-593). */
+  suspect?: { pattern: string; code: string }[];
 }
 
-/** GET/PUT /api/projects/{id}/risk-policy; custom is false while the default policy applies. */
+/** GET/PUT /api/projects/{id}/risk-policy; custom is false while the default policy applies. A PUT sends version and rules. */
 export interface RiskPolicy {
   custom: boolean;
   rules: RiskRule[];
+  /** The recommended rules, whatever the project has of its own (KIN-593). */
+  defaults: RiskRule[];
+  /** Names these rules: a PUT sends it back, and is refused with 409 policy_changed once others are in force. */
+  version: string;
+  /** How many paths a category may have. */
+  maxPatterns: number;
+  /** Names `defaults`; a reset sends it back. */
+  defaultsVersion: string;
 }
 
 // Agent autonomy (KIN-291).
@@ -1327,12 +1374,19 @@ export interface AgentTime {
 
 export interface TaskListItem extends Task {
   time: TaskTime;
+  /** The task's group as the server's filter and figures have it (KIN-627). */
+  group?: "preparing" | "waiting" | "working" | "done" | "failed" | "closed";
 }
 
 /** GET /api/tasks?projectId=&state=A,B — at most 200 tasks; total covers every task the filter selects. */
 export interface TaskList {
   tasks: TaskListItem[];
   total: AgentTime;
+  /** More tasks follow this page of at most 200, from `next`. The total is of the whole filter. */
+  truncated?: boolean;
+  next?: string;
+  /** The sizes of the owner's groups over every task of the scope, when asked for (KIN-627). */
+  counts?: Record<string, number>;
 }
 
 export interface Attempt {
@@ -1632,9 +1686,26 @@ export interface PullRequest {
   ciWaivedReason?: "no_ci_checks";
   merge?: "waiting" | "merged" | "failed";
   mergeSha?: string;
+  /** The commit somebody merged on GitHub when it is not headSha, the one Kindevai checked (KIN-611). */
+  mergedHead?: string;
   mergeError?: string;
+  /** Why a refused merge was refused (KIN-528); absent for one stored before causes were. */
+  mergeCause?: MergeCause;
+  /** For a conflict the agent stopped on: the first of the conflicting files (untrusted paths) and how many there are. */
+  /** Retrying this refused conflict hands it to the agent at once. */
+  agentOnRetry?: boolean;
+  mergeConflicts?: string[];
+  mergeConflictsTotal?: number;
+  /** The kept list was full: the total is a lower bound. */
+  mergeConflictsAtLeast?: boolean;
   updatedAt: string;
 }
+
+export type MergeCause =
+  | "conflict" | "head_moved" | "base_changed" | "base_modified" | "behind" | "check_required" | "review_required"
+  | "changes_requested"
+  | "blocked" | "protected_branch" | "not_green" | "draft" | "closed" | "merge_commits_disabled" | "merge_queue"
+  | "merged_elsewhere" | "permission" | "unknown";
 
 /** One recorded runner event of an attempt; data is process output (plain text, never markup). */
 export interface AttemptEvent {
@@ -1821,7 +1892,10 @@ export type DiscussionNotice =
   | "plan_not_applied"
   | "options_rejected"
   | "conflict_resolved"
-  | "conflict_stopped";
+  | "conflict_stopped"
+  | "merged_on_github"
+  | "merged_unchecked"
+  | "merged_elsewhere";
 export type DiscussionLimitCode = "message_too_long" | "answer_in_flight" | "plan_message_limit" | "hourly_message_limit";
 
 export interface DiscussionMessage {
@@ -1837,7 +1911,9 @@ export interface DiscussionMessage {
   notice?: DiscussionNotice;
   /** revision_created: the revision the answer created. */
   revision?: number;
-  /** conflict_resolved / conflict_stopped (KIN-389): what the UI words in the reader's language. */
+  /** One's own messages only: the draft's key (KIN-620). */
+  requestKey?: string;
+  /** conflict_resolved / conflict_stopped (KIN-389), merged_* (KIN-611): what the UI words in the reader's language. */
   details?: Record<string, string>;
   replyTo?: string;
   agent?: string;
@@ -1953,6 +2029,8 @@ export interface DiscussionLimits {
 }
 
 export interface DiscussionThread {
+  /** Older messages exist: `?before=<id of the first>` gives the page before these (KIN-435). */
+  earlier?: boolean;
   /** The attempt working on the answer (or the plan) now (KIN-371). */
   running?: { stepId: string; fence: number; agent?: string };
   messages: DiscussionMessage[];
@@ -2079,6 +2157,23 @@ export interface OverviewActivity {
   /** KIN-179: the approval's scope; one plan may ask for both at once. */
   scope?: ApprovalScope;
   decision?: "approved" | "rejected";
+}
+
+/** GET /api/overview/news?since= (KIN-584): what ended since a visit; without since only the server's time. */
+export interface OverviewNews {
+  /** The server's clock: the next visit reads from here. */
+  now: string;
+  since: string | null;
+  /** since was older than the server reads back (30 days). */
+  clamped: boolean;
+  finished: OverviewNewsList;
+  failed: OverviewNewsList;
+}
+
+export interface OverviewNewsList {
+  tasks: { taskId: string; projectId: string; taskTitle: string; at: string }[];
+  /** There are more than those listed. */
+  more: boolean;
 }
 
 export interface Overview {
@@ -2434,6 +2529,10 @@ export interface GHRunner {
   repositoryId: number;
   repository: string;
   repositoryGone: boolean;
+  /** KIN-619: the repository's account has suspended the GitHub App; the runner cannot be managed on GitHub. */
+  installationSuspended?: boolean;
+  /** KIN-621: why GitHub refuses the App the repository's account for another reason; same effect. */
+  installationRefusal?: "ip_allow_list" | "permission_missing" | "forbidden";
   labels: string[];
   image: string;
   dockerMode: string;
@@ -2508,6 +2607,16 @@ export interface GHRepository {
   private: boolean;
   archived: boolean;
   syncedAt: string;
+  /** KIN-621: its installation is suspended or refused, so it takes no runner. */
+  blocked?: GHBlockReason;
+}
+
+export type GHBlockReason = "suspended" | NonNullable<GHRunner["installationRefusal"]>;
+
+/** GET /api/github/repositories also names the accounts that give the App nothing (KIN-621). */
+export interface GHBlockedAccount {
+  account: string;
+  reason: GHBlockReason;
 }
 
 export type DockerMode = "dind" | "isolated" | "host-socket";
@@ -2999,6 +3108,8 @@ export interface CommentRequest {
 // --- Blockers (KIN-244, GET /api/blockers; RFC KB KIN-A-34 §4) ---
 
 export type BlockerKind =
+  /** The step's agent asked a question (KIN-568); the detail is its text, untrusted. */
+  | "decision"
   | "approval_plan"
   | "approval_scope"
   | "approval_merge"
@@ -3026,6 +3137,7 @@ export type BlockerKind =
 /** What to do about a blocker (translated by the UI); wait = nothing, it ends by itself. */
 export type BlockerAction =
   | "wait"
+  | "answer_decision"
   | "approve_plan"
   | "approve_scope"
   | "approve_merge"
@@ -3048,7 +3160,7 @@ export type BlockerAction =
 
 /** owner = the platform Owner; role = id "project_admin" (or the Owner); user = id, label their login; agent = the AI
  * agent works on the blocking card; issue = id the key of an unassigned blocking card; system = nobody has to act. */
-export type BlockerWhoKind = "owner" | "role" | "user" | "agent" | "issue" | "system";
+export type BlockerWhoKind = "owner" | "role" | "user" | "agent" | "issue" | "system" | "task_worker";
 
 export interface BlockerWho {
   kind: BlockerWhoKind;
@@ -3328,6 +3440,8 @@ export interface TaskChatWait {
 
 /** GET /api/tasks/{id}/chat. */
 export interface TaskChat {
+  /** Older messages exist: `?before=<id of the first>` gives the page before these (KIN-435). */
+  earlier?: boolean;
   /** KIN-516: the review card while the merge into dev waits for the Owner. */
   review?: ReviewCardData | null;
   messages: TaskChatMessage[];
@@ -3442,7 +3556,7 @@ export interface ReviewPull {
   /** Lines added and removed, when the server knows them (it never asks GitHub for them). */
   additions?: number;
   deletions?: number;
-  ci: "passed" | "failed" | "pending";
+  ci: "passed" | "failed" | "pending" | "waived";
   ciDetail?: string;
   merged: boolean;
 }
@@ -3456,7 +3570,7 @@ export interface ReviewCardData {
   risk: string;
   /** Only the Owner merges or sends back. */
   canDecide: boolean;
-  ci: "passed" | "failed" | "pending";
+  ci: "passed" | "failed" | "pending" | "waived";
   pulls: ReviewPull[];
   reviewer: { verdict: "approve" | "changes_requested"; summary: string; findings: number } | null;
   reworkRound: number;
@@ -3476,13 +3590,29 @@ export interface ProjectChatMessage {
   authorId?: string;
   text: string;
   createdAt: string;
+  /** A platform message as data (KIN-572); without it `text` is shown. An unknown code is possible: a newer server. */
+  code?: string;
+  params?: OrchestratorNoticeParams;
+  /** One's own messages only: the draft's key (KIN-620). */
+  requestKey?: string;
+}
+
+/** Parameters of a platform message. What is under `untrusted` is other people's or the agent's text: text only. */
+export interface OrchestratorNoticeParams {
+  taskId?: string;
+  pullRequest?: number;
+  reason?: "no_runner" | "timeout" | "changed_files" | "agent_failed";
+  retrying?: boolean;
+  untrusted?: { title?: string; summary?: string; detail?: string };
 }
 
 /** KIN-539: GET .../orchestrator/live?toolsAfter= — the current (or latest) orchestrator run and its tool calls after the cursor. `state` is empty when there is no run. Calls are the CLI's untrusted text. */
 export interface OrchestratorLive {
   runId?: string;
-  state?: "waiting" | "running" | "answered" | "failed";
+  state?: "waiting" | "running" | "answered" | "failed" | "stopped";
   running: boolean;
+  /** Only while waiting: why, absent when not known (KIN-576). */
+  wait?: "no_runner" | "runners_busy" | "no_agent";
   tools?: ToolCalls;
   /** What to send as `toolsAfter` next: a log place, not a count. */
   toolsNext: number;
@@ -3503,7 +3633,7 @@ export interface OrchestratorAction {
   type: string;
   /** `pending_confirmation`: waits for a tap (confirm runs it as the person who taps, dismiss drops it). */
   status: "accepted" | "rejected" | "applied" | "failed" | "pending_confirmation" | "dismissed";
-  /** A code (`forbidden`, `malformed`, `task_not_in_project`, `execute_failed`, `not_interruptible`, `rate_limited`), not words. */
+  /** A code (`forbidden`, `malformed`, `task_not_in_project`, `execute_failed`, `not_interruptible`, `rate_limited`, `interrupted`), not words. */
   reason?: string;
   payloadHash: string;
   payload: string;
@@ -3512,6 +3642,41 @@ export interface OrchestratorAction {
   /** The chat line the action came from. */
   messageId?: string;
   createdAt: string;
+  /** The project's tasks the action is about, as the server found them (KIN-572). Only these may become links. */
+  tasks: OrchestratorTaskRef[];
+  /** KIN-582: what would be applied, decoded and cleaned by the server: the only words of the model a card shows. */
+  proposal?: OrchestratorProposal;
+}
+
+/** One step of a proposed plan; `change` compares it with the current plan (held actions only). Text only. */
+export interface OrchestratorStep {
+  key?: string;
+  title?: string;
+  repository?: string;
+  role?: string;
+  scope?: string[];
+  dependsOn?: string[];
+  reads?: string[];
+  capabilities?: string[];
+  change?: "added" | "changed";
+  changed?: ("title" | "repository" | "role" | "scope" | "dependsOn" | "reads" | "capabilities")[];
+}
+
+export interface OrchestratorProposal {
+  title?: string;
+  text?: string;
+  steps?: OrchestratorStep[];
+  /** Steps of the current plan the new one drops. */
+  removed?: OrchestratorStep[];
+  /** The revision the steps were compared with; sent back with the confirmation. */
+  planRevision?: number;
+}
+
+/** A task an action is about. The title is untrusted text. */
+export interface OrchestratorTaskRef {
+  id: string;
+  title: string;
+  state: TaskState;
 }
 
 export interface OrchestratorActionsPage {

@@ -90,10 +90,12 @@ type TaskEvent struct {
 	Count       int           `json:"count,omitempty"`       // artifacts
 	Names       []string      `json:"names,omitempty"`       // artifacts: the file names
 	Auto        []string      `json:"auto,omitempty"`        // merged: what happened without asking (KIN-291)
-	Artifacts   []string      `json:"artifacts,omitempty"`   // artifacts: their ids (KIN-134: the bot sends the files)
-	Card        string        `json:"card,omitempty"`        // card events: the blocked card's key
-	BlockedBy   string        `json:"blockedBy,omitempty"`   // card_blocked_by: the blocking card's key
-	BlockedByID string        `json:"blockedById,omitempty"` // card_blocked_by: the blocking card's id
+	// Unchecked are the merged pull requests that somebody merged on GitHub at another commit than the checked one (KIN-611).
+	Unchecked   []UncheckedMerge `json:"unchecked,omitempty"`
+	Artifacts   []string         `json:"artifacts,omitempty"`   // artifacts: their ids (KIN-134: the bot sends the files)
+	Card        string           `json:"card,omitempty"`        // card events: the blocked card's key
+	BlockedBy   string           `json:"blockedBy,omitempty"`   // card_blocked_by: the blocking card's key
+	BlockedByID string           `json:"blockedById,omitempty"` // card_blocked_by: the blocking card's id
 	// Summary is what was done, in the agent's words for the person (KIN-390): completed and merged only. Untrusted
 	// model output: the message is plain text, links are removed and it is clipped to maxSummary.
 	Summary string `json:"summary,omitempty"`
@@ -104,6 +106,13 @@ type TaskEvent struct {
 	DecisionID string           `json:"decisionId,omitempty"`
 	Options    []DecisionOption `json:"options,omitempty"`
 	InChat     bool             `json:"inChat,omitempty"`
+}
+
+// UncheckedMerge names the commit the platform checked and the one that was merged (SHAs).
+type UncheckedMerge struct {
+	PullRequest int    `json:"pullRequest"`
+	Checked     string `json:"checked"`
+	Merged      string `json:"merged"`
 }
 
 // maxSummary and maxQuestion bound the summary and a decision's question in one message, in characters; maxMessage
@@ -248,10 +257,30 @@ func PlanUserFlush(due []NoticeGroup, sentInWindow, folded int) UserFlush {
 }
 
 var blockReasons = map[Language]map[string]string{
-	LangEN: {"runner": "no machine is available", "network": "waits for network access", "cli_limit": "the AI CLI hit its usage limit",
-		"ci": "CI or the merge into dev failed", "approval": "waits for an approval", "agent": "no AI CLI is allowed for the step"},
-	LangRU: {"runner": "нет доступной машины", "network": "ждёт доступа к сети", "cli_limit": "AI CLI упёрся в лимит",
-		"ci": "не прошёл CI или merge в dev", "approval": "ждёт одобрения", "agent": "для шага не разрешён ни один AI CLI"},
+	LangEN: {"runner": "no machine is available", "network": "the machine has no network access", "cli_limit": "the AI program hit its usage limit",
+		"ci": "CI or the merge into dev failed", "approval": "an approval is needed", "agent": "no AI program is allowed for the step",
+		"decision": "the agent asked a question"},
+	LangRU: {"runner": "нет доступной машины", "network": "у машины нет доступа к сети", "cli_limit": "программа ИИ исчерпала лимит",
+		"ci": "не прошёл CI или слияние в dev", "approval": "нужно одобрение", "agent": "для шага не включена ни одна программа ИИ",
+		"decision": "агент задал вопрос"},
+}
+
+// waitLine says what a stopped task waits for (KIN-590). A wait for a person says so: it does not end by itself.
+func waitLine(l Language, reason string) (string, bool) {
+	why, ok := blockReasons[l][reason]
+	if !ok {
+		return "", false
+	}
+	person := slices.Contains([]string{"approval", "agent", "ci", "decision"}, reason)
+	switch {
+	case person && l == LangRU:
+		return "ждёт человека: " + why, true
+	case person:
+		return "waits for a person: " + why, true
+	case l == LangRU:
+		return "ждёт: " + why, true
+	}
+	return "waits: " + why, true
 }
 
 func eventLine(l Language, e TaskEvent) string {
@@ -266,36 +295,36 @@ func eventLine(l Language, e TaskEvent) string {
 	case TaskEventCompleted:
 		return pick("Task completed.", "Задача выполнена.")
 	case TaskEventFailed:
-		return pick("Task failed: open it to see why.", "Задача завершилась с ошибкой: причина в приложении.")
+		return pick("Task failed: open it to see why.", "Не получилось: причина в приложении.")
 	case TaskEventPROpened:
 		return pick(fmt.Sprintf("Pull request #%d opened into dev.", e.PullRequest),
-			fmt.Sprintf("Открыт pull request #%d в dev.", e.PullRequest))
+			fmt.Sprintf("Открыт пул-реквест #%d в dev.", e.PullRequest))
 	case TaskEventMerged:
 		if e.PullRequest > 0 { // KIN-541
 			return pick(fmt.Sprintf("Merged into dev (pull request #%d): the task is done.", e.PullRequest),
-				fmt.Sprintf("Смержено в dev (pull request #%d): задача выполнена.", e.PullRequest)) + autoLine(l, e.Auto)
+				fmt.Sprintf("Слито в dev (пул-реквест #%d): задача выполнена.", e.PullRequest)) + autoLine(l, e.Auto) + uncheckedLines(l, e.Unchecked)
 		}
-		return pick("Merged into dev: the task is done.", "Смержено в dev: задача выполнена.") + autoLine(l, e.Auto)
+		return pick("Merged into dev: the task is done.", "Слито в dev: задача выполнена.") + autoLine(l, e.Auto) + uncheckedLines(l, e.Unchecked)
 	case TaskEventReleasePR:
 		base := "main"
 		if e.Base == "master" {
 			base = e.Base
 		}
 		return pick(fmt.Sprintf("Pull request #%d into %s is ready: you merge it.", e.PullRequest, base),
-			fmt.Sprintf("Pull request #%d в %s готов: мержите вы.", e.PullRequest, base))
+			fmt.Sprintf("Пул-реквест #%d в %s готов: сливаете вы.", e.PullRequest, base))
 	case TaskEventReleasePRFailed:
 		return pick("The pull request into main could not be opened: see the audit log.",
-			"Не удалось открыть pull request в main: причина в журнале аудита.")
+			"Не удалось открыть пул-реквест в main: причина в журнале аудита.")
 	case TaskEventAwaitingApproval:
-		return pick(fmt.Sprintf("Plan revision %d waits for review and approval.", e.Revision),
-			fmt.Sprintf("Ревизия плана %d ждёт проверки и одобрения.", e.Revision))
+		return pick(fmt.Sprintf("Plan version %d waits for review and approval.", e.Revision),
+			fmt.Sprintf("Версия плана %d ждёт проверки и одобрения.", e.Revision))
 	case TaskEventPlanAnswer:
-		return pick("The AI answered in the plan chat.", "AI ответил в чате плана.")
+		return pick("The agent answered in the plan discussion.", "Агент ответил в обсуждении плана.")
 	case TaskEventBlocked:
-		if why, ok := blockReasons[l][e.Reason]; ok { // a known category only: never free text
-			return pick("Blocked: "+why+".", "Задача заблокирована: "+why+".")
+		if line, ok := waitLine(l, e.Reason); ok { // a known category only: never free text
+			return pick("The task ", "Задача ") + line + "."
 		}
-		return pick("Blocked.", "Задача заблокирована.")
+		return pick("The task has stopped and waits.", "Задача остановилась и ждёт.")
 	case TaskEventArtifacts:
 		names := make([]string, 0, maxArtifactNames)
 		for i, n := range e.Names {
@@ -312,7 +341,7 @@ func eventLine(l Language, e TaskEvent) string {
 		n := max(e.Count, len(e.Names)) // a count only: file names stay folded in the app (owner decision)
 		return pick(fmt.Sprintf("Dev changed the same files as this task (%d). The agent merged dev into the task's branch, "+
 			"resolved the conflict, ran the tests and had it reviewed; pull request #%d runs CI again.", n, e.PullRequest),
-			fmt.Sprintf("В dev поменяли те же файлы, что и эта задача (%d). Агент влил dev в ветку задачи, разрешил конфликт, "+
+			fmt.Sprintf("В dev поменяли те же файлы, что и эта задача (%d). Агент слил dev в ветку задачи, разрешил конфликт, "+
 				"прогнал тесты и отдал на ревью; пул-реквест #%d снова проходит CI.", n, e.PullRequest))
 	case TaskEventConflictStopped:
 		why := conflictStops[l][e.Reason] // a known code only: never free text
@@ -323,11 +352,11 @@ func eventLine(l Language, e TaskEvent) string {
 			"Конфликт слияния с dev: "+why+". Откройте задачу и выберите: пусть агент всё же разрешит его, или сделайте это сами.")
 	case TaskEventDecision:
 		if e.InChat && len(e.Options) > 0 { // KIN-498: the options are buttons under the message
-			return pick("The agent asks for your decision: choose an option below or open the task.",
-				"Агент просит вашего решения: выберите вариант ниже или откройте задачу.") + questionBlock(l, e.Question)
+			return pick("The agent waits for your answer: choose an option below or open the task.",
+				"Агент ждёт вашего ответа: выберите вариант ниже или откройте задачу.") + questionBlock(l, e.Question)
 		}
-		return pick("The agent asks for your decision: open the task to answer.",
-			"Агент просит вашего решения: откройте задачу, чтобы ответить.") + questionBlock(l, e.Question)
+		return pick("The agent waits for your answer: open the task.",
+			"Агент ждёт вашего ответа: откройте задачу.") + questionBlock(l, e.Question)
 	case TaskEventCardBlocked:
 		return pick("The card is blocked: open it to see what it needs.",
 			"Карточка заблокирована: откройте её, чтобы узнать, что нужно.")
@@ -351,7 +380,7 @@ var conflictStops = map[Language]map[string]string{
 
 var autoActions = map[Language]map[string]string{
 	LangEN: {"start": "the plan started", "merge": "the merge into dev", "merge_without_ci": "the merge without CI"},
-	LangRU: {"start": "запуск плана", "merge": "мерж в dev", "merge_without_ci": "мерж без CI"},
+	LangRU: {"start": "запуск плана", "merge": "слияние в dev", "merge_without_ci": "слияние без CI"},
 }
 
 // autoLine says what nobody was asked about, known codes only.
@@ -369,6 +398,40 @@ func autoLine(l Language, auto []string) string {
 		return " Без вашего одобрения: " + strings.Join(done, ", ") + "."
 	}
 	return " Without your approval: " + strings.Join(done, ", ") + "."
+}
+
+// maxUnchecked bounds the unchecked merges a message names.
+const maxUnchecked = 5
+
+var commitRe = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+
+// uncheckedLines says which commits of a merge made on GitHub were not checked by the platform. Commits only: anything else in
+// their place is left out.
+func uncheckedLines(l Language, ms []UncheckedMerge) string {
+	var b strings.Builder
+	for i, m := range ms {
+		if i == maxUnchecked {
+			b.WriteString("\n…")
+			break
+		}
+		if !commitRe.MatchString(m.Checked) || !commitRe.MatchString(m.Merged) {
+			if l == LangRU {
+				fmt.Fprintf(&b, "\nПул-реквест #%d слит на GitHub не на том коммите, который проверил Kindevai.", m.PullRequest)
+			} else {
+				fmt.Fprintf(&b, "\nPull request #%d was merged on GitHub at another commit than the one Kindevai checked.", m.PullRequest)
+			}
+			continue
+		}
+		checked, merged := m.Checked[:7], m.Merged[:7]
+		if l == LangRU {
+			fmt.Fprintf(&b, "\nПул-реквест #%d слит на GitHub на коммите %s. Kindevai проверил %s, коммиты после него не проверял.",
+				m.PullRequest, merged, checked)
+		} else {
+			fmt.Fprintf(&b, "\nPull request #%d was merged on GitHub at commit %s. Kindevai checked %s, not the commits after it.",
+				m.PullRequest, merged, checked)
+		}
+	}
+	return b.String()
 }
 
 // RenderTaskEvents is one message about a task's events (given oldest first, listed latest first).

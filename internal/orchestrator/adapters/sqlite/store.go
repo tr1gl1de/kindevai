@@ -56,10 +56,19 @@ func (s *Store) AddMessage(ctx context.Context, m domain.Message) (domain.Messag
 	if m.Key != "" {
 		key = m.Key
 	}
+	var requestKey any
+	if m.RequestKey != "" {
+		requestKey = m.RequestKey
+	}
+	code, params, err := m.Notice.Encode()
+	if err != nil {
+		return domain.Message{}, err
+	}
 	res, err := db.Conn(ctx, s.db).ExecContext(ctx,
-		`INSERT INTO orchestrator_messages(id, session_id, project_id, role, author_id, text, idem_key, created_at, answers_up_to) VALUES (?,?,?,?,?,?,?,?,?)
+		`INSERT INTO orchestrator_messages(id, session_id, project_id, role, author_id, text, idem_key, created_at, answers_up_to, code, params, request_key)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
 		 ON CONFLICT DO NOTHING`,
-		m.ID, m.SessionID, m.ProjectID, string(m.Role), m.AuthorID, m.Text, key, m.CreatedAt.UTC().Format(tsFormat), m.AnswersUpTo)
+		m.ID, m.SessionID, m.ProjectID, string(m.Role), m.AuthorID, m.Text, key, m.CreatedAt.UTC().Format(tsFormat), m.AnswersUpTo, code, params, requestKey)
 	if err != nil {
 		return domain.Message{}, fmt.Errorf("adding orchestrator message: %w", err)
 	}
@@ -70,10 +79,35 @@ func (s *Store) AddMessage(ctx context.Context, m domain.Message) (domain.Messag
 	return m, nil
 }
 
+// MessageByRequestKey finds the author's message of the project that came with key.
+func (s *Store) MessageByRequestKey(ctx context.Context, projectID, authorID, key string) (domain.Message, error) {
+	m := domain.Message{ProjectID: projectID, AuthorID: authorID, RequestKey: key, Role: domain.RoleUser}
+	var created string
+	err := db.Conn(ctx, s.db).QueryRowContext(ctx,
+		`SELECT seq, id, session_id, text, created_at FROM orchestrator_messages WHERE project_id = ? AND author_id = ? AND request_key = ?`,
+		projectID, authorID, key).Scan(&m.Seq, &m.ID, &m.SessionID, &m.Text, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Message{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Message{}, fmt.Errorf("reading orchestrator message by request key: %w", err)
+	}
+	m.CreatedAt, _ = time.Parse(tsFormat, created)
+	return m, nil
+}
+
+// ForgetRequestKey lets go of a message's request key.
+func (s *Store) ForgetRequestKey(ctx context.Context, messageID string) error {
+	if _, err := db.Conn(ctx, s.db).ExecContext(ctx, `UPDATE orchestrator_messages SET request_key = NULL WHERE id = ?`, messageID); err != nil {
+		return fmt.Errorf("forgetting orchestrator request key: %w", err)
+	}
+	return nil
+}
+
 // Messages returns the project's messages newest first.
 func (s *Store) Messages(ctx context.Context, projectID string, before int64, limit int) ([]domain.Message, error) {
 	rows, err := db.Conn(ctx, s.db).QueryContext(ctx,
-		`SELECT seq, id, session_id, project_id, role, author_id, text, created_at, answers_up_to FROM orchestrator_messages
+		`SELECT seq, id, session_id, project_id, role, author_id, text, created_at, answers_up_to, code, params, COALESCE(request_key, '') FROM orchestrator_messages
 		 WHERE project_id = ? AND (? = 0 OR seq < ?) ORDER BY seq DESC LIMIT ?`, projectID, before, before, limit)
 	if err != nil {
 		return nil, fmt.Errorf("listing orchestrator messages: %w", err)
@@ -82,11 +116,11 @@ func (s *Store) Messages(ctx context.Context, projectID string, before int64, li
 	var out []domain.Message
 	for rows.Next() {
 		var m domain.Message
-		var role, created string
-		if err := rows.Scan(&m.Seq, &m.ID, &m.SessionID, &m.ProjectID, &role, &m.AuthorID, &m.Text, &created, &m.AnswersUpTo); err != nil {
+		var role, created, code, params string
+		if err := rows.Scan(&m.Seq, &m.ID, &m.SessionID, &m.ProjectID, &role, &m.AuthorID, &m.Text, &created, &m.AnswersUpTo, &code, &params, &m.RequestKey); err != nil {
 			return nil, fmt.Errorf("reading orchestrator message: %w", err)
 		}
-		m.Role = domain.Role(role)
+		m.Role, m.Notice = domain.Role(role), domain.DecodeNotice(code, params)
 		m.CreatedAt, _ = time.Parse(tsFormat, created)
 		out = append(out, m)
 	}
@@ -107,17 +141,31 @@ func (s *Store) AddAction(ctx context.Context, a domain.ActionRecord) (domain.Ac
 	return a, nil
 }
 
-// SetActionOutcome records the outcome of running an accepted action.
-func (s *Store) SetActionOutcome(ctx context.Context, id string, st domain.Status, reason, result string) error {
-	res, err := db.Conn(ctx, s.db).ExecContext(ctx, `UPDATE orchestrator_actions SET status = ?, reason = ?, result = ? WHERE id = ?`,
-		string(st), reason, result, id)
+// SetActionOutcome records the outcome of an accepted action; one that has an outcome keeps it.
+func (s *Store) SetActionOutcome(ctx context.Context, id string, st domain.Status, reason string, o domain.Outcome) error {
+	res, err := db.Conn(ctx, s.db).ExecContext(ctx, `UPDATE orchestrator_actions SET status = ?, reason = ?, result = ?, task_id = ? WHERE id = ? AND status = ?`,
+		string(st), reason, o.Text, o.TaskID, id, string(domain.StatusAccepted))
 	if err != nil {
 		return fmt.Errorf("updating orchestrator action: %w", err)
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return domain.ErrNotFound
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
 	}
-	return nil
+	if _, err := s.Action(ctx, id); err != nil {
+		return err
+	}
+	return domain.ErrConflict
+}
+
+// ConfirmAction accepts a held action and records who confirmed it and when, in one statement: of two taps, one wins.
+func (s *Store) ConfirmAction(ctx context.Context, id, userID string, at time.Time) (bool, error) {
+	res, err := db.Conn(ctx, s.db).ExecContext(ctx, `UPDATE orchestrator_actions SET status = ?, confirmed_by = ?, confirmed_at = ? WHERE id = ? AND status = ?`,
+		string(domain.StatusAccepted), userID, at.UTC().Format(tsFormat), id, string(domain.StatusPending))
+	if err != nil {
+		return false, fmt.Errorf("confirming orchestrator action: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
 }
 
 // ClaimAction moves an action between statuses only if it still has the first one: of two taps, one wins.
@@ -130,16 +178,17 @@ func (s *Store) ClaimAction(ctx context.Context, id string, from, to domain.Stat
 	return n > 0, nil
 }
 
-const actionCols = `seq, id, session_id, project_id, message_id, type, status, reason, payload_hash, payload, actor_id, created_at, result`
+const actionCols = `seq, id, session_id, project_id, message_id, type, status, reason, payload_hash, payload, actor_id, created_at, result, task_id, confirmed_by, confirmed_at`
 
 func scanAction(sc interface{ Scan(...any) error }) (domain.ActionRecord, error) {
 	var a domain.ActionRecord
-	var st, created string
+	var st, created, confirmed string
 	if err := sc.Scan(&a.Seq, &a.ID, &a.SessionID, &a.ProjectID, &a.MessageID, &a.Type, &st, &a.Reason, &a.PayloadHash, &a.Payload,
-		&a.ActorID, &created, &a.Result); err != nil {
+		&a.ActorID, &created, &a.Result, &a.TaskID, &a.ConfirmedBy, &confirmed); err != nil {
 		return domain.ActionRecord{}, err
 	}
 	a.Status = domain.Status(st)
+	a.ConfirmedAt, _ = time.Parse(tsFormat, confirmed)
 	a.CreatedAt, _ = time.Parse(tsFormat, created)
 	return a, nil
 }
@@ -189,9 +238,16 @@ func (s *Store) ProjectsWithUnanswered(ctx context.Context) ([]string, error) {
 
 // Actions returns the project's decisions newest first.
 func (s *Store) Actions(ctx context.Context, projectID string, before int64, limit int) ([]domain.ActionRecord, error) {
-	rows, err := db.Conn(ctx, s.db).QueryContext(ctx,
-		`SELECT `+actionCols+` FROM orchestrator_actions WHERE project_id = ? AND (? = 0 OR seq < ?) ORDER BY seq DESC LIMIT ?`,
-		projectID, before, before, limit)
+	return s.actions(ctx, `WHERE project_id = ? AND (? = 0 OR seq < ?) ORDER BY seq DESC LIMIT ?`, projectID, before, before, limit)
+}
+
+// AcceptedActions lists the accepted actions of every project after a position, oldest first.
+func (s *Store) AcceptedActions(ctx context.Context, after int64, limit int) ([]domain.ActionRecord, error) {
+	return s.actions(ctx, `WHERE status = 'accepted' AND seq > ? ORDER BY seq LIMIT ?`, after, limit)
+}
+
+func (s *Store) actions(ctx context.Context, where string, args ...any) ([]domain.ActionRecord, error) {
+	rows, err := db.Conn(ctx, s.db).QueryContext(ctx, `SELECT `+actionCols+` FROM orchestrator_actions `+where, args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing orchestrator actions: %w", err)
 	}

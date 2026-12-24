@@ -33,9 +33,17 @@
 }
 .section-head h2 {
   margin: 0;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+/* KIN-486: the blocks of a page are sections, each under its own line — one rhythm, no box around them. */
+.page-section > .section-head {
+  min-height: var(--control-h);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border);
 }
 .section-head {
-  margin-bottom: var(--space-8);
+  margin-bottom: var(--gap-head);
 }
 .details-row {
   display: contents;
@@ -68,11 +76,4 @@
 /* KIN-279: a page that is one form and what explains it. */
 .narrow-form {
   max-width: var(--width-form);
-}
-/* KIN-279: the part of a card or a form that few need. */
-.fold > summary {
-  width: fit-content;
-  padding-block: var(--space-12);
-  color: var(--link);
-  cursor: pointer;
 }

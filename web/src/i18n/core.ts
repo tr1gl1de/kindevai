@@ -11,12 +11,14 @@ export const CORE_KEYS = [
   "ui.notices", // KIN-447: the label of the notices (ui/notify.tsx), mounted with the shell
   "ui.showPassword", // KIN-357: the sign-in form's toggle
   "ui.hidePassword",
+  "ui.delta", // KIN-573: which way a figure of the Overview moved (ui/StatTile)
   "userMenu.",
   "language.",
   "login.",
   // KIN-270: what ui/coreErrors.ts names; the codes only pages meet (ui/errors.ts) load with the rest
   "errors.unknown",
   "errors.network",
+  "errors.offline",
   "errors.rate_limited",
   "errors.forbidden",
   "errors.internal",
@@ -71,7 +73,8 @@ export const CORE_KEYS = [
   "telegramWeb.signIn",
   "telegramWeb.or",
   "users.role_",
-  "tasks.state_",
+  "tasks.owner_", // KIN-590: the badge of a task (tasks/ownerState.ts); the exact states load with the rest
+  "blockers.waits_",
   "runners.availability_",
   "approvals.scope_", // KIN-179: the recent activity feed names approval scopes
   "ghRunners.tile", // KIN-219: GitHub runners in the Overview's "Capacity" and the reasons it names

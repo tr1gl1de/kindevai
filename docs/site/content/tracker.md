@@ -48,10 +48,16 @@ In the panel open **Settings → Integrations** and click **Set up** on the **Yo
 | "No YouTrack API at this address. Check the base URL." | Some servers have `/youtrack` at the end of the address: add it |
 | "Kindevai could not open this address…" | The panel's server has no way to YouTrack. Check the address and the firewall |
 
+**Changing the address or the token later.** Open the same form. It names the projects that use the connection. Kindevai tests
+the new settings first and works with the old ones until YouTrack accepts them. If YouTrack refuses, the card says why and
+nothing changes; enter the address and the token again. The projects stay linked by their short names, and the boards are read
+again. Comments and states not yet sent go to the new address; tasks already taken are not taken again. Is the new address a
+**different** YouTrack, not the same one moved? Change the projects' links first, or updates may reach other issues with the
+same number.
+
 ### 3. Link the project
 
-On the project's page open **Repositories & YouTrack**. In the **YouTrack** section, next to **YouTrack project**, click
-**Change**.
+On the project's page open **Tracker**. Under **YouTrack project** click **Choose** (or **Change**, if one is linked already).
 
 ![The project's YouTrack form: 1 the project to choose, 2 Refresh the list, 3 Save](shot:youtrack-project)
 
@@ -67,8 +73,8 @@ You can also click **Enter the short name instead** and type the letters before 
 `SHOP-12`. Kindevai refuses a name that YouTrack does not have. While YouTrack does not answer, the name is saved and the
 message says that it was not checked.
 
-Kindevai offers the same form right after you create a project, and in the setup guide under **Not needed right now**.
-Both are optional. In the guide, run the sample task first: it needs the built-in board.
+Kindevai leads to the same place right after you create a project, and in the step-by-step setup under **Not needed right now**.
+Both are optional. There, run the sample task first: it needs the built-in board.
 
 This also makes YouTrack the project's source, so the project must have no active tasks.
 
@@ -84,8 +90,7 @@ person who **put the tag on it**, and Kindevai has to know this person.
 
 Open **Board**: within a minute it shows the issues. Open one and click **Run the agent** ([how it works](youtrack-issues.md)).
 
-Or work from YouTrack: put the tag `kindevai` on an issue there. Within a minute a task appears under **Tasks**. Open it and click **Plan
-with AI**, or turn on **Plan new tasks from YouTrack with AI automatically** on the project's page.
+Or work from YouTrack: put the tag `kindevai` on an issue there. Within a minute a task appears under **Tasks**. Open it and click **Make a plan**, or turn on **Plan new tasks from YouTrack automatically** on the project's page.
 
 **If not:** look at **Recent issues** on the project's page. It names the reason. The most frequent one: the person who put
 the tag is not linked (step 4).

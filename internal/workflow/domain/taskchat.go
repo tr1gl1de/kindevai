@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // The task chat (KIN-416, KIN-417): someone with access to a task asks the agent about it in any state — why it did
@@ -58,7 +60,7 @@ type ChatMessage struct {
 // NewChatQuestion validates a question about t: trimmed, not empty, at most lim.MaxMessageChars characters (a
 // LimitError otherwise). Every task state takes one.
 func NewChatQuestion(id string, t Task, author, text, requestKey string, lim DiscussionLimits, now time.Time) (ChatMessage, error) {
-	text = strings.TrimSpace(text)
+	text = seenText(text) // KIN-620: what was pasted and cannot be seen is not sent
 	if text == "" || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
 		return ChatMessage{}, invalid("text", "text_required")
 	}
@@ -73,7 +75,7 @@ func ChatAuthor(agent string) string { return "agent/" + agent }
 
 // NewChatAnswer is the answer of turn, bounded to MaxAnswerBytes.
 func NewChatAnswer(id string, turn ChatTurn, agent, model, text string, usage AgentUsage, work time.Duration, now time.Time) ChatMessage {
-	return ChatMessage{ID: id, TaskID: turn.TaskID, Role: RoleAssistant, Author: ChatAuthor(agent), Text: cutUTF8(text, MaxAnswerBytes),
+	return ChatMessage{ID: id, TaskID: turn.TaskID, Role: RoleAssistant, Author: ChatAuthor(agent), Text: cutUTF8(plaintext.Clean(text), MaxAnswerBytes),
 		TurnID: turn.ID, ReplyTo: turn.MessageID, Agent: agent, Model: model, Usage: usage, Work: max(0, work), CreatedAt: now}
 }
 

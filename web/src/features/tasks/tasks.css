@@ -10,10 +10,10 @@
   color: var(--muted);
 }
 .task-total-value {
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .agent-time .badge {
-  margin-left: var(--space-8);
+  margin-inline-start: var(--space-8);
 }
 .stages {
   list-style: none;
@@ -59,47 +59,11 @@
 }
 .attempt-part {
   margin: var(--space-16) 0 var(--space-4);
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .attempt-error {
   margin: 0 0 var(--space-8);
   overflow-wrap: anywhere;
-}
-/* KIN-186: a flex summary has no disclosure triangle, so it draws a chevron that turns when open, in the link colour
-   with an underline on hover, so "Log of attempt N" reads as a control. */
-.attempt-details summary,
-.review-loop details summary {
-  min-height: var(--tap);
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  width: fit-content;
-  color: var(--link);
-  cursor: pointer;
-  list-style: none;
-}
-.attempt-details summary::-webkit-details-marker,
-.review-loop details summary::-webkit-details-marker {
-  display: none;
-}
-.attempt-details summary::before,
-.review-loop details summary::before {
-  content: "";
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-right: 2px solid currentcolor;
-  border-bottom: 2px solid currentcolor;
-  transform: rotate(-45deg);
-  transition: transform var(--motion-fast) var(--ease-move);
-}
-.attempt-details[open] > summary::before,
-.review-loop details[open] > summary::before {
-  transform: rotate(45deg);
-}
-.attempt-details summary:hover,
-.review-loop details summary:hover {
-  text-decoration: underline;
 }
 .log:focus-visible {
   border-radius: var(--radius-sm); /* the base focus ring's radius */
@@ -148,7 +112,7 @@ td.ws-path {
   gap: var(--space-4);
 }
 .attempt-workspace .badge + .badge {
-  margin-left: var(--space-4);
+  margin-inline-start: var(--space-4);
 }
 
 /* KIN-34: the plan's steps and the AI planner's run */
@@ -166,7 +130,7 @@ td.ws-path {
 .review-loop {
   margin: var(--space-8) 0;
   padding: var(--space-8) var(--space-12);
-  border-left: 3px solid var(--border);
+  border-inline-start: 2px solid var(--border);
 }
 .review-loop h5,
 .review-loop h6 {
@@ -179,12 +143,12 @@ td.ws-path {
   overflow-wrap: anywhere;
 }
 .review-loop .file-list {
-  padding-left: var(--space-24);
+  padding-inline-start: var(--space-24);
   overflow-wrap: anywhere;
 }
 .review-loop .list-title {
   margin: var(--space-8) 0 0;
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 /* Plan revision diff (KIN-97) */
 .revision-nav {
@@ -242,15 +206,15 @@ td.ws-path {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
-  min-height: 32px;
-  padding: var(--space-4) var(--space-12);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+  min-height: var(--leading-ui);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
   max-width: 100%;
   overflow-wrap: anywhere;
+}
+/* KIN-567: facts are a line of words, not a row of boxes; the room between them parts them. */
+.actions:has(> .task-chip) {
+  gap: var(--space-4) var(--space-24);
 }
 .task-chip-label {
   color: var(--muted);
@@ -276,6 +240,48 @@ td.ws-path {
   gap: var(--space-4);
   max-width: var(--width-text);
 }
+/* KIN-583: why a task stands still: three named parts over each other, the button under them. */
+.task-now.failure {
+  flex-direction: column;
+  align-items: stretch;
+  overflow-wrap: anywhere;
+}
+.task-now.failure > .task-now-text {
+  display: grid;
+  flex: none;
+  justify-items: start;
+  gap: var(--gap-text);
+}
+.task-now.failure > .task-now-text > p {
+  margin: 0;
+}
+.task-now.failure .task-actions-bar {
+  max-width: none;
+}
+.failure-facts {
+  column-gap: var(--space-16);
+}
+.failure-label {
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.failure-fact,
+.failure-fact > span {
+  display: block;
+}
+@media (max-width: 767.98px) {
+  .failure-label ~ .failure-label {
+    margin-block-start: var(--space-8);
+  }
+}
+@media (min-width: 768px) {
+  .failure-facts {
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: baseline;
+    row-gap: var(--space-8);
+  }
+}
 .task-actions-bar {
   display: grid;
   flex: 0 1 auto;
@@ -292,18 +298,17 @@ td.ws-path {
 }
 .timeline-day h3 {
   margin: var(--space-12) 0 0;
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: var(--weight-label);
   color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 .timeline-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--hairline);
-  padding-left: var(--space-16);
-  border-left: 2px solid var(--border);
+  padding-inline-start: var(--space-16);
+  border-inline-start: 2px solid var(--border);
   overflow-wrap: anywhere;
 }
 .timeline-item p {
@@ -347,9 +352,24 @@ td.ws-path {
 /* KIN-390: the agents' words for the person, line breaks kept, a readable measure (ux.md: 75 characters). */
 .what-was-done .report {
   white-space: pre-line;
-  max-width: 75ch;
+  max-width: var(--width-text);
 }
 
+/* A folded list among the facts: its row's text stands level with its label, and the 44 px target reaches past it. */
+.done-facts .disclosure > summary {
+  margin-block-start: calc((var(--leading-ui) - var(--control-h)) / 2);
+}
+.done-facts .disclosure:not([open]) > summary {
+  margin-block-end: calc((var(--leading-ui) - var(--control-h)) / 2);
+}
+@media (pointer: coarse), (max-width: 767.98px) {
+  .done-facts .disclosure > summary {
+    margin-block-start: calc((var(--leading-ui) - var(--tap)) / 2);
+  }
+  .done-facts .disclosure:not([open]) > summary {
+    margin-block-end: calc((var(--leading-ui) - var(--tap)) / 2);
+  }
+}
 .done-steps > li + li {
   margin-top: var(--space-4);
 }
@@ -357,4 +377,59 @@ td.ws-path {
 /* The rule files an attempt's CLI loaded (KIN-437, a .plain-list): one per line, long paths wrap. */
 .rule-files li {
   overflow-wrap: anywhere;
+}
+/* Why a file was not applied as it is: part of its line. */
+.rule-status {
+  color: var(--danger);
+  font-weight: var(--weight-label);
+}
+
+/* KIN-563: the desk's header: the title and its menu in one line, the state among the facts, and what happens now as a
+   line of words while nothing is needed from anybody. */
+.desk-head .task-title-row {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.desk-head .task-title-row > h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.task-actions-head {
+  flex: none;
+  justify-items: end;
+}
+.task-now.quiet .task-now-text {
+  flex-basis: 100%;
+}
+
+/* KIN-563: the pull requests under the status, one line each; their heading is as quiet as a label. */
+.desk-prs h2 {
+  margin: 0 0 var(--space-4);
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.desk-prs ul {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+}
+.desk-head .task-chip a {
+  justify-content: center;
+}
+@media (pointer: coarse), (max-width: 767.98px) {
+  .desk-head .task-chip a {
+    min-width: var(--tap); /* a card's key, "PAY-3", is shorter than a finger */
+  }
+}
+/* The one button and the menu stay in one line; on a phone the button takes the room. */
+.desk-head .task-now .task-actions-row {
+  flex-wrap: nowrap;
+}
+@media (max-width: 767.98px) {
+  .desk-head .task-now .task-actions-row > :first-child:not(:last-child) {
+    flex: 1;
+    min-width: 0;
+  }
 }

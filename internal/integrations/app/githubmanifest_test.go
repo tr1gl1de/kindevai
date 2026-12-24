@@ -192,6 +192,7 @@ func TestManifestNeverReplacesAnAppSilently(t *testing.T) {
 	}
 	d := e.toExchange(t, 42)
 	configure("43") // by hand, while the Owner was on GitHub
+	e.accept(t)
 	if err := e.gh.HandleManifestExchange(t.Context(), d); err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
 )
 
@@ -15,7 +16,7 @@ type ReviewPullView struct {
 	URL        string   `json:"url,omitempty"`
 	Files      []string `json:"files"`
 	FilesTotal int      `json:"filesTotal"`
-	CI         string   `json:"ci"` // passed | failed | pending
+	CI         string   `json:"ci"` // passed | failed | pending | waived (no CI, merge allowed)
 	CIDetail   string   `json:"ciDetail,omitempty"`
 	Merged     bool     `json:"merged"`
 }
@@ -64,7 +65,7 @@ func reviewCardView(c *app.ReviewCard, owner bool) *ReviewCardView {
 		pv := ReviewPullView{Repository: p.Repository, Branch: p.Branch, Base: p.Base, Number: p.Number, URL: p.URL,
 			Files: []string{}, FilesTotal: max(p.FilesTotal, len(p.Files)), CI: string(p.CI), Merged: p.Merged}
 		if owner {
-			pv.Files, pv.CIDetail = append(pv.Files, p.Files...), p.CIDetail
+			pv.Files, pv.CIDetail = plaintext.ShownPaths(p.Files), p.CIDetail
 		}
 		v.Pulls = append(v.Pulls, pv)
 	}

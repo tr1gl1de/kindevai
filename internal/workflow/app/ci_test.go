@@ -28,6 +28,10 @@ type fakeCI struct {
 	onCheck   func()
 	onStatus  func()
 	onMerge   func()
+	// KIN-611: merges on GitHub by repository; onGitHubErr fails the read, looks counts it.
+	onGitHub    map[string]PullRequestMerge
+	onGitHubErr error
+	looks       int
 }
 
 func (f *fakeCI) set(head string, s CIStatus) {
@@ -85,6 +89,13 @@ func (f *fakeCI) CheckPullRequest(_ context.Context, r MergeRequest) (PullReques
 	return f.check, nil
 }
 
+func (f *fakeCI) MergedPullRequest(_ context.Context, r MergeRequest) (PullRequestMerge, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.looks++
+	return f.onGitHub[r.Repository], f.onGitHubErr
+}
+
 func (f *fakeCI) merged() []MergeRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -102,6 +113,14 @@ type fakeGate struct {
 	releaseOnce         bool
 	holdResolutions     bool                // KIN-389: conflict resolutions wait for the Owner
 	asked               []ResolutionRequest // KIN-389
+	closed              []string            // KIN-611: "<step> <done>" of the merges on GitHub it was told
+}
+
+func (g *fakeGate) MergedOnGitHub(_ context.Context, _, stepID string, done bool) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.closed = append(g.closed, stepID+" "+strconv.FormatBool(done))
+	return nil
 }
 
 func (g *fakeGate) AuthorizeMerge(context.Context, string) (MergeGrant, error) {
@@ -116,6 +135,12 @@ func (g *fakeGate) AuthorizeMerge(context.Context, string) (MergeGrant, error) {
 		return MergeGrant{Basis: "owner"}, nil
 	}
 	return MergeGrant{}, nil
+}
+
+func (g *fakeGate) AutonomyPaused(context.Context, string) (bool, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.paused, nil
 }
 
 func (g *fakeGate) MayMergeWithoutCI(context.Context, string, string) (*Allowance, error) {
@@ -217,6 +242,8 @@ func (e ciEnv) drain(t *testing.T) error {
 				h = e.svc.HandleCICheck
 			case TopicMerge:
 				h = e.svc.HandleMerge
+			case TopicMergedCheck:
+				h = e.svc.HandleMergedCheck
 			case TopicConflictCheck:
 				h = e.svc.HandleConflictCheck
 			case TopicReleasePullRequest:

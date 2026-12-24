@@ -19,7 +19,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-4); /* the spinner of a save under way */
-  font-weight: 600;
+  font-weight: var(--weight-label);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -123,5 +123,18 @@
 @media (max-width: 479.98px) {
   .slider-row > .slider-number {
     width: 5.5rem;
+  }
+}
+/* The words that stand in an empty field ("No limit") fit in it, on a phone too. */
+.slider-row > .slider-number-words {
+  width: 11rem;
+}
+/* On a phone such a field would leave no track to drag along: it stands under it. */
+@media (max-width: 479.98px) {
+  .slider-row:has(> .slider-number-words) {
+    flex-wrap: wrap;
+  }
+  .slider-row:has(> .slider-number-words) > .slider-track {
+    flex-basis: 100%;
   }
 }

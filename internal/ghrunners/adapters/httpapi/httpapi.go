@@ -4,6 +4,8 @@ package httpapi
 
 import (
 	"bufio"
+	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -108,6 +110,11 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		conflict("node_unavailable", "the node is not approved")
 	case errors.Is(err, domain.ErrRepoUnavailable):
 		conflict("repo_unavailable", "the repository is not available to the GitHub App")
+	case errors.Is(err, domain.ErrInstallationSuspended):
+		conflict("installation_suspended", "the repository's account has suspended the GitHub App; an owner of the "+
+			"account has to unsuspend it on GitHub")
+	case errors.Is(err, domain.ErrInstallationRefused):
+		conflict(refusedCode(err), "GitHub refuses the App access to the repository's account")
 	case errors.Is(err, domain.ErrInvalidState):
 		conflict("invalid_state", "not possible in the runner's state")
 	case errors.Is(err, domain.ErrNodeOffline):
@@ -135,6 +142,14 @@ type RepositoryView struct {
 	Private  bool      `json:"private"`
 	Archived bool      `json:"archived"`
 	SyncedAt time.Time `json:"syncedAt"`
+	// Blocked: its installation is suspended or refused ("suspended" or domain.Refusal…), so it takes no runner.
+	Blocked string `json:"blocked,omitempty"`
+}
+
+// InstallationView is an account that gives the App nothing, and why (KIN-621).
+type InstallationView struct {
+	Account string `json:"account"`
+	Reason  string `json:"reason"`
 }
 
 func (h *Handler) repositories(w http.ResponseWriter, r *http.Request) {
@@ -147,11 +162,20 @@ func (h *Handler) repositories(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
+	suspended := h.Service.Suspensions(r.Context())
 	out := make([]RepositoryView, 0, len(rs))
 	for _, x := range rs {
-		out = append(out, RepositoryView{ID: x.ID, FullName: x.FullName, Private: x.Private, Archived: x.Archived, SyncedAt: x.SyncedAt})
+		v := RepositoryView{ID: x.ID, FullName: x.FullName, Private: x.Private, Archived: x.Archived, SyncedAt: x.SyncedAt}
+		if i, ok := suspended.Find(x); ok {
+			v.Blocked = i.Reason()
+		}
+		out = append(out, v)
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"repositories": out})
+	installations := make([]InstallationView, 0, len(suspended))
+	for _, i := range suspended {
+		installations = append(installations, InstallationView{Account: i.Account, Reason: i.Reason()})
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"repositories": out, "installations": installations})
 }
 
 func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {
@@ -183,15 +207,20 @@ type OperationView struct {
 
 // RunnerView is a runner as the Owner sees it.
 type RunnerView struct {
-	ID             string   `json:"id"`
-	NodeID         string   `json:"nodeId"`
-	Name           string   `json:"name"`
-	RepositoryID   int64    `json:"repositoryId"`
-	Repository     string   `json:"repository"`
-	RepositoryGone bool     `json:"repositoryGone"`
-	Labels         []string `json:"labels"`
-	Image          string   `json:"image"`
-	DockerMode     string   `json:"dockerMode"`
+	ID             string `json:"id"`
+	NodeID         string `json:"nodeId"`
+	Name           string `json:"name"`
+	RepositoryID   int64  `json:"repositoryId"`
+	Repository     string `json:"repository"`
+	RepositoryGone bool   `json:"repositoryGone"`
+	// InstallationSuspended: the repository's account has suspended the GitHub App (KIN-619); until it lifts that,
+	// Kindevai cannot manage the runner on GitHub.
+	InstallationSuspended bool `json:"installationSuspended"`
+	// InstallationRefusal: why GitHub refuses the App that installation for another reason (KIN-621, domain.Refusal…).
+	InstallationRefusal string   `json:"installationRefusal,omitempty"`
+	Labels              []string `json:"labels"`
+	Image               string   `json:"image"`
+	DockerMode          string   `json:"dockerMode"`
 	// TrustedHostSocket: the Owner's trusted opt-in (host-socket). ResourceGuarantee is false then: containers the
 	// job starts through the host socket are outside the runner's limits (the UI warns, KIN-217).
 	TrustedHostSocket bool            `json:"trustedHostSocket"`
@@ -219,7 +248,7 @@ func view(x domain.Runner, now time.Time) RunnerView {
 	v := RunnerView{ID: x.ID, NodeID: x.NodeID, Name: x.Name, RepositoryID: x.Repo.ID, Repository: x.Repo.FullName,
 		RepositoryGone: x.Repo.Gone, Labels: x.Spec.Labels, Image: x.Spec.Image, DockerMode: app.Wire(x).EffectiveDockerMode(),
 		TrustedHostSocket: x.Spec.TrustedHostSocket, ResourceGuarantee: app.Wire(x).EffectiveDockerMode() != protocol.DockerModeHostSocket,
-		Resources: ResourcesView(x.Spec.Resources), Priority: x.Spec.Priority, DrainTimeoutSec: x.Spec.DrainTimeoutSec,
+		Resources: ResourcesView(x.Spec.Resources), Priority: x.Spec.Priority, DrainTimeoutSec: cmp.Or(x.Spec.DrainTimeoutSec, int64(protocol.DefaultDrainTimeoutSec)),
 		Desired: x.Desired, ManualOff: x.ManualOff, Registration: x.Registration, GitHubRunnerID: x.GitHubRunnerID,
 		Actual: x.Status.Actual, Reason: x.Status.Reason, ReasonDetail: x.Status.ReasonDetail, ReportedAt: x.Status.ReportedAt,
 		CreatedAt: x.CreatedAt, UpdatedAt: x.UpdatedAt}
@@ -236,11 +265,35 @@ func view(x domain.Runner, now time.Time) RunnerView {
 	return v
 }
 
-func (h *Handler) views(rs []domain.Runner) []RunnerView {
-	now := h.Service.Now()
+func (h *Handler) view(ctx context.Context, x domain.Runner) RunnerView {
+	v := view(x, h.Service.Now())
+	blocked(&v, x, h.Service.Suspensions(ctx))
+	return v
+}
+
+// blocked marks the runner of a suspended or refused installation.
+func blocked(v *RunnerView, x domain.Runner, installations domain.Suspensions) {
+	if i, ok := installations.Find(x.Repo); ok && !x.Repo.Gone {
+		v.InstallationSuspended, v.InstallationRefusal = i.Refusal == "", i.Refusal
+	}
+}
+
+// refusedCode is the 409 code of an ErrInstallationRefused: one per reason, so the UI can say which.
+func refusedCode(err error) string {
+	var r *domain.RefusedError
+	if errors.As(err, &r) {
+		return "installation_" + r.Refusal
+	}
+	return "installation_" + domain.RefusalForbidden
+}
+
+func (h *Handler) views(ctx context.Context, rs []domain.Runner) []RunnerView {
+	now, suspended := h.Service.Now(), h.Service.Suspensions(ctx)
 	out := make([]RunnerView, 0, len(rs))
 	for _, x := range rs {
-		out = append(out, view(x, now))
+		v := view(x, now)
+		blocked(&v, x, suspended)
+		out = append(out, v)
 	}
 	return out
 }
@@ -255,7 +308,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"runners": h.views(rs)})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"runners": h.views(r.Context(), rs)})
 }
 
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
@@ -268,7 +321,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, view(x, h.Service.Now()))
+	httpx.WriteJSON(w, http.StatusOK, h.view(r.Context(), x))
 }
 
 // DeployRequest deploys Count runners of one repository on each node; zero spec fields take the defaults.
@@ -285,7 +338,7 @@ type DeployRequest struct {
 	SwapBytes               int64    `json:"swapBytes"`
 	CPUWeight               int      `json:"cpuWeight"`
 	Priority                *int     `json:"priority"`
-	DrainTimeoutSec         int64    `json:"drainTimeoutSec"`
+	DrainTimeoutSec         *int64   `json:"drainTimeoutSec"`
 	ConfirmOversubscription bool     `json:"confirmOversubscription"`
 	// ConfirmCriticalApps: host-socket on a node hosting other applications (409 critical_apps otherwise).
 	ConfirmCriticalApps bool `json:"confirmCriticalApps"`
@@ -313,7 +366,7 @@ func (h *Handler) deploy(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, err)
 			return
 		}
-		httpx.WriteJSON(w, http.StatusCreated, map[string]any{"runners": h.views(rs)})
+		httpx.WriteJSON(w, http.StatusCreated, map[string]any{"runners": h.views(r.Context(), rs)})
 	})
 	if req.DockerMode == protocol.DockerModeHostSocket {
 		h.guard(func(*http.Request) string { return HostSocketScope }, run).ServeHTTP(w, r)
@@ -363,7 +416,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, view(x, h.Service.Now()))
+	httpx.WriteJSON(w, http.StatusOK, h.view(r.Context(), x))
 }
 
 func (h *Handler) runOp(w http.ResponseWriter, r *http.Request, p auth.Principal, id, op string) {
@@ -376,7 +429,7 @@ func (h *Handler) runOpConfirmed(w http.ResponseWriter, r *http.Request, p auth.
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusAccepted, view(x, h.Service.Now()))
+	httpx.WriteJSON(w, http.StatusAccepted, h.view(r.Context(), x))
 }
 
 func (h *Handler) remove(w http.ResponseWriter, r *http.Request) {
@@ -485,6 +538,10 @@ func bulkCode(err error) string {
 		return "public_repository"
 	case errors.Is(err, domain.ErrRepoUnavailable):
 		return "repo_unavailable"
+	case errors.Is(err, domain.ErrInstallationSuspended):
+		return "installation_suspended"
+	case errors.Is(err, domain.ErrInstallationRefused):
+		return refusedCode(err)
 	}
 	return "failed"
 }
@@ -853,5 +910,5 @@ func (h *Handler) setRunnerSchedule(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, view(x, h.Service.Now()))
+	httpx.WriteJSON(w, http.StatusOK, h.view(r.Context(), x))
 }

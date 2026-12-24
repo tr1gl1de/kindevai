@@ -26,7 +26,7 @@
   color: var(--muted);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 .palette-row {
   display: flex;
@@ -37,10 +37,6 @@
   border-radius: var(--radius);
   color: var(--text);
   text-decoration: none;
-}
-.palette-row[aria-selected="true"] {
-  background: var(--surface);
-  box-shadow: inset 3px 0 0 var(--accent);
 }
 .palette-name {
   flex: 1;

@@ -13,6 +13,7 @@
 }
 .decision-card-head {
   display: flex;
+  flex-wrap: wrap; /* a phone: the badge goes under a long heading, not beside its broken lines */
   align-items: center;
   gap: var(--space-12);
   padding: var(--space-12) var(--space-16);
@@ -45,13 +46,20 @@
 }
 .decision-card-title {
   display: grid;
-  flex: 1;
+  flex: 1 1 12rem;
   min-width: 0;
 }
 .decision-card-heading {
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
+}
+/* A decision that is a part of a page (KIN-486): its title is a heading, not smaller than the ones under it. */
+h2.decision-card-heading,
+h3.decision-card-heading {
+  margin: 0;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
 }
 .decision-card-context {
   font-size: var(--size-caption);
@@ -63,7 +71,7 @@
   margin: 0;
   padding: 0 var(--space-16);
   max-width: var(--width-text);
-  font-weight: 600;
+  font-weight: var(--weight-label);
   font-size: var(--size-body);
   line-height: var(--leading-body);
   white-space: pre-wrap;
@@ -130,13 +138,13 @@
   outline: none;
 }
 .decision-option-live:has(.decision-option-pick:focus-visible) {
-  outline: 3px solid var(--focus);
+  outline: var(--focus-ring) solid var(--focus);
   outline-offset: 2px;
 }
 .decision-option-live:not(:has([aria-disabled])):hover,
 .decision-option-live:has(.decision-option-pick:focus-visible) {
   border-color: var(--control);
-  background: var(--bg);
+  background: var(--state-hover);
 }
 .decision-option-live:not(:has([aria-disabled])):hover .decision-option-ring,
 .decision-option-live:has(.decision-option-pick:focus-visible) .decision-option-ring {
@@ -160,7 +168,7 @@
   min-width: 0;
 }
 .decision-option-label {
-  font-weight: 600;
+  font-weight: var(--weight-label);
   overflow-wrap: anywhere;
 }
 .decision-option-detail {
@@ -195,7 +203,7 @@
   gap: var(--space-4);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   color: var(--success);
 }
 .decision-card-status {
@@ -227,7 +235,7 @@
 .decision-card-words-label {
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   color: var(--success);
 }
 .decision-card-words-text {

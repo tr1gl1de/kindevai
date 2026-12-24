@@ -394,9 +394,14 @@ func (g *demoGitHub) MergePullRequest(_ context.Context, r workflowapp.MergeRequ
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if why, ok := g.refuse[r.HeadSHA]; ok {
-		return "", messaging.Permanent(errors.New(why))
+		return "", &workflowapp.RefusedMerge{Cause: workflow.CauseConflict, Err: messaging.Permanent(errors.New(why))}
 	}
 	return demoSHA("merge", r.Repository, strconv.Itoa(r.Number), r.HeadSHA), nil
+}
+
+// MergedPullRequest: nobody merges the demo's pull requests on GitHub.
+func (g *demoGitHub) MergedPullRequest(context.Context, workflowapp.MergeRequest) (workflowapp.PullRequestMerge, error) {
+	return workflowapp.PullRequestMerge{}, nil
 }
 
 // CheckPullRequest: the demo's pull requests have nothing failing beyond their check runs.

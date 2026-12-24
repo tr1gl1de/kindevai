@@ -34,8 +34,9 @@ func (s *Service) alertNetworkHolds(ctx context.Context, st *domain.Step, runner
 		return err
 	}
 	key := "step/" + st.ID + "/network_hold/" + strconv.FormatInt(st.Fence, 10)
+	// The network context's "check passed" uses the same ordering key, so it cannot overtake this raise (KIN-635).
 	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterAlerts, Topic: TopicEgressCheckFailed, Key: key,
-		Payload: b}); err != nil {
+		Payload: b, OrderingKey: "runner/" + runnerID + "/egress"}); err != nil {
 		return fmt.Errorf("enqueueing %s: %w", TopicEgressCheckFailed, err)
 	}
 	return nil
@@ -92,7 +93,9 @@ func (s *Service) saveTask(ctx context.Context, t *domain.Task) error {
 	}
 	// The aggregate version (incremented by every save) makes each transition's event unique.
 	key := "task/" + t.ID + "/" + topic + "/v" + strconv.FormatInt(t.Version, 10)
-	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterAlerts, Topic: topic, Key: key, Payload: b}); err != nil {
+	// One queue per task (KIN-635): an unblock run before its block resolves nothing and leaves the alert open.
+	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterAlerts, Topic: topic, Key: key, Payload: b,
+		OrderingKey: "task/" + t.ID + "/blocked"}); err != nil {
 		return fmt.Errorf("enqueueing %s: %w", topic, err)
 	}
 	return nil

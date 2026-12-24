@@ -1,0 +1,53 @@
+import { useTranslation } from "react-i18next";
+import { Button } from "../../ui/Button";
+import { errorMessage } from "../../ui/errors";
+import { Icon } from "../../ui/Icon";
+import { queuesIcon, stopIcon } from "../../ui/icons";
+import { Spinner } from "../../ui/Spinner";
+import { useStopRun, type RunStream } from "./api";
+import { own } from "./text";
+
+const WAIT_KEY = {
+  no_runner: "projectChat.run.wait_no_runner",
+  runners_busy: "projectChat.run.wait_runners_busy",
+  no_agent: "projectChat.run.wait_no_agent",
+} as const;
+
+/** What the current run is doing, in words. */
+export function useRunWords() {
+  const { t } = useTranslation();
+  return (run: RunStream) => {
+    if (run.state !== "waiting") return t("projectChat.run.working");
+    const why = own(WAIT_KEY, run.wait);
+    return why ? t(WAIT_KEY[why]) : t("projectChat.run.waiting");
+  };
+}
+
+/**
+ * The orchestrator is busy: the reason it waits, or that it works, and the way to stop it (KIN-576). The composer below
+ * stays usable the whole time: what is written meanwhile is answered next.
+ */
+export function RunLine({ projectId, run, onStopped }: {
+  projectId: string;
+  run: RunStream;
+  /** `over`: the answer had ended by itself before the tap arrived. */
+  onStopped: (over: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const words = useRunWords();
+  const stop = useStopRun(projectId);
+  // The promise, not the callbacks of mutate(): those are dropped when this line goes as the stop lands.
+  return (
+    <div className="row run-line">
+      <p className="line run-line-words muted">
+        {run.state === "waiting" ? <Icon of={queuesIcon} size={16} /> : <Spinner size="sm" />}
+        <span>{words(run)}</span>
+      </p>
+      <Button variant="ghost" size="sm" icon={<Icon of={stopIcon} />} disabled={stop.isPending}
+        onClick={() => void stop.mutateAsync(run.runId!).then((m) => onStopped(!m), () => undefined /* said below */)}>
+        {t("chat.stop")}
+      </Button>
+      {stop.isError && <p className="chat-plain-text small run-line-error" role="alert">{errorMessage(t, stop.error)}</p>}
+    </div>
+  );
+}

@@ -23,6 +23,8 @@ func translate(err error) error {
 		return errors.Join(domain.ErrNotFound, err)
 	case errors.Is(err, wf.ErrStaleRevision), errors.Is(err, wf.ErrStaleFence):
 		return errors.Join(domain.ErrStaleRevision, err)
+	case errors.Is(err, wf.ErrHiddenText):
+		return errors.Join(domain.ErrHiddenText, err)
 	case errors.Is(err, wf.ErrReworkBudgetExhausted):
 		return errors.Join(domain.ErrReworkExhausted, err)
 	case errors.Is(err, wf.ErrInvalidTransition), errors.Is(err, wf.ErrAttemptUnknown):
@@ -52,7 +54,8 @@ func taskRef(t wf.Task) app.TaskRef {
 
 func revisionRef(r wf.PlanRevision) app.RevisionRef {
 	return app.RevisionRef{Number: r.Number(), Hash: r.Hash(), Risk: domain.Risk(r.Risk()), Plan: Snapshot(r.Plan()),
-		CreatedBy: r.CreatedBy(), CreatedAt: r.CreatedAt()}
+		CreatedBy: r.CreatedBy(), CreatedAt: r.CreatedAt(),
+		HiddenText: r.Plan().HasHiddenText()}
 }
 
 // Port implements app.Workflow on the workflow service.
@@ -176,6 +179,11 @@ func (h Hooks) AuthorizeMerge(ctx context.Context, taskID string) (wfapp.MergeGr
 	return out, err
 }
 
+// AutonomyPaused reports the pause of the task's project.
+func (h Hooks) AutonomyPaused(ctx context.Context, taskID string) (bool, error) {
+	return h.Svc.AutonomyPaused(ctx, taskID)
+}
+
 // MayMergeWithoutCI returns the setting that allows merging into a repository without CI.
 func (h Hooks) MayMergeWithoutCI(ctx context.Context, taskID, repository string) (*wfapp.Allowance, error) {
 	s, ok, err := h.Svc.MayMergeWithoutCI(ctx, taskID, repository)
@@ -242,6 +250,11 @@ func (h Hooks) AuthorizeResolution(ctx context.Context, taskID string, r wfapp.R
 	return h.Svc.AuthorizeResolution(ctx, app.ResolutionInput{TaskID: taskID, StepID: r.StepID, StepKey: r.StepKey,
 		Repository: r.Repository, Files: r.Files, Resolution: domain.Resolution{Round: r.Resolution.Round,
 			Summary: r.Resolution.Summary, Tests: r.Resolution.Tests, Reviewed: r.Resolution.Approved, Beyond: r.Resolution.Beyond}})
+}
+
+// MergedOnGitHub closes the approvals a merge on GitHub made moot (KIN-611).
+func (h Hooks) MergedOnGitHub(ctx context.Context, taskID, stepID string, done bool) error {
+	return h.Svc.MergedOnGitHub(ctx, taskID, stepID, done)
 }
 
 // TaskVerifying notifies the Owner of a pending integrate_dev approval of the task's revision (KIN-106).

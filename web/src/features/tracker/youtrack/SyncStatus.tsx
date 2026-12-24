@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { YouTrackBoardStatus } from "../../../api/types";
@@ -70,31 +71,43 @@ function WhoSees({ projectId, status }: { projectId: string; status: YouTrackBoa
   const { t } = useTranslation();
   const save = useSetBoardAccess(projectId);
   const closed = status.access === "owner";
+  // The switch is disabled while it saves, which lets the focus fall to the page: it comes back (KIN-635).
+  const toggle = useRef<HTMLButtonElement>(null);
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (save.isPending || !pressed.current) return;
+    pressed.current = false;
+    if (document.activeElement === document.body) toggle.current?.focus();
+  }, [save.isPending]);
+  const press = () => {
+    pressed.current = true;
+    save.mutate(closed ? "members" : "owner");
+  };
   const button = (
-    <Button size="sm" variant={closed ? "secondary" : "ghost"} loading={save.isPending} loadingText={t("youtrackIssues.saving")} onClick={() => save.mutate(closed ? "members" : "owner")}>
+    <Button ref={toggle} size="sm" variant={closed ? "secondary" : "ghost"} loading={save.isPending} loadingText={t("youtrackIssues.saving")} onClick={press}>
       {t(closed ? "youtrackIssues.showMembers" : "youtrackIssues.hideMembers")}
     </Button>
   );
-  const failed = <FormAlert message={save.isError ? errorMessage(t, save.error) : undefined} />;
-  if (!closed) {
-    return (
-      <>
-        <div className="row youtrack-status-line">
-          <p className="muted small">{t("youtrackIssues.membersSee")}</p>
+  // KIN-635: one tree for both states, so the switch stays the same element (and keeps the focus); the words that say who
+  // sees the issues stand in a status, so the new state is announced.
+  return (
+    <div className={closed ? "youtrack-note" : undefined}>
+      <div>
+        <div className={closed ? undefined : "row youtrack-status-line"}>
+          <p className={closed ? undefined : "muted small"}>
+            <output>
+              {closed ? (
+                <>
+                  <strong>{t("youtrackIssues.onlyYou")}</strong> {t("youtrackIssues.accessWarning")}
+                </>
+              ) : (
+                t("youtrackIssues.membersSee")
+              )}
+            </output>
+          </p>
           {button}
         </div>
-        {failed}
-      </>
-    );
-  }
-  return (
-    <div className="youtrack-note">
-      <div>
-        <p>
-          <strong>{t("youtrackIssues.onlyYou")}</strong> {t("youtrackIssues.accessWarning")}
-        </p>
-        {button}
-        {failed}
+        <FormAlert message={save.isError ? errorMessage(t, save.error) : undefined} />
       </div>
     </div>
   );

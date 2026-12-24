@@ -5,12 +5,14 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createI18n } from "../i18n";
 import { expectAccessible, renderWithI18n } from "../test/render";
 import { ActivityFold } from "./ActivityFold";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
 import { MessageActions } from "./MessageActions";
 import { moveUpIcon } from "./icons";
+import { SETTLE_MS } from "./settle";
 import { ChatWelcome, MessageList, type ChatMessage } from "./MessageList";
 
 /** A composer that keeps its own text, as a screen would. */
@@ -25,10 +27,25 @@ function Box({ onSend = () => {}, initial = "", ...rest }: Partial<Parameters<ty
   );
 }
 
+/** A screen touched by a finger (or not): the only media query the composer asks. */
+function stubPointer(coarse: boolean) {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: coarse && query === "(pointer: coarse)", addEventListener: () => {}, removeEventListener: () => {} }));
+  return () => vi.unstubAllGlobals();
+}
+
 /** jsdom has no layout: the sizes a scrolling box would have. */
 function layout(el: HTMLElement, box: { scrollHeight: number; clientHeight: number }) {
   Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => box.scrollHeight });
   Object.defineProperty(el, "clientHeight", { configurable: true, get: () => box.clientHeight });
+}
+
+/** The reader scrolls a chat from its end to `top`, with a wheel. */
+function scrollUp(log: HTMLElement, top: number) {
+  log.scrollTop = log.scrollHeight;
+  fireEvent.scroll(log);
+  fireEvent.wheel(log);
+  log.scrollTop = top;
+  fireEvent.scroll(log);
 }
 
 const file = (name: string) => new File(["x"], name, { type: "text/plain" });
@@ -101,6 +118,118 @@ describe("Composer", () => {
     expect(onSend).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Send" }));
     expect(onSend).toHaveBeenCalledWith("にほん");
+  });
+
+  it("sends with Enter where there is a mouse and a keyboard, and says so under the field (KIN-577)", async () => {
+    await renderWithI18n(<Box hint="The agent reads the task." />);
+    const box = screen.getByRole("textbox", { name: "Message" });
+    expect(box).toHaveAttribute("enterkeyhint", "send");
+    expect(box).toHaveAccessibleDescription("Enter sends, Shift+Enter starts a new line. The agent reads the task.");
+  });
+
+  it.each([
+    ["on a touch screen", true, false, "Enter adds a line."],
+    ["in the Mini App on a phone", true, true, "Enter adds a line."],
+    ["in the Mini App on a computer", false, true, "Enter adds a line, Ctrl/⌘+Enter sends."],
+  ])("%s Enter starts a line and only the button sends (KIN-577)", async (_, coarse, miniApp, hint) => {
+    const restore = stubPointer(coarse);
+    if (miniApp) document.documentElement.dataset.tg = "";
+    try {
+      const user = userEvent.setup();
+      const onSend = vi.fn<(text: string) => void>();
+      const { container } = await renderWithI18n(<Box onSend={onSend} />);
+      const box = screen.getByRole("textbox", { name: "Message" });
+      expect(box).toHaveAttribute("enterkeyhint", "enter");
+      expect(box).toHaveAccessibleDescription(hint);
+      await user.type(box, "Why{Enter}this way?");
+      expect(box).toHaveValue("Why\nthis way?");
+      expect(onSend).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Send" }));
+      expect(onSend).toHaveBeenCalledWith("Why\nthis way?");
+      await expectAccessible(container);
+    } finally {
+      delete document.documentElement.dataset.tg;
+      restore();
+    }
+  });
+
+  it("says once, politely, that the text is close to its limit, and that it passed it (KIN-577)", async () => {
+    const view = (props: { counter?: string; near?: boolean; over?: boolean }) =>
+      <I18nextProvider i18n={i18n}><Composer label="Message" value="x" onChange={() => {}} onSend={() => {}} {...props} /></I18nextProvider>;
+    const { rerender, i18n } = await renderWithI18n(<Composer label="Message" value="x" onChange={() => {}} onSend={() => {}} near={false} />);
+    const said = () => document.querySelector("output")!.textContent;
+    expect(said()).toBe("");
+    expect(said()).toBe(""); // mounted before there is anything to say
+    rerender(view({ counter: "About 90 characters left", near: true }));
+    expect(said()).toBe("Close to the limit");
+    expect(screen.getByRole("textbox")).toHaveAccessibleDescription(/About 90 characters left/);
+    rerender(view({ counter: "About 80 characters left", near: true }));
+    expect(said()).toBe("Close to the limit"); // unchanged, so not said again
+    rerender(view({ counter: "Too long", near: true, over: true }));
+    expect(said()).toBe("Over the limit");
+  });
+
+  it.each([false, true])("sends with Ctrl+Enter and Cmd+Enter everywhere (touch: %s), never a word still being composed", async (touch) => {
+    const restore = stubPointer(touch);
+    try {
+      const onSend = vi.fn<(text: string) => void>();
+      await renderWithI18n(<Box onSend={onSend} initial="ok" />);
+      const box = screen.getByRole("textbox", { name: "Message" });
+      fireEvent.keyDown(box, { key: "Enter", ctrlKey: true, isComposing: true });
+      fireEvent.keyDown(box, { key: "Enter", metaKey: true, keyCode: 229 });
+      expect(onSend).not.toHaveBeenCalled();
+      fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+      expect(onSend).toHaveBeenCalledTimes(1);
+      fireEvent.change(box, { target: { value: "again" } });
+      fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+      expect(onSend).toHaveBeenLastCalledWith("again");
+    } finally {
+      restore();
+    }
+  });
+
+  it("on a touch screen a tap on the composer's buttons leaves the focus, and so the keyboard and the layout, alone (KIN-577)", async () => {
+    const restore = stubPointer(true);
+    try {
+      await renderWithI18n(<Box initial="words" />);
+      const box = screen.getByRole("textbox", { name: "Message" });
+      const send = screen.getByRole("button", { name: "Send" });
+      expect(fireEvent.mouseDown(send)).toBe(true); // nothing focused: nothing to keep
+      box.focus();
+      expect(fireEvent.mouseDown(send)).toBe(false);
+      expect(fireEvent.mouseDown(box)).toBe(true); // the caret is still placed by a tap
+    } finally {
+      restore();
+    }
+  });
+
+  it("keeps the room of the field while it is measured, so that a list above does not lose its place", async () => {
+    const held: string[] = [];
+    const tall = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(72);
+    const inner = vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) {
+      if (this instanceof HTMLTextAreaElement && this.style.height === "auto") held.push(this.parentElement!.style.minHeight);
+      return 48;
+    });
+    try {
+      await renderWithI18n(<Box onSend={() => {}} initial="text" />);
+      expect(held.length).toBeGreaterThan(0);
+      expect(new Set(held)).toEqual(new Set(["72px"]));
+      expect(screen.getByRole("textbox", { name: "Message" }).parentElement!.style.minHeight).toBe("");
+    } finally {
+      tall.mockRestore();
+      inner.mockRestore();
+    }
+  });
+
+  it("a press meant for Send does not stop the answer: Stop that has just taken its place waits a moment", async () => {
+    const onStop = vi.fn<() => void>();
+    const { rerender, i18n } = await renderWithI18n(<Composer label="Message" value="x" onChange={() => {}} onSend={() => {}} onStop={onStop} />);
+    rerender(<I18nextProvider i18n={i18n}><Composer label="Message" value="x" onChange={() => {}} onSend={() => {}} onStop={onStop} streaming /></I18nextProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onStop).not.toHaveBeenCalled();
+    await new Promise((done) => setTimeout(done, SETTLE_MS + 50));
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onStop).toHaveBeenCalledOnce();
   });
 
   it("offers Stop instead of Send while the answer streams, and keeps the draft", async () => {
@@ -291,9 +420,69 @@ describe("MessageList", () => {
     const { again } = await list(talk);
     const log = screen.getByRole("log", { name: "Chat" });
     layout(log, { scrollHeight: 900, clientHeight: 300 });
-    log.scrollTop = 0;
-    fireEvent.scroll(log);
+    scrollUp(log, 0);
     again([...talk, { id: "3", author: "user", text: "Mine" }, { id: "4", author: "agent", text: "", streaming: true }]);
+    expect(log.scrollTop).toBe(900);
+  });
+
+  it("stays at its end when the content grows before the browser tells of the list's own scroll there", async () => {
+    const { again } = await list(talk);
+    const log = screen.getByRole("log", { name: "Chat" });
+    layout(log, { scrollHeight: 900, clientHeight: 300 });
+    again([...talk]); // the list goes to its end: 900
+    layout(log, { scrollHeight: 1500, clientHeight: 300 });
+    fireEvent.scroll(log);
+    expect(log).toHaveAttribute("data-scrolled");
+    again([...talk]);
+    expect(log.scrollTop).toBe(1500);
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+  });
+
+  it("stays at its end when the box gets lower again before the browser tells of the scroll it made while taller (KIN-632)", async () => {
+    const { again } = await list(talk);
+    const log = screen.getByRole("log", { name: "Chat" });
+    const box = { scrollHeight: 1000, clientHeight: 300 };
+    layout(log, box);
+    log.scrollTop = 700;
+    fireEvent.scroll(log);
+    box.clientHeight = 360; // the composer empties: the list gets taller, and places itself with the message
+    again([...talk]);
+    log.scrollTop = 640; // where the browser keeps the taller box: at its end, within the content
+    box.clientHeight = 300; // the phone's tab bar comes back before that scroll is told of
+    fireEvent.scroll(log);
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+    again([...talk]);
+    expect(log.scrollTop).toBe(1000);
+  });
+
+  it("takes the reader's first scroll after the box changed its height for theirs (KIN-632)", async () => {
+    const { again } = await list(talk);
+    const log = screen.getByRole("log", { name: "Chat" });
+    const box = { scrollHeight: 1000, clientHeight: 300 };
+    layout(log, box);
+    log.scrollTop = 700;
+    fireEvent.scroll(log);
+    box.clientHeight = 240;
+    again([...talk]); // the list has answered the lower box: at its end, 1000
+    log.scrollTop = 100;
+    fireEvent.scroll(log);
+    expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
+    box.clientHeight = 200;
+    again([...talk]);
+    expect(log.scrollTop).toBe(100);
+  });
+
+  it("a message that waited and has now gone does not pull a reader back from above", async () => {
+    const pending: ChatMessage = { id: "unsent", author: "user", text: "Mine", pending: true };
+    const mine: ChatMessage = { id: "3", author: "user", text: "Mine" };
+    const { again } = await list([...talk, pending]);
+    const log = screen.getByRole("log", { name: "Chat" });
+    layout(log, { scrollHeight: 900, clientHeight: 300 });
+    scrollUp(log, 0);
+    again([...talk, mine, pending]); // the server's copy is there a moment before the waiting one goes
+    again([...talk, mine]);
+    expect(log.scrollTop).toBe(0);
+    again([...talk, mine, { id: "4", author: "user", text: "Another" }]);
     expect(log.scrollTop).toBe(900);
   });
 
@@ -310,6 +499,16 @@ describe("MessageList", () => {
     again(at("The plan **keeps** two steps. Both are in one pull request.", false));
     await waitFor(() => expect(status).toHaveTextContent(/^Answer ready: The plan keeps two steps\.$/));
     expect(screen.getByRole("log")).toHaveAttribute("aria-live", "off");
+  });
+
+  it("announces what a working line says, and again when that changes (KIN-582)", async () => {
+    const at = (words: string): ChatMessage[] => [...talk, { id: "w", author: "agent", text: words, status: words, streaming: true }];
+    const { again } = await list(talk);
+    const status = screen.getByRole("status");
+    again(at("Waiting for a machine"));
+    await waitFor(() => expect(status).toHaveTextContent("Waiting for a machine"));
+    again(at("The orchestrator is working"));
+    await waitFor(() => expect(status).toHaveTextContent("The orchestrator is working"));
   });
 
   it("announces a retried answer again, even with the same words, and keeps a long one short", async () => {
@@ -329,6 +528,105 @@ describe("MessageList", () => {
     again(at(`${"word ".repeat(60)}end`, false));
     await waitFor(() => expect(status).toHaveTextContent(/^Answer ready: (word ){10,}.*…$/));
     expect(status.textContent!.length).toBeLessThanOrEqual("Answer ready: ".length + 101);
+  });
+});
+
+describe("a feed of several voices (KIN-435)", () => {
+  const colleague = (id: string, text: string): ChatMessage => ({ id, author: "user", other: true, authorName: "A colleague", text, say: `A colleague: ${text}` });
+
+  it("tells all that came with one read in one announcement, and not what was loaded above", async () => {
+    const { again } = await list(talk);
+    const status = screen.getByRole("status");
+    const more: ChatMessage[] = [...talk, colleague("3", "Mind the cents."), { id: "4", author: "notice", text: "Merged", body: <p>Merged</p>, say: "Merged into dev" }];
+    again(more);
+    await waitFor(() => expect(status).toHaveTextContent("A colleague: Mind the cents. Merged into dev"));
+    again([colleague("0", "Long ago"), ...more]);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(status).not.toHaveTextContent("Long ago");
+  });
+
+  it("does not take the reader to the end for a colleague's message, nor for an own old one loaded above", async () => {
+    const { again } = await list(talk);
+    const log = screen.getByRole("log", { name: "Chat" });
+    layout(log, { scrollHeight: 900, clientHeight: 300 });
+    scrollUp(log, 0);
+    again([{ id: "0", author: "user", text: "Mine, long ago" }, ...talk, colleague("3", "Mind the cents.")]);
+    expect(log.scrollTop).toBe(0);
+    expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
+  });
+
+  it("a line that comes in above one that still stands at the end is news: it is said, and the person's own takes the list down", async () => {
+    const step: ChatMessage = { id: "s", author: "notice", text: "Steps of the last run" };
+    const waits: ChatMessage = { id: "w", author: "notice", text: "Waits", say: "The merge waits", tail: true };
+    const a: ChatMessage = { id: "a", author: "agent", text: "Hello." };
+    const { rerender } = await renderWithI18n(<MessageList label="Chat" messages={[a, step, waits]} />);
+    const i18n = await createI18n({ lng: "en" });
+    const show = (messages: ChatMessage[]) => rerender(<I18nextProvider i18n={i18n}><MessageList label="Chat" messages={messages} /></I18nextProvider>);
+    const log = screen.getByRole("log", { name: "Chat" });
+    Object.defineProperties(log, { scrollHeight: { value: 1000, configurable: true }, clientHeight: { value: 200, configurable: true } });
+    scrollUp(log, 100);
+    expect(await screen.findByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
+    const theirs: ChatMessage = { id: "c", author: "user", other: true, authorName: "A colleague", text: "Look", say: "A colleague: Look" };
+    const late: ChatMessage = { ...theirs, id: "l", text: "Long ago", say: "A colleague: Long ago", old: true };
+    show([a, late, theirs, step, waits]);
+    expect(await screen.findByText("A colleague: Look")).toBeInTheDocument();
+    expect(log.scrollTop).toBe(100);
+    show([a, late, theirs, { id: "m", author: "user", text: "Mine" }, step, waits]);
+    expect(log.scrollTop).toBe(1000);
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+  });
+
+  it("keeps the line being read where it is when older ones are loaded above it", async () => {
+    const { again } = await list(talk);
+    const log = screen.getByRole("log", { name: "Chat" });
+    layout(log, { scrollHeight: 2000, clientHeight: 300 });
+    let above = 0;
+    const lines = within(log).getAllByRole("article");
+    lines.forEach((line, i) => {
+      line.getBoundingClientRect = () => new DOMRect(0, above + i * 400 - log.scrollTop, 100, 380);
+    });
+    log.querySelector(".message-list-content")!.getBoundingClientRect = () => new DOMRect(0, -log.scrollTop, 100, 2000);
+    scrollUp(log, 450);
+    above = 600; // what the older lines take
+    again([{ id: "0", author: "agent", text: "Long ago" }, ...talk]);
+    expect(log.scrollTop).toBe(1050);
+    // The reader scrolls on (Home, a wheel): drawn again before the browser tells of it, the list does not pull them back.
+    log.scrollTop = 300;
+    again([{ id: "0", author: "agent", text: "Long ago, edited" }, ...talk]);
+    expect(log.scrollTop).toBe(300);
+  });
+
+  it("stays at its end when its box gets smaller, though the browser tells of an earlier scroll only then", async () => {
+    await list(talk);
+    const log = screen.getByRole("log");
+    const box = { scrollHeight: 900, clientHeight: 700 };
+    layout(log, box);
+    log.scrollTop = 200;
+    fireEvent.scroll(log);
+    box.clientHeight = 300; // the task's files came under the chat
+    fireEvent.scroll(log);
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).not.toBeInTheDocument();
+    scrollUp(log, 100);
+    expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
+  });
+
+  it("shows what stands before the first message inside the list", async () => {
+    await renderWithI18n(<MessageList label="Chat" messages={talk} before={<button type="button">Earlier</button>} />);
+    expect(within(screen.getByRole("log")).getByRole("button", { name: "Earlier" })).toBeInTheDocument();
+  });
+});
+
+describe("a composer that says what it does (KIN-435)", () => {
+  it("names Send by its action and describes the field with what the message will do", async () => {
+    const onSend = vi.fn<(text: string) => void>();
+    const { container } = await renderWithI18n(<Box onSend={onSend} sendLabel="Ask" effect={<p>The agent will answer.</p>} />);
+    const box = screen.getByRole("textbox", { name: "Message" });
+    expect(box).toHaveAccessibleDescription(expect.stringContaining("The agent will answer."));
+    await userEvent.type(box, "Why?");
+    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    expect(onSend).toHaveBeenCalledWith("Why?");
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    await expectAccessible(container);
   });
 });
 
@@ -435,7 +733,7 @@ describe("the shared chat in the plan discussion and the talk (KIN-430)", () => 
     const { container } = await renderWithI18n(<Box onSend={onSend} attachments={{ onFiles: () => {} }}
       actions={<button type="button" className="button button-sm composer-pill" onClick={pill}>Options</button>} />);
     const group = screen.getByRole("group", { name: "Message options" });
-    expect(within(group).getByText("Attach files")).toHaveClass("composer-pill");
+    expect(within(group).getByText("Attach files").closest("label")).toHaveClass("composer-attach", "icon-button");
     await user.click(within(group).getByRole("button", { name: "Options" }));
     expect(pill).toHaveBeenCalledOnce();
     const send = screen.getByRole("button", { name: "Send" });

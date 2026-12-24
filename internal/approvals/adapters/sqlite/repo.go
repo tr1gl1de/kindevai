@@ -96,6 +96,14 @@ func (r *Repository) SavePolicy(ctx context.Context, projectID string, p domain.
 	return nil
 }
 
+// DeletePolicy removes the project's own policy, if it has one.
+func (r *Repository) DeletePolicy(ctx context.Context, projectID string) error {
+	if _, err := r.conn(ctx).ExecContext(ctx, "DELETE FROM risk_policies WHERE project_id = ?", projectID); err != nil {
+		return fmt.Errorf("deleting risk policy: %w", err)
+	}
+	return nil
+}
+
 const approvalCols = `id, project_id, task_id, task_title, plan_revision, plan_hash, scope, reason, step_key, step_id,
 	paths_json, risk, proposed_risk, findings_json, state, approver_id, approver, comment, requested_at, decided_at,
 	conflict_round, resolution_json, reviewed_fp`

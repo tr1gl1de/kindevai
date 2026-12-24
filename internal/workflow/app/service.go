@@ -96,7 +96,10 @@ type Repository interface {
 	// RecentFailures counts, per runner id, the attempts that FAILED or were lost (UNKNOWN) since (KIN-76).
 	RecentFailures(ctx context.Context, since time.Time) (map[string]int, error)
 	ListTasks(ctx context.Context, f TaskFilter, limit int) ([]domain.Task, error) // newest first
-	LatestExecution(ctx context.Context, taskID string) (domain.Execution, error)  // domain.ErrNotFound
+	// TaskStandings and TaskCounts read the projects' tasks in states, without their texts (KIN-627).
+	TaskStandings(ctx context.Context, projectIDs []string, states []domain.TaskState) ([]TaskStanding, error)
+	TaskCounts(ctx context.Context, projectIDs []string, states []domain.TaskState) (map[domain.TaskState]int, error)
+	LatestExecution(ctx context.Context, taskID string) (domain.Execution, error) // domain.ErrNotFound
 	// AgentTimes returns the agent time (KIN-25: attempts' work periods and plan discussion answers) of the tasks
 	// ids and the sum over every task f selects, a running period counting up to now. It reads a per-task aggregate,
 	// not every attempt (KIN-75).
@@ -302,6 +305,8 @@ type Service struct {
 	Pause              Pause // optional: maintenance mode (KIN-41)
 	// Planning stores planner runs (KIN-34); nil: the planner step is off. IssueContext reads a YouTrack issue's
 	// context package from the outbox handler (with Outbox); nil: planners get the task title only.
+	// Holds tells the task list what holds its tasks (KIN-627); nil: only the states and their reasons do.
+	Holds        TaskHolds
 	Planning     PlanningRepository
 	IssueContext IssueContextSource
 	// TestCommands gives a repository's test command for the review loop's implementer attempts (KIN-35); nil: none.
@@ -595,7 +600,7 @@ func (s *Service) SubmitPlan(ctx context.Context, taskID string, plan domain.Pla
 			return err
 		}
 		// KIN-405: a capability no runner can report would hold its step forever; it is dropped with a note instead.
-		plan = plan.DropUnknownCapabilities(protocol.KnownStepCapability)
+		plan = plan.DropUnknownCapabilities(protocol.KnownStepCapability).Cleaned() // KIN-618: the policy judges what is seen
 		risk, err := s.Policy.EffectiveRisk(ctx, t.ProjectID, plan.Normalize())
 		if err != nil {
 			return fmt.Errorf("evaluating plan risk: %w", err)
@@ -637,6 +642,7 @@ func (s *Service) planNeedsOwner(ctx context.Context, t domain.Task, rev domain.
 func (s *Service) StartExecution(ctx context.Context, taskID string) (domain.Execution, error) {
 	var e domain.Execution
 	held := false
+	var hidden error
 	_, err := s.updateTask(ctx, taskID, func(ctx context.Context, t *domain.Task, now time.Time) error {
 		if !domain.TaskTransitionAllowed(t.State, domain.TaskRunning) {
 			return t.Transition(domain.TaskRunning, domain.Reason{}, now)
@@ -649,6 +655,18 @@ func (s *Service) StartExecution(ctx context.Context, taskID string) (domain.Exe
 			return err
 		} else if paused {
 			return ErrStartHeld // KIN-533: a person paused it; Resume lets it start in the normal order
+		}
+		// KIN-618: a plan stored before, whose paths read as others, does not start: the Owner is asked, and can only
+		// reject it.
+		if rev.Plan().HasHiddenPaths() {
+			if s.Starts == nil || t.State != domain.TaskReady {
+				return domain.ErrHiddenText
+			}
+			if err := s.Starts.RequestStart(ctx, *t, rev); err != nil {
+				return err
+			}
+			held, hidden = true, domain.ErrHiddenText
+			return t.Transition(domain.TaskAwaitingApproval, domain.Reason{}, now)
 		}
 		if s.Starts != nil && t.State == domain.TaskReady {
 			switch d, err := s.Starts.AuthorizeStart(ctx, *t, rev); {
@@ -668,7 +686,7 @@ func (s *Service) StartExecution(ctx context.Context, taskID string) (domain.Exe
 		return s.Repo.CreateExecution(ctx, &e)
 	})
 	if err == nil && held { // the move to AWAITING_APPROVAL is committed
-		err = ErrStartHeld
+		err = errors.Join(ErrStartHeld, hidden)
 	}
 	if err != nil {
 		return domain.Execution{}, err
@@ -770,6 +788,20 @@ func (s *Service) syncTask(ctx context.Context, e *domain.Execution, now time.Ti
 			return err
 		}
 	}
+	if to == domain.TaskVerifying && s.ChangeSets != nil { // KIN-611: everything was merged on GitHub while the rest ran
+		_, _, arts, err := s.mergeScope(ctx, e.ID)
+		if err != nil {
+			return err
+		}
+		if domain.AllMerged(arts) {
+			if s.Integrate != nil { // what was asked for the whole task is moot now that no step can publish any more
+				if err := s.Integrate.MergedOnGitHub(ctx, t.ID, "", true); err != nil {
+					return err
+				}
+			}
+			return s.completeMerged(ctx, t, arts, arts[len(arts)-1].PRNumber)
+		}
+	}
 	from := t.State
 	if t.State == domain.TaskBlocked && t.BlockedFrom == domain.TaskRunning {
 		if err := t.Resume(now); err != nil {
@@ -792,20 +824,20 @@ func (s *Service) syncTask(ctx context.Context, e *domain.Execution, now time.Ti
 
 // finished tells the notifier when the saved task has just entered COMPLETED or FAILED.
 func (s *Service) finished(ctx context.Context, from domain.TaskState, t domain.Task) error {
-	return s.finishedAs(ctx, from, t, EventCompleted, 0)
+	return s.finishedAs(ctx, from, t, TaskEvent{Kind: EventCompleted})
 }
 
-// finishedAs is finished with the event of a completion (EventMerged when the completion is the merge into dev, pr
-// the merged pull request's number, 0 when none).
-func (s *Service) finishedAs(ctx context.Context, from domain.TaskState, t domain.Task, completed TaskEventKind, pr int) error {
+// finishedAs is finished with the event of a completion (EventMerged, with its pull request, when the completion is the
+// merge into dev).
+func (s *Service) finishedAs(ctx context.Context, from domain.TaskState, t domain.Task, ev TaskEvent) error {
 	if from == t.State || (t.State != domain.TaskCompleted && t.State != domain.TaskFailed) {
 		return nil
 	}
-	kind := completed
 	if t.State == domain.TaskFailed {
-		kind = EventFailed
+		ev = TaskEvent{Kind: EventFailed}
 	}
-	ev := TaskEvent{Kind: kind, Seq: versionSeq(t), PullRequest: pr}
+	kind := ev.Kind
+	ev.Seq = versionSeq(t)
 	if kind != EventFailed { // KIN-390: what was done, in the agent's words for the person
 		e, err := s.Repo.LatestExecution(ctx, t.ID)
 		switch {
@@ -1196,6 +1228,14 @@ func (s *Service) ApprovePlan(ctx context.Context, taskID string, revision int, 
 	return s.updateTask(ctx, taskID, func(ctx context.Context, t *domain.Task, now time.Time) error {
 		if err := s.currentRevision(ctx, t, revision, hash); err != nil {
 			return err
+		}
+		// KIN-618: a revision stored before could hold what the Owner cannot see; its hash stays, the approval does not.
+		rev, err := s.Repo.Revision(ctx, t.ID, revision)
+		if err != nil {
+			return err
+		}
+		if rev.Plan().HasHiddenText() {
+			return domain.ErrHiddenText
 		}
 		return t.Approve(revision, now)
 	})

@@ -5,6 +5,7 @@ import type { GHRunner, GHRunnerActual, ResourcePolicy } from "../../api/types";
 import { Badge, type Tone } from "../../ui/Badge";
 import { errorMessage } from "../../ui/errors";
 import { formatDuration } from "../../ui/format";
+import { numberFormat } from "../../ui/intl";
 import { formatGib } from "./limits";
 import { Meter, meterTone } from "../../ui/Meter";
 import { cores, reasonCode } from "./model";
@@ -72,6 +73,26 @@ const PRESSURE = ["cpu_pressure", "memory_pressure", "io_pressure", "network_pre
 type Pressure = (typeof PRESSURE)[number];
 const isPressure = (c: string): c is Pressure => (PRESSURE as readonly string[]).includes(c);
 
+/** The way back from a pause. A return threshold of 0 falls back to the pause one (governor/domain CPURecoveryPercent,
+ * MemoryRecoveryBytes, which adds a margin for memory); what neither sets is not checked. */
+function resumeText(t: TFunction, sec: (s: number) => string, { suspend, recovery }: ResourcePolicy): string {
+  const cpu = recovery.cpuBelowPercent || suspend.cpuAbovePercent;
+  const conditions = [
+    cpu ? t("ghRunners.resume_if_cpu", { cpu }) : "",
+    recovery.memoryAvailableAbovePercent
+      ? t("ghRunners.resume_if_memory", { memory: recovery.memoryAvailableAbovePercent })
+      : suspend.memoryAvailableBelowPercent
+        ? t("ghRunners.resume_if_memoryMargin", { memory: suspend.memoryAvailableBelowPercent })
+        : "",
+  ].filter(Boolean);
+  if (conditions.length === 0) return t("ghRunners.resume_pressure_short");
+  return t("ghRunners.resume_pressure_auto", {
+    conditions: conditions.length === 2 ? t("ghRunners.resume_both", { first: conditions[0]!, second: conditions[1]! }) : conditions[0]!,
+    sustained: sec(recovery.sustainedSec),
+    interval: sec(recovery.startupIntervalSec),
+  });
+}
+
 /**
  * Why the runner is not running and what brings it back (KIN-219 AC 1). With the server's policy the text names the
  * thresholds the governor used and the recovery conditions; without it (the list) a short generic line.
@@ -93,19 +114,12 @@ export function reasonTexts(
         disk: formatGib(policy.disk.minFreeBytes, lng, t("ghPolicy.unitShort_gib")),
       }
     : { cpu: "—", memory: "—", sustained: "—", disk: "—" };
-  const why = t(`ghRunners.why_${code}`, vars);
+  // A threshold of 0 is not set, so no text names it (KIN-588).
+  const unset = policy && { cpu_pressure: !policy.suspend.cpuAbovePercent, memory_pressure: !policy.suspend.memoryAvailableBelowPercent, disk_pressure: !policy.disk.minFreeBytes };
+  const why = unset?.[code as keyof typeof unset] ? t(`ghRunners.why_${code as keyof typeof unset}_any`) : t(`ghRunners.why_${code}`, vars);
   let resume: string;
   if (isPressure(code)) {
-    resume = !policy
-      ? t("ghRunners.resume_pressure_short")
-      : policy.autoResume
-        ? t("ghRunners.resume_pressure_auto", {
-            cpu: policy.recovery.cpuBelowPercent,
-            memory: policy.recovery.memoryAvailableAbovePercent,
-            sustained: sec(policy.recovery.sustainedSec),
-            interval: sec(policy.recovery.startupIntervalSec),
-          })
-        : t("ghRunners.resume_pressure_manual");
+    resume = !policy ? t("ghRunners.resume_pressure_short") : policy.autoResume ? resumeText(t, sec, policy) : t("ghRunners.resume_pressure_manual");
   } else {
     resume = t(`ghRunners.resume_${code}`);
   }
@@ -113,6 +127,42 @@ export function reasonTexts(
   // label and the resume line are shown.
   const needsPolicy = isPressure(code) || code === "disk_pressure";
   return { why: policy || !needsPolicy ? why : "", resume };
+}
+
+/**
+ * KIN-619, KIN-621: why GitHub gives the App nothing of the repository's account ("suspended" or the refusal), undefined
+ * when it does.
+ */
+export const appBlock = (r: GHRunner) => (r.installationSuspended ? "suspended" : r.installationRefusal);
+
+/** The account that blocks the App, and the reasons the block causes, which would mislead. */
+export const suspendedAccount = (r: GHRunner) => r.repository.split("/")[0]!;
+export const shownReason = (r: GHRunner) =>
+  appBlock(r) && (r.reason === "repo_unavailable" || r.reason === "registration_lost") ? undefined : r.reason;
+
+/** The words for a blocked runner: its mark, the notice's title, why, and what an owner of the account does. */
+export function blockTexts(t: TFunction, r: GHRunner) {
+  const block = appBlock(r);
+  if (!block) return undefined;
+  const account = suspendedAccount(r);
+  if (block === "suspended")
+    return {
+      badge: t("ghRunners.appSuspended"),
+      title: t("ghRunners.suspendedTitle"),
+      why: t("ghRunners.suspendedWhy", { account }),
+      resume: t("ghRunners.suspendedResume", { account }),
+    };
+  return {
+    badge: t("ghRunners.appRefused"),
+    title: t("ghRunners.refusedTitle"),
+    why: `${t(`ghRunners.refusedWhy_${block}`, { account })} ${t("ghRunners.refusedKept")}`,
+    resume: t(`ghRunners.refusedResume_${block}`, { account }),
+  };
+}
+
+/** How long a stop waits for the running job, in the words of the slider (minutes). */
+export function waitText(t: TFunction, lng: string, sec: number): string {
+  return sec % 60 ? formatDuration(sec * 1000, lng) : `${numberFormat(lng).format(sec / 60)} ${t("ui.units.minutes")}`;
 }
 
 /** The message for a failed operation: the runner's own 409 codes first, then the shared ones. */
@@ -124,6 +174,10 @@ export function opErrorMessage(t: TFunction, e: unknown): string {
       case "node_offline":
       case "node_unavailable":
       case "repo_unavailable":
+      case "installation_suspended":
+      case "installation_ip_allow_list":
+      case "installation_permission_missing":
+      case "installation_forbidden":
       case "public_repository":
       case "public_repository_dind":
       case "workloads_unsupported":

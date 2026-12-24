@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -695,9 +695,9 @@ func (s *Service) FailPlanningAttempt(ctx context.Context, stepID, runnerID stri
 // cancelled and the attempt ends without a plan (repeat or FAIL). The worktree is never published either way.
 func (s *Service) PlannerChangedFiles(ctx context.Context, stepID, runnerID string, fence int64, files []string) error {
 	return s.updatePlanningAttempt(ctx, stepID, runnerID, fence, func(ctx context.Context, run *domain.PlanningRun, now time.Time) error {
-		shown := files
-		if len(shown) > 5 {
-			shown = append(slices.Clone(shown[:5]), "…")
+		shown := plaintext.ShownPaths(files[:min(len(files), 5)])
+		if len(files) > 5 {
+			shown = append(shown, "…")
 		}
 		why := "the planner changed files although it may only read: " + strings.Join(shown, ", ")
 		if err := s.endPlanningAttempt(ctx, run, why, now); err != nil {

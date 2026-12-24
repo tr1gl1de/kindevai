@@ -23,7 +23,7 @@ import (
 // Defaults.
 const (
 	DefaultReconcileEvery = 30 * time.Second
-	DefaultDrainTimeout   = time.Hour // a runner's DrainTimeoutSec overrides it
+	DefaultDrainTimeout   = protocol.DefaultDrainTimeoutSec * time.Second // a runner's DrainTimeoutSec overrides it
 	DefaultDrainPoll      = 5 * time.Second
 	DefaultLogsTail       = 200
 	// ExecTimeout bounds one command in a runner container (config.sh included): a hung one holds the runner.

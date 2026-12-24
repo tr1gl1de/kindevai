@@ -48,7 +48,7 @@ func (m *memChat) ChatMessage(_ context.Context, id string) (domain.ChatMessage,
 	return domain.ChatMessage{}, domain.ErrNotFound
 }
 
-func (m *memChat) ChatMessages(_ context.Context, taskID string, limit int) ([]domain.ChatMessage, error) {
+func (m *memChat) ChatMessages(_ context.Context, taskID, _ string, limit int) ([]domain.ChatMessage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []domain.ChatMessage

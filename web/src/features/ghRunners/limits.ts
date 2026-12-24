@@ -30,7 +30,7 @@ export const LIMITS = {
     swapBytesMax: 2 ** 50,
     priorityMin: 0,
     priorityMax: 100,
-    drainTimeoutSecMin: 0,
+    drainTimeoutSecMin: 60,
     drainTimeoutSecMax: 86_400,
     deployCountMin: 1,
     deployCountMax: 16,

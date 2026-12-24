@@ -37,6 +37,23 @@ func ActionTypes() []ActionType {
 		ActionPauseTask, ActionResumeTask, ActionAnswer}
 }
 
+// Repeatable reports whether an action that may have run already can run again, on the same id and within the request key's
+// window, without doing harm. True only where the executor proves it:
+//   - create_task and note_task are keyed by the action's id: the repeat finds the task or the note of the first try, and a
+//     task is planned only while nobody planned it;
+//   - answer does nothing.
+//
+// The others act on whatever state the task is in when they run, so a repeat can undo what a person did since: pause a
+// task they resumed, put back a plan or an order they replaced, stop an attempt or cancel a task they started again. An
+// unknown type is not repeatable.
+func (t ActionType) Repeatable() bool {
+	switch t {
+	case ActionCreateTask, ActionNoteTask, ActionAnswer:
+		return true
+	}
+	return false
+}
+
 // Limits of an action's fields.
 const (
 	MaxTitleLen   = 200
@@ -63,7 +80,11 @@ type Action struct {
 	TaskIDs []string
 	Title   string
 	Text    string
-	Steps   json.RawMessage // revise_plan: the plan's steps, decoded and checked by the workflow
+	// Plan is revise_plan's steps, decoded once and cleaned (KIN-582); Steps is its encoding, and what runs.
+	Plan  []Step
+	Steps json.RawMessage
+	// BaseRevision (never the model's) is the plan revision the confirming person saw; 0: any.
+	BaseRevision int
 }
 
 // fields are the keys each type uses; any other key makes the action malformed: the schema has no place for a "role", a
@@ -166,7 +187,12 @@ func ParseAction(payload []byte) (Action, error) {
 			return Action{}, invalid("taskIds must be a list of strings")
 		}
 	}
-	a.TaskID, a.Title, a.Text = strings.TrimSpace(a.TaskID), strings.TrimSpace(a.Title), strings.TrimSpace(a.Text)
+	// Titles and texts lose what a person cannot see (KIN-582): what is shown on a card is what runs.
+	title, text := line(a.Title), clean(a.Text)
+	if title == "" && a.Title != "" || text == "" && a.Text != "" {
+		return Action{}, invalid("a title or a text has nothing to see")
+	}
+	a.TaskID, a.Title, a.Text = strings.TrimSpace(a.TaskID), title, text
 	if len(a.TaskID) > MaxIDLen || len(a.Title) > MaxTitleLen || len(a.Text) > MaxTextLen {
 		return Action{}, invalid("a field is too long")
 	}
@@ -184,7 +210,14 @@ func ParseAction(payload []byte) (Action, error) {
 		if len(raw) > MaxStepsBytes || json.Unmarshal(raw, &steps) != nil || len(steps) == 0 || len(steps) > MaxSteps {
 			return Action{}, invalid("revise_plan needs 1..%d steps as a JSON array", MaxSteps)
 		}
-		a.Steps = slices.Clone(raw)
+		plan, err := parseSteps(steps)
+		if err != nil {
+			return Action{}, err
+		}
+		a.Plan = plan
+		if a.Steps, err = json.Marshal(plan); err != nil {
+			return Action{}, invalid("revise_plan steps cannot be encoded")
+		}
 	case ActionNoteTask, ActionAnswer:
 		if a.TaskID == "" || a.Text == "" {
 			return Action{}, invalid("%s needs a task id and a text", a.Type)

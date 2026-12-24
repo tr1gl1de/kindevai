@@ -33,7 +33,8 @@
 /* Audit log */
 @media (min-width: 601px) {
   .filters {
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    /* KIN-632: wide enough to read the chosen window ("From a date and time I choose") in Russian too. */
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
     align-items: start;
   }
   .filters .form-actions,
@@ -63,8 +64,13 @@
 }
 .warning {
   padding: var(--space-8) var(--space-12);
-  border-left: 4px solid var(--accent);
-  background: var(--bg);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  --text: var(--warn-text);
+  --muted: var(--warn-muted);
+  --link: var(--warn-link);
 }
 .details {
   display: grid;
@@ -72,7 +78,7 @@
   gap: var(--space-4) var(--space-16);
 }
 .details dt {
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .details dd {
   margin: 0;
@@ -86,13 +92,19 @@
     margin-bottom: var(--space-8);
   }
 }
+/* KIN-632: a resource policy's labels are sentences: they take up to half and wrap, instead of squeezing the values. */
+@media (min-width: 481px) {
+  .server-policy .details {
+    grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  }
+}
 fieldset {
   border: 0;
   padding: 0;
   margin: 0;
 }
 legend {
-  font-weight: 600;
+  font-weight: var(--weight-label);
   padding: 0;
 }
 /* KIN-339 (ui/FieldGroup): the question, its hint and error, then the controls. */
@@ -144,7 +156,7 @@ legend {
 .wizard-steps li[aria-current="step"] {
   border: 2px solid var(--accent);
   color: var(--text);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 .wizard-steps li[data-done] {
   color: var(--text);
@@ -159,7 +171,7 @@ legend {
   border-radius: var(--radius-full);
   background: var(--bg);
   color: var(--text);
-  font-weight: 800;
+  font-weight: var(--weight-heading);
 }
 .wizard-steps li:is([aria-current="step"], [data-done]) .wizard-number {
   background: var(--primary);
@@ -199,7 +211,7 @@ legend {
   outline: none;
 }
 .wizard-panel h2:focus-visible {
-  outline: 3px solid var(--focus);
+  outline: var(--focus-ring) solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -261,13 +273,137 @@ textarea {
   margin-inline-start: var(--space-8);
   padding: 0 var(--space-8);
   border-radius: var(--radius-full);
-  background: var(--warn-bg);
+  background: var(--warn-tint);
   color: var(--warn-text);
   --text: var(--warn-text);
   --muted: var(--warn-muted);
   --link: var(--warn-link);
-  border: 1px solid var(--warn-border);
+  border: 1px solid transparent; /* forced colours draw it */
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
   text-align: center;
+}
+
+/* KIN-585 (ui/Disclosure): a quiet row that opens. A chevron that turns, the title, a short summary on the right; the
+   whole row is the target. The browser's own triangle goes. */
+.disclosure {
+  min-width: 0;
+}
+.disclosure > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-8);
+  /* the row's tint reaches past the text, which stays in line with what is around it */
+  margin-inline: calc(-1 * var(--space-8));
+  padding: var(--space-4) var(--space-8);
+  min-height: var(--control-h);
+  border-radius: var(--radius-sm);
+  list-style: none;
+  cursor: pointer;
+}
+.disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.disclosure > summary:hover {
+  background: var(--state-hover);
+}
+.disclosure > summary:focus-visible {
+  outline: var(--focus-ring) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-ring));
+}
+.disclosure-chevron {
+  flex: none;
+  color: var(--muted);
+  transition: transform var(--motion-fast) var(--ease-move);
+}
+.disclosure[open] > summary > .disclosure-chevron {
+  transform: rotate(90deg);
+}
+/* The title takes the row; the summary goes to the next line, still on the right, when there is no room beside it. */
+.disclosure-title {
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A heading keeps the row's own type: what it adds is for heading navigation. */
+.disclosure > summary > .disclosure-title {
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+}
+.disclosure-meta {
+  min-width: 0;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  font-weight: var(--weight-text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.disclosure-inline > summary,
+.disclosure-technical > summary {
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  font-weight: var(--weight-label);
+}
+.disclosure-inline > summary:hover,
+.disclosure-inline[open] > summary,
+.disclosure-technical > summary:hover,
+.disclosure-technical[open] > summary {
+  color: var(--text);
+}
+.disclosure-section > summary {
+  min-height: var(--tap);
+  font-weight: var(--weight-strong);
+}
+/* What opens stands under the title, past the chevron. */
+.disclosure-body {
+  padding: var(--space-4) 0 var(--space-12) var(--space-24);
+}
+.disclosure-body > :where(:first-child) {
+  margin-block-start: 0;
+}
+.disclosure-body > :where(:last-child) {
+  margin-block-end: 0;
+}
+/* Parts of a page that open share one surface, with a rule between neighbours. */
+.disclosure-group {
+  padding-block: var(--space-4);
+}
+.disclosure-group > * + * {
+  border-top: 1px solid var(--border);
+}
+.disclosure-group .disclosure-section > summary {
+  margin-block: var(--space-4);
+}
+/* A card that opens as a whole: its row is the card. */
+details.card.disclosure {
+  padding-block: var(--space-4);
+}
+/* A calm opening: what was asked for fades in. Opacity only, so nothing is laid out again (KIN-272). */
+.disclosure[open] > .disclosure-body {
+  animation: disclosure-in var(--motion-base) var(--ease-move);
+}
+@keyframes disclosure-in {
+  from {
+    opacity: 0;
+  }
+}
+/* A 44 px touch target (WCAG 2.5.8) where the pointer is coarse or the screen narrow. */
+@media (pointer: coarse), (max-width: 767.98px) {
+  .disclosure > summary {
+    min-height: var(--tap);
+  }
+  .disclosure-section > .disclosure-body {
+    padding-inline-start: 0;
+  }
+}
+/* Paper has no way to open anything. */
+@media print {
+  .disclosure::details-content {
+    content-visibility: visible;
+  }
 }

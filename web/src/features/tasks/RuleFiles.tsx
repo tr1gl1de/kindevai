@@ -14,7 +14,7 @@ export function RuleFiles({ files, more, hidden }: { files: RuleFile[]; more: nu
           <li key={`${f.source}:${f.path}`}>
             <span className="muted">{t(`tasks.ruleSource_${f.source}`)} · {t(`tasks.ruleKind_${f.kind}`)} · </span>
             <code title={f.sha256 ? t("tasks.ruleHash", { sha: f.sha256 }) : undefined}>{f.path}</code>
-            {f.status && <span className="field-error"> · {t(`tasks.ruleStatus_${f.status}`)}</span>}
+            {f.status && <span className="rule-status"> · {t(`tasks.ruleStatus_${f.status}`)}</span>}
           </li>
         ))}
       </ul>

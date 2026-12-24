@@ -151,6 +151,26 @@ type GitHubApp struct {
 	Slug           string     // github.com/apps/<slug>; "" until the App was created or tested (KIN-280)
 	// Installations as of the last successful test; nil when they have not been read, empty when there are none.
 	Installations []InstallationState
+	// ReplacedSlug is the slug of the App this one replaced: a merge it made is the platform's (KIN-613).
+	ReplacedSlug string
+}
+
+// Replace records the App that a takes the place of.
+func (a *GitHubApp) Replace(old GitHubApp) {
+	a.ReplacedSlug = old.ReplacedSlug
+	if a.AppID != old.AppID && old.Slug != "" {
+		a.ReplacedSlug = old.Slug
+	}
+}
+
+// IsBot reports whether login is the bot of the App or of the one it replaced; an App whose slug is unknown may be any.
+func (a GitHubApp) IsBot(login string) bool {
+	bot, _ := AppBotIdentity(a.Slug)
+	if bot == "" || strings.EqualFold(bot, login) {
+		return true
+	}
+	old, _ := AppBotIdentity(a.ReplacedSlug)
+	return old != "" && strings.EqualFold(old, login)
 }
 
 // NewGitHubApp is an App connection that has not been tested yet.
@@ -193,6 +213,15 @@ func (c *Check) Finish(id string, r CheckResult, now time.Time) bool {
 	c.Detail = truncate(r.Detail, MaxCheckDetail)
 	c.CheckedAt = &now
 	return true
+}
+
+// FinishInTime is Finish for settings that take over once accepted: an answer after CheckTimeout is a timeout, since the
+// Owner was told that nothing changed.
+func (c *Check) FinishInTime(id string, r CheckResult, now time.Time) bool {
+	if !c.Running(now) {
+		r = CheckResult{Code: "timeout"}
+	}
+	return c.Finish(id, r, now)
 }
 
 // ProtectionStatus summarises how main/master of a repository are protected on GitHub.
@@ -326,6 +355,13 @@ func (r *Repository) FinishSync(id string, res SyncResult, now time.Time) bool {
 		r.GitHub.NoBranchRules = false
 	}
 	return true
+}
+
+// OutOfReach reports that the last read found the App without access. Before a first answer, or when the read failed
+// for another reason, nobody knows.
+func (r Repository) OutOfReach() bool {
+	k := r.GitHub.Sync
+	return r.GitHub.InstallationID == 0 && k.Status == CheckFailed && (k.Code == "not_installed" || k.Code == "replaced")
 }
 
 // Webhook events the platform subscribes to (the App's minimal event set) and "ping", sent when a hook is created.

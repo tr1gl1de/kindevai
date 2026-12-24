@@ -1,11 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useMatch, useNavigate } from "react-router";
 import { BareButton } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
-import { agentIcon, blockedIcon, closeIcon, decisionsIcon, overviewIcon } from "../../ui/icons";
+import { agentIcon, blockedIcon, closeIcon, inboxIcon, overviewIcon } from "../../ui/icons";
 import { Menu } from "../../ui/Menu";
 import { useWaiting } from "../inbox/useWaiting";
+import { useKeepFocus } from "../machines/show";
 import { useAgentQueues } from "../queues/api";
 import { useTask } from "../tasks/queries";
 import { useKept } from "./useKept";
@@ -50,13 +51,19 @@ export function OpenTabs({ userId }: { userId: string }) {
 
   const mark = useTabMarks();
 
+  // Closing leaves the pressed control behind: the focus goes to the tab that stands for what was closed.
+  const [handOver, setHandOver] = useState<{ n: number; to?: string }>({ n: 0 });
+  useKeepFocus(handOver.n, handOver.to);
+  const focusTab = (id: string | undefined) =>
+    setHandOver(({ n }) => ({ n: n + 1, to: `.wb-tabs a[href="${id ? `/tasks/${encodeURIComponent(id)}` : "/"}"]` }));
+
   const close = (id: string) => {
     const at = tabs.findIndex((x) => x.id === id);
     const rest = tabs.filter((x) => x.id !== id);
     setTabs(rest);
-    if (id !== currentId) return;
-    closed.current = id;
     const next = rest[Math.min(at, rest.length - 1)];
+    if (id !== currentId) return focusTab(next?.id); // the current one: the new page takes the focus
+    closed.current = id;
     void navigate(next ? `/tasks/${encodeURIComponent(next.id)}` : "/");
   };
 
@@ -90,7 +97,10 @@ export function OpenTabs({ userId }: { userId: string }) {
         <div className="wb-tabs-more">
           <Menu label={t("workbench.allTabs")} items={[
             ...tabs.map((x) => ({ id: x.id, label: x.title || t("workbench.untitled"), onSelect: () => void navigate(`/tasks/${encodeURIComponent(x.id)}`) })),
-            { id: "close-others", label: t("workbench.closeOthers"), disabled: !currentId, onSelect: () => setTabs((prev) => prev.filter((x) => x.id === currentId)) },
+            { id: "close-others", label: t("workbench.closeOthers"), disabled: !currentId, onSelect: () => {
+              setTabs((prev) => prev.filter((x) => x.id === currentId));
+              focusTab(currentId ?? undefined);
+            } },
           ]} />
         </div>
       )}
@@ -111,12 +121,14 @@ function useTabMarks() {
   for (const item of waiting.items) {
     for (const e of item.entries) {
       if (e.type === "approval") needs.add(e.approval.taskId);
-      if (e.type === "blocker" && e.blocker.taskId) stuck.add(e.blocker.taskId);
+      if (e.type === "blocker" && e.blocker.taskId) needs.add(e.blocker.taskId); // only what the person can lift is among the items
     }
   }
+  // Their own tasks that somebody else has to move.
+  for (const b of waiting.blockers.data?.blockers ?? []) if (b.taskId && !b.actionable && b.who.kind !== "system") stuck.add(b.taskId);
   const running = new Set((queues.data?.running ?? []).map((q) => q.taskId));
   return (id: string) => {
-    const [icon, word] = needs.has(id) ? [decisionsIcon, "workbench.markNeedsYou"] as const
+    const [icon, word] = needs.has(id) ? [inboxIcon, "workbench.markNeedsYou"] as const
       : stuck.has(id) ? [blockedIcon, "workbench.markStuck"] as const
       : running.has(id) ? [agentIcon, "workbench.markWorking"] as const : [undefined, undefined];
     if (!icon) return null;

@@ -6,7 +6,10 @@
 #                                                             tasks whose own commits are merged into dev; worktrees with
 #                                                             uncommitted/untracked changes and fresh branches are kept
 set -euo pipefail
-root=$(git rev-parse --show-toplevel)
+self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0") # "$0" may be relative, and the script changes directory
+# The main checkout, also when run from a task worktree (--show-toplevel would name that worktree and nest new ones).
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+root=$(cd "$common/.." && pwd)
 cd "$root"
 
 down_stack() { # stop and delete a task's docker compose project (containers, networks, volumes)
@@ -30,6 +33,11 @@ if [ "${1:-}" = "--prune" ]; then
   # A worktree with uncommitted or untracked changes is never removed, and never with --force. Git-ignored files
   # (data/, node_modules, the copied .env, build output) count as disposable and go with a merged worktree.
   dry=${2:-}
+  # Anything else after --prune is a typo of --dry-run as likely as not: never prune on it.
+  if [ $# -gt 2 ] || { [ -n "$dry" ] && [ "$dry" != "--dry-run" ]; }; then
+    echo "usage: task-worktree.sh --prune [--dry-run]" >&2
+    exit 2
+  fi
   base=${BASE:-dev}
   git fetch --quiet --prune origin 2>/dev/null || true
   git rev-parse --verify --quiet "origin/$base" >/dev/null || { echo "origin/$base not found" >&2; exit 1; }
@@ -100,7 +108,7 @@ import fcntl, os, sys
 fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR, 0o600)
 fcntl.flock(fd, fcntl.LOCK_EX)
 os.set_inheritable(fd, True)
-os.execv(sys.argv[2], sys.argv[2:])' "$lock" "$0" "$@"
+os.execv(sys.argv[2], sys.argv[2:])' "$lock" "$self" "$@"
   fi
   echo $$ >"$lock" # informational only (names the holder in a timeout message); the kernel lock is the truth
 fi
@@ -115,13 +123,11 @@ else
     git worktree add -b "$branch" "$dir" "$start"
     git config "branch.$branch.taskbase" "$start" # creation point: --prune never treats it as merged work
   fi
-  # Copy git-ignored local files listed in .worktreeinclude (e.g. .env for YouTrack).
-  if [ -f .worktreeinclude ]; then
-    grep -Ev '^\s*(#|$)' .worktreeinclude | while read -r pat; do
-      for f in $pat; do [ -e "$f" ] && mkdir -p "$dir/$(dirname "$f")" && cp --update=none "$f" "$dir/$f"; done
-    done
-  fi
-  # Per-worktree runtime isolation so dev servers / compose stacks of parallel tasks don't collide.
+fi
+# Both steps below only add what is missing, so running again also completes an interrupted creation.
+# Per-worktree runtime isolation so dev servers / compose stacks of parallel tasks don't collide. Written first: nothing
+# after it may leave a worktree without it.
+if [ ! -e "$dir/.worktree.env" ]; then
   n=${id#KIN-}
   cat >"$dir/.worktree.env" <<EOF
 KINDEV_PORT=$((8100 + n % 800))
@@ -129,6 +135,18 @@ KINDEV_DATA_DIR=./data
 COMPOSE_PROJECT_NAME=kindevai-$(tr '[:upper:]' '[:lower:]' <<<"$id")
 EOF
 fi
+# Copy git-ignored local files listed in .worktreeinclude (e.g. .env for YouTrack). A pattern that matches nothing is
+# not an error, and no option of cp is GNU-only (macOS).
+if [ -f .worktreeinclude ]; then
+  { grep -Ev '^[[:space:]]*(#|$)' .worktreeinclude || true; } | while read -r pat; do
+    for f in $pat; do
+      if [ -e "$f" ] && [ ! -e "$dir/$f" ]; then
+        mkdir -p "$dir/$(dirname "$f")"
+        cp -R "$f" "$dir/$f"
+      fi
+    done
+  done
+fi
 echo "worktree: $root/$dir"
 echo "branch:   $branch"
-echo "next:     cd $dir && claude \"/task $id\""
+echo "next:     cd $root/$dir && claude \"/task $id\""

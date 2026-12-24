@@ -8,9 +8,7 @@
   color: var(--muted);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-weight: var(--weight-label);
 }
 .nav-list {
   display: flex;
@@ -40,4 +38,48 @@
 }
 .nav-text + .nav-count {
   margin-inline-start: auto;
+}
+/* KIN-567: "this answers" and "you are here", one rule for the menu, the rail, the lists of work, the settings, the project tree and the search results. A
+   place under the pointer takes the veil; the current one the selected tint and a bar at its leading edge, which means
+   "selected" and nothing else. */
+:is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .wb-rail, .project-tree) a,
+.palette-row {
+  position: relative;
+  transition: background-color var(--motion-fast) var(--ease-enter);
+}
+:is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .wb-rail, .project-tree) a:hover {
+  background: var(--state-hover);
+}
+:is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .project-tree) a[aria-current],
+.palette-row[aria-selected="true"] {
+  background: var(--state-selected);
+}
+:is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .project-tree) a[aria-current]::before,
+.palette-row[aria-selected="true"]::before {
+  content: "";
+  position: absolute;
+  inset-block: var(--space-8);
+  inset-inline-start: 0;
+  width: var(--mark);
+  border-radius: var(--radius-full);
+  background: var(--accent);
+}
+/* KIN-567: the rail says which section, the row beside it says where in it. So the rail stays quiet: the ordinary fill and
+   its word in strong. */
+.wb-rail a[aria-current] {
+  background: var(--action-fill);
+  font-weight: var(--weight-strong);
+}
+.wb-rail a[aria-current] > .nav-icon {
+  color: inherit;
+}
+@media (forced-colors: active) {
+  .wb-rail a[aria-current]:not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  :is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .project-tree) a[aria-current]::before,
+  .palette-row[aria-selected="true"]::before {
+    background: Highlight;
+  }
 }

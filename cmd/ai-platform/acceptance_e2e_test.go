@@ -413,11 +413,16 @@ func (e *acceptanceEnv) play(t *testing.T, a protocol.Assign, answer string, tes
 // Knowledge Base article it documents.
 func (e *acceptanceEnv) issueTask(t *testing.T, risk workflow.Risk) workflow.Task {
 	t.Helper()
+	return e.issueTaskTitled(t, risk, "Add a login endpoint")
+}
+
+func (e *acceptanceEnv) issueTaskTitled(t *testing.T, risk workflow.Risk, title string) workflow.Task {
+	t.Helper()
 	ctx := t.Context()
 	if _, err := e.integ.Service.BindYouTrackProject(ctx, ownerP, "p1", "KIN", ""); err != nil {
 		t.Fatal(err)
 	}
-	task, err := e.cp.wf.CreateTask(ctx, "p1", "Add a login endpoint", acceptIssue, "owner1")
+	task, err := e.cp.wf.CreateTask(ctx, "p1", title, acceptIssue, "owner1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -655,6 +660,76 @@ func TestAcceptanceL2IssueIsMergedOnlyAfterTheOwnersApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.completed(t, task.ID)
+}
+
+// AC (KIN-611): while an L2 task waits for the approval of the merge, a person merges its pull request on GitHub. The signed
+// webhook, or the reconciliation without one, completes the task, the approval is closed and not approved, the journal
+// names the person, and YouTrack gets its final comment once.
+func TestAcceptanceAMergeOnGitHubCompletesTheTask(t *testing.T) {
+	t.Parallel()
+	for _, webhook := range []bool{true, false} {
+		t.Run("webhook="+strconv.FormatBool(webhook), func(t *testing.T) {
+			t.Parallel()
+			e := newAcceptanceEnv(t, 0)
+			task := e.issueTask(t, workflow.RiskL2)
+			e.implementAndPublish(t, task.ID)
+			ap := e.pendingApproval(t, task.ID, approvals.ScopeIntegrateDev)
+			arts, err := e.cp.wf.TaskChangeSet(t.Context(), task.ID)
+			if err != nil || len(arts) != 1 {
+				t.Fatalf("change set %+v %v", arts, err)
+			}
+			e.gh.set(func(f *acceptGitHub) {
+				f.pr["merged"], f.pr["state"], f.pr["merge_commit_sha"] = true, "closed", acceptMergeSHA
+				f.pr["merged_by"] = map[string]any{"login": "alice", "type": "User"}
+			})
+			if webhook {
+				body, _ := json.Marshal(map[string]any{"action": "closed", "number": acceptPR,
+					"repository": map[string]any{"full_name": "acme/app"}, "installation": map[string]any{"id": 77},
+					"pull_request": map[string]any{"number": acceptPR, "merged": true, "state": "closed", "merge_commit_sha": acceptMergeSHA,
+						"head": map[string]any{"ref": arts[0].Branch, "sha": acceptHead}, "base": map[string]any{"ref": "dev"}}})
+				mac := hmac.New(sha256.New, []byte(acceptHookToken))
+				mac.Write(body)
+				if out, err := e.integ.GitHub.ReceiveWebhook(t.Context(), integrationsapp.WebhookDelivery{ID: "merged-1", Event: "pull_request",
+					Signature: "sha256=" + hex.EncodeToString(mac.Sum(nil)), Body: body}); err != nil || out != integrationsapp.WebhookAccepted {
+					t.Fatalf("webhook: %s %v", out, err)
+				}
+			} else { // the reconciliation's next look, due in one of the coming minutes
+				at := time.Now()
+				for i := range 5 {
+					wf := *e.cp.wf
+					wf.Now = func() time.Time { return at.Add(time.Duration(i) * time.Minute) }
+					if err := wf.ReconcileCI(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			e.cp.waitTask(t, task.ID, func(d workflowapp.TaskDetail) bool { return d.Task.State == workflow.TaskCompleted })
+			if merges, _, _ := e.gh.snapshot(); len(merges) != 0 {
+				t.Fatalf("the platform merged too: %v", merges)
+			}
+			if got, err := e.cp.approvals.Get(t.Context(), ownerP, ap.ID); err != nil || got.Approval.State != approvals.StateSuperseded {
+				t.Fatalf("approval %+v %v", got.Approval, err)
+			}
+			var n int
+			if err := e.cp.inst.DB.QueryRowContext(t.Context(), "SELECT count(*) FROM audit_events WHERE kind = ? AND details LIKE '%alice%'",
+				workflowapp.KindMergedOnGitHub).Scan(&n); err != nil || n != 1 {
+				t.Fatalf("journal: %d %v", n, err)
+			}
+			final := func() (n int) {
+				comments, _, _ := e.yt.snapshot()
+				for _, c := range comments {
+					if strings.Contains(c, "github.com/acme/app/pull/12") {
+						n++
+					}
+				}
+				return n
+			}
+			eventually(t, "the final YouTrack comment", func() bool { return final() > 0 })
+			if n := final(); n != 1 {
+				t.Fatalf("%d final comments", n)
+			}
+		})
+	}
 }
 
 // AC (KIN-42, KIN-A-25 "dev moved before the merge"): when dev moved so that the pull request no longer merges, or

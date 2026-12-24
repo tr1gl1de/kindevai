@@ -1,14 +1,15 @@
-import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
 import { isApiError } from "../../api/client";
-import type { NodeBudget, NodeMetricsSample, NodePolicy, NodeSchedule, OnBoot, ResourcePolicy, Runner, Schedule } from "../../api/types";
+import type { NodeBudget, NodePolicy, NodeSchedule, OnBoot, ResourcePolicy, Runner, Schedule } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Checkbox, Radio, RadioGroup } from "../../ui/Choice";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { ErrorState, FormAlert, PageError, PageSkeleton } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { SelectField } from "../../ui/Field";
 import { FormFooter } from "../../ui/FormFooter";
 import { useFieldErrors } from "../../ui/form";
@@ -21,38 +22,40 @@ import { Slider } from "../../ui/Slider";
 import { UnsavedChangesGuard } from "../../ui/unsaved";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useNodeSchedule, useSetNodeSchedule, useSetResourcePolicy } from "./api";
-import { budgetMemoryStop, CORE_STEP, FALLBACK, firstPositive, GIB, GIB_STEP, LIMITS, scaleEnd, type Scale } from "./limits";
-import { blocking, defaultPolicy, memoryBands, policyIssues, recoveryMargins, type PolicyField, type PolicyIssue } from "./policy";
+import { budgetMemoryStop, CORE_STEP, FALLBACK, firstPositive, GIB, GIB_STEP, LIMITS, scaleEnd } from "./limits";
+import { blocking, changedPolicy, defaultPolicy, ownSettings, pauses, policyIssues, triggers, type OwnSetting, type PolicyChange, type PolicyIssue } from "./policy";
 import { browserTimezone, newWindow, scheduleIssues } from "./schedule";
 import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
 import { numberFormat } from "../../ui/intl";
 import { useRunner } from "../runners/api";
 import { useNodeBudget, useNodeMetrics, useNodePolicy } from "../servers/api";
+import { Disclosure } from "../../ui/Disclosure";
 import "./ghRunners.css";
 
 /**
- * Owner-only (KIN-220, KIN-A-30 §14.5): what CI may take of the server and when its runners may run first (KIN-276), then
- * the automatic management; the Resource Governor's thresholds are under "Fine tuning". Errors the server would refuse
- * block saving; conflicting but allowed settings are warned about; the recovery margins the governor adds are shown.
+ * Owner-only (KIN-220, KIN-A-30 §14.5, KIN-587): what CI may take of the machine, whether its runners pause under load,
+ * and when they may run (KIN-276). The Resource Governor's thresholds have no fields: they stay as stored, "Advanced"
+ * says which differ from the standard ones and can return them.
  */
 export function ServerPolicyPage() {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const runner = useRunner(id);
   const policy = useNodePolicy(id);
+  const runnerFailed = useLoadFailed(runner);
+  const policyFailed = useLoadFailed(policy);
   const schedule = useNodeSchedule(id);
   const back = { to: `/machines/${encodeURIComponent(id)}?tab=limits`, label: t("machines.tab_limits") };
   // Cards of unknown height stand one under another: they show together.
   const loading = useFirstLoad(runner, policy, schedule, useNodeBudget(id), useNodeMetrics(id));
   if (loading || runner.isPending || policy.isPending) return <PageSkeleton back={back} title={t("ghPolicy.title")} />;
   if (isApiError(runner.error, "not_found")) return <PageError title={t("ghPolicy.title")} back={back} message={t("machines.notFoundText")} />;
-  const failed = runner.error ?? policy.error;
-  if (failed || !runner.data || !policy.data) {
+  if (runnerFailed || policyFailed || !runner.data || !policy.data) {
     return (
       <PageError
         title={t("ghPolicy.title")}
         back={back}
-        message={errorMessage(t, failed)}
+        message={errorMessage(t, runner.error ?? policy.error)}
         onRetry={() => {
           void runner.refetch();
           void policy.refetch();
@@ -64,116 +67,41 @@ export function ServerPolicyPage() {
     <UnsavedChangesGuard key={id}>
       <PageHeader back={back} title={t("ghPolicy.heading", { name: runner.data.hostname })} />
       <Intro text={t("ghPolicy.intro")} more={t("ghPolicy.introMore")} />
-      <PolicyForm runner={runner.data} current={policy.data} schedule={schedule} />
+      <PolicyForm runner={runner.data} current={policy.data} reload={policy.refetch} schedule={schedule} />
     </UnsavedChangesGuard>
   );
 }
 
-// The form keeps numbers in the server's units (percent, seconds, bytes, millicores); each slider shows them in its own.
-type NumField =
-  | "budgetCpu" | "budgetMemory" | "checkInterval" | "cooldown"
-  | "suspendCpu" | "suspendMemory" | "suspendMemoryBytes" | "psiMemory" | "psiIo" | "suspendSustained"
-  | "criticalMemory" | "criticalMemoryBytes"
-  | "recoveryCpu" | "recoveryMemory" | "recoverySustained" | "startupInterval"
-  | "disk";
-type Unit = "percent" | "seconds" | "gib" | "cores";
-const UNITS: Record<NumField, Unit> = {
-  budgetCpu: "cores", budgetMemory: "gib", checkInterval: "seconds", cooldown: "seconds",
-  suspendCpu: "percent", suspendMemory: "percent", suspendMemoryBytes: "gib", psiMemory: "percent", psiIo: "percent", suspendSustained: "seconds",
-  criticalMemory: "percent", criticalMemoryBytes: "gib",
-  recoveryCpu: "percent", recoveryMemory: "percent", recoverySustained: "seconds", startupInterval: "seconds",
-  disk: "gib",
+type BudgetField = "budgetCpu" | "budgetMemory";
+const BUDGET: BudgetField[] = ["budgetCpu", "budgetMemory"];
+/** Only what the Owner changed: the rest follows the server, so saving never puts old values back over new ones. */
+type Edit = PolicyChange & Partial<Record<BudgetField, number>> & {
+  /** The stored thresholds the Owner saw when confirming the restore: others since then are asked about again. */
+  confirmed?: string;
 };
-const FIELDS = Object.keys(UNITS) as NumField[];
-type Flag = "enabled" | "autoSuspend" | "autoResume" | "forceStop";
+const thresholdsOf = (p: ResourcePolicy) => JSON.stringify(ownSettings(p));
 
-/** Only what the Owner changed: the other fields follow the server, so saving never puts old values back over new ones. */
-interface Edit {
-  num: Partial<Record<NumField, number>>;
-  flag: Partial<Record<Flag, boolean>>;
-}
-
-interface Draft {
-  num: Record<NumField, number>;
-  flag: Record<Flag, boolean>;
-}
-
-const SCALE: Record<Unit, number> = { percent: 1, seconds: 1, gib: GIB, cores: 1000 };
-const STEP: Record<Unit, number> = { percent: 1, seconds: 1, gib: GIB_STEP, cores: CORE_STEP };
-/** Pressure stall thresholds are fractional on the wire (0.5 must not become 0, off). */
-const FINE: Partial<Record<NumField, number>> = { psiMemory: 0.5, psiIo: 0.5 };
-/** A value of the server in the slider's unit, and back (sizes and CPUs are whole bytes / millicores). */
-const shown = (f: NumField, v: number) => v / SCALE[UNITS[f]];
-const stored = (f: NumField, v: number) => (UNITS[f] === "percent" ? v : Math.round(v * SCALE[UNITS[f]]));
-/** Fields where 0 means no budget, and thresholds where 0 turns the check off. */
-const BUDGET: NumField[] = ["budgetCpu", "budgetMemory"];
-const OFF_AT_ZERO: NumField[] = ["suspendCpu", "suspendMemory", "suspendMemoryBytes", "psiMemory", "psiIo", "criticalMemory", "criticalMemoryBytes", "recoveryCpu", "recoveryMemory", "disk"];
-
-function toDraft(p: ResourcePolicy, b: { cpuMillis: number; memoryBytes: number }): Draft {
+/** The stored policy and budget with the Owner's changes on them. */
+function merged(current: NodePolicy, edit: Edit) {
   return {
-    num: {
-      budgetCpu: b.cpuMillis, budgetMemory: b.memoryBytes, checkInterval: p.checkIntervalSec, cooldown: p.cooldownSec,
-      suspendCpu: p.suspend.cpuAbovePercent, suspendMemory: p.suspend.memoryAvailableBelowPercent,
-      suspendMemoryBytes: p.suspend.minAvailableMemoryBytes, psiMemory: p.suspend.psiMemorySomeAvg60, psiIo: p.suspend.psiIoFullAvg60,
-      suspendSustained: p.suspend.sustainedSec, criticalMemory: p.critical.memoryAvailableBelowPercent,
-      criticalMemoryBytes: p.critical.minAvailableMemoryBytes, recoveryCpu: p.recovery.cpuBelowPercent,
-      recoveryMemory: p.recovery.memoryAvailableAbovePercent, recoverySustained: p.recovery.sustainedSec,
-      startupInterval: p.recovery.startupIntervalSec, disk: p.disk.minFreeBytes,
-    },
-    flag: { enabled: p.enabled, autoSuspend: p.autoSuspend, autoResume: p.autoResume, forceStop: p.critical.forceStop },
+    policy: changedPolicy(current.policy, edit),
+    budget: { cpuMillis: edit.budgetCpu ?? current.budget.cpuMillis, memoryBytes: edit.budgetMemory ?? current.budget.memoryBytes },
   };
 }
 
-function fromDraft(d: Draft): { policy: ResourcePolicy; budget: { cpuMillis: number; memoryBytes: number } } {
-  const n = d.num;
-  return {
-    policy: {
-      enabled: d.flag.enabled, checkIntervalSec: n.checkInterval, cooldownSec: n.cooldown,
-      autoSuspend: d.flag.autoSuspend, autoResume: d.flag.autoResume,
-      suspend: { cpuAbovePercent: n.suspendCpu, memoryAvailableBelowPercent: n.suspendMemory, minAvailableMemoryBytes: n.suspendMemoryBytes,
-        psiMemorySomeAvg60: n.psiMemory, psiIoFullAvg60: n.psiIo, sustainedSec: n.suspendSustained },
-      critical: { memoryAvailableBelowPercent: n.criticalMemory, minAvailableMemoryBytes: n.criticalMemoryBytes, forceStop: d.flag.forceStop },
-      recovery: { cpuBelowPercent: n.recoveryCpu, memoryAvailableAbovePercent: n.recoveryMemory, sustainedSec: n.recoverySustained,
-        startupIntervalSec: n.startupInterval },
-      disk: { minFreeBytes: n.disk },
-    },
-    budget: { cpuMillis: n.budgetCpu, memoryBytes: n.budgetMemory },
-  };
+/** What is still to save after `sent` went through: what was changed meanwhile stays. */
+function unsent(now: Edit, sent: Edit): Edit {
+  return Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== sent[k as keyof Edit])) as Edit;
 }
 
-/** What the machine has, for the ends of the size scales; undefined while unknown. */
-interface Machine {
-  threads?: number;
-  memoryBytes?: number;
-  diskBytes?: number;
-}
-
-/** A field's scale in its shown unit: the server's range (KIN-409 AC 1); sizes and CPUs end at the machine (see scaleEnd). */
-function scaleOf(f: NumField, m: Machine, ...keep: number[]): Scale {
-  const u = UNITS[f];
-  const step = FINE[f] ?? STEP[u];
-  const P = LIMITS.policy;
-  if (u === "percent") return { min: P.percentMin, max: P.percentMax, step };
-  if (u === "seconds") return { min: P.secondsMin, max: P.secondsMax, step };
-  if (u === "cores") return { min: 0, max: scaleEnd(0, step, P.budgetCpuMillisMax / 1000, m.threads ?? FALLBACK.cores, ...keep), step };
-  const hard = (f === "budgetMemory" ? P.budgetMemoryBytesMax : P.bytesMax) / GIB;
-  const practical = f === "disk" ? (m.diskBytes ? m.diskBytes / GIB : FALLBACK.diskGib) : m.memoryBytes ? m.memoryBytes / GIB : FALLBACK.memoryGib;
-  return { min: 0, max: scaleEnd(0, step, hard, practical, ...keep), step };
-}
-
-/** The form field a policy issue is shown at. */
-const ISSUE_FIELD: Record<PolicyField, NumField | Flag> = {
-  checkInterval: "checkInterval", suspendCpu: "suspendCpu", suspendMemory: "suspendMemory", suspendMemoryBytes: "suspendMemoryBytes",
-  criticalMemory: "criticalMemory", criticalMemoryBytes: "criticalMemoryBytes", recoveryCpu: "recoveryCpu", recoveryMemory: "recoveryMemory",
-  cooldown: "cooldown", budgetCpu: "budgetCpu", budgetMemory: "budgetMemory", enabled: "enabled", autoResume: "autoResume", forceStop: "forceStop",
-  disk: "disk",
-};
-const isNum = (f: NumField | Flag): f is NumField => f in UNITS;
-
-/** The fields under "Fine tuning": an error in one of them opens it. */
-const TUNING = FIELDS.filter((f) => !BUDGET.includes(f));
-
-const STANDARD = toDraft(defaultPolicy(), { cpuMillis: 0, memoryBytes: 0 });
+/** The server's reasons for refusing the policy's values (protocol.ResourcePolicy.Validate), in the page's words. */
+const REFUSED = {
+  "policy: checkIntervalSec": "issue_checkInterval",
+  "policy: percent": "issue_percentRange",
+  "policy: seconds": "issue_secondsRange",
+  "policy: bytes": "issue_bytesRange",
+  "policy: thresholds out of order": "refusedOrder",
+} as const;
 
 /** Bytes in GiB, the unit of every size on this page. */
 function useGib() {
@@ -181,7 +109,47 @@ function useGib() {
   return (bytes: number) => `${numberFormat(i18n.language, { maximumFractionDigits: 2 }).format(bytes / GIB)} ${t("ghPolicy.unitShort_gib")}`;
 }
 
-function PolicyForm({ runner, current, schedule }: { runner: Runner; current: NodePolicy; schedule: ReturnType<typeof useNodeSchedule> }) {
+/** Which words a 0 takes: governor/domain reads a missing return threshold as the pause threshold, where there is one. */
+function zeroKey(key: OwnSetting["key"], { suspend: s }: ResourcePolicy) {
+  if (key === "recoveryCpu" && s.cpuAbovePercent > 0) return "recoveryCpuAtPause" as const;
+  if (key === "recoveryMemory" && (s.memoryAvailableBelowPercent > 0 || s.minAvailableMemoryBytes > 0)) return "recoveryMemoryAtPause" as const;
+  return key === "autoResume" ? null : key;
+}
+
+/** A value of a setting without a field, in words (`value`) and as a part of the closed summary (`short`). */
+function useSettingText() {
+  const { t, i18n } = useTranslation();
+  const gib = useGib();
+  const number = (v: number) => numberFormat(i18n.language, { maximumFractionDigits: 2 }).format(v);
+  // A value and its unit never part at the end of a line.
+  const tied = (words: string) => words.replaceAll(" ", "\u00a0");
+  const words = (unit: OwnSetting["unit"], v: number) => {
+    if (unit === "yesNo") return t(v ? "ghPolicy.yes" : "ghPolicy.no");
+    return tied(unit === "bytes" ? gib(v) : `${number(v)} ${t(`ui.units.${unit}`)}`);
+  };
+  /** What a 0 names besides: the pause threshold it falls back to, or the interval the governor takes instead. */
+  const at = (key: OwnSetting["key"], p: ResourcePolicy) =>
+    key === "recoveryCpu" ? words("percent", p.suspend.cpuAbovePercent) : words("seconds", defaultPolicy().checkIntervalSec);
+  return {
+    value: ({ key, unit }: OwnSetting, v: number, p: ResourcePolicy) => {
+      const zero = v === 0 ? zeroKey(key, p) : null;
+      return zero ? t(`ghPolicy.zero_${zero}`, { at: at(key, p) }) : words(unit, v);
+    },
+    short: ({ key, unit, value }: OwnSetting, p: ResourcePolicy) => {
+      const zero = value === 0 ? zeroKey(key, p) : null;
+      return zero ? t(`ghPolicy.shortZero_${zero}`, { at: at(key, p) }) : t(`ghPolicy.short_${key}`, { value: words(unit, value) });
+    },
+  };
+}
+
+interface FormProps {
+  runner: Runner;
+  current: NodePolicy;
+  reload: ReturnType<typeof useNodePolicy>["refetch"];
+  schedule: ReturnType<typeof useNodeSchedule>;
+}
+
+function PolicyForm({ runner, current, reload, schedule }: FormProps) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const notify = useNotify();
@@ -189,157 +157,185 @@ function PolicyForm({ runner, current, schedule }: { runner: Runner; current: No
   const saveSchedule = useSetNodeSchedule(runner.id);
   const metrics = useNodeMetrics(runner.id);
   const budget = useNodeBudget(runner.id);
-  const initial = useMemo(() => toDraft(current.policy, current.budget), [current]);
-  const [edit, setEdit] = useState<Edit | null>(null);
-  const draft: Draft = { num: { ...initial.num, ...edit?.num }, flag: { ...initial.flag, ...edit?.flag } };
+  const [edit, setEdit] = useState<Edit>({});
+  const draft = merged(current, edit);
   const plan = useMemo(() => schedule.data && toPlan(schedule.data), [schedule.data]);
   const [planEdit, setPlanEdit] = useState<Partial<Plan> | null>(null);
   const planned = plan && { ...plan, ...planEdit };
-  const parsed = fromDraft(draft);
-  const issues: PolicyIssue[] = policyIssues(parsed.policy, parsed.budget);
-  const warnings = issues.filter((i) => i.level === "warning");
-  // A stored threshold that is only warned about is shown where it stands: the fine tuning opens at it.
-  const [tuning, setTuning] = useState(() => policyIssues(current.policy, current.budget).some((i) => i.level === "warning" && isNum(ISSUE_FIELD[i.field]) && TUNING.includes(ISSUE_FIELD[i.field] as NumField)));
+  const issues: PolicyIssue[] = policyIssues(draft.policy, draft.budget);
   const [tried, setTried] = useState(false);
   const [failed, setFailed] = useState<string[]>([]);
-  const order = useMemo(() => [...FIELDS, "enabled", "autoResume", "forceStop"] as (NumField | Flag)[], []);
-  const fe = useFieldErrors(order);
+  const [refusedValue, setRefusedValue] = useState<string>();
+  const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const restore = useRef<HTMLButtonElement>(null);
+  const fe = useFieldErrors(BUDGET);
   const gib = useGib();
+  const settingText = useSettingText();
 
-  const errors: Partial<Record<NumField | Flag, string>> = {};
-  for (const i of issues.filter((x) => x.level === "error")) errors[ISSUE_FIELD[i.field]] ??= t(`ghPolicy.issue_${i.code}`);
-  const policyDirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  const errors: Partial<Record<BudgetField, string>> = {};
+  let hiddenError: string | undefined;
+  for (const i of issues.filter((x) => x.level === "error")) {
+    if (i.field === "budgetCpu" || i.field === "budgetMemory") errors[i.field] ??= t(`ghPolicy.issue_${i.code}`);
+    else hiddenError ??= t(`ghPolicy.issue_${i.code}`);
+  }
+  const problem = hiddenError ?? refusedValue;
+  const policyDirty = JSON.stringify(draft) !== JSON.stringify(merged(current, {}));
   const planDirty = JSON.stringify(planned) !== JSON.stringify(plan);
   const planErrors = planDirty && planned?.on ? scheduleIssues(planned.schedule).filter((i) => i.level === "error") : [];
-  const sample = metrics.data && !metrics.data.stale ? metrics.data.metrics : null;
+  const dirty = policyDirty || planDirty;
+  const own = ownSettings(draft.policy);
+  // What a restore replaces: the values the machine holds now.
+  const replaced = ownSettings(current.policy);
+  const restored = !!edit.standard && policyDirty;
   const totalMemory = firstPositive(metrics.data?.hardware?.memoryBytes, metrics.data?.metrics?.memory?.totalBytes);
-  const machine: Machine = {
-    threads: firstPositive(metrics.data?.hardware?.threads, metrics.data?.metrics?.cpu?.cores),
-    memoryBytes: totalMemory,
-    diskBytes: Math.max(0, ...(metrics.data?.metrics?.filesystems ?? []).map((x) => x.totalBytes)) || undefined,
-  };
-  const margins = recoveryMargins(parsed.policy, totalMemory);
+  const threads = firstPositive(metrics.data?.hardware?.threads, metrics.data?.metrics?.cpu?.cores);
 
-  const setNum = (f: NumField, v: number) => setEdit((e) => ({ num: { ...e?.num, [f]: v }, flag: { ...e?.flag } }));
-  const setFlag = (f: Flag, v: boolean) => setEdit((e) => ({ num: { ...e?.num }, flag: { ...e?.flag, [f]: v } }));
+  function refuse(reason: string) {
+    setFailed([t("ghPolicy.policyNotSaved", { reason: `${reason} ${t("ghPolicy.restoreHint")}` })]);
+    setOpen(true); // a closed part cannot take the focus
+    queueMicrotask(() => restore.current?.focus());
+  }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (save.isPending || saveSchedule.isPending) return;
+    if (saving) return;
     setTried(true);
     setFailed([]);
-    const policyBad = blocking(issues);
-    if ((policyDirty && policyBad) || planErrors.length) {
-      if (TUNING.some((f) => errors[f])) setTuning(true); // a closed field cannot take the focus
+    setRefusedValue(undefined);
+    if ((policyDirty && blocking(issues)) || planErrors.length) {
       const form = e.currentTarget;
+      if (policyDirty && hiddenError) refuse(hiddenError);
       fe.show(policyDirty ? errors : {});
-      if (!policyDirty || !policyBad) queueMicrotask(() => focusSchedule(form));
+      if (!policyDirty || !blocking(issues)) queueMicrotask(() => focusSchedule(form));
       return;
     }
+    setSaving(true);
     // The server keeps the two apart: one that is refused does not undo the other, and stays in the form as set.
     const refused: string[] = [];
+    let hidden: string | undefined;
     if (policyDirty) {
       try {
-        await save.mutateAsync(parsed);
-        setEdit((now) => (now === edit ? null : now)); // what was changed meanwhile stays
+        // Both writes replace everything: the changes go on what the server holds now, not on what was read earlier.
+        const fresh = await reload();
+        if (fresh.isError || !fresh.data) throw fresh.error;
+        const held = fresh.data.policy;
+        if (edit.standard && ownSettings(held).length && thresholdsOf(held) !== edit.confirmed) {
+          setEdit((was) => ({ ...was, standard: undefined, confirmed: undefined }));
+          setFailed([t("ghPolicy.policyNotSaved", { reason: t("ghPolicy.changedSince") })]);
+          setConfirming(true);
+          setSaving(false);
+          return;
+        }
+        await save.mutateAsync(merged(fresh.data, edit));
+        setEdit((now) => unsent(now, edit));
       } catch (err) {
-        refused.push(t("ghPolicy.policyNotSaved", { reason: isApiError(err, "validation") ? t("ghPolicy.refused") : errorMessage(t, err) }));
+        if (isApiError(err, "validation") && err.field === "policy") {
+          hidden = t(`ghPolicy.${REFUSED[err.detail as keyof typeof REFUSED] ?? "refusedValue"}`);
+        } else {
+          refused.push(t("ghPolicy.policyNotSaved", { reason: isApiError(err, "validation") ? t("ghPolicy.issue_budgetRange") : errorMessage(t, err) }));
+        }
       }
     }
-    if (planDirty && planned) {
+    if (planDirty) {
       try {
-        await saveSchedule.mutateAsync({ schedule: planned.on ? planned.schedule : null, onBoot: planned.onBoot });
+        const fresh = await schedule.refetch();
+        if (fresh.isError || !fresh.data) throw fresh.error;
+        const next = { ...toPlan(fresh.data), ...planEdit };
+        await saveSchedule.mutateAsync({ schedule: next.on ? next.schedule : null, onBoot: next.onBoot });
         setPlanEdit((now) => (now === planEdit ? null : now));
       } catch (err) {
         refused.push(t("ghPolicy.scheduleNotSaved", { reason: isApiError(err, "validation") ? t("ghSchedule.refused") : errorMessage(t, err) }));
       }
     }
+    setSaving(false);
+    if (hidden) {
+      setRefusedValue(hidden);
+      refuse(hidden);
+      setFailed((f) => [...f, ...refused]);
+      return;
+    }
     if (refused.length === 1 && policyDirty && planDirty) refused.push(t("ghPolicy.restSaved"));
     setFailed(refused);
     if (refused.length === 0) {
       setTried(false);
-      if (policyDirty || planDirty) notify(t("ghPolicy.saved"));
+      if (dirty) notify(t("ghPolicy.saved"));
     }
   }
 
-  const shownError = (f: NumField | Flag) => (tried || policyDirty ? errors[f] : undefined);
-  /** The use now that a threshold is measured against (fresh metrics only), in the field's shown unit. */
-  const markerOf = (f: NumField): { value: number; label: string } | undefined => {
-    const b = budget.data;
-    if (f === "budgetCpu" && b) return { value: b.allocated.cpuMillis / 1000, label: t("ghPolicy.allocated") };
-    if (f === "budgetMemory" && b) return { value: b.allocated.memoryBytes / GIB, label: t("ghPolicy.allocated") };
-    if (!sample) return undefined;
-    const mem = sample.memory;
-    if ((f === "suspendCpu" || f === "recoveryCpu") && sample.cpu) return { value: sample.cpu.usagePercent, label: t("ghPolicy.now_cpu") };
-    if ((f === "suspendMemory" || f === "criticalMemory" || f === "recoveryMemory") && mem && mem.totalBytes > 0)
-      return { value: Math.round((mem.availableBytes / mem.totalBytes) * 1000) / 10, label: t("ghPolicy.now_memory") };
-    if ((f === "suspendMemoryBytes" || f === "criticalMemoryBytes") && mem) return { value: mem.availableBytes / GIB, label: t("ghPolicy.now_memory") };
-    if (f === "psiMemory" && sample.pressure?.memory) return { value: sample.pressure.memory.someAvg60, label: t("ghPolicy.now_pressure") };
-    if (f === "psiIo" && sample.pressure?.io) return { value: sample.pressure.io.fullAvg60, label: t("ghPolicy.now_pressure") };
-    return undefined;
-  };
-  const unitOf = (u: Unit) => (u === "percent" ? t("ui.units.percent") : u === "seconds" ? t("ui.units.seconds") : t(`ghPolicy.unitShort_${u}`));
-  const num = (f: NumField, extra?: { hint?: string }) => {
-    const u = UNITS[f];
+  /** What the closed "Advanced" says: whether the standard values are in force, and which are not. */
+  function summary() {
+    if (problem) return t("ghPolicy.advancedProblem");
+    if (restored) return t("ghPolicy.standardPending");
+    if (!own.length) return t("ghPolicy.standard");
+    const named = own.slice(0, 2).map((s) => settingText.short(s, draft.policy)).join(", ");
+    return t(own.length > 2 ? "ghPolicy.ownMore" : "ghPolicy.own", { values: named, count: own.length - 2 });
+  }
+
+  const slider = (f: BudgetField) => {
+    const cpu = f === "budgetCpu";
+    const scale = cpu ? 1000 : GIB;
+    const step = cpu ? CORE_STEP : GIB_STEP;
+    const max = cpu ? LIMITS.policy.budgetCpuMillisMax / 1000 : LIMITS.policy.budgetMemoryBytesMax / GIB;
+    const practical = cpu ? (threads ?? FALLBACK.cores) : totalMemory ? totalMemory / GIB : FALLBACK.memoryGib;
+    const stored = cpu ? current.budget.cpuMillis : current.budget.memoryBytes;
+    const value = (cpu ? draft.budget.cpuMillis : draft.budget.memoryBytes) / scale;
+    const unit = t(cpu ? "ghPolicy.unitShort_cores" : "ghPolicy.unitShort_gib");
     const n = numberFormat(lng, { maximumFractionDigits: 2 });
-    const unit = unitOf(u);
-    const words = (v: number) =>
-      v === 0 && BUDGET.includes(f) ? t("ghPolicy.noLimit") : v === 0 && OFF_AT_ZERO.includes(f) ? t("ghPolicy.off") : `${n.format(v)} ${unit}`;
-    const fallback = BUDGET.includes(f) ? 0 : shown(f, STANDARD.num[f]);
-    const scale = scaleOf(f, machine, shown(f, initial.num[f]), fallback);
-    const warning = warnings.find((w) => ISSUE_FIELD[w.field] === f);
     return (
       <div key={f} className="item" ref={(el) => fe.register(f)(el?.querySelector<HTMLElement>('input[type="range"]') ?? null)}>
         <Slider
           label={t(`ghPolicy.f_${f}`)}
           unit={unit}
-          {...scale}
-          value={shown(f, draft.num[f])}
-          defaultValue={fallback}
-          valueText={words}
-          onChange={(v) => setNum(f, stored(f, f === "budgetMemory" ? budgetMemoryStop(v, shown(f, draft.num[f])) : v))}
-          marker={markerOf(f)}
-          hint={extra?.hint ?? t(`ghPolicy.unit_${u}`)}
-          error={shownError(f)}
+          min={0}
+          max={scaleEnd(0, step, max, practical, stored / scale)}
+          step={step}
+          value={value}
+          defaultValue={0}
+          valueText={(v) => `${n.format(v)} ${unit}`}
+          zero={t("ghPolicy.noLimit")}
+          onChange={(v) => setEdit((e) => ({ ...e, [f]: Math.round((cpu ? v : budgetMemoryStop(v, value)) * scale) }))}
+          marker={budget.data && { value: (cpu ? budget.data.allocated.cpuMillis : budget.data.allocated.memoryBytes) / scale, label: t("ghPolicy.allocated") }}
+          error={tried || policyDirty ? errors[f] : undefined}
         />
-        {warning && <p className="warning">{t(`ghPolicy.issue_${warning.code}`)}</p>}
       </div>
     );
   };
-  const flag = (f: Flag) => (
-    <Checkbox key={f} ref={fe.register(f)} checked={draft.flag[f]} onCheckedChange={(on) => setFlag(f, on)} note={t(`ghPolicy.flagHint_${f}`)} error={shownError(f)}>
-      <strong>{t(`ghPolicy.flag_${f}`)}</strong>
-    </Checkbox>
-  );
+
+  const pause = pauses(draft.policy);
+  // The governor kills a job only while it may suspend, and only below the critical level.
+  const { critical } = draft.policy;
+  const forceNote = !pause ? "ghPolicy.forceStopInactive"
+    : critical.memoryAvailableBelowPercent > 0 || critical.minAvailableMemoryBytes > 0 ? "ghPolicy.forceStopNote" : "ghPolicy.forceStopNoCritical";
   const errorCount = (policyDirty ? Object.keys(errors).length : 0) + planErrors.length;
-  const dirty = policyDirty || planDirty;
-  const standard = TUNING.every((f) => draft.num[f] === STANDARD.num[f]);
-  const flagWarnings = warnings.filter((w) => !isNum(ISSUE_FIELD[w.field]));
+  const thresholdWarnings = issues.filter((i) => i.level === "warning");
+  const d = defaultPolicy();
 
   return (
     <form className="gh-policy" onSubmit={(e) => void submit(e)} noValidate aria-label={t("ghPolicy.formLabel")}>
       <FormAlert message={tried && errorCount ? t("form.summary", { count: errorCount }) : failed.join(" ") || undefined} />
-      {flagWarnings.length > 0 && (
-        <div className="warning gh-policy-warnings" aria-live="polite">
-          <p>
-            <strong>{t("ghPolicy.warningsTitle")}</strong>
-          </p>
-          <ul>
-            {flagWarnings.map((w) => (
-              <li key={w.code}>{t(`ghPolicy.issue_${w.code}`)}</li>
-            ))}
-          </ul>
-        </div>
-      )}
       <Card title={t("ghPolicy.budgetTitle")}>
         <p className="muted">{t("ghPolicy.budgetIntro")}</p>
         <div className="gh-budget">
-          <div className="gh-sliders">
-            {num("budgetCpu", { hint: t("ghPolicy.budgetHint_cores") })}
-            {num("budgetMemory", { hint: t("ghPolicy.budgetHint_gib") })}
-          </div>
-          <BudgetFacts budget={budget.data} hwThreads={machine.threads} hwMemory={machine.memoryBytes} cpuMillis={parsed.budget.cpuMillis} memoryBytes={parsed.budget.memoryBytes} lng={lng} gib={gib} />
+          <div className="gh-budget-limits">{BUDGET.map(slider)}</div>
+          <BudgetFacts budget={budget.data} hwThreads={threads} hwMemory={totalMemory} cpuMillis={draft.budget.cpuMillis} memoryBytes={draft.budget.memoryBytes} gib={gib} />
         </div>
+      </Card>
+      <Card title={t("ghPolicy.loadTitle")}>
+        <Checkbox
+          checked={pause}
+          onCheckedChange={(on) => setEdit((e) => ({ ...e, pause: on === pauses(current.policy) ? undefined : on }))}
+          note={t(!pause ? "ghPolicy.pauseOff" : !triggers(draft.policy) ? "ghPolicy.pauseNoTrigger" : draft.policy.autoResume ? "ghPolicy.pauseOn" : "ghPolicy.pauseStays")}
+        >
+          <strong>{t("ghPolicy.pause")}</strong>
+        </Checkbox>
+        {/* Killing running jobs is never offered; one switched on before stays in view until it is off. */}
+        {current.policy.critical.forceStop && (
+          <Checkbox checked={draft.policy.critical.forceStop} onCheckedChange={(on) => setEdit((e) => ({ ...e, forceStopOff: !on }))} note={t(forceNote)}>
+            <strong>{t("ghPolicy.forceStop")}</strong>
+          </Checkbox>
+        )}
       </Card>
       <Card title={t("ghPolicy.scheduleTitle")}>
         {planned ? (
@@ -350,90 +346,66 @@ function PolicyForm({ runner, current, schedule }: { runner: Runner; current: No
           <Skeleton lines={4} />
         )}
       </Card>
-      <Card title={t("ghPolicy.autoTitle")}>
-        <div className="gh-flags">
-          {flag("enabled")}
-          {flag("autoSuspend")}
-          {flag("autoResume")}
-          {flag("forceStop")}
-        </div>
-      </Card>
-      <details className="card gh-tuning" open={tuning} onToggle={(e) => setTuning(e.currentTarget.open)}>
-        <summary>
-          <h2>{t("ghPolicy.tuningTitle")}</h2>
-          <span className="muted">{t(standard ? "ghPolicy.tuningDefault" : "ghPolicy.tuningChanged")}</span>
-        </summary>
-        <p className="muted">{t("ghPolicy.tuningIntro")}</p>
-        <Group title={t("ghPolicy.suspendTitle")}>
-          <p className="muted">{t("ghPolicy.suspendIntro")}</p>
-          <div className="gh-sliders">
-            {num("suspendCpu")}
-            {num("suspendMemory", { hint: t("ghPolicy.memoryPercentHint") })}
-            {num("suspendMemoryBytes", { hint: t("ghPolicy.memoryBytesHint") })}
-            {num("psiMemory", { hint: t("ghPolicy.psiHint") })}
-            {num("psiIo", { hint: t("ghPolicy.psiHint") })}
-            {num("suspendSustained")}
-          </div>
-        </Group>
-        <Group title={t("ghPolicy.criticalTitle")}>
-          <p className="muted">{t("ghPolicy.criticalIntro")}</p>
-          <div className="gh-sliders">
-            {num("criticalMemory")}
-            {num("criticalMemoryBytes")}
-          </div>
-        </Group>
-        <Group title={t("ghPolicy.recoveryTitle")}>
-          <p className="muted">{t("ghPolicy.recoveryIntro")}</p>
-          <div className="gh-sliders">
-            {num("recoveryCpu")}
-            {num("recoveryMemory")}
-            {num("recoverySustained")}
-            {num("startupInterval")}
-          </div>
-          <Bands policy={parsed.policy} now={sample} totalMemory={totalMemory} gib={gib} />
-          <Margins m={margins} lng={lng} gib={gib} />
-        </Group>
-        <Group title={t("ghPolicy.diskTitle")}>
-          <div className="gh-sliders">{num("disk", { hint: t("ghPolicy.diskHint") })}</div>
-        </Group>
-        <Group title={t("ghPolicy.timingTitle")}>
-          <div className="gh-sliders">
-            {num("checkInterval")}
-            {num("cooldown", { hint: t("ghPolicy.cooldownHint") })}
-          </div>
-        </Group>
-        <Button
-          variant="ghost"
-          onClick={() => {
-            // The thresholds go back to the defaults; the budget keeps what is set.
-            const { budgetCpu: _cpu, budgetMemory: _memory, ...thresholds } = STANDARD.num;
-            setEdit((e) => ({ num: { ...e?.num, ...thresholds }, flag: STANDARD.flag }));
+      <Disclosure variant="section" className="card gh-advanced-policy" open={open} onOpenChange={setOpen} title={t("ghPolicy.advanced")} headingLevel={2} meta={summary()}>
+        {problem && <p className="warning">{problem}</p>}
+        <p>{t("ghPolicy.advancedIntro")}</p>
+        {own.length ? (
+          <ul>
+            {own.map((s) => (
+              <li key={s.key}>{t("ghPolicy.ownLine", { name: t(`ghPolicy.own_${s.key}`), value: settingText.value(s, s.value, draft.policy), standard: settingText.value(s, s.standard, defaultPolicy()) })}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">
+            {t("ghPolicy.standardRule", {
+              cpu: d.suspend.cpuAbovePercent, memory: d.suspend.memoryAvailableBelowPercent, held: d.suspend.sustainedSec,
+              resumeCpu: d.recovery.cpuBelowPercent, resumeMemory: d.recovery.memoryAvailableAbovePercent, resumeHeld: d.recovery.sustainedSec,
+            })}
+          </p>
+        )}
+        {thresholdWarnings.map((w) => (
+          <p key={w.code} className="warning">{t(`ghPolicy.issue_${w.code}`)}</p>
+        ))}
+        {(own.length > 0 || problem) && (
+          <Button ref={restore} onClick={() => setConfirming(true)}>
+            {t("ghPolicy.restore")}
+          </Button>
+        )}
+      </Disclosure>
+      {confirming && (
+        <ConfirmDialog
+          title={t("ghPolicy.restoreTitle")}
+          text={t("ghPolicy.restoreText")}
+          confirmLabel={t("ghPolicy.restoreConfirm")}
+          cancelLabel={t("users.cancel")}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            setEdit((e) => ({ ...e, standard: true, confirmed: thresholdsOf(current.policy) }));
+            setRefusedValue(undefined);
+            setFailed([]);
           }}
         >
-          {t("ghPolicy.resetDefaults")}
-        </Button>
-      </details>
+          {replaced.length > 0 && (
+            <ul className="gh-confirm-list">
+              {replaced.map((s) => (
+                <li key={s.key}>{`${t(`ghPolicy.own_${s.key}`)}: ${settingText.value(s, s.value, current.policy)} → ${settingText.value(s, s.standard, defaultPolicy())}`}</li>
+              ))}
+            </ul>
+          )}
+        </ConfirmDialog>
+      )}
       {/* In view from anywhere on the page while there is something to save. */}
-      <FormFooter dirty={dirty} saving={save.isPending || saveSchedule.isPending} label={t("ghPolicy.save")} sticky={dirty} />
+      <FormFooter dirty={dirty} saving={saving} label={t("ghPolicy.save")} sticky={dirty} />
     </form>
   );
 }
 
-/** A part of the fine tuning: a region named by its heading, inside the one card. */
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId();
-  return (
-    <section className="gh-group" aria-labelledby={id}>
-      <h3 id={id}>{title}</h3>
-      {children}
-    </section>
-  );
-}
-
 /** The server's size, what CI may use, what stays protected for its own applications, and how much is given out. */
-function BudgetFacts(props: { budget?: NodeBudget; hwThreads?: number; hwMemory?: number; cpuMillis: number; memoryBytes: number; lng: string; gib: (b: number) => string }) {
-  const { t } = useTranslation();
-  const { budget: b, hwThreads, hwMemory, cpuMillis, memoryBytes, lng, gib } = props;
+function BudgetFacts(props: { budget?: NodeBudget; hwThreads?: number; hwMemory?: number; cpuMillis: number; memoryBytes: number; gib: (b: number) => string }) {
+  const { t, i18n } = useTranslation();
+  const lng = i18n.language;
+  const { budget: b, hwThreads, hwMemory, cpuMillis, memoryBytes, gib } = props;
   const n = (v: number) => numberFormat(lng, { maximumFractionDigits: 2 }).format(v);
   const cpuProtected = hwThreads && cpuMillis > 0 ? Math.max(0, hwThreads - cpuMillis / 1000) : null;
   const memProtected = hwMemory && memoryBytes > 0 ? Math.max(0, hwMemory - memoryBytes) : null;
@@ -470,93 +442,6 @@ function BudgetFacts(props: { budget?: NodeBudget; hwThreads?: number; hwMemory?
         <p className="warning">{t("ghPolicy.budgetBelowAllocated")}</p>
       )}
     </div>
-  );
-}
-
-/**
- * The hysteresis on one track each (KIN-409): where runners are suspended, where they come back and the band between,
- * in which nothing changes. The bands are drawn for the eye; the words under each track say the same.
- */
-function Bands({ policy: p, now, totalMemory, gib }: { policy: ResourcePolicy; now: NodeMetricsSample | null; totalMemory?: number; gib: (b: number) => string }) {
-  const { t, i18n } = useTranslation();
-  const pct = (v: number) => numberFormat(i18n.language, { maximumFractionDigits: 1 }).format(v);
-  const clamp = (v: number) => Math.min(100, Math.max(0, v));
-  const cpuSuspend = p.suspend.cpuAbovePercent;
-  const cpuResume = Math.min(p.recovery.cpuBelowPercent > 0 ? p.recovery.cpuBelowPercent : cpuSuspend, cpuSuspend);
-  const memory = memoryBands(p, totalMemory);
-  const memNow = now?.memory && now.memory.totalBytes > 0 ? (now.memory.availableBytes / now.memory.totalBytes) * 100 : null;
-  const track = (bands: { from: number; to: number; tone: string }[], mark: number | null | undefined) => (
-    <div className="gh-bands-track" aria-hidden="true">
-      {bands.map((b) => (
-        <span key={b.tone} className={`gh-band gh-band-${b.tone}`} style={{ left: `${clamp(b.from)}%`, width: `${Math.max(0, clamp(b.to) - clamp(b.from))}%` }} />
-      ))}
-      {mark !== null && mark !== undefined && Number.isFinite(mark) && <span className="gh-bands-now" style={{ left: `${clamp(mark)}%` }} />}
-    </div>
-  );
-  return (
-    <section className="gh-bands" aria-label={t("ghPolicy.bandsTitle")}>
-      <h3>{t("ghPolicy.bandsTitle")}</h3>
-      <div className="gh-bands-row">
-        <p className="gh-bands-label">{t("ghPolicy.band_cpu")}</p>
-        {cpuSuspend > 0 ? (
-          <>
-            {track([{ from: 0, to: cpuResume, tone: "resume" }, { from: cpuResume, to: cpuSuspend, tone: "hold" }, { from: cpuSuspend, to: 100, tone: "suspend" }], now?.cpu?.usagePercent)}
-            <p className="muted small">{t("ghPolicy.band_cpuText", { resume: pct(cpuResume), suspend: pct(cpuSuspend) })}{now?.cpu ? ` ${t("ghPolicy.band_now", { value: pct(now.cpu.usagePercent) })}` : ""}</p>
-          </>
-        ) : (
-          <p className="muted small">{t("ghPolicy.marginCpuOff")}</p>
-        )}
-      </div>
-      <div className="gh-bands-row">
-        <p className="gh-bands-label">{t("ghPolicy.band_memory")}</p>
-        {memory.kind === "percent" ? (
-          <>
-            {track(
-              [
-                { from: 0, to: memory.critical, tone: "critical" },
-                { from: memory.critical, to: memory.suspend, tone: "suspend" },
-                { from: memory.suspend, to: memory.resume, tone: "hold" },
-                { from: memory.resume, to: 100, tone: "resume" },
-              ],
-              memNow,
-            )}
-            <p className="muted small">
-              {t("ghPolicy.band_memoryText", { critical: pct(memory.critical), suspend: pct(memory.suspend), resume: pct(memory.resume) })}
-              {memNow !== null ? ` ${t("ghPolicy.band_now", { value: pct(memNow) })}` : ""}
-            </p>
-          </>
-        ) : memory.kind === "bytes" ? (
-          <p className="muted small">{t("ghPolicy.band_memoryBytes", { critical: gib(memory.critical), suspend: gib(memory.suspend), resume: gib(memory.resume) })}</p>
-        ) : (
-          <p className="muted small">{t("ghPolicy.band_memoryOff")}</p>
-        )}
-      </div>
-    </section>
-  );
-}
-
-/** The recovery thresholds the governor really uses: the hysteresis keeps a band between suspend and resume. */
-function Margins({ m, lng, gib }: { m: ReturnType<typeof recoveryMargins>; lng: string; gib: (b: number) => string }) {
-  const { t } = useTranslation();
-  const n = (v: number) => numberFormat(lng, { maximumFractionDigits: 1 }).format(v);
-  const id = useId();
-  return (
-    <section className="gh-margins" aria-labelledby={id}>
-      <h3 id={id}>{t("ghPolicy.marginsTitle")}</h3>
-      <ul>
-        <li>{m.cpu > 0 ? t("ghPolicy.marginCpu", { value: n(m.cpu) }) : t("ghPolicy.marginCpuOff")}</li>
-        <li>
-          {m.memory
-            ? t(m.memory.raised ? "ghPolicy.marginMemoryRaised" : "ghPolicy.marginMemory", {
-                suspend: gib(m.memory.suspendBytes),
-                recovery: gib(m.memory.recoveryBytes),
-              })
-            : t("ghPolicy.marginMemoryRule")}
-        </li>
-        <li>{m.diskBytes > 0 ? t("ghPolicy.marginDisk", { value: gib(m.diskBytes) }) : t("ghPolicy.marginDiskOff")}</li>
-        {(m.psiMemory > 0 || m.psiIo > 0) && <li>{t("ghPolicy.marginPsi", { memory: n(m.psiMemory), io: n(m.psiIo) })}</li>}
-      </ul>
-    </section>
   );
 }
 

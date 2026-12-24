@@ -374,6 +374,13 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
+		// KIN-618: a run of a plan stored before, whose paths read as others, claims nothing more and says why.
+		if rev.Plan().HasHiddenPaths() {
+			return s.applyExecution(ctx, e, func(_ context.Context, e *domain.Execution, now time.Time) error {
+				e.Refuse(domain.HiddenPathsReason, now)
+				return nil
+			})
+		}
 		caps := map[string]domain.PlanStep{}
 		for _, ps := range rev.Plan().Steps {
 			caps[ps.Key] = placeable(ps)
@@ -1013,7 +1020,7 @@ func (s *Service) releaseRunner(ctx context.Context, runnerID, cancelReason stri
 			err := s.updateExecutionByID(ctx, id, func(ctx context.Context, e *domain.Execution, now time.Time) error {
 				waiting := waitingDecisions(e)
 				released = release(e, now)
-				return s.decisionsLost(ctx, waiting, e, now) // KIN-480
+				return s.decisionsLost(ctx, waiting, e, DecisionRunnerLost, now) // KIN-480
 			})
 			if err != nil {
 				return fmt.Errorf("releasing execution %s: %w", id, err)

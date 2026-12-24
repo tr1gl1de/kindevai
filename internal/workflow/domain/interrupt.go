@@ -43,24 +43,35 @@ const InterruptRequestedMark = "interrupt requested: waiting for the agent to st
 // The mark is the Error of the RUNNING attempt (the column otherwise holds why an attempt ended); views must not show it
 // as an error (InterruptPending).
 func (e *Execution) RequestInterrupt() []AgentReleased {
+	var out []AgentReleased
+	for _, s := range e.InterruptTargets() {
+		out = append(out, AgentReleased{StepID: s.ID, RunnerID: s.RunnerID, Fence: s.Fence})
+		if s.State == StepClaimed {
+			s.move(StepReady)
+			s.RunnerID = ""
+			continue
+		}
+		s.lastAttempt().Error = InterruptRequestedMark
+	}
+	return out
+}
+
+// InterruptTargets are the steps whose attempts RequestInterrupt would stop now; it changes nothing (KIN-422: the person
+// is told what they are before they confirm).
+func (e *Execution) InterruptTargets() []*Step {
 	if e.State != ExecutionRunning {
 		return nil
 	}
-	var out []AgentReleased
+	var out []*Step
 	for i := range e.Steps {
 		s := &e.Steps[i]
 		role := s.attemptRole()
 		if s.RunnerID == "" || (role != "" && role != StepRoleImplementer) {
 			continue
 		}
-		switch a := s.lastAttempt(); {
-		case s.State == StepClaimed:
-			out = append(out, AgentReleased{StepID: s.ID, RunnerID: s.RunnerID, Fence: s.Fence})
-			s.move(StepReady)
-			s.RunnerID = ""
-		case s.State == StepRunning && a != nil && a.State == AttemptRunning:
-			a.Error = InterruptRequestedMark
-			out = append(out, AgentReleased{StepID: s.ID, RunnerID: s.RunnerID, Fence: s.Fence})
+		a := s.lastAttempt()
+		if s.State == StepClaimed || s.State == StepRunning && a != nil && a.State == AttemptRunning {
+			out = append(out, s)
 		}
 	}
 	return out
@@ -119,6 +130,19 @@ func (s *Step) InterruptedSession() (session, runnerID, agent string, ok bool) {
 		return "", "", "", false
 	}
 	return a.Report.Session, a.RunnerID, a.Agent, true
+}
+
+// SessionFree reports whether no implementer works, or may go on, in the CLI session of the step's earlier attempts
+// (KIN-422): a next attempt resumes one after an interrupt or an answered question. A reviewer and a publisher never do.
+func (s *Step) SessionFree() bool {
+	switch s.State {
+	case StepSucceeded, StepFailed, StepCancelled:
+		return true
+	case StepClaimed, StepRunning:
+		role := s.attemptRole()
+		return role == StepRoleReviewer || role == StepRolePublisher
+	}
+	return false
 }
 
 // ErrNotInterruptible: the task does not work (it is not running or blocked), so nothing would read a message.

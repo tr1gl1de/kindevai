@@ -5,17 +5,18 @@
 }
 .machine-stack {
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-16);
+  gap: var(--gap-section);
 }
-/* Cards side by side where there is room for two. */
+/* Parts side by side where there is room for two. */
 .machine-columns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-  gap: var(--space-16);
+  gap: var(--gap-section) var(--space-32);
   align-items: start;
 }
 .machine-stack > *,
-.machine-columns > * {
+.machine-columns > *,
+.machine-columns > .page-section {
   min-width: 0;
   margin-block: 0;
 }
@@ -33,7 +34,7 @@
 #machine-clis:focus-visible,
 #machine-approval:focus-visible,
 .machine-stack > .terminal-card:focus-visible {
-  outline: 3px solid var(--focus);
+  outline: var(--focus-ring) solid var(--focus);
   outline-offset: 2px;
 }
 .machine-setup h2 {
@@ -69,19 +70,14 @@
 }
 
 /* The load in one row of tiles. */
+/* KIN-486: the meters are one group, without a box each; two to a row on a phone. */
 .machine-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-  gap: var(--space-16);
+  gap: var(--space-16) var(--space-24);
 }
 .machine-tiles .meter {
   margin: 0;
-}
-/* KIN-468: in compact density the load meters are rows (card-rows in cards.css), one under another, not a grid of tiles. */
-@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
-  :root:not([data-tg]) [data-density="compact"] .machine-tiles.card-rows {
-    grid-template-columns: 1fr;
-  }
 }
 .machine-load > p {
   margin: var(--space-8) 0 0;

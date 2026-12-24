@@ -37,7 +37,7 @@ export function Comments({ issue, me }: { issue: IssueDetail; me: Me }) {
     <Card title={t("issue.comments")} className="issue-comments">
       {comments.isPending && <Skeleton variant="text" />}
       {comments.isError && !comments.data && <ErrorState message={errorMessage(t, comments.error)} onRetry={() => void comments.refetch()} />}
-      {comments.isSuccess && all.length === 0 && <p className="muted">{t("issue.noComments")}</p>}
+      {comments.data && all.length === 0 && <p className="muted">{t("issue.noComments")}</p>}
       {all.length > 0 && (
         <ol className="plain-list">
           {all.map((c) => (

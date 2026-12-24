@@ -283,6 +283,18 @@ describe("editing", () => {
 });
 
 describe("details", () => {
+  it("KIN-635: offers to read the labels again after they could not be read", async () => {
+    const user = userEvent.setup();
+    setup();
+    server.use(http.get("/api/projects/p1/labels", () => apiError(500, "internal"), { once: true }));
+    await open();
+    const details = await region("Details");
+    expect(within(details).getByRole("button", { name: "Edit labels" })).toBeDisabled();
+    await user.click(await within(details).findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(within(details).getByRole("button", { name: "Edit labels" })).toBeEnabled());
+    expect(within(details).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("saves priority, assignee, labels and estimate on their own", async () => {
     const user = userEvent.setup();
     const { sent } = setup();

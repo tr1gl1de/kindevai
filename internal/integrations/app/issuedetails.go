@@ -33,6 +33,7 @@ type DetailReading struct {
 	ReadAt  *time.Time
 	Loading bool
 	Problem domain.BoardProblem
+	Moved   bool // the last reading found the issue under another id (KIN-647)
 }
 
 type detailEntry struct {
@@ -98,7 +99,7 @@ func (d *IssueDetails) Get(ctx context.Context, userID, projectID, issueID strin
 		return out, nil
 	}
 	if ask {
-		e.Loading, e.Problem, e.asked = true, "", now
+		e.Loading, e.Problem, e.Moved, e.asked = true, "", false, now
 	}
 	out := e.DetailReading
 	d.mu.Unlock()
@@ -188,7 +189,7 @@ func (d *IssueDetails) HandleDetails(ctx context.Context, m messaging.Delivery) 
 	d.settle(key, conn.UpdatedAt, p.Asked, func(e *detailEntry) {
 		switch {
 		case gone:
-			e.Detail, e.ReadAt, e.Problem = nil, nil, domain.ProblemIssueMissing
+			e.Detail, e.ReadAt, e.Problem, e.Moved = nil, nil, domain.ProblemIssueMissing, detail.Moved
 		case err != nil:
 			e.Problem = boardProblem(err)
 		default:

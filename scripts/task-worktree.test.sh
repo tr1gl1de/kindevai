@@ -150,6 +150,16 @@ check "dry-run reports" contains "$out" "would prune feature/KIN-9009-dry"
 check "dry-run keeps worktree" has_dir "$(wt KIN-9009)"
 check "dry-run keeps branch" has_branch feature/KIN-9009-dry
 
+# 9b. KIN-635: a mistyped --dry-run (or any extra argument) is a usage error, never a real prune.
+for args in --dryrun -n dry-run '--dry-run --force'; do
+  # shellcheck disable=SC2086 # several arguments on purpose
+  out=$(prune $args); rc=$?
+  check "--prune $args: exit 2" test "$rc" -eq 2
+  check "--prune $args: usage" contains "$out" "usage:"
+  check "--prune $args: keeps worktree" has_dir "$(wt KIN-9009)"
+  check "--prune $args: keeps branch" has_branch feature/KIN-9009-dry
+done
+
 # 10. A merged branch without a worktree is deleted; a fresh one next to it is kept.
 setup no-worktree
 new_task KIN-9010 nw

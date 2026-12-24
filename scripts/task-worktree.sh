@@ -30,6 +30,11 @@ if [ "${1:-}" = "--prune" ]; then
   # A worktree with uncommitted or untracked changes is never removed, and never with --force. Git-ignored files
   # (data/, node_modules, the copied .env, build output) count as disposable and go with a merged worktree.
   dry=${2:-}
+  # Anything else after --prune is a typo of --dry-run as likely as not: never prune on it.
+  if [ $# -gt 2 ] || { [ -n "$dry" ] && [ "$dry" != "--dry-run" ]; }; then
+    echo "usage: task-worktree.sh --prune [--dry-run]" >&2
+    exit 2
+  fi
   base=${BASE:-dev}
   git fetch --quiet --prune origin 2>/dev/null || true
   git rev-parse --verify --quiet "origin/$base" >/dev/null || { echo "origin/$base not found" >&2; exit 1; }

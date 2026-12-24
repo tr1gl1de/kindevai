@@ -72,8 +72,8 @@ const maxStateValue = 80
 // StateMap maps task states to the YouTrack State a transition sets. Empty (the default) means comments only.
 type StateMap map[string]string
 
-// NewStateMap validates a mapping; empty values are dropped. Values become a YouTrack command ("State {v}"), so
-// braces and control characters are refused.
+// NewStateMap validates a mapping; empty values are dropped. Braces and control characters are refused: no state has
+// them.
 func NewStateMap(in map[string]string) (StateMap, error) {
 	out := StateMap{}
 	for k, v := range in {
@@ -90,14 +90,6 @@ func NewStateMap(in map[string]string) (StateMap, error) {
 		out[k] = v
 	}
 	return out, nil
-}
-
-// Command is the YouTrack command that sets the state mapped to taskState, or "" when it is not mapped.
-func (m StateMap) Command(taskState string) string {
-	if v := m[taskState]; v != "" {
-		return "State {" + v + "}"
-	}
-	return ""
 }
 
 // headingRe is an ATX heading; a closing sequence of "#" counts only after a space ("C#" keeps its "#").

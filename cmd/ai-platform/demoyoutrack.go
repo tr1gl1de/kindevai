@@ -45,7 +45,7 @@ func (demoYouTrackClient) AddComment(context.Context, string, integrations.Secre
 	return nil
 }
 
-func (demoYouTrackClient) ApplyCommand(context.Context, string, integrations.Secret, string, string) error {
+func (demoYouTrackClient) SetState(context.Context, string, integrations.Secret, string, string, string) error {
 	return nil
 }
 

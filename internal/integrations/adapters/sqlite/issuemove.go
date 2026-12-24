@@ -73,6 +73,19 @@ func (r *Repository) EndMove(ctx context.Context, projectID, issueID, key string
 	return r.bumpBoard(ctx, projectID)
 }
 
+// DismissMove removes the issue's refused move; one on its way stays.
+func (r *Repository) DismissMove(ctx context.Context, projectID, issueID string) error {
+	n, err := rowsOf(r.conn(ctx).ExecContext(ctx, "DELETE FROM youtrack_moves WHERE project_id = ? AND issue_id = ? AND refused <> ''",
+		projectID, issueID))
+	if err != nil {
+		return fmt.Errorf("dismissing a card's move: %w", err)
+	}
+	if n == 0 {
+		return nil
+	}
+	return r.bumpBoard(ctx, projectID)
+}
+
 // BoardMoves lists the project's moves that are on their way or were refused.
 func (r *Repository) BoardMoves(ctx context.Context, projectID string) (map[string]domain.IssueMove, error) {
 	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT issue_id, key, from_state, to_state, refused, detail, moved_by, moved_at

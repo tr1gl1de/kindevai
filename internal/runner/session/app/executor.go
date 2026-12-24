@@ -344,6 +344,33 @@ func (x *Executor) init() {
 	}
 }
 
+// AssignmentOf is the runner's view of an execution.assign: what Assign checks and runs.
+func AssignmentOf(a protocol.Assign) domain.Assignment {
+	as := domain.Assignment{Step: a.Step, Fence: a.Fence, Execution: a.Execution, Task: a.Task,
+		Project: a.Project, Repository: a.Repository, Scope: a.Scope, Adapter: a.Adapter, Scenario: a.Scenario, Base: a.Base,
+		Model: a.Model, Role: a.Role, Prompt: a.Prompt, Resume: a.Resume, BypassPermissions: a.BypassPermissions,
+		TokenBudget: a.MaxTokens, TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, BranchHead: a.BranchHead, Merge: a.Merge,
+		CommitMessage: a.CommitMessage}
+	if a.BotIdentity != nil {
+		as.BotIdentity = domain.GitIdentity{Name: a.BotIdentity.Name, Email: a.BotIdentity.Email}
+	}
+	for _, f := range a.Attachments {
+		as.Attachments = append(as.Attachments, domain.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
+			SHA256: f.SHA256, Kind: f.Kind, Token: domain.NewSecret(f.Token)})
+	}
+	for _, f := range a.ForbiddenFiles { // KIN-229
+		as.ForbiddenFiles = append(as.ForbiddenFiles, domain.FileDigest{SHA256: f.SHA256, Size: f.Size})
+	}
+	for _, r := range a.Reads { // KIN-329
+		ref := domain.ReadRef{Repository: r.Repository, Base: r.Base, Missing: r.Missing}
+		if r.Credential != nil {
+			ref.Token = domain.NewSecret(r.Credential.Token)
+		}
+		as.Reads = append(as.Reads, ref)
+	}
+	return as
+}
+
 // Command applies execution.assign, execution.cancel, sessions.purge and reads.forget; other kinds are logged and acknowledged. It returns an
 // error only when the command could not be applied and should be re-sent (e.g. the disk is full).
 func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
@@ -354,28 +381,7 @@ func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 			x.logger().Warn("malformed assignment ignored", "id", cmd.ID, "err", err)
 			return nil
 		}
-		as := domain.Assignment{Step: a.Step, Fence: a.Fence, Execution: a.Execution, Task: a.Task,
-			Project: a.Project, Repository: a.Repository, Scope: a.Scope, Adapter: a.Adapter, Scenario: a.Scenario, Base: a.Base,
-			Model: a.Model, Role: a.Role, Prompt: a.Prompt, Resume: a.Resume, BypassPermissions: a.BypassPermissions,
-			TokenBudget: a.MaxTokens, TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, BranchHead: a.BranchHead, Merge: a.Merge,
-			CommitMessage: a.CommitMessage}
-		if a.BotIdentity != nil {
-			as.BotIdentity = domain.GitIdentity{Name: a.BotIdentity.Name, Email: a.BotIdentity.Email}
-		}
-		for _, f := range a.Attachments {
-			as.Attachments = append(as.Attachments, domain.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
-				SHA256: f.SHA256, Kind: f.Kind, Token: domain.NewSecret(f.Token)})
-		}
-		for _, f := range a.ForbiddenFiles { // KIN-229
-			as.ForbiddenFiles = append(as.ForbiddenFiles, domain.FileDigest{SHA256: f.SHA256, Size: f.Size})
-		}
-		for _, r := range a.Reads { // KIN-329
-			ref := domain.ReadRef{Repository: r.Repository, Base: r.Base, Missing: r.Missing}
-			if r.Credential != nil {
-				ref.Token = domain.NewSecret(r.Credential.Token)
-			}
-			as.Reads = append(as.Reads, ref)
-		}
+		as := AssignmentOf(a)
 		if rr, ok := x.Workspaces.(RepositoryReader); ok && len(as.Reads) > 0 {
 			as.ReadsEpoch = rr.ReadsEpoch(as.Project)
 		}
@@ -699,7 +705,8 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 }
 
 // sessionEnded tells the session finder about the CLI session a run ended (KIN-418): an attempt's is remembered for
-// the task's chat turns, a chat turn's leftovers are removed.
+// the task's chat turns, a task chat turn's leftovers are removed. A project chat turn's session is remembered: the
+// project's next message continues it (KIN-640).
 func (x *Executor) sessionEnded(r *run, session string) {
 	rec := r.record()
 	if x.Resumable == nil || rec.Task == "" || rec.Agent == "" || rec.AgentDir == "" {
@@ -708,7 +715,7 @@ func (x *Executor) sessionEnded(r *run, session string) {
 	q := SessionQuery{Project: rec.Project, Task: rec.Task, Agent: rec.Agent, Session: session, Dir: rec.AgentState,
 		Workdir: rec.AgentDir, Confined: rec.Sandbox != nil, Resumed: rec.Resumed}
 	switch {
-	case rec.Chat:
+	case rec.Chat && (session == "" || !protocol.IsProjectChatTask(rec.Task)):
 		x.Resumable.Forget(q)
 	case session != "":
 		x.Resumable.Remember(q)

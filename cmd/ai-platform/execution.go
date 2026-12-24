@@ -235,6 +235,9 @@ func (d runnerDispatcher) sendable(ctx context.Context, runnerID string, body pr
 	return nil
 }
 
+// noRepository stands in for the repository of a project chat run of a project that has none (KIN-640).
+const noRepository = "kindevai/no-repository"
+
 // assignBody is the execution.assign of an assignment: the AI CLI, model and role routing chose (KIN-33), or the
 // mock agent with the scenario named by the step for mock plans (and without routing).
 func assignBody(a workflowapp.Assignment) protocol.Assign {
@@ -261,6 +264,14 @@ func assignBody(a workflowapp.Assignment) protocol.Assign {
 	if a.Agent == workflowdomain.AgentPublish { // KIN-229: the runner refuses to push a copy of the task's attachments
 		for _, f := range a.ForbiddenFiles {
 			body.ForbiddenFiles = append(body.ForbiddenFiles, protocol.FileDigest{SHA256: f.SHA256, Size: f.Size})
+		}
+	}
+	// KIN-640: a run of the project's chat has no task, which the runner refuses; installed runners take the pseudo-task.
+	// They also require a repository: a project without one names none that is registered, so nothing is checked out.
+	if a.TaskID == "" && a.Role == workflowapp.RoleChat {
+		body.Task = protocol.ProjectChatTask(a.ProjectID)
+		if body.Repository == "" {
+			body.Repository = noRepository
 		}
 	}
 	if a.Agent == "" || a.Agent == workflowapp.AgentMock {

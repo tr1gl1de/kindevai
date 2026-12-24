@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runner/workspace/domain"
 )
 
@@ -92,6 +93,8 @@ type Git interface {
 	Patch(ctx context.Context, admin, from, to string, limit int) (string, bool, error)
 	// RemoveWorktree removes the worktree; the branch stays in the mirror.
 	RemoveWorktree(ctx context.Context, mirror, dir string) error
+	// DeleteBranch removes a branch no worktree has checked out from the mirror.
+	DeleteBranch(ctx context.Context, mirror, branch string) error
 	// Push publishes commit sha of the mirror to branch of repository, fast-forward only (KIN-36).
 	Push(ctx context.Context, mirror, repository, branch, sha string, tok Token) error
 }
@@ -798,6 +801,10 @@ func (m *Manager) Finish(ctx context.Context, step string, fence int64) (*Result
 	}
 	if err := m.Store.DeleteMeta(step, fence); err != nil {
 		return nil, err
+	}
+	// A project chat gets a branch per message and never writes to it (KIN-640): it goes with the worktree.
+	if meta.ReadOnly && protocol.IsProjectChatTask(strings.TrimPrefix(meta.Branch, domain.WorkBranchPrefix)) {
+		_ = m.Git.DeleteBranch(context.Background(), meta.Mirror, meta.Branch) // left behind, it is only a ref
 	}
 	fitted, cut := domain.Fit(files, func(c domain.Change) int { return len(c.Path) + entryOverhead }, changesBudget)
 	ichanged, _ := domain.Fit(domain.InstructionChanges(meta.Instructions, after),

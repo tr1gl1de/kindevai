@@ -1,6 +1,6 @@
 // @vitest-environment node
 // KIN-121: the Telegram side of the Kindevai brand. BotFather settings live outside the repo, so the repo ships the
-// assets at the sizes Telegram takes, the bot texts within Telegram's limits, and the README steps that point to them.
+// assets at the sizes Telegram takes, the bot texts within Telegram's limits, and the steps next to them that point to them.
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -86,11 +86,11 @@ describe("bot profile texts", () => {
   });
 });
 
-describe("README", () => {
+describe("docs/brand/telegram", () => {
   it.each(["README.md", "README.ru.md"])(
     "%s tells the owner where the Telegram assets are",
     (f) => {
-      const md = readFileSync(`${root}${f}`, "utf8");
+      const md = readFileSync(`${telegram}${f}`, "utf8");
       for (const s of [
         "docs/brand/telegram/bot-avatar-640.png",
         "docs/brand/telegram/miniapp-photo-640x360.png",

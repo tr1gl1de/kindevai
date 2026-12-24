@@ -171,12 +171,12 @@ func TestFailedPreparationKeepsAReusedWorktreesWork(t *testing.T) {
 	if _, err := m.Finish(ctx, "s1", 2); err == nil {
 		t.Fatal("finish: no error")
 	}
-	broken = false
 
-	req.Fence, req.Merge = 3, true // dev changed main.go too: git refuses to merge over the uncommitted change
+	req.Fence, req.Merge = 3, true // the next preparation fails too
 	if _, err := m.Prepare(ctx, req); err == nil {
 		t.Fatal("prepare: no error")
 	}
+	broken = false
 	if _, err := m.Finish(ctx, "s1", 3); err != nil {
 		t.Fatalf("releasing the failed attempt: %v", err)
 	}

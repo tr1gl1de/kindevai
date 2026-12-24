@@ -215,7 +215,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--space-8);
-  min-height: 44px;
+  min-height: var(--tap);
   padding: var(--space-8) var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius);

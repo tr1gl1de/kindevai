@@ -13,7 +13,7 @@
   font-weight: var(--weight-label);
 }
 .agent-time .badge {
-  margin-left: var(--space-8);
+  margin-inline-start: var(--space-8);
 }
 .stages {
   list-style: none;
@@ -112,7 +112,7 @@ td.ws-path {
   gap: var(--space-4);
 }
 .attempt-workspace .badge + .badge {
-  margin-left: var(--space-4);
+  margin-inline-start: var(--space-4);
 }
 
 /* KIN-34: the plan's steps and the AI planner's run */
@@ -130,7 +130,7 @@ td.ws-path {
 .review-loop {
   margin: var(--space-8) 0;
   padding: var(--space-8) var(--space-12);
-  border-left: 2px solid var(--border);
+  border-inline-start: 2px solid var(--border);
 }
 .review-loop h5,
 .review-loop h6 {
@@ -143,7 +143,7 @@ td.ws-path {
   overflow-wrap: anywhere;
 }
 .review-loop .file-list {
-  padding-left: var(--space-24);
+  padding-inline-start: var(--space-24);
   overflow-wrap: anywhere;
 }
 .review-loop .list-title {
@@ -298,18 +298,17 @@ td.ws-path {
 }
 .timeline-day h3 {
   margin: var(--space-12) 0 0;
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: var(--weight-label);
   color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 .timeline-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--hairline);
-  padding-left: var(--space-16);
-  border-left: 2px solid var(--border);
+  padding-inline-start: var(--space-16);
+  border-inline-start: 2px solid var(--border);
   overflow-wrap: anywhere;
 }
 .timeline-item p {
@@ -353,7 +352,7 @@ td.ws-path {
 /* KIN-390: the agents' words for the person, line breaks kept, a readable measure (ux.md: 75 characters). */
 .what-was-done .report {
   white-space: pre-line;
-  max-width: 75ch;
+  max-width: var(--width-text);
 }
 
 /* A folded list among the facts: its row's text stands level with its label, and the 44 px target reaches past it. */

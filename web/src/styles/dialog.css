@@ -19,7 +19,7 @@
   flex-direction: column;
 }
 .dialog::backdrop {
-  background: rgb(0 0 0 / 45%);
+  background: var(--scrim);
   animation: fade-in var(--motion-base) var(--ease-enter);
 }
 /* KIN-272: closed already, only its picture fades (ui/motion/motion.ts, leave). No transform stays on an open dialog: its

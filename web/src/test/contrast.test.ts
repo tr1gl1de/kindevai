@@ -173,8 +173,9 @@ function rules(sheet: string): { selector: string; body: string }[] {
 
 const LITERAL =
   /#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|light-dark)\(|\b(white|black|red|green|blue|yellow|orange|purple|pink|teal|silver|gray|grey|navy|maroon|olive|lime|aqua|fuchsia|cyan|magenta|gold|brown)\b/i;
-// Literal colours that are not a theme pair: the dialog scrim darkens whatever is behind it in either theme.
-const LITERAL_ALLOWED = new Set([".dialog::backdrop"]);
+// Literal colours that are not a theme pair: the dialog's scrim token (tokens.css), the same ink in both themes, declared on
+// ::backdrop itself because older engines do not hand it the tokens of :root.
+const LITERAL_ALLOWED = new Set(["::backdrop"]);
 
 // `property: value` pairs of a rule body; url(…) is dropped first, so data URLs neither split nor match.
 function declarations(body: string): [string, string][] {
@@ -193,7 +194,7 @@ const varsIn = (value: string) => [...value.matchAll(/var\((--[\w-]+)/g)].map((m
 const MIXES: Record<string, { of: string; text: string[] }> = {
   "--action-fill": { of: "--text", text: ["--text", "--muted", "--link"] },
   "--state-selected": { of: "--primary", text: ["--text", "--muted"] },
-  "--state-hover": { of: "--text", text: ["--text", "--muted"] },
+  "--state-hover": { of: "--text", text: ["--text", "--muted", "--control"] }, // --control: the edge of a hovered option
   "--state-press": { of: "--text", text: ["--text"] },
 };
 
@@ -441,13 +442,22 @@ describe("form control accent", () => {
   });
 });
 
-// KIN-463: a placeholder is a visible cue, so it takes the --muted token (checked above against every surface) at full opacity.
-describe("composer placeholder", () => {
-  it("uses --muted, not the browser default", () => {
-    const rule = rules(css).find((r) => r.selector === ".composer-text::placeholder");
-    expect(rule, "chat.css has no .composer-text::placeholder rule").toBeDefined();
-    const decl = Object.fromEntries(declarations(rule!.body));
-    expect(decl.color).toBe("var(--muted)");
-    expect(decl.opacity).toBe("1");
+// KIN-463, KIN-635: a placeholder is a visible cue, so in every field it takes the --muted token (checked above against every
+// surface, and on the fill of a disabled field with the mixes) at full opacity, never the browser's own grey.
+describe("placeholder of every field", () => {
+  const placeholders = Object.entries(sheets).flatMap(([file, sheet]) =>
+    rules(sheet)
+      .filter(({ selector }) => selector.includes("::placeholder"))
+      .map(({ selector, body }) => ({ file, selector, decls: Object.fromEntries(declarations(body)) })),
+  );
+
+  it("sets it once for every input and textarea", () => {
+    const all = placeholders.find((r) => r.selector.split(",").some((s) => s.trim() === "::placeholder"));
+    expect(all, "no ::placeholder rule for every field").toBeDefined();
+    expect([all!.decls.color, all!.decls.opacity]).toEqual(["var(--muted)", "1"]);
+  });
+
+  it("is never given another colour or faded", () => {
+    expect(placeholders.filter((r) => (r.decls.color ?? "var(--muted)") !== "var(--muted)" || (r.decls.opacity ?? "1") !== "1")).toEqual([]);
   });
 });

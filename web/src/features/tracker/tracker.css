@@ -172,7 +172,7 @@
   }
 }
 .board-card[data-picked] {
-  outline: 3px dashed var(--focus);
+  outline: var(--focus-ring) dashed var(--focus);
   outline-offset: 2px;
 }
 .board-card[data-dragging] {

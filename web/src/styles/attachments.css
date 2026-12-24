@@ -18,11 +18,11 @@
   cursor: pointer;
 }
 .attachment-input:focus-visible + .attachment-button {
-  outline: 3px solid var(--focus);
+  outline: var(--focus-ring) solid var(--focus);
   outline-offset: 2px;
 }
 .attachment-input:disabled + .attachment-button {
-  opacity: 0.6;
+  opacity: var(--disabled-opacity);
   cursor: not-allowed;
 }
 .attachment-list {

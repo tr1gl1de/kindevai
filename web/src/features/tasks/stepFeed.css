@@ -6,7 +6,7 @@
 }
 .step-feed-summary {
   margin: 0;
-  max-width: 75ch;
+  max-width: var(--width-text);
   white-space: pre-line;
   color: var(--muted);
 }
@@ -16,12 +16,13 @@
 }
 .feed-step {
   display: grid;
-  grid-template-columns: 2rem minmax(0, 1fr);
+  grid-template-columns: var(--feed-mark) minmax(0, 1fr);
   column-gap: var(--space-12);
 }
 /* The line from a mark to the next one belongs to the step it leaves; the last step has none. */
 .feed-step:not(:last-child) {
-  background: linear-gradient(var(--border), var(--border)) no-repeat calc(1rem - 1px) 2.25rem / 2px calc(100% - 2.5rem);
+  background: linear-gradient(var(--border), var(--border)) no-repeat calc(var(--feed-mark) / 2 - 1px) calc(var(--feed-mark) + var(--space-4)) / 2px
+    calc(100% - var(--feed-mark) - var(--space-8));
 }
 /* :where, so the tone of a state (badges.css) paints over the neutral ground. */
 :where(.feed-mark) {
@@ -31,8 +32,8 @@
 .feed-mark {
   display: grid;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
+  width: var(--feed-mark);
+  height: var(--feed-mark);
   border-radius: var(--radius-full);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
@@ -58,13 +59,13 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
-  min-height: 2rem; /* level with the mark */
+  min-height: var(--feed-mark); /* level with the mark */
   margin: 0;
   font-size: var(--size-body);
   line-height: var(--leading-body);
 }
 .feed-body .report {
-  max-width: 75ch;
+  max-width: var(--width-text);
   white-space: pre-line;
 }
 .feed-facts {

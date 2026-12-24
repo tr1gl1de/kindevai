@@ -188,6 +188,7 @@ html:has(.workbench) body {
   align-items: center;
   max-width: 240px;
   border-radius: calc(var(--radius-xl) - var(--space-8)); /* concentric inside the centre panel */
+  transition: background-color var(--motion-fast) var(--ease-enter);
 }
 .wb-tab:hover {
   background: var(--state-hover);
@@ -224,6 +225,7 @@ html:has(.workbench) body {
   margin-right: var(--space-4);
   border-radius: var(--radius-full);
   color: var(--muted);
+  transition: background-color var(--motion-fast) var(--ease-enter);
 }
 .wb-tab-close:hover {
   background: var(--state-hover);
@@ -318,7 +320,7 @@ html:has(.workbench) body {
 /* KIN-393: the task in the centre. */
 .wb-plan-summary {
   white-space: pre-line;
-  max-width: 75ch;
+  max-width: var(--width-text);
 }
 
 /* KIN-394, KIN-435: the task's chat takes what the task's files under it leave of the panel, and scrolls in itself. */
@@ -386,7 +388,7 @@ html:has(.workbench) body {
 
 /* A note of what holds the task is a note, not a banner across the centre. */
 .wb-desk .task-now {
-  max-width: 75ch;
+  max-width: var(--width-text);
 }
 
 /* The desk's parts stand at one even distance; their own page margins do not add up. */
@@ -416,7 +418,7 @@ html:has(.workbench) body {
 }
 /* The card is as wide as the parts around it; its sentences keep the measure. */
 .wb-decision p {
-  max-width: 75ch;
+  max-width: var(--width-text);
 }
 
 /* KIN-399: the workbench made narrower than 1024 px while it runs: one column, the sections at the bottom. */

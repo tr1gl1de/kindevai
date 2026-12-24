@@ -1,7 +1,7 @@
 /* Data tables (KIN-156, web/src/ui/DataTable.tsx) */
 .table-caption {
   caption-side: top;
-  text-align: left;
+  text-align: start;
   font-weight: var(--weight-strong);
   padding: var(--space-8) 0;
 }
@@ -87,7 +87,7 @@ td.cell-main .row-link {
 }
 /* The focus ring is drawn inside the link's box, which clips what overflows it. */
 td.cell-main .row-link:focus-visible {
-  outline-offset: -2px;
+  outline-offset: calc(-1 * var(--focus-ring));
 }
 td.cell-main .cell-value > .muted {
   font-size: var(--size-compact);
@@ -192,8 +192,8 @@ tr:has(+ .details-row-line) > td {
   outline: none;
 }
 .data-list-title .row-link:focus-visible::after {
-  outline: 3px solid var(--focus);
-  outline-offset: -3px;
+  outline: var(--focus-ring) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-ring));
   border-radius: var(--radius-sm);
 }
 .data-list-line {
@@ -284,7 +284,7 @@ tr:has(+ .details-row-line) > td {
   min-width: 0;
 }
 .data-list-toggle {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .data-list-toggle[aria-expanded="true"] .details-chevron {
   transform: rotate(180deg);

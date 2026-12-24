@@ -40,6 +40,14 @@
 .filter-bar:has(.field > p) .filter-range {
   align-items: flex-start;
 }
+/* KIN-634: the set filters of a compact line, beside its button or under it. */
+.filter-named {
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0;
+  align-self: center;
+  overflow-wrap: anywhere;
+}
 .filter-sheet {
   display: grid;
   gap: var(--space-16);

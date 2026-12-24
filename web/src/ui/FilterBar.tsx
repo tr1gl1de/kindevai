@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { Checkbox } from "./Choice";
@@ -14,7 +14,7 @@ import { useWidth } from "./useWidth";
  * line keeps `lead` and a "Filters" button with the number of those set; the fields open in a sheet over the list.
  * Keep the values in the URL (ui/useUrlParams), so that a filtered list can be shared and survives a reload.
  */
-export function FilterBar({ label, lead, active = 0, onClear, collapseBelow, children }: {
+export function FilterBar({ label, lead, active = 0, onClear, named, collapseBelow, children }: {
   /** What is filtered: "Filter tasks". */
   label: string;
   /** Always in view: the one filter used most (a Segmented, the search). */
@@ -23,16 +23,23 @@ export function FilterBar({ label, lead, active = 0, onClear, collapseBelow, chi
   active?: number;
   /** Clears every filter; offered while one is set. */
   onClear?: () => void;
-  /** Width in px under which the line itself is too short for the fields (a narrow pane): as on a phone (KIN-586). */
-  collapseBelow?: number;
+  /** The set filters in words ("Actor: carol"), written beside the button where the fields are not in view (KIN-634). */
+  named?: string[];
+  /**
+   * The width under which the line itself is too short for the fields (a narrow pane): as on a phone (KIN-586). In px,
+   * or in rem where the fields' own room is, so that larger text collapses the line sooner (KIN-634).
+   */
+  collapseBelow?: number | `${number}rem`;
   /** SelectField, FilterText, FilterCheck. */
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const [bar, setBar] = useState<HTMLFormElement | null>(null);
   const width = useWidth(collapseBelow === undefined ? null : bar);
+  const least = typeof collapseBelow === "string" ? parseFloat(collapseBelow) * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) : collapseBelow;
+  const namesId = useId();
   const narrowWindow = useMediaQuery("(max-width: 767.98px)");
-  const phone = narrowWindow || (width !== undefined && collapseBelow !== undefined && width < collapseBelow);
+  const phone = narrowWindow || (width !== undefined && least !== undefined && width < least);
   const [open, setOpen] = useState(false);
   const clear = active > 0 && onClear && (
     <Button
@@ -60,9 +67,14 @@ export function FilterBar({ label, lead, active = 0, onClear, collapseBelow, chi
         </>
       )}
       {children && phone && (
-        <Button icon={<Icon of={filterIcon} />} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <Button icon={<Icon of={filterIcon} />} aria-haspopup="dialog" aria-describedby={named?.length ? namesId : undefined} onClick={() => setOpen(true)}>
           {active > 0 ? t("ui.filtersSet", { count: active }) : t("ui.filters")}
         </Button>
+      )}
+      {children && phone && named && named.length > 0 && (
+        <p id={namesId} className="filter-named muted">
+          {named.join(" · ")}
+        </p>
       )}
       {phone && open && (
         <Dialog

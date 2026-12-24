@@ -1,7 +1,7 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AuditEvent, AuditPage, Me, Project } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, fill, renderApp } from "../../test/render";
@@ -25,6 +25,20 @@ async function openAll(table: HTMLElement) {
 }
 
 describe("audit log (owner)", () => {
+  it("names the set filters when the line is too narrow for the fields (KIN-634)", async () => {
+    vi.spyOn(HTMLFormElement.prototype, "clientWidth", "get").mockReturnValue(400);
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/audit/kinds", () => json(["user.created"])),
+      http.get("/api/audit", () => json<AuditPage>({ events: [], next: null })),
+    );
+    await renderApp("/audit?project=p1&kind=user.created&actor=carol&from=2026-11-01&to=2026-11-24");
+    const button = await screen.findByRole("button", { name: "Filters: 5" });
+    await waitFor(() => expect(button).toHaveAccessibleDescription(/^Project: Alpha · Event: .+ · Actor: carol · From: .*2026 · To: .*2026$/));
+    vi.restoreAllMocks();
+  });
+
   it("lists events, filters them and loads more", async () => {
     const queries: URLSearchParams[] = [];
     server.use(

@@ -1,4 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { en } from "../src/i18n/locales/en";
+import { ru } from "../src/i18n/locales/ru";
 import type { Variant } from "./support/matrix";
 import { ids, prepare, settle, test } from "./support/page";
 import { screens, type Screen } from "./support/screens";
@@ -62,7 +64,7 @@ for (const width of [700, 768, 786, 830, 900, 1000]) {
   });
 }
 
-for (const width of [420, 480, 540, 786, 800, 940]) {
+for (const width of [600, 786, 800, 940]) {
   test(`the audit's two dates stay together at ${width} px`, async ({ page }, info) => {
     await open(page, info.project.metadata as Variant, screens.find((x) => x.name === "audit")!);
     const bar = page.locator(".filter-bar");
@@ -73,6 +75,31 @@ for (const width of [420, 480, 540, 786, 800, 940]) {
     // Whatever shares their line stands level with them.
     for (const b of boxes.slice(0, -2)) if (b.bottom > from!.top && b.top < from!.bottom) expect(b.bottom).toBe(from!.bottom);
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth), "px cut off at the side").toBeLessThanOrEqual(0);
+  });
+}
+
+// KIN-634: narrower than three fields the line is a button and the set filters in words; the dates open in the sheet.
+for (const { width, text } of [{ width: 394, text: 100 }, { width: 540, text: 100 }, { width: 599, text: 100 }, { width: 940, text: 200 }]) {
+  test(`the audit's filters are compact at ${width} px and ${text}% text`, async ({ page }, info) => {
+    const v = info.project.metadata as Variant;
+    const t = v.lang === "ru" ? ru : en;
+    await open(page, v, { name: "audit-set", path: () => "/audit?actor=demo&from=2026-11-01&to=2026-11-30" });
+    await page.evaluate((size) => (document.documentElement.style.fontSize = size), `${text}%`);
+    const bar = page.locator(".filter-bar");
+    await narrow(page, bar, width);
+    await expect(bar.locator("input, select")).toHaveCount(0);
+    const button = bar.getByRole("button", { name: t.ui.filtersSet.replace("{{count}}", "3") });
+    await expect(button).toHaveAccessibleDescription(new RegExp(`^${t.audit.actor}: demo · ${t.audit.from}: .+ · ${t.audit.to}: `));
+    await expect(bar.locator(".filter-named")).toBeVisible();
+    expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth), "px cut off at the side").toBeLessThanOrEqual(0);
+    await button.focus();
+    await page.keyboard.press("Enter");
+    const sheet = page.getByRole("dialog", { name: t.audit.filters });
+    await expect(sheet.locator(":focus")).toHaveCount(1);
+    await expect(sheet.locator("input, select")).toHaveCount(5);
+    expect(await sheet.locator(".filter-sheet").evaluate((el) => el.scrollWidth - el.clientWidth), "px cut off in the sheet").toBeLessThanOrEqual(0);
+    await page.keyboard.press("Escape");
+    await expect(button).toBeFocused();
   });
 }
 

@@ -6,7 +6,6 @@ import type { AgentDecision, Blocker, DiscussionMessage, TaskChatMessage, TaskCh
 import { ActivityFold } from "../../ui/ActivityFold";
 import { Button } from "../../ui/Button";
 import { Disclosure } from "../../ui/Disclosure";
-import { FieldError } from "../../ui/FieldError";
 import { formatDuration } from "../../ui/format";
 import { Icon, type IconNode } from "../../ui/Icon";
 import { decisionsIcon, errorIcon, infoIcon, mergedIcon, planIcon, pullRequestIcon, successIcon, warningIcon } from "../../ui/icons";
@@ -14,6 +13,7 @@ import { numberFormat } from "../../ui/intl";
 import { MessageActions } from "../../ui/MessageActions";
 import type { ChatMessage } from "../../ui/MessageList";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { ToolCallList } from "../../ui/ToolCalls";
 import { MessageArtifacts } from "../artifacts/ArtifactsPanel";
 import { blockerAction } from "../blockers/BlockerItem";
@@ -191,7 +191,8 @@ function planMessage(m: DiscussionMessage, answers: AgentDecision | undefined, i
     under: files || undefined,
     error: m.status === "CANCELLED" ? <p className="muted small">{t("planDiscussion.cancelled")}</p> : m.status === "FAILED" ? (
       <>
-        {m.reason ? <FieldError>{m.reason}</FieldError> : <p>{t("taskChat.failed")}</p>}
+        <p>{t("taskChat.failed")}</p>
+        {m.reason && <TechnicalDetails>{m.reason}</TechnicalDetails>}
         {c.retryable === m.id && <RetryButton taskId={c.taskId} id={m.id} />}
       </>
     ) : undefined,

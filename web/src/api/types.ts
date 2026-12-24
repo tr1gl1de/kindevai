@@ -2729,6 +2729,8 @@ export interface IssueCard {
   /** Its move is on its way to YouTrack, or why YouTrack refused it (KIN-381). */
   moving?: string;
   moveRefused?: string;
+  /** YouTrack's own words about a refused move (untrusted, KIN-641). */
+  moveDetail?: string;
   assignee?: IssueAssignee;
   assigneeName?: string;
   labelIds: string[];

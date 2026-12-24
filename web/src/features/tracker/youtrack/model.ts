@@ -77,7 +77,7 @@ export interface BoardWords {
   noState: string;
   restricted: string;
   moving: string;
-  refused: (code: string, detail?: string) => string;
+  refused: (code: string, column: string) => string;
 }
 
 export function toBoard(projectId: string, b: YouTrackBoard, words: BoardWords): Board {
@@ -101,12 +101,17 @@ export function toBoard(projectId: string, b: YouTrackBoard, words: BoardWords):
     issues: b.issues.map((i) => ({
       ...toCard(i),
       moving: i.move && !i.move.refused ? words.moving : undefined,
-      moveRefused: i.move?.refused ? words.refused(i.move.refused, i.move.detail) : undefined,
+      moveRefused: i.move?.refused ? words.refused(i.move.refused, columnOfState(columns, b, i.move.to)) : undefined,
+      moveDetail: i.move?.refused ? i.move.detail : undefined,
     })),
     labels: [{ id: RESTRICTED, name: words.restricted, color: "" }, ...tags.map((name) => ({ id: name, name, color: "" }))],
     doneTruncated: false,
   };
 }
+
+/** The name, as the board shows it, of the column that holds the state; the state itself when none does. */
+const columnOfState = (columns: BoardColumn[], b: YouTrackBoard, state: string) =>
+  columns.find((c) => b.columns.some((x) => x.id === c.id && x.states.includes(state)))?.name ?? state;
 
 /** The board's answer with an issue in another column, until the server's own has it. */
 export function moveIssue(b: YouTrackBoard, issueId: string, columnId: string): YouTrackBoard {
@@ -122,5 +127,5 @@ export function moveIssue(b: YouTrackBoard, issueId: string, columnId: string): 
 }
 
 /** Why YouTrack did not take a move, as one of the sentences we have. */
-export const refusalKind = (code: string): "rule" | "rights" | "gone" | "away" =>
-  code === "unauthorized" || code === "not_configured" ? "rights" : code === "not_found" || code === "http_404" ? "gone" : /^http_4\d\d$/.test(code) ? "rule" : "away";
+export const refusalKind = (code: string): "rule" | "rights" | "gone" | "away" | "unsent" =>
+  code === "unsent" ? "unsent" : code === "unauthorized" || code === "not_configured" ? "rights" : code === "not_found" || code === "http_404" ? "gone" : /^http_4\d\d$/.test(code) ? "rule" : "away";

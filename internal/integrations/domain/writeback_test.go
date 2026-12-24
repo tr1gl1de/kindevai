@@ -38,11 +38,8 @@ func TestStateMap(t *testing.T) {
 	if err != nil || len(m) != 2 || m["RUNNING"] != "In Progress" {
 		t.Fatalf("map = %v, %v", m, err)
 	}
-	if got := m.Command("RUNNING"); got != "State {In Progress}" {
-		t.Fatalf("command = %q", got)
-	}
-	if m.Command("READY") != "" {
-		t.Fatal("an unmapped state has a command")
+	if m["READY"] != "" {
+		t.Fatal("an unmapped state has a value")
 	}
 	for _, bad := range []map[string]string{
 		{"running": "x"}, {"WEATHER": "x"}, {"RUNNING": "a}b"}, {"RUNNING": "a{b"}, {"RUNNING": "a\nb"},

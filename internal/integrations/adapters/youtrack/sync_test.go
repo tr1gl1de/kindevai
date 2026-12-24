@@ -60,7 +60,7 @@ func TestSyncClientRequests(t *testing.T) {
 	if err := c.AddComment(ctx, srv.URL, token, "KIN-7", "hello"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.ApplyCommand(ctx, srv.URL, token, "KIN-7", "State {In Progress}"); err != nil {
+	if err := c.ApplyCommand(ctx, srv.URL, token, "KIN-7", "State In Progress"); err != nil {
 		t.Fatal(err)
 	}
 	rev, err := c.ArticleRevision(ctx, srv.URL, token, "KIN-A-19")
@@ -83,7 +83,7 @@ func TestSyncClientRequests(t *testing.T) {
 		"GET /api/issues/KIN-7?fields=comments(id) null",
 		"GET /api/issues/KIN-7/comments?%24skip=50&%24top=200&fields=text null",
 		`POST /api/issues/KIN-7/comments?fields=id {"text":"hello"}`,
-		`POST /api/commands?fields=id {"issues":[{"idReadable":"KIN-7"}],"query":"State {In Progress}"}`,
+		`POST /api/commands?fields=id {"issues":[{"idReadable":"KIN-7"}],"query":"State In Progress"}`,
 		"GET /api/articles/KIN-A-19?fields=content,updated null",
 		`POST /api/articles/KIN-A-19?fields=id {"content":"# New"}`,
 		"GET /api/articles/KIN-A-404?fields=content,updated null",

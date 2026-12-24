@@ -239,6 +239,7 @@ func (h *BoardHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/projects/{id}/youtrack/run-choices", h.runChoices)
 	mux.HandleFunc("POST /api/projects/{id}/youtrack/issues/{issue}/run", h.run)
 	mux.HandleFunc("POST /api/projects/{id}/youtrack/issues/{issue}/move", h.move)
+	mux.HandleFunc("DELETE /api/projects/{id}/youtrack/issues/{issue}/move", h.dismissMove)
 }
 
 func (h *BoardHandler) fail(w http.ResponseWriter, err error) {
@@ -464,6 +465,19 @@ func (h *BoardHandler) move(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// dismissMove takes the note of a refused move off the card (KIN-641).
+func (h *BoardHandler) dismissMove(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	if err := h.Moves.Dismiss(r.Context(), p, r.PathValue("id"), r.PathValue("issue")); err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *BoardHandler) access(w http.ResponseWriter, r *http.Request) {

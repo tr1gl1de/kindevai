@@ -214,8 +214,44 @@ describe("moving a card of YouTrack", () => {
     expect(sent).toEqual([{ state: "In progress" }]);
     expect(await within(screen.getByRole("region", { name: "In progress" })).findByText("Waiting for YouTrack to take the move")).toBeInTheDocument();
     now.board = moved(youtrackBoard(), { to: "In progress", refused: "http_400", detail: "Set the Fix version first" });
-    expect(await within(screen.getByRole("region", { name: "Open" })).findByText("Not moved. YouTrack says: Set the Fix version first", undefined, { timeout: 12_000 })).toBeInTheDocument();
+    expect(await within(screen.getByRole("region", { name: "Open" })).findByText("Not moved to In progress: YouTrack did not allow it.", undefined, { timeout: 12_000 })).toBeInTheDocument();
+    // YouTrack's own words are folded away under it.
+    expect(screen.getByText("Set the Fix version first")).not.toBeVisible();
+    await user.click(screen.getByText("Technical details"));
+    expect(screen.getByText("Set the Fix version first")).toBeVisible();
     await expectAccessible(container);
+  });
+
+  it("tells a move that could not be sent apart from a refusal, and lets the note be closed", async () => {
+    const { now } = setup();
+    now.board = moved(youtrackBoard(), { to: "Done", refused: "unsent", detail: "the issue has no field Stage" });
+    const dismissed: string[] = [];
+    server.use(http.delete("/api/projects/p1/youtrack/issues/SHOP-2/move", () => {
+      dismissed.push("SHOP-2");
+      now.board = youtrackBoard();
+      return new Response(null, { status: 204 });
+    }));
+    const user = userEvent.setup();
+    const { container } = await renderApp("/projects/p1/board");
+    const note = "Could not send the move to Done: this YouTrack field does not take it.";
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    await expectAccessible(container);
+    await user.click(screen.getByRole("button", { name: "Close the note on SHOP-2" }));
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move SHOP-2" })).toHaveFocus();
+    await waitFor(() => expect(dismissed).toEqual(["SHOP-2"]));
+  });
+
+  it("brings the note back and says so when it could not be closed", async () => {
+    const { now } = setup();
+    now.board = moved(youtrackBoard(), { to: "Done", refused: "http_400" });
+    server.use(http.delete("/api/projects/p1/youtrack/issues/SHOP-2/move", () => apiError(403, "forbidden")));
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board");
+    const note = "Not moved to Done: YouTrack did not allow it.";
+    await user.click(await screen.findByRole("button", { name: "Close the note on SHOP-2" }));
+    await expectStatus(/^The note on SHOP-2 was not closed\./);
+    expect(screen.getByText(note)).toBeInTheDocument();
   });
 
   it("goes back at once when the panel refuses", async () => {
@@ -229,7 +265,7 @@ describe("moving a card of YouTrack", () => {
   });
 
   it("names every kind of failure", () => {
-    expect(["http_400", "http_403", "unauthorized", "not_found", "unavailable", "http_503", "dead"].map(refusalKind)).toEqual(["rule", "rule", "rights", "gone", "away", "away", "away"]);
+    expect(["http_400", "http_403", "unauthorized", "not_found", "unavailable", "http_503", "dead", "unsent"].map(refusalKind)).toEqual(["rule", "rule", "rights", "gone", "away", "away", "away", "unsent"]);
   });
 });
 

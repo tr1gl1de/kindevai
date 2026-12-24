@@ -1,10 +1,11 @@
 // Package youtracktest is a strict YouTrack for tests (KIN-377). It answers like the real REST API where a kind fake
 // hides mistakes: only the requested fields are returned, a search that names an unknown project, tag or word is HTTP 400
-// with YouTrack's wording, pages are cut at $top, what the token's user may not see does not exist, and a command that a
-// workflow or the project refuses is HTTP 400 with the reason.
+// with YouTrack's wording, pages are cut at $top, what the token's user may not see does not exist, and a command or an update that
+// a workflow or the project refuses is HTTP 400 with the reason.
 package youtracktest
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -64,8 +65,9 @@ type Link struct {
 
 // State is a value of the project's state field.
 type State struct {
-	Name     string
-	Resolved bool
+	Name      string
+	Localized string // the token user's translation, if any
+	Resolved  bool
 }
 
 // Agile is an agile board.
@@ -80,18 +82,20 @@ type Server struct {
 	URL   string
 	Token string
 
-	mu       sync.Mutex
-	Project  string // the short name
-	Field    string // the state field's name
-	States   []State
-	Tags     []string
-	Issues   map[string]*Issue
-	Agiles   []Agile
-	Status   map[string]int                          // path prefix -> an answer instead of the real one
-	Retry    int                                     // Retry-After seconds sent with 429
-	Refuse   func(issue *Issue, state string) string // a workflow rule: why the change is refused; "" lets it through
-	Requests []string                                // "METHOD path?query", decoded
-	Now      func() time.Time
+	mu      sync.Mutex
+	Project string // the short name
+	Field   string // the state field's name
+	// FieldType is the $type of the issues' state field; "" is a plain state field. A state machine takes commands only.
+	FieldType string
+	States    []State
+	Tags      []string
+	Issues    map[string]*Issue
+	Agiles    []Agile
+	Status    map[string]int                          // path prefix -> an answer instead of the real one
+	Retry     int                                     // Retry-After seconds sent with 429
+	Refuse    func(issue *Issue, state string) string // a workflow rule: why the change is refused; "" lets it through
+	Requests  []string                                // "METHOD path?query", decoded
+	Now       func() time.Time
 }
 
 // New starts a YouTrack with one project whose state field has the states.
@@ -162,7 +166,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	s.Requests = append(s.Requests, r.Method+" "+r.URL.Path+" "+q.Get("query"))
 	for prefix, status := range s.Status {
-		if strings.HasPrefix(r.URL.Path, prefix) {
+		if strings.HasPrefix(r.URL.Path, prefix) || strings.HasPrefix(r.Method+" "+r.URL.Path, prefix) {
 			if status == http.StatusTooManyRequests && s.Retry > 0 {
 				w.Header().Set("Retry-After", strconv.Itoa(s.Retry))
 			}
@@ -202,6 +206,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "bad_request", why)
 			return
 		}
+	case r.Method == http.MethodPost && r.URL.Path == "/api/commands/assist":
+		var c struct{ Query string }
+		_ = json.NewDecoder(r.Body).Decode(&c)
+		_, why := s.parseCommand(c.Query)
+		out = map[string]any{"commands": []map[string]any{{"error": why != "", "description": cmp.Or(why, c.Query)}}}
+	case r.Method == http.MethodPost && len(parts) == 3 && parts[0] == "api" && parts[1] == "issues":
+		i := s.Issues[parts[2]]
+		if i == nil || i.Hidden {
+			fail(w, http.StatusNotFound, "Not Found", "Entity with id "+parts[2]+" not found")
+			return
+		}
+		if status, why := s.update(i, r); why != "" {
+			fail(w, status, "bad_request", why)
+			return
+		}
+		out = map[string]any{"id": "2-" + i.ID}
 	case len(parts) >= 3 && parts[0] == "api" && parts[1] == "issues":
 		i := s.Issues[parts[2]]
 		if i == nil || i.Hidden {
@@ -235,6 +255,10 @@ func visibility(limited bool) map[string]any {
 		return map[string]any{"$type": "LimitedVisibility"}
 	}
 	return map[string]any{"$type": "UnlimitedVisibility"}
+}
+
+func (s *Server) fieldType() string {
+	return cmp.Or(s.FieldType, "StateIssueCustomField")
 }
 
 func (s *Server) issue(i *Issue) map[string]any {
@@ -278,10 +302,20 @@ func (s *Server) issue(i *Issue) map[string]any {
 		"links": links, "comments": comments(i), "commentsCount": len(i.Comments),
 		"customFields": []map[string]any{
 			field("SingleEnumIssueCustomField", "Priority", named(i.Priority)),
-			field("StateIssueCustomField", s.Field, named(i.State)),
+			s.stateFieldOf(named(i.State)),
 			field("SingleUserIssueCustomField", "Assignee", person),
 			field("SimpleIssueCustomField", "Story points", 3), // a scalar, as YouTrack sends numbers and dates
 		}}
+}
+
+// stateFieldOf is the issue's state field with the values the project's field takes.
+func (s *Server) stateFieldOf(value any) map[string]any {
+	values := []map[string]any{}
+	for _, v := range s.States {
+		values = append(values, map[string]any{"name": v.Name, "localizedName": v.Localized})
+	}
+	return map[string]any{"$type": s.fieldType(), "name": s.Field, "value": value,
+		"projectCustomField": map[string]any{"bundle": map[string]any{"values": values}}}
 }
 
 func resolved(i *Issue) any {
@@ -400,9 +434,8 @@ func (s *Server) search(query string) ([]*Issue, string) {
 	return found, ""
 }
 
-var commandRE = regexp.MustCompile(`^(\S+) \{([^{}]+)\}$`)
-
-// command applies "State {Fixed}" to the issues.
+// command applies "State Fixed" to the issues. Like the real parser it takes no braces around a value: "State {Fixed}" is
+// refused (KIN-641).
 func (s *Server) command(r *http.Request) (any, string) {
 	var c struct {
 		Query  string
@@ -411,25 +444,18 @@ func (s *Server) command(r *http.Request) (any, string) {
 		}
 	}
 	_ = json.NewDecoder(r.Body).Decode(&c)
-	m := commandRE.FindStringSubmatch(c.Query)
-	if m == nil || !strings.EqualFold(m[1], s.Field) {
-		return nil, "Command [" + c.Query + "] is invalid"
-	}
-	n := slices.IndexFunc(s.States, func(x State) bool { return x.Name == m[2] })
-	if n < 0 {
-		return nil, s.Field + " expected: " + c.Query
+	value, why := s.parseCommand(c.Query)
+	if why != "" {
+		return nil, why
 	}
 	for _, x := range c.Issues {
 		i := s.Issues[x.IDReadable]
 		if i == nil || i.Hidden {
 			return nil, "Entity with id " + x.IDReadable + " not found"
 		}
-		if s.Refuse != nil {
-			if why := s.Refuse(i, m[2]); why != "" {
-				return nil, why
-			}
+		if why := s.set(i, value); why != "" {
+			return nil, why
 		}
-		i.State, i.Resolved, i.Updated = m[2], s.States[n].Resolved, s.Now().UnixMilli()
 	}
 	return map[string]any{"query": c.Query}, ""
 }
@@ -510,4 +536,55 @@ func project(v any, f fields) any {
 		return out
 	}
 	return v
+}
+
+// update is POST /api/issues/{id}: the state field set by name. A wrong $type is what YouTrack answers with a 500.
+func (s *Server) update(i *Issue, r *http.Request) (int, string) {
+	var body struct {
+		Fields []struct {
+			Type  string `json:"$type"`
+			Name  string `json:"name"`
+			Value struct {
+				Name string `json:"name"`
+			} `json:"value"`
+		} `json:"customFields"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Fields) != 1 {
+		return http.StatusBadRequest, "Cannot read the request"
+	}
+	f := body.Fields[0]
+	if f.Name != s.Field || f.Type != s.fieldType() || f.Type == "StateMachineIssueCustomField" {
+		return http.StatusInternalServerError, "cannot be cast to class"
+	}
+	if why := s.set(i, f.Value.Name); why != "" {
+		return http.StatusBadRequest, why
+	}
+	return http.StatusOK, ""
+}
+
+// parseCommand reads "<field> <value>"; why is what YouTrack says to a command it cannot read.
+func (s *Server) parseCommand(query string) (value, why string) {
+	name, value, ok := strings.Cut(query, " ")
+	if !ok || !strings.EqualFold(name, s.Field) {
+		return "", "Command [" + query + "] is invalid"
+	}
+	if !slices.ContainsFunc(s.States, func(x State) bool { return x.Name == value }) {
+		return "", "Expected " + name + ": " + value
+	}
+	return value, ""
+}
+
+// set gives the issue a state of the project, unless a workflow rule refuses.
+func (s *Server) set(i *Issue, value string) string {
+	n := slices.IndexFunc(s.States, func(x State) bool { return x.Name == value })
+	if n < 0 {
+		return "Expected " + s.Field + ": " + value
+	}
+	if s.Refuse != nil {
+		if why := s.Refuse(i, value); why != "" {
+			return why
+		}
+	}
+	i.State, i.Resolved, i.Updated = value, s.States[n].Resolved, s.Now().UnixMilli()
+	return ""
 }

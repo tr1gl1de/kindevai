@@ -247,7 +247,7 @@ func TestMovingACardChangesTheStateInYouTrack(t *testing.T) {
 			t.Errorf("%+v: %d %s", c, w.Code, w.Body)
 		}
 	}
-	if yt.Seen("POST /api/commands") != 0 {
+	if yt.Seen("POST ") != 0 {
 		t.Fatal("YouTrack was asked for a move that may not be made")
 	}
 	if w := move(bob, "SHOP-1", "In Progress"); w.Code != http.StatusAccepted {

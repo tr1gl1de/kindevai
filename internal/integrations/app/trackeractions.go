@@ -88,7 +88,7 @@ type CommitChecker interface {
 // TrackerWriter is the write-back the accepted actions go through (IssueSync): idempotent by key, ordered per issue.
 type TrackerWriter interface {
 	Comment(ctx context.Context, key, taskID, projectID, issueID, text string) error
-	Command(ctx context.Context, key, taskID, projectID, issueID, command string) error
+	SetState(ctx context.Context, key, taskID, projectID, issueID, field, state string) error
 }
 
 // TrackerActions checks and applies tracker actions.
@@ -284,7 +284,8 @@ func (t *TrackerActions) HandleTrackerAction(ctx context.Context, d messaging.De
 	if rec.Status != domain.TrackerPending {
 		return nil // decided by an earlier delivery
 	}
-	target, branch, reason, err := t.decide(ctx, &rec)
+	field := "" // of the state to set
+	target, branch, reason, err := t.decide(ctx, &rec, &field)
 	if err != nil {
 		return err
 	}
@@ -309,7 +310,7 @@ func (t *TrackerActions) HandleTrackerAction(ctx context.Context, d messaging.De
 				return err
 			}
 			if target != "" {
-				if err := t.Writer.Command(ctx, rec.Key+"/state", rec.TaskID, rec.ProjectID, a.Issue, target); err != nil {
+				if err := t.Writer.SetState(ctx, rec.Key+"/state", rec.TaskID, rec.ProjectID, a.Issue, field, target); err != nil {
 					return err
 				}
 			}
@@ -321,9 +322,9 @@ func (t *TrackerActions) HandleTrackerAction(ctx context.Context, d messaging.De
 	})
 }
 
-// decide runs the delivery's checks. target is the state command to send ("" for a comment), branch the integration
+// decide runs the delivery's checks. target is the state to set in *field ("" for a comment), branch the integration
 // branch the commit is on; reason is why the action is refused ("unchanged": nothing to write). err: retry later.
-func (t *TrackerActions) decide(ctx context.Context, rec *domain.TrackerActionRecord) (target, branch, reason string, err error) {
+func (t *TrackerActions) decide(ctx context.Context, rec *domain.TrackerActionRecord, field *string) (target, branch, reason string, err error) {
 	a := &rec.Action
 	shortName, err := t.Connection.YouTrackProjectOf(ctx, rec.ProjectID)
 	switch {
@@ -366,11 +367,10 @@ func (t *TrackerActions) decide(ctx context.Context, rec *domain.TrackerActionRe
 		if reason != "" {
 			return "", "", reason, nil
 		}
-		cmd, ok := domain.StateCommand(schema.Field, state)
-		if !ok {
+		if !domain.Settable(schema.Field, state) {
 			return "", "", "stage_format", nil
 		}
-		target = cmd
+		target, *field = state, schema.Field
 	}
 	other := a.Issue != rec.OwnIssue
 	if other && a.Commit == "" {

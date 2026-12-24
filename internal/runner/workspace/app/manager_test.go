@@ -101,6 +101,8 @@ func (g *fakeGit) Changes(_ context.Context, admin, dir, base string) ([]domain.
 	return g.changes, nil
 }
 
+func (g *fakeGit) DeleteBranch(context.Context, string, string) error { return nil }
+
 func (g *fakeGit) RemoveWorktree(_ context.Context, mirror, dir string) error {
 	g.mu.Lock()
 	g.removed = append(g.removed, dir)

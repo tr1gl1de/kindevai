@@ -556,6 +556,9 @@ func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, w
 	run := st.run
 	run.State = domain.RunFailed
 	st.run, st.last = nil, run
+	// The next try starts a fresh CLI session (KIN-640): a resumed one grows with every message and would hit its token
+	// cap again and again. The chat's history is in the prompt either way.
+	st.session = SessionRef{}
 	st.failures++
 	retry := st.failures < MaxAttempts
 	detail = oneLine(detail)

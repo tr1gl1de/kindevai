@@ -11,6 +11,7 @@ import (
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/identity/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 )
 
 // TopicPasskeyCloneSuspected is the Alert Center topic of a suspected cloned passkey (KIN-150).
@@ -165,7 +166,7 @@ func (s *PasskeyService) cloneSuspected(ctx context.Context, u domain.User, p do
 		}
 		if s.Outbox != nil {
 			b, err := json.Marshal(PasskeyCloneSuspectedEvent{UserID: u.ID, Login: string(u.Login), PasskeyID: p.ID,
-				Name: string(p.Name), At: now.UTC().Format(time.RFC3339Nano)})
+				Name: redact.Outbound(string(p.Name)), At: now.UTC().Format(time.RFC3339Nano)})
 			if err != nil {
 				return err
 			}

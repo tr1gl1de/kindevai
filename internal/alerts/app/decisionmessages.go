@@ -9,6 +9,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/alerts/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/decisioncb"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 )
 
 // Decision requests answered from Telegram (KIN-498). The notice of a waiting request offers its options as buttons
@@ -115,7 +116,8 @@ func (s *Service) DecisionClosed(ctx context.Context, decisionID string, st doma
 			return err
 		}
 		for _, m := range ms {
-			b, err := json.Marshal(EditPayload{Key: m.Key, Text: domain.DecisionClosedText(m.Lang, m.Payload.Text, st)})
+			b, err := json.Marshal(EditPayload{Key: m.Key,
+				Text: redact.Outbound(domain.DecisionClosedText(m.Lang, m.Payload.Text, st))})
 			if err != nil {
 				return err
 			}

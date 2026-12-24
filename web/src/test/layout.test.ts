@@ -594,4 +594,16 @@ describe("atoms (KIN-485)", () => {
   it("KIN-635: makes the open-tab close button a touch target under a coarse pointer", () => {
     for (const side of ["width", "height"]) expect(decl(".wb-tab-close", side, "@media (pointer: coarse)")).toBe("var(--tap)");
   });
+
+  // What stands under the desk's lazy feed (the files, the tracker's actions) must not be seen before the feed is there:
+  // the feed pushes it down when it comes, and `make test-visual` counts that shift. An open dialog stays rendered.
+  it("KIN-635: keeps what stands under the desk's tabs out of sight while the feed loads", () => {
+    const rule = find(".wb-desk > .tabs:has(.wb-feed-wait) ~ :not(:has(dialog[open]))");
+    // In the desk's own sheet: below 1024 px the desk is drawn without the workbench frame and its stylesheet.
+    expect(rule.map((r) => [r.file, r.decls.display])).toEqual([["features/workbench/taskDesk.css", "none"]]);
+    const desk = readFileSync(`${src}/features/workbench/TaskDesk.tsx`, "utf8");
+    expect(desk).toContain('import "./taskDesk.css";');
+    expect(desk).toContain('<div className="wb-feed-wait">');
+  });
+
 });

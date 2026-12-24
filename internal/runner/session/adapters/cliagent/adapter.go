@@ -125,6 +125,9 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 	if req.MemoryDir != "" {
 		env = append(env, ClaudeMemoryEnv)
 	}
+	if req.Tools != nil { // KIN-648: the run's token, in the environment only
+		env = append(env, panelTokenEnv+"="+req.Tools.Token.Reveal())
+	}
 	if a.Dialect.Name() == domain.AgentClaude && p != domain.PermissionsBypass { // KIN-476: git runs no configured program
 		if req.GitDir != "" { // the pinned git isolates the agent's own git (KIN-494, gitreadonly.go)
 			env = append(env, safeGitEnv()...)

@@ -97,8 +97,10 @@ type Git interface {
 }
 
 // IndexUnlocker is implemented by a Git that drops a worktree's stale index lock: a git killed while writing the index
-// leaves it, and every later add, commit or merge there fails. Call it only while no process can use the worktree
-// (its writer lock is held and the attempt's processes are gone).
+// leaves it, and every later add, commit or merge there fails. It is called while the worktree's writer lock is held
+// and after the attempt's process group was killed. That is all the guarantee there is: a process that left the group
+// (setsid) or a web terminal's shell does not take the lock, and git has no portable way to tell its lock from a dead
+// one's, so such a git writing at that very moment would lose its lock.
 type IndexUnlocker interface {
 	UnlockIndex(admin string) error
 }
@@ -112,6 +114,35 @@ func (m *Manager) unlockIndex(admin string) error {
 		return fmt.Errorf("removing the stale index lock: %w", err)
 	}
 	return nil
+}
+
+// Settler is implemented by a Git that drops what an earlier attempt left half done in a worktree (a merge, unmerged
+// paths), so that no conflict marker is ever committed. The files as they were are kept outside the branch.
+type Settler interface {
+	Settle(ctx context.Context, admin, dir string) error
+}
+
+// saveLeftover commits what an earlier attempt left in a reused worktree to its branch (KIN-635): from here on nothing
+// this preparation does (a merge, dropping it, a read-only attempt's end) can lose it.
+func (m *Manager) saveLeftover(ctx context.Context, meta Meta, who domain.Identity) error {
+	if err := m.unlockIndex(meta.Admin); err != nil {
+		return err
+	}
+	if st, ok := m.Git.(Settler); ok {
+		if err := st.Settle(ctx, meta.Admin, meta.Dir); err != nil {
+			return fmt.Errorf("dropping a half-done merge: %w", err)
+		}
+	}
+	_, err := m.Git.Snapshot(ctx, meta.Admin, meta.Dir, meta.CommitMessage, who)
+	return err
+}
+
+// dropMerge sets a worktree back to its head before the preparation's merge, after that merge or a later step of the
+// preparation failed (also by a cancelled ctx). Best effort: the next attempt settles what stays.
+func (m *Manager) dropMerge(ctx context.Context, meta Meta) {
+	if mg, ok := m.Git.(Merger); ok && m.unlockIndex(meta.Admin) == nil {
+		_ = mg.AbortMerge(context.WithoutCancel(ctx), meta.Admin, meta.Dir, meta.PreMerge)
+	}
 }
 
 // Rewriter is implemented by a Git that puts the attempt's commits in the commit identity's name (KIN-438).
@@ -179,6 +210,8 @@ type Meta struct {
 	MergeInto string   `json:"mergeInto,omitempty"`
 	PreMerge  string   `json:"preMerge,omitempty"`
 	Conflicts []string `json:"conflicts,omitempty"`
+	// MergePending: the preparation had not finished its merge when this was recorded (KIN-635).
+	MergePending bool `json:"mergePending,omitempty"`
 	// CommitMessage is the message of the commit of work the agent left uncommitted (KIN-438, domain.CommitMessage).
 	CommitMessage string `json:"commitMessage,omitempty"`
 	// Identity is who the attempt's commits are by (KIN-438); StartSHA the branch's head when the attempt began and
@@ -441,26 +474,29 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 	meta := Meta{Step: r.Step, Fence: r.Fence, Repository: r.Repository, Branch: branch, Base: r.Base,
 		Mirror: mirror, Dir: dir, Admin: admin, ReadOnly: r.ReadOnly,
 		CommitMessage: domain.CommitMessage(r.CommitMessage), Published: r.BranchHead}
-	// A failed preparation removes the worktree only if it created it: a reused one may hold unsaved work (KIN-635).
-	// The record goes either way, so releasing the failed attempt never touches the kept worktree.
+	// A failed preparation removes the worktree only if it created it (KIN-635). A reused one is kept, without the
+	// preparation's merge. The record goes either way, so releasing the failed attempt never touches the kept worktree.
 	discard := func() {
-		if !reused {
+		switch {
+		case !reused:
 			_ = m.removeWorktree(mirror, dir)
+		case meta.PreMerge != "":
+			m.dropMerge(ctx, meta)
 		}
 		_ = m.Store.DeleteMeta(r.Step, r.Fence)
 	}
 	who := domain.Effective(r.Identity, domain.Identity{})
 	meta.Identity = &IdentityMeta{Name: who.Name, Email: who.Email}
+	if reused {
+		if err := m.saveLeftover(ctx, meta, who); err != nil {
+			discard()
+			return Prepared{}, fmt.Errorf("saving the earlier attempt's work: %w", err)
+		}
+	}
 	if !r.ReadOnly {
 		if meta.StartSHA, err = m.Git.Head(ctx, admin); err != nil {
 			discard()
 			return Prepared{}, fmt.Errorf("reading the branch: %w", err)
-		}
-	}
-	if reused {
-		if err := m.unlockIndex(admin); err != nil {
-			discard()
-			return Prepared{}, err
 		}
 	}
 	var merged *MergeReport
@@ -478,7 +514,7 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 	settings := m.readSettings(ctx, mirror, tip)
 	files, truncated, err := m.Scanner.Scan(dir)
 	if err == nil {
-		meta.BaseSHA, meta.Instructions = fork, files
+		meta.BaseSHA, meta.Instructions, meta.MergePending = fork, files, false
 		err = m.Store.SaveMeta(meta)
 	}
 	if err != nil {
@@ -521,7 +557,7 @@ func (m *Manager) merge(ctx context.Context, meta *Meta, tip string) (*MergeRepo
 		return nil, fmt.Errorf("reading the branch before the merge: %w", err)
 	}
 	// Recorded before the merge: whoever finishes the workspace (a restarted runner too) knows where to set it back.
-	meta.MergeInto, meta.PreMerge, meta.BaseSHA = tip, head, tip
+	meta.MergeInto, meta.PreMerge, meta.BaseSHA, meta.MergePending = tip, head, tip, true
 	if err := m.Store.SaveMeta(*meta); err != nil {
 		return nil, fmt.Errorf("recording the workspace: %w", err)
 	}
@@ -563,6 +599,12 @@ func (m *Manager) finishMerge(ctx context.Context, meta Meta) (*MergeOutcome, er
 	mg, ok := m.Git.(Merger)
 	if !ok {
 		return nil, ErrCannotMerge
+	}
+	if meta.MergePending { // the runner stopped while preparing: the attempt never ran, its merge may be half done
+		if err := mg.AbortMerge(ctx, meta.Admin, meta.Dir, meta.PreMerge); err != nil {
+			return nil, fmt.Errorf("dropping the interrupted merge: %w", err)
+		}
+		return &MergeOutcome{}, nil
 	}
 	unresolved, err := mg.Unresolved(ctx, meta.Admin, meta.Dir, meta.Conflicts)
 	if err != nil {

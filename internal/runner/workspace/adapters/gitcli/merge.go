@@ -153,6 +153,63 @@ func (g *Git) AbortMerge(ctx context.Context, admin, dir, head string) error {
 	return err
 }
 
+// Settle implements app.Settler: a merge in progress and unmerged paths (the worktree's HEAD stays) are dropped, after
+// every file as it is has been committed under refs/kindevai/rescue/, so nothing is lost. A merge is aborted, which
+// keeps the uncommitted changes to files it did not touch.
+func (g *Git) Settle(ctx context.Context, admin, dir string) error {
+	merging := g.Merging(ctx, admin)
+	paths, err := g.unmerged(ctx, admin, dir)
+	if err != nil || !merging && len(paths) == 0 {
+		return err
+	}
+	if err := g.rescue(ctx, admin, dir, merging); err != nil {
+		return fmt.Errorf("keeping the half-done merge: %w", err)
+	}
+	if merging {
+		if _, err := g.worktreeRun(ctx, admin, dir, "merge", "--abort"); err == nil {
+			return nil
+		}
+	}
+	_, err = g.worktreeRun(ctx, admin, dir, "reset", "--quiet", "--hard", "HEAD")
+	return err
+}
+
+// rescue commits the worktree's files as they are (conflict markers included) to a ref of its own, through a separate
+// index: the worktree, its index and its branch stay as they are.
+func (g *Git) rescue(ctx context.Context, admin, dir string, merging bool) error {
+	index := filepath.Join(admin, "kindevai-rescue.index")
+	defer func() { _ = os.Remove(index) }()
+	_ = os.Remove(index + ".lock") // of a runner killed here: only the writer lock's holder uses this index
+	env := []string{"GIT_DIR=" + admin, "GIT_WORK_TREE=" + dir, "GIT_INDEX_FILE=" + index}
+	for _, args := range [][]string{{"read-tree", "HEAD"}, {"add", "--all"}} {
+		if _, err := g.run(ctx, env, nil, args...); err != nil {
+			return err
+		}
+	}
+	out, err := g.run(ctx, env, nil, "write-tree")
+	if err != nil {
+		return err
+	}
+	tree := strings.TrimSpace(string(out))
+	if err := checkSHA(tree); err != nil {
+		return err
+	}
+	args := []string{"commit-tree", "-m", "kindevai: files of a half-done merge", "-p", "HEAD"}
+	if merging {
+		args = append(args, "-p", "MERGE_HEAD")
+	}
+	out, err = g.worktreeRunAs(ctx, admin, dir, domain.NeutralIdentity, nil, append(args, tree)...)
+	if err != nil {
+		return err
+	}
+	commit := strings.TrimSpace(string(out))
+	if err := checkSHA(commit); err != nil {
+		return err
+	}
+	_, err = g.worktreeRun(ctx, admin, dir, "update-ref", "refs/kindevai/rescue/"+filepath.Base(admin)+"/"+commit, commit)
+	return err
+}
+
 // Contains implements app.Merger: whether head contains commit.
 func (g *Git) Contains(ctx context.Context, admin, commit, head string) bool {
 	if checkSHA(commit) != nil || checkSHA(head) != nil {

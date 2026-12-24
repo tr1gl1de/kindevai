@@ -6,7 +6,10 @@
 #                                                             tasks whose own commits are merged into dev; worktrees with
 #                                                             uncommitted/untracked changes and fresh branches are kept
 set -euo pipefail
-root=$(git rev-parse --show-toplevel)
+self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0") # "$0" may be relative, and the script changes directory
+# The main checkout, also when run from a task worktree (--show-toplevel would name that worktree and nest new ones).
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+root=$(cd "$common/.." && pwd)
 cd "$root"
 
 down_stack() { # stop and delete a task's docker compose project (containers, networks, volumes)
@@ -105,7 +108,7 @@ import fcntl, os, sys
 fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR, 0o600)
 fcntl.flock(fd, fcntl.LOCK_EX)
 os.set_inheritable(fd, True)
-os.execv(sys.argv[2], sys.argv[2:])' "$lock" "$0" "$@"
+os.execv(sys.argv[2], sys.argv[2:])' "$lock" "$self" "$@"
   fi
   echo $$ >"$lock" # informational only (names the holder in a timeout message); the kernel lock is the truth
 fi
@@ -146,4 +149,4 @@ if [ -f .worktreeinclude ]; then
 fi
 echo "worktree: $root/$dir"
 echo "branch:   $branch"
-echo "next:     cd $dir && claude \"/task $id\""
+echo "next:     cd $root/$dir && claude \"/task $id\""

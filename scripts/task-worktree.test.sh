@@ -273,5 +273,20 @@ check "exists: local .env kept" grep -qx KEY=local "$(wt KIN-9603)/.env"
 echo KINDEV_PORT=1 >"$(wt KIN-9603)/.worktree.env"; new_task KIN-9603 bsd
 check "exists: own .worktree.env kept" grep -qx KINDEV_PORT=1 "$(wt KIN-9603)/.worktree.env"
 
+# KIN-635: run from inside a task worktree, everything still happens under the main checkout.
+setup from-worktree
+new_task KIN-9701 outer
+out=$(cd "$(wt KIN-9701)" && "$script" KIN-9702 inner 2>&1)
+check "from a worktree: created under the main checkout" test -s "$(wt KIN-9702)/.worktree.env"
+check "from a worktree: nothing nested" no_dir "$(wt KIN-9701)/.claude"
+check "from a worktree: main path reported" contains "$out" "worktree: .*/repo/.claude/worktrees/KIN-9702$"
+check "from a worktree: next step is a usable path" contains "$out" "next:     cd /.*/repo/.claude/worktrees/KIN-9702 "
+(cd "$(wt KIN-9701)" && "$script" --remove KIN-9702) >/dev/null 2>&1
+check "from a worktree: --remove removes the sibling" no_dir "$(wt KIN-9702)"
+# the python lock path re-executes the script: a relative path to it must survive the change to the root
+mkdir -p "$repo/tools" "$repo/sub/dir" && cp "$script" "$repo/tools/tw.sh"
+(cd "$repo/sub/dir" && TASK_WORKTREE_NO_FLOCK=1 ../../tools/tw.sh KIN-9703 relative) >/dev/null 2>&1
+check "python lock, relative script path from a subdirectory" test -s "$(wt KIN-9703)/.worktree.env"
+
 [ $fail -eq 0 ] && echo "task-worktree.sh tests: ok"
 exit $fail

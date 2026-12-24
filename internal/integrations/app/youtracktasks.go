@@ -104,11 +104,11 @@ func (y *YouTrackTasks) Task(ctx context.Context, actor auth.Principal, projectI
 			return TaskView{}, err
 		}
 	}
-	out := TaskView{TaskBrief: briefOf(v.Card), Reading: v.Loading, Problem: v.Problem, ReadAt: v.ReadAt}
+	out := TaskView{TaskBrief: briefOf(v.Card), Restricted: v.Card.Restricted, Reading: v.Loading, Problem: v.Problem, ReadAt: v.ReadAt}
 	if d := v.Detail; d != nil {
 		out.Description, out.DescriptionCut, out.Reporter, out.CommentsOmitted = d.Description, d.DescriptionCut, d.Reporter, d.CommentsOmitted
 		for _, c := range d.Comments {
-			out.Comments = append(out.Comments, TaskComment{Author: c.Author, At: c.At, Text: c.Text, Cut: c.Cut})
+			out.Comments = append(out.Comments, TaskComment{Author: c.Author, At: c.At, Text: c.Text, Cut: c.Cut, Restricted: c.Restricted})
 		}
 		for _, a := range d.Attachments {
 			out.Files = append(out.Files, a.Name)
@@ -203,7 +203,7 @@ func (y *YouTrackTasks) Article(ctx context.Context, actor auth.Principal, proje
 		case a.Restricted && !actor.Owner:
 			return ArticleView{}, domain.ErrIssueNotFound
 		}
-		out.Title, out.Content = a.Title, a.Content
+		out.Title, out.Content, out.Restricted = a.Title, a.Content, a.Restricted
 	} else if r.Problem == domain.ProblemIssueMissing {
 		return ArticleView{}, domain.ErrIssueNotFound
 	}

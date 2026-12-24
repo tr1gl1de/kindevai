@@ -101,6 +101,8 @@ type AgentRequest struct {
 	// CodexHome is the attempt's own CODEX_HOME (KIN-426; "" none), outside Workdir: the adapter builds it from the
 	// operator's (a config.toml that trusts no project, links to the login, sessions and the operator's rules).
 	CodexHome string
+	// Tools is the panel's MCP server of this run (KIN-648; nil: none).
+	Tools *PanelTools
 }
 
 var (
@@ -132,6 +134,11 @@ func (r AgentRequest) Check() error {
 	}
 	if r.Rules.Check() != nil {
 		return badRequest("rules")
+	}
+	if r.Tools != nil {
+		if err := r.Tools.Check(); err != nil {
+			return err
+		}
 	}
 	for _, d := range r.AddDirs {
 		if !argPath(d, false) || Within(d, r.Workdir) || Within(r.Workdir, d) {

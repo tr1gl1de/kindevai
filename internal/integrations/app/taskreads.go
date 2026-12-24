@@ -63,6 +63,8 @@ type TaskComment struct {
 	At     time.Time `json:"at"`
 	Text   string    `json:"text"`
 	Cut    bool      `json:"cut,omitempty"`
+	// Restricted: only some people see it in YouTrack; do not repeat it where others read (KIN-649).
+	Restricted bool `json:"restricted,omitempty"`
 }
 
 // TaskLink is a link to another task. A task of another tracker project has no title.
@@ -83,6 +85,8 @@ type TaskView struct {
 	CommentsOmitted int           `json:"commentsOmitted,omitempty"` // older ones
 	Links           []TaskLink    `json:"links,omitempty"`
 	Files           []string      `json:"files,omitempty"` // names only
+	// Restricted: only some people see the task in YouTrack.
+	Restricted bool `json:"restricted,omitempty"`
 	// Reading: the tracker has not answered yet, what is missing comes with a later call. Problem: why it failed.
 	Reading bool                `json:"reading,omitempty"`
 	Problem domain.BoardProblem `json:"problem,omitempty"`
@@ -112,13 +116,15 @@ type TaskList struct {
 
 // ArticleView is a Knowledge Base article of the linked YouTrack project.
 type ArticleView struct {
-	ID      string              `json:"id"`
-	Title   string              `json:"title"`
-	Content string              `json:"content"`
-	Cut     bool                `json:"cut,omitempty"`
-	Reading bool                `json:"reading,omitempty"`
-	Problem domain.BoardProblem `json:"problem,omitempty"`
-	Notice  string              `json:"notice"`
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Content string `json:"content"`
+	Cut     bool   `json:"cut,omitempty"`
+	// Restricted: only some people see it in YouTrack.
+	Restricted bool                `json:"restricted,omitempty"`
+	Reading    bool                `json:"reading,omitempty"`
+	Problem    domain.BoardProblem `json:"problem,omitempty"`
+	Notice     string              `json:"notice"`
 }
 
 // TaskSource reads the tasks of one kind of tracker. It checks the actor's rights itself; its texts are raw.
@@ -139,6 +145,8 @@ type TaskReads struct {
 	// Allow bounds the calls of one person; nil: no bound.
 	Allow func(userID string) bool
 	Wait  time.Duration // how long a call waits for YouTrack; 0: 10s
+	// Writes (optional) adds the operations that change the tracker (KIN-649).
+	Writes *TaskWrites
 }
 
 func (r *TaskReads) source(ctx context.Context, actor auth.Principal, projectID string) (TaskSource, error) {
@@ -152,11 +160,25 @@ func (r *TaskReads) source(ctx context.Context, actor auth.Principal, projectID 
 	if r.Allow != nil && !r.Allow(actor.UserID) {
 		return nil, ErrReadsLimited
 	}
+	if err := prepare(ctx, r.Local, actor, projectID); err != nil {
+		return nil, err
+	}
 	yt, err := r.Integrations.usesYouTrack(ctx, projectID)
 	if err != nil || yt {
 		return r.YouTrack, err
 	}
 	return r.Local, nil
+}
+
+// prepare lets the built-in board set itself up before the question which tracker a project uses: a project nobody has
+// opened yet has no answer of its own (KIN-649).
+func prepare(ctx context.Context, local any, actor auth.Principal, projectID string) error {
+	if p, ok := local.(interface {
+		Prepare(ctx context.Context, actor auth.Principal, projectID string) error
+	}); ok {
+		return p.Prepare(ctx, actor, projectID)
+	}
+	return nil
 }
 
 func (r *TaskReads) wait(ctx context.Context) (context.Context, context.CancelFunc) {

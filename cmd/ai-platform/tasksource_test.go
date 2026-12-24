@@ -68,3 +68,66 @@ func TestAgentReadsTheBuiltInBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// KIN-649: an agent's writes go to the same tracker.
+
+func TestAgentWritesToAYouTrackProjectThroughTheOutbox(t *testing.T) {
+	t.Parallel()
+	e := newAcceptanceEnv(t, 0)
+	yt := shopBoard(t, e, "members", youtracktest.Issue{ID: "SHOP-1", Summary: "Pay by card", State: "Open", Updated: time.Now().UnixMilli()})
+	e.start()
+	w := e.trk.TaskReads.Writes
+	created, err := w.Create(t.Context(), ownerP, "p1", "Add refunds", "Full and partial.", "")
+	if err != nil || created.Status != integrations.AgentApplied || created.Key != "SHOP-2" {
+		t.Fatalf("%+v %v", created, err)
+	}
+	commented, err := w.Comment(t.Context(), ownerP, "p1", "SHOP-1", "Checked.", "")
+	if err != nil || commented.Status != integrations.AgentApplied || len(yt.Issue("SHOP-1").Comments) != 1 {
+		t.Fatalf("%+v %v", commented, err)
+	}
+	moved, err := w.SetStage(t.Context(), ownerP, "p1", "SHOP-1", "In Progress")
+	if err != nil || moved.Status != integrations.AgentApplied || yt.Issue("SHOP-1").State != "In Progress" {
+		t.Fatalf("%+v %v", moved, err)
+	}
+}
+
+func TestAgentWritesToTheBuiltInBoard(t *testing.T) {
+	t.Parallel()
+	e := newAcceptanceEnv(t, 0)
+	w := e.trk.TaskReads.Writes
+	created, err := w.Create(t.Context(), ownerP, "p1", "Fix the cart", "Totals are wrong.", "")
+	if err != nil || created.Status != integrations.AgentApplied || created.Key == "" {
+		t.Fatalf("%+v %v", created, err)
+	}
+	for range 2 { // the same requests again add nothing
+		again, err := w.Create(t.Context(), ownerP, "p1", "Fix the cart", "Totals are wrong.", "")
+		if err != nil || !again.Repeated || again.Key != created.Key {
+			t.Fatalf("%+v %v", again, err)
+		}
+		if c, err := w.Comment(t.Context(), ownerP, "p1", strings.ToLower(created.Key), "Looking.", ""); err != nil || c.Status != integrations.AgentApplied {
+			t.Fatalf("%+v %v", c, err)
+		}
+	}
+	list, err := e.trk.TaskReads.List(t.Context(), ownerP, "p1", integrationsapp.TaskQuery{})
+	if err != nil || list.Total != 1 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	v, err := e.trk.TaskReads.Task(t.Context(), ownerP, "p1", created.Key)
+	if err != nil || len(v.Comments) != 1 {
+		t.Fatalf("%+v %v", v, err)
+	}
+	other := list.Stages[1]
+	if moved, err := w.SetStage(t.Context(), ownerP, "p1", created.Key, strings.ToUpper(other)); err != nil || moved.Stage != other || moved.Repeated {
+		t.Fatalf("%+v %v", moved, err)
+	}
+	var invalid *integrations.ValidationError
+	if _, err := w.SetStage(t.Context(), ownerP, "p1", created.Key, list.Stages[len(list.Stages)-1]); !errors.As(err, &invalid) || invalid.Code != "closes_task" {
+		t.Fatalf("closing: %v (%v)", err, list.Stages)
+	}
+	if _, err := w.Comment(t.Context(), ownerP, "p1", "OTHER-1", "x", ""); !errors.Is(err, integrations.ErrOtherProject) {
+		t.Fatal(err)
+	}
+	if _, err := w.Create(t.Context(), auth.Principal{UserID: "eve"}, "p1", "x", "", ""); !errors.Is(err, integrations.ErrNotFound) {
+		t.Fatal(err)
+	}
+}

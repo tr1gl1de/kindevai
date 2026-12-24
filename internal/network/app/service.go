@@ -745,8 +745,45 @@ func (s *Service) config(ctx context.Context, st state, r RunnerRef, commandID s
 			return cu, err
 		}
 	}
-	return cu, nil
+	return cu, s.fit(&cu, r.ID)
 }
+
+// fit keeps the configuration within the channel's body limit (KIN-635): the largest scoped profiles become ones that
+// let nothing run, until it fits. Never dropped: the runner would use its default, which may be wider. The default
+// alone, or with MaxNetworkScoped of these, is well below the limit (domain.MaxRules bounds a profile).
+func (s *Service) fit(cu *protocol.ConfigUpdate, runnerID string) error {
+	for {
+		b, err := json.Marshal(cu)
+		if err != nil || len(b) <= protocol.MaxBodyBytes {
+			return err
+		}
+		largest, size := -1, 0
+		for i, sc := range cu.Network.Scoped {
+			if sc.Profile.Name == blockedProfileName {
+				continue
+			}
+			b, err := json.Marshal(sc.Profile)
+			if err != nil {
+				return err
+			}
+			if len(b) > size {
+				largest, size = i, len(b)
+			}
+		}
+		if largest < 0 {
+			return nil // nothing left to shrink; the channel refuses it
+		}
+		sc := &cu.Network.Scoped[largest]
+		// Strict without a proxy: the runner builds no sandbox for it, so the attempt does not start.
+		sc.Profile = protocol.NetworkProfile{Name: blockedProfileName, Enforcement: string(domain.EnforcementStrict),
+			DNS: string(domain.DNSProxy), FailClosed: true, Restricted: true}
+		s.logger().Warn("network configuration too large: steps of this scope do not run until the allowlists are shortened",
+			"runner", runnerID, "project", sc.Project, "role", sc.Role)
+	}
+}
+
+// blockedProfileName names a scoped profile that did not fit the configuration (fit).
+const blockedProfileName = "blocked: network configuration too large"
 
 // sameEffect reports whether two effective profiles configure the network identically.
 func sameEffect(a, b domain.Effective) bool {

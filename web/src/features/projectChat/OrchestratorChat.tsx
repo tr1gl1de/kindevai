@@ -1,0 +1,266 @@
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { isApiError } from "../../api/client";
+import type { ProjectChatMessage, ProjectChatPage } from "../../api/types";
+import { Composer } from "../../ui/Composer";
+import { Button } from "../../ui/Button";
+import { ErrorState, FormAlert } from "../../ui/feedback";
+import { errorMessage, useShownData } from "../../ui/errors";
+import { ChatWelcome, MessageList, type ChatMessage } from "../../ui/MessageList";
+import { addIcon, stepsIcon, tasksIcon } from "../../ui/icons";
+import { RelativeTime } from "../../ui/RelativeTime";
+import { Skeleton } from "../../ui/Skeleton";
+import { useCappedWait } from "../../ui/useCappedWait";
+import { useFirstLoad } from "../../ui/useFirstLoad";
+import { ActionCards, byMessage, destructive } from "./ActionCards";
+import { keys, oldestFirst, readNewest, useAwaiting, useProjectActions, useProjectChat, usePostProjectMessage, useRunStream, type ChatScope } from "./api";
+import { useWaitingLines } from "./Waiting";
+import { useProjects } from "../projects/api";
+import { Notice, useNoticeHeadline } from "./Notice";
+import { ProjectStream } from "./ProjectStream";
+import { RunLine, useRunWords } from "./RunLine";
+import { short } from "../planDiscussion/plainText";
+import { usePaused } from "../thinking/paused";
+import { DraftNotice } from "../request/DraftNotice";
+import { noNews } from "../request/unsent";
+import { useDraft, type ChatDraft } from "../request/useDraft";
+import { useUnsent } from "../request/useUnsent";
+import "./projectChat.css";
+
+/** The server's limit of one message: BYTES of the trimmed UTF-8 text (internal/orchestrator/domain MaxTextLen, `len(text)`). */
+export const MAX_BYTES = 8000;
+const NEAR = 0.9;
+const bytes = (text: string) => new TextEncoder().encode(text).length;
+const EMPTY: ChatMessage[] = [];
+
+/**
+ * Extension points for the action cards and the live answer (KIN-543): `decorate` adds `under` / `activity` / `actions`
+ * to the line a stored message becomes; `tail` are lines after the stored ones (the answer being streamed).
+ */
+export interface ProjectChatSlots {
+  decorate?: (m: ProjectChatMessage) => Pick<ChatMessage, "under" | "activity" | "actions">;
+  tail?: ChatMessage[];
+}
+
+/**
+ * The orchestrator's chat, one component for every scope (KIN-656): a project's (`projectId`) or the person's own over all
+ * of their projects (`null`). One conversation each, the same on every device (it lives on the server). Words are text
+ * only (the assistant's too); the list is the shared MessageList, the field the shared Composer.
+ */
+export function OrchestratorChat({ projectId, userId, screen, decorate, tail = EMPTY }: {
+  projectId: ChatScope;
+  userId: string;
+  /** A page of its own (phone, Mini App): the column is as tall as the view, so the composer stands still while it loads. */
+  screen?: boolean;
+} & ProjectChatSlots) {
+  const { t } = useTranslation();
+  const q = useProjectChat(projectId);
+  // KIN-574: what was read before stays through a failed read, and the app says it may be old.
+  const data = useShownData(q);
+  const failed = q.isError && data === undefined;
+  const stored = oldestFirst(data?.pages);
+  const asked = useAwaiting(stored);
+  const everywhere = projectId === null;
+  const listed = useProjects(everywhere).data;
+  const projects = everywhere ? new Map(listed?.map((p) => [p.id, p.name])) : undefined;
+  const waits = useWaitingLines(projectId, userId, !failed);
+  // KIN-539: the run's steps, live; KIN-582: its state is what says the orchestrator is busy.
+  const live = useRunStream(projectId, !failed);
+  const run = useShownData(live);
+  const working = !!run?.runId && (run.state === "waiting" || run.state === "running" || run.running);
+  const waiting = asked || working;
+  const qc = useQueryClient();
+  const acts = useProjectActions(projectId, waiting, !failed);
+  // KIN-631: the cards stand under the lines and the run under them all: drawn one after another they push what is being
+  // read out of place. The history comes with both, or without the one that is late.
+  const reading = useCappedWait(useFirstLoad(q, acts.first, live, waits.first));
+  const newest = stored.at(-1)?.id;
+  useEffect(() => {
+    if (newest) void qc.invalidateQueries({ queryKey: ["project-actions", projectId] });
+  }, [newest, projectId, qc]);
+  // A run that ends leaves its answer and its cards: read them now, not at the next idle poll.
+  const was = useRef(working);
+  useEffect(() => {
+    if (was.current && !working) {
+      void qc.invalidateQueries({ queryKey: keys.chat(projectId) });
+      void qc.invalidateQueries({ queryKey: ["project-actions", projectId] });
+    }
+    was.current = working;
+  }, [working, projectId, qc]);
+  // KIN-635: the focus stays in the log (as in the task's feed). After a read the button is above what is being read, or
+  // gone with the last page, so the log itself takes it; after a failed read nothing moved and the button keeps it.
+  const olderIn = useRef<HTMLElement>(null);
+  const { isFetchingNextPage: readingOlder, hasNextPage: olderLeft, isFetchNextPageError: olderFailed } = q;
+  const olderPages = q.data?.pages.length; // a quick answer may come with no render in between that says "reading"
+  useEffect(() => {
+    const log = olderIn.current;
+    if (readingOlder || !log) return;
+    const button = log.querySelector<HTMLElement>(".project-chat-older");
+    const at = document.activeElement;
+    if (at && at !== document.body && at !== button) olderIn.current = null; // the person has gone on
+    else ((olderFailed && button) || log).focus({ preventScroll: true });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `olderPages` and `olderLeft` are the triggers
+  }, [readingOlder, olderLeft, olderFailed, olderPages]);
+  const headline = useNoticeHeadline();
+  const runWords = useRunWords();
+  const box = useRef<HTMLTextAreaElement>(null);
+  // Cards follow the lines on screen: older actions are read until they reach back to the oldest line shown.
+  const found = acts.actions;
+  const oldestLine = stored[0]?.createdAt;
+  const oldestAction = found.reduce<string | undefined>((o, a) => (o === undefined || a.createdAt < o ? a.createdAt : o), undefined);
+  const wantMore = !!oldestLine && !!oldestAction && oldestAction > oldestLine;
+  const { hasNextPage: moreActions, isFetchingNextPage: loadingActions, fetchNextPage: nextActions } = acts;
+  useEffect(() => {
+    if (wantMore && moreActions && !loadingActions) void nextActions();
+  }, [wantMore, moreActions, loadingActions, nextActions]);
+  // What a tap came to, said once (the card's buttons are gone by then).
+  const [said, setSaid] = useState({ words: "", n: 0 });
+  const say = (words: string) => setSaid((last) => ({ words, n: last.n + 1 }));
+  const grouped = byMessage(found);
+  // One main button: the oldest action still waiting for a tap.
+  const shownLines = new Set(stored.map((m) => m.id));
+  const primaryId = [...found].sort((a, b) => a.cursor - b.cursor)
+    .find((a) => a.status === "pending_confirmation" && !destructive(a) && shownLines.has(a.messageId ?? ""))?.id;
+  const lines: ChatMessage[] = stored.map((m) => {
+    const cards = grouped.get(m.id);
+    const own = decorate?.(m);
+    const mine = m.role === "user" && m.authorId === userId;
+    const name = m.role === "user" ? (mine ? t("projectChat.you") : t("projectChat.someone")) : undefined;
+    const notice = m.role !== "user" && !!m.code;
+    return {
+      ...own,
+      under: cards ? <>{own?.under}<ActionCards actions={cards} projectId={projectId} projects={projects} primaryId={primaryId} stale={acts.stale} onSaid={say} /></> : own?.under,
+      id: m.id,
+      author: m.role === "system" ? "notice" : m.role === "user" ? "user" : "agent",
+      authorName: name,
+      other: m.role === "user" && !mine,
+      say: m.role === "user" && !mine ? t("taskFeed.saidBy", { name: t("projectChat.someone"), text: short(m.text, 100) }) : undefined,
+      text: notice ? headline(m) : m.text,
+      // The agent's words are plain text here too: no Markdown from the model's output until it is checked (KIN-543).
+      body: notice ? <Notice message={m} /> : <p className="chat-plain-text">{m.text}</p>,
+      meta: <span>{name ?? t("projectChat.orchestrator")} · <RelativeTime iso={m.createdAt} /></span>,
+    };
+  });
+  const taken = new Set([...stored.map((m) => m.id), "working"]);
+  const steps = run?.tools?.calls.length ? <ProjectStream tools={run.tools} capped={run.capped} running={run.running} /> : null;
+  // What a finished run did stays as a quiet block; it is not an answer, so it is not announced as one.
+  const stream: ChatMessage[] = run?.runId && !working && steps
+    ? [{ id: `stream-${run.runId}`, author: "notice", text: "", body: steps }]
+    : EMPTY;
+  const all = [...lines, ...[...stream, ...tail].filter((x) => !taken.has(x.id)), ...waits.lines];
+  if (waiting) {
+    // One line from the question to the answer, under one id: said once, and nothing moves when the run appears.
+    const text = working ? runWords(run!, everywhere) : t("projectChat.waiting");
+    all.push({
+      id: "working",
+      author: "agent",
+      text,
+      streaming: true,
+      status: text,
+      body: working
+        ? (
+          <div className="stack">
+            <RunLine key={run!.runId} projectId={projectId} run={run!}
+              onStopped={(over) => {
+                if (over) say(t("projectChat.run.over"));
+                box.current?.focus();
+              }} />
+            {steps}
+          </div>
+        )
+        : <div className="row run-line"><p className="line run-line-words muted">{text}</p></div>,
+    });
+  }
+
+  // By person and project: the chat is taken down when another project's stands in its place (KIN-579), the draft is not.
+  const place = everywhere ? `${userId}/chat/orchestrator` : `${userId}/chat/project/${projectId}`;
+  const title = t(everywhere ? "projectChat.main.title" : "projectChat.title");
+  const history = t(everywhere ? "projectChat.main.history" : "projectChat.history");
+  const draft = useDraft(place);
+  const unsent = useUnsent(place, draft, box, (e) => errorMessage(t, e));
+  if (unsent.line) all.push(unsent.line);
+  const suggestions = [
+    { id: "status", icon: tasksIcon, title: t("projectChat.suggest.statusTitle"), text: t("projectChat.suggest.statusText") },
+    { id: "new", icon: addIcon, title: t("projectChat.suggest.newTitle"), text: `${t("projectChat.suggest.newText")} ` },
+    { id: "split", icon: stepsIcon, title: t("projectChat.suggest.splitTitle"), text: `${t("projectChat.suggest.splitText")} ` },
+  ];
+  const pick = (text: string) => {
+    draft.setText(text);
+    box.current?.focus();
+  };
+  const empty = !draft.text.trim(); // a suggestion never replaces typed or restored words
+
+  return (
+    <section className={screen ? "chat-column project-chat project-chat-screen" : "chat-column project-chat"} aria-label={title}>
+      {q.isPending || reading ? (
+        <Skeleton variant="card" />
+      ) : failed ? (
+        <ErrorState message={isApiError(q.error, "not_found") ? t(everywhere ? "projectChat.main.unavailable" : "projectChat.unavailable") : errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
+      ) : (
+        <>
+          {all.length === 0 && !q.hasNextPage ? (
+            <ChatWelcome title={t("projectChat.welcome")} text={t(everywhere ? "projectChat.main.empty" : "projectChat.empty")} suggestionsLabel={t("projectChat.suggest.label")} suggestions={suggestions} onPick={empty ? pick : undefined} />
+          ) : <MessageList label={history} messages={all} before={q.hasNextPage ? (
+            <Button className="project-chat-older" variant="secondary" size="md" loading={q.isFetchingNextPage}
+              onClick={({ currentTarget }) => {
+                olderIn.current = currentTarget.closest<HTMLElement>("[role=log]");
+                void q.fetchNextPage();
+              }}>{t("projectChat.older")}</Button>
+          ) : undefined} />}
+        </>
+      )}
+      {/* A chat that could not be read yet still shows what waits to go into it. */}
+      {(!data || reading) && unsent.line && <MessageList label={history} messages={[unsent.line]} />}
+      <output className="visually-hidden">{said.words && <span key={said.n}>{said.words}</span>}</output>
+      <Sender projectId={projectId} draft={draft} unsent={unsent} box={box} />
+    </section>
+  );
+}
+
+function Sender({ projectId, draft, unsent, box }: {
+  projectId: ChatScope;
+  draft: ChatDraft;
+  unsent: ReturnType<typeof useUnsent>;
+  box: RefObject<HTMLTextAreaElement | null>;
+}) {
+  const { t } = useTranslation();
+  const post = usePostProjectMessage();
+  const paused = usePaused(); // off screen: nothing is sent by a key that still reaches the field
+  const qc = useQueryClient();
+  const { text, setText } = draft;
+  const [failed, setFailed] = useState<string | undefined>();
+  // The limit is the server's, in UTF-8 bytes; the person hears of it only near it, in characters of the kind they type.
+  const size = bytes(text.trim());
+  const near = size > MAX_BYTES * NEAR;
+  const over = size > MAX_BYTES;
+  const characters = near ? Math.abs(MAX_BYTES - size) / (size / [...text.trim()].length) : 0;
+  const send = (value: string) => {
+    if (paused) return;
+    const wrong = !value ? t("projectChat.emptyMessage") : bytes(value) > MAX_BYTES ? t("projectChat.tooLong") : undefined;
+    setFailed(wrong);
+    if (wrong) {
+      box.current?.focus();
+      return;
+    }
+    // The promise, not the callbacks of mutate(): those are dropped when the chat is taken down while the words are on their way.
+    unsent.send(value, {
+      post: (requestKey, signal) => post.mutateAsync({ projectId, text: value, requestKey, signal }),
+      // The orchestrator acts on what it is told: "merge it" may mean something else after an answer nobody has read.
+      mark: () => {
+        const seen = new Set(oldestFirst(qc.getQueryData<InfiniteData<ProjectChatPage>>(keys.chat(projectId))?.pages).map((m) => m.id));
+        return async (tried, requestKey) => noNews(seen, (await readNewest(projectId)).messages, requestKey, tried);
+      },
+    }).catch((err: unknown) => setFailed(unsent.say(err))); // the text stays: nothing is lost
+  };
+  return (
+    <>
+      <FormAlert message={failed} />
+      {unsent.status}
+      <DraftNotice draft={draft} onDiscard={() => box.current?.focus()} />
+      <Composer ref={box} label={t("projectChat.label")} placeholder={t("projectChat.placeholder")} near={near} over={over}
+        counter={near ? t(over ? "projectChat.over" : "projectChat.left", { n: over ? Math.ceil(characters) : Math.floor(characters) }) : undefined}
+        value={text} onChange={setText} onSend={send} sending={unsent.sending} sendEmpty quiet />
+    </>
+  );
+}

@@ -60,6 +60,16 @@
   color: var(--text);
   overflow-wrap: anywhere;
 }
+/* KIN-656: a tracker task: its key first, in figures that line up down a list. */
+.action-issue,
+.action-removed > p {
+  margin: 0;
+}
+.action-issue-key {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-label);
+  white-space: nowrap;
+}
 .action-quote {
   padding: var(--space-8) var(--space-12);
   border-radius: var(--radius);
@@ -105,4 +115,11 @@
 }
 .run-line-error {
   flex-basis: 100%;
+}
+/* KIN-656: what waits for the person wears the decision shell; only the task above its questions is the chat's own. */
+.chat-waits > p {
+  margin: 0;
+}
+.chat-waits-actions {
+  padding-inline: var(--space-16);
 }

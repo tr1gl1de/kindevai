@@ -35,12 +35,14 @@ func (c *Client) Article(ctx context.Context, baseURL string, token domain.Secre
 		return domain.Article{}, domain.ErrIssueNotFound
 	}
 	var j struct {
-		IDReadable string `json:"idReadable"`
-		Summary    string `json:"summary"`
-		Content    string `json:"content"`
+		IDReadable string          `json:"idReadable"`
+		Summary    string          `json:"summary"`
+		Content    string          `json:"content"`
+		Visibility *visibilityJSON `json:"visibility"`
 	}
-	if err := c.get(ctx, baseURL+"/api/articles/"+url.PathEscape(articleID)+"?fields=idReadable,summary,content", token, &j); err != nil {
+	if err := c.get(ctx, baseURL+"/api/articles/"+url.PathEscape(articleID)+"?fields=idReadable,summary,content,visibility($type)", token, &j); err != nil {
 		return domain.Article{}, err
 	}
-	return domain.Article{ID: articleID, Title: j.Summary, Content: j.Content}, nil
+	return domain.Article{ID: articleID, Title: j.Summary, Content: j.Content, Restricted: j.Visibility.limited(),
+		Moved: j.IDReadable != "" && j.IDReadable != articleID}, nil
 }

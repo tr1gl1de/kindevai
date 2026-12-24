@@ -33,6 +33,7 @@ func newYouTrackBoards(inst *bootstrap.Installation, msg *messagingModule, integ
 	msg.Outbox.Handle(integrationsapp.TopicYouTrackDetails, details.HandleDetails)
 	boards := &integrationsapp.Boards{Integrations: integ.Service, Store: store, Viewers: trk.Projects.svc, Details: details,
 		Work: issueWork{tasks: wf, blockers: trk.Service.Blockers}}
+	trk.TaskReads = newTaskReads(msg, integ, trk, boards) // KIN-647
 	// KIN-381: cards people move, through the write-back of the tasks (wireWriteBack comes first).
 	var moves *integrationsapp.IssueMoves
 	if sync := issueSyncOf(wf); sync != nil {

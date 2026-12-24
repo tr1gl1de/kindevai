@@ -173,6 +173,9 @@ markdown_extensions:
       emoji_generator: !!python/name:material.extensions.emoji.to_svg
 
 extra:
+  # The banner and every {{version}} on a page show the latest release tag, found at build time (KIN-642,
+  # version_check.py). This value only stands in for a checkout without tags, so it needs no edit after a release.
+  version: "0.6.5"
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/tr1gl1de/kindevai

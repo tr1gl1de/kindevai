@@ -1,4 +1,4 @@
-# Configuration reference
+# All settings and flags
 
 Every Control Plane setting is a flag of `ai-platform serve`; most have an environment variable of the same name
 (`KINDEV_*`). A flag on the command line wins over the variable. Run `ai-platform serve -h` or `ai-runner run -h` for
@@ -44,6 +44,7 @@ the authoritative list of your version.
 | `--live-thinking` | `KINDEV_LIVE_THINKING` | `true` | show live what the agent of a running attempt thinks; it is never stored. `false`: runners neither send it nor ask the CLI for it |
 | `--runner-slot-ceiling` | `KINDEV_RUNNER_SLOT_CEILING` | `6` | the most workflow steps a runner runs at once (1..64). A runner with no limit gets 6; `ai-runner run --max-parallel-steps` and the Owner's per-runner limit can lower it, never raise it above this ceiling. A set but non-numeric value stops the start |
 | `--live-answer` | `KINDEV_LIVE_ANSWER` | `true` | show a task chat answer while the AI program writes it, separately from the thinking; it is never stored, only the finished answer is. `false`: the answer appears when it is complete |
+| `--pre-migration-backups` | `KINDEV_PRE_MIGRATION_BACKUPS` | `3` | copies of the database kept in `<data-dir>/backups`, taken [before an update changes it](upgrading-reference.md#pre-migration-backup) (1..100); `0` takes none |
 | `--terminal-recording` | `KINDEV_TERMINAL_RECORDING` | `false` | record runner terminal output (never input) as asciicast |
 | `--terminal-recording-retention-days` | `KINDEV_TERMINAL_RECORDING_RETENTION_DAYS` | `30` | days recordings are kept |
 
@@ -84,7 +85,14 @@ All commands take `--data-dir` (default `/var/lib/kindevai-runner` as root, othe
 | `--workspace-min-free-mib` | — | `2048` | free space needed before a workspace is prepared |
 | `--cli-home` | `KINDEV_RUNNER_CLI_HOME` | the user's `HOME` | dedicated home for CLI logins |
 | `--cli-install` | `KINDEV_RUNNER_CLI_INSTALL` | `on` | [install of Claude Code / Codex from the panel](runners-reference.md#cli-install): `on` or `off` |
-| `--max-parallel-steps` | — | `0` (no limit) | most workflow steps assigned at once |
+| `--max-parallel-steps` | — | `0` (no own limit) | most workflow steps assigned at once; the panel's `--runner-slot-ceiling` still applies |
+| `--commit-identity` | `KINDEV_RUNNER_COMMIT_IDENTITY` | your git identity | `Name <email>`: author and committer of every commit of a task on this machine. Without it: `user.name` and `user.email` of the CLI home, else the GitHub App's bot, else a neutral name |
+| `--agent-hooks` | `KINDEV_RUNNER_AGENT_HOOKS` | off | let the AI programs run this machine's own hooks in tasks that may edit; never in read-only runs, and the repository's hooks never run. [They are not limited by the agent's permissions](security.md#machine-extensions) |
+| `--agent-mcp` | `KINDEV_RUNNER_AGENT_MCP` | off | let the AI programs start this machine's own MCP servers, under the same rules. [Same warning](security.md#machine-extensions) |
+| `--agent-git-credentials` | `KINDEV_RUNNER_AGENT_GIT_CREDENTIALS` | `scoped` | which [git credentials](security.md#sandbox) the programs an agent runs get: `scoped` (the project's repositories and `--agent-git-allow`) or `operator` (your own for every address) |
+| `--agent-git-allow` | `KINDEV_RUNNER_AGENT_GIT_ALLOW` | — | comma-separated address prefixes whose git dependencies may use your credentials too |
+| `--self-update` | `KINDEV_RUNNER_SELF_UPDATE` | empty (off); `install.sh` sets it with systemd | `system` or `user`: allow [updates from the panel](upgrading-reference.md#update-agent) |
+| `--update-state-dir` | `KINDEV_RUNNER_UPDATE_STATE_DIR` | `/var/lib/kindevai-runner-update` or `~/.local/state/kindevai-runner-update` | with `--self-update`: where the update unit leaves its result |
 | `--measure-space` | — | off | measure space consumers every 6 h (Storage page) |
 | `--usage-probe` | — | off | refresh Claude Code limits with a zero-token `claude -p /usage` |
 | `--repo-seed owner/name=/abs/path` | `KINDEV_RUNNER_REPO_SEEDS` | — | fill a mirror from a local checkout (repeatable) |
@@ -101,7 +109,7 @@ All commands take `--data-dir` (default `/var/lib/kindevai-runner` as root, othe
 See [Installation → Installer options](installation-reference.md#variants). `… | sh -s -- --help` prints them for the current
 version.
 
-## Settings in the Dashboard
+## Settings in the panel
 
 Most behaviour is configured in the UI, stored in the database and audited:
 

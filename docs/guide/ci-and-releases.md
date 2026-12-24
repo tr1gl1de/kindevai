@@ -26,6 +26,9 @@ For a release people should understand at a glance, write `docs/releases/vX.Y.Z.
 new, what to do when updating, known limitations) and merge it before the release. The workflow puts that text on top
 as written and folds the generated list under it. Without the file the notes are the generated list alone.
 
+The documentation site takes its version from the latest release tag, and the release starts `docs.yml` on `dev` to
+rebuild it; nobody writes the number by hand.
+
 **Required repository settings (owner, one-time)** — workflows cannot enforce these themselves:
 1. Ruleset on `main`: only you may push or merge (every push to `main` is a release).
 2. Environment `production` (Settings → Environments): deployment branches **`main` only**. Add yourself as a

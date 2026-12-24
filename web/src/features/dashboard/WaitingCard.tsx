@@ -67,6 +67,7 @@ export function WaitingCard({ waiting, owner, alertText, since }: {
     <Section
       title={<Counted n={items.length}>{t("nav.inbox")}</Counted>}
       className="waiting-card"
+      block
       actions={
         <>
           {decisions > 0 && <Link to="/approvals">{t("overview.waitingApprovals", { count: decisions })}</Link>}

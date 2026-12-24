@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Overview, OverviewPeriod, OverviewTrend } from "../../api/types";
-import { Section } from "../../ui/Card";
+import { Badge } from "../../ui/Badge";
+import { Section, type SectionFold } from "../../ui/Card";
 import { Segmented } from "../../ui/Segmented";
 import { StatTile, StatTiles, type StatDelta } from "../../ui/StatTile";
 import { formatDuration } from "../../ui/format";
@@ -30,12 +31,35 @@ const PERIODS: { id: OverviewPeriod; days: number }[] = [
 ];
 
 /** The metrics' title with the period they are for, in sight while the figures load or fail (KIN-273). */
-export function KpiCard({ period, onPeriod, busy, children }: { period: OverviewPeriod; onPeriod: (p: OverviewPeriod) => void; busy?: boolean; children: ReactNode }) {
+export function KpiCard({ period, onPeriod, busy, o, failed, fold, children }: {
+  period: OverviewPeriod;
+  onPeriod: (p: OverviewPeriod) => void;
+  busy?: boolean;
+  o?: Overview;
+  /** The last read failed: the block opens with what happened and a retry. */
+  failed?: boolean;
+  fold?: SectionFold;
+  children: ReactNode;
+}) {
   const { t } = useTranslation();
+  const figure = (label: string, n: number) => <span>{label}: {n}</span>;
+  const summary = failed ? (
+    <Badge tone={o ? "warning" : "danger"}>{t("overview.integration_unknown")}</Badge>
+  ) : (
+    o && (
+      <>
+        <span>{t("overview.days", { count: o.agentSecondsByDay.length })}</span>{" "}
+        {figure(t("overview.tasksCompleted"), o.tasksCompleted.current)}{" "}
+        {figure(t("overview.prsMerged"), o.prsMerged.current)}
+      </>
+    )
+  );
   return (
     <Section
       title={t("overview.kpiTitle")}
       className="kpi-section"
+      block={!fold}
+      fold={fold && { ...fold, summary, defaultOpen: failed }}
       actions={
         <>
           {/* KIN-185: the comparison is named once here, so every tile's delta stays one short line. */}

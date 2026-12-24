@@ -9,8 +9,8 @@ export interface OverviewLayout {
   deltas: string[];
   /** Rows of KPI tiles with unequal heights or an empty cell: "row N: …". */
   rows: string[];
-  /** The bottom of the metrics, the fourth block: everything up to it, counted from the page's top, answers "what now" (KIN-273). */
-  metricsBottom: number;
+  /** The bottom of what runs now, counted from the page's top: it and what waits above answer "what now" (KIN-273, KIN-643). */
+  workingBottom: number;
   /** The bottom of the overview's content, counted from the page's top. */
   contentBottom: number;
 }
@@ -116,8 +116,8 @@ export async function measureOverview(page: Page): Promise<OverviewLayout> {
     }
     const main = document.querySelector("main");
     const last = main?.lastElementChild?.getBoundingClientRect();
-    const metrics = document.querySelector(".kpi-section")?.getBoundingClientRect();
-    return { deltas, rows, metricsBottom: Math.round((metrics?.bottom ?? 0) + window.scrollY - pageTop), contentBottom: Math.round((last?.bottom ?? 0) + window.scrollY - pageTop) };
+    const working = document.querySelector(".working-card")?.getBoundingClientRect();
+    return { deltas, rows, workingBottom: Math.round((working?.bottom ?? 0) + window.scrollY - pageTop), contentBottom: Math.round((last?.bottom ?? 0) + window.scrollY - pageTop) };
   });
 }
 

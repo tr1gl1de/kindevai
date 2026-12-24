@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { CLIUsageWindowState, Runner, StorageLevel, StorageMachine, StorageOverview, StorageVolume } from "../../api/types";
 import { Badge, LevelBadge } from "../../ui/Badge";
-import { Section } from "../../ui/Card";
+import { Section, type SectionFold } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
 import { Disclosure } from "../../ui/Disclosure";
 import { Meter, meterTone, type MeterTone } from "../../ui/Meter";
@@ -82,9 +82,10 @@ const tightest = (s: StorageOverview | undefined) =>
 /**
  * KIN-273: whether the agents have where to work, in one card instead of four (runners online, CLI limits KIN-172,
  * storage KIN-20, GitHub runners KIN-219): figures for what limits the work, then a line per machine that needs
- * attention. What is fine is not listed; the pages behind the links have everything.
+ * attention. What is fine is not listed; the pages behind the links have everything. Folded (KIN-643), it opens by
+ * itself while something is wrong (a failed read, no machine, a line that needs a look); shut, its heading says so.
  */
-export function CapacityCard({ onSettled, optional }: { onSettled?: () => void; optional?: boolean }) {
+export function CapacityCard({ onSettled, optional, fold }: { onSettled?: () => void; optional?: boolean; fold?: SectionFold }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const runners = useRunners(MINUTE_MS);
@@ -127,13 +128,27 @@ export function CapacityCard({ onSettled, optional }: { onSettled?: () => void; 
   );
   // An installation without projects: nothing to say until a machine is there or something is wrong.
   if (optional && approved.length === 0 && !summary && problems.length === 0 && !queries.some((q) => q.isError)) return null;
+  const failed = queries.some((q) => q.isError);
+  const none = !!runners.data && approved.length === 0;
+  const state = failed ? (
+    <Badge tone="danger">{t("overview.integration_unknown")}</Badge>
+  ) : queries.some((q) => q.isPending) ? undefined : (
+    <>
+      {/* No machine at all is a problem of its own: the same words, as a warning. */}
+      {none && <Badge tone="warning">{t("overview.machinesOnline", { online: 0, total: 0 })}</Badge>}
+      {approved.length > 0 && <span>{t("overview.machinesOnline", { online, total: approved.length })}</span>}{" "}
+      {lines.length > 0 && <Badge tone={lines[0]!.urgency === 0 ? "danger" : "warning"}>{t("overview.attention")}: {lines.length}</Badge>}
+    </>
+  );
   return (
-    <Section title={t("overview.capacityTitle")} className="capacity-card" actions={
+    <Section title={t("overview.capacityTitle")} className="capacity-card" block={!fold}
+      fold={fold && { ...fold, summary: state, defaultOpen: failed || none || lines.length > 0 }} actions={
       <>
         {approved.length > 0 && <Link to="/machines">{t("overview.machinesOnline", { online, total: approved.length })}</Link>}
         <Link to="/infrastructure/storage">{t("overview.disks")}</Link>
       </>
     }>
+      <div className="capacity-body">
       <LoadProblem queries={queries} />
       {queries.some((q) => q.isPending) && <Skeleton lines={2} />}
       {runners.data && approved.length === 0 && (
@@ -170,6 +185,7 @@ export function CapacityCard({ onSettled, optional }: { onSettled?: () => void; 
         </ul>
       )}
       {phone && (summary || problems.length > 0) ? <Disclosure title={t("overview.capacityDetails")}>{details}</Disclosure> : details}
+      </div>
     </Section>
   );
 }

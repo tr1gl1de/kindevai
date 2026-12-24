@@ -655,3 +655,48 @@ func TestEgressCheckRaisesAndResolvesAlert(t *testing.T) {
 		t.Fatalf("failed event = %s", e.alert.msgs[0].Payload)
 	}
 }
+
+// KIN-635: many large scoped profiles never make a runner.config.update the channel refuses (that failed every save
+// and left the runner without a configuration). What does not fit is delivered as a profile that lets nothing run,
+// never dropped to the (possibly wider) default.
+func TestOversizedScopedProfilesStayWithinTheCommandLimit(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	var allow []domain.RuleInput
+	for i := range 60 {
+		allow = append(allow, domain.RuleInput{Host: fmt.Sprintf("h%02d.%s.example.com", i, strings.Repeat("a", 60)), Ports: []int{443}})
+	}
+	big := e.create(t, app.ProfileRequest{Name: "Big", ProxyURL: "http://proxy.example:3128", Enforcement: "strict", Allow: allow})
+	for _, sc := range [][2]string{{"project", "p1"}, {"project", "p2"}, {"role", "claude"}, {"role", "codex"}, {"role", "zcode"}} {
+		if err := e.svc.Assign(t.Context(), ownerP, sc[0], sc[1], big.Profile.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmds := e.cmds.of("r1", protocol.CommandConfigUpdate)
+	body := cmds[len(cmds)-1].body
+	if len(body) > protocol.MaxBodyBytes {
+		t.Fatalf("body is %d bytes, the channel takes %d", len(body), protocol.MaxBodyBytes)
+	}
+	var cu protocol.ConfigUpdate
+	if err := json.Unmarshal(body, &cu); err != nil {
+		t.Fatal(err)
+	}
+	if len(cu.Network.Scoped) != 11 {
+		t.Fatalf("%d scoped profiles, want all 11", len(cu.Network.Scoped))
+	}
+	full, blocked := 0, 0
+	for _, s := range cu.Network.Scoped {
+		p := s.Profile
+		switch {
+		case len(p.Allow) == len(allow):
+			full++
+		case p.Enforcement == "strict" && p.FailClosed && p.Restricted && len(p.Allow) == 0 && p.Proxy == nil:
+			blocked++
+		default:
+			t.Fatalf("scoped %s/%s = %+v", s.Project, s.Role, p)
+		}
+	}
+	if full == 0 || blocked == 0 {
+		t.Fatalf("full %d, blocked %d", full, blocked)
+	}
+}

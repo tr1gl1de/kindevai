@@ -334,7 +334,7 @@ func runTests(state, file string, timeout, grace time.Duration, stderr io.Writer
 	end.DurationMS, end.TimedOut = time.Since(start).Milliseconds(), timedOut.Load()
 	var ee *exec.ExitError
 	switch {
-	case err == nil:
+	case err == nil, errors.Is(err, exec.ErrWaitDelay): // ErrWaitDelay: exit 0, a leftover held the output
 		end.Code = 0
 	case errors.As(err, &ee) && ee.ExitCode() >= 0:
 		end.Code = ee.ExitCode()

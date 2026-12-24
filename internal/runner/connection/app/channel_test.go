@@ -563,3 +563,45 @@ func TestWorkloadsCommandIsAcknowledgedAsAnUnknownKind(t *testing.T) {
 		t.Fatalf("sent %s %+v, want the ACK", m.typ, m.payload)
 	}
 }
+
+// failingSpool fails output appends with a disk error while broken is set.
+type failingSpool struct {
+	*memSpool
+	broken bool
+}
+
+func (s *failingSpool) Append(e SpooledEvent) (int64, error) {
+	if s.broken && e.Kind == protocol.EventOutput {
+		return 0, errors.New("no space left on device")
+	}
+	return s.memSpool.Append(e)
+}
+
+// KIN-635: output the spool cannot store for another reason than being full is returned as an error (the reader of
+// a CLI's output files moves on regardless), so it is counted and reported as dropped too, never lost silently.
+func TestOutputLostToASpoolErrorIsReported(t *testing.T) {
+	t.Parallel()
+	sp := &failingSpool{memSpool: &memSpool{epoch: "sp"}, broken: true}
+	ch := &Channel{Spool: sp, Cursor: &memCursor{}, Commands: (&applied{}).fn}
+	at := ch.Attempt("s", 1)
+	w := at.Output("stdout")
+	lost := strings.Repeat("x", protocol.MaxOutputChunk+10)
+	if _, err := w.Write([]byte(lost)); err == nil {
+		t.Fatal("no error")
+	}
+	sp.broken = false
+	if _, err := w.Write([]byte("after\n")); err != nil {
+		t.Fatal(err)
+	}
+	evs, _ := sp.Read(0, 100, 1<<30)
+	if len(evs) != 2 || evs[0].Kind != protocol.EventOutputDropped || evs[1].Kind != protocol.EventOutput {
+		t.Fatalf("events %+v", evs)
+	}
+	var d protocol.OutputDropped
+	var o protocol.Output
+	_ = json.Unmarshal(evs[0].Body, &d)
+	_ = json.Unmarshal(evs[1].Body, &o)
+	if d.Bytes != int64(len(lost)) || o.Data != "after\n" || o.Offset != int64(len(lost)) {
+		t.Fatalf("dropped %+v, output %+v", d, o)
+	}
+}

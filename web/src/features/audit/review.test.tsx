@@ -104,7 +104,7 @@ describe("security review after recovery (KIN-199)", () => {
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Disable" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("1 item could not be revoked.");
     // The toasts are a lazy chunk: time for one to show up, were there one.
-    await expect(screen.findByText("0 items revoked.", {}, { timeout: 1500 })).rejects.toThrow();
+    await expect(screen.findByText("0 items revoked.", {}, { timeout: 1500 })).rejects.toThrow("Unable to find");
   });
 
   it("revokes everything active after a step-up", async () => {

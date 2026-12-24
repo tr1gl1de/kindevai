@@ -200,6 +200,9 @@ func (s *IssueSync) Article(ctx context.Context, key, taskID, projectID, issueID
 		code, articleID = "invalid_article", ""
 	case strings.TrimSpace(section) == "" || len(section) > MaxSectionBytes || strings.ContainsAny(section, "\r\n"):
 		code = "invalid_section"
+	case redact.Outbound(strings.TrimSpace(section)) != strings.TrimSpace(section):
+		// The article's heading is matched by its exact text: a masked one would be added next to it (KIN-635).
+		code = "invalid_section"
 	case strings.TrimSpace(content) == "" || len(content) > MaxContentBytes:
 		code = "invalid_content"
 	}

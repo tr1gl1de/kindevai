@@ -37,6 +37,19 @@ export interface Screen {
   answer?: { path: RegExp; json: (get: (path: string) => Promise<unknown>, path: string) => Promise<unknown> };
 }
 
+/** KIN-645: tokens the demo does not have, with names and an address long enough to wrap. */
+const mcpServerUrl = "https://kindevai.payments-platform.example.com/mcp";
+const mcpTokens = [
+  {
+    id: "MT1", name: "Coding agent on the build laptop of the payments team", mode: "act", allProjects: true, projects: [],
+    createdAt: "2026-11-30T10:00:00Z", lastUsedAt: "2026-12-01T08:00:00Z", expiresAt: "2027-03-01T10:00:00Z", hint: "x4Qa", status: "active",
+  },
+  {
+    id: "MT2", name: "ci", mode: "read", allProjects: false, projects: [{ id: "P1", name: "settlement-reconciliation-service" }],
+    createdAt: "2026-09-01T10:00:00Z", lastUsedAt: null, expiresAt: "2026-10-01T10:00:00Z", hint: "zz9q", status: "expired",
+  },
+];
+
 /** KIN-586: the demo board with its cards rearranged, for states the demo does not have. */
 const board = (change: (b: DemoBoard) => DemoBoard): Screen["answer"] => ({
   path: /^\/api\/projects\/[^/]+\/board$/,
@@ -1318,6 +1331,19 @@ export const screens: Screen[] = [
     },
   },
   { name: "account-notifications", path: () => "/account/notifications" },
+  // KIN-645: MCP access — no tokens, a list of them, and a new token with its ready commands (the longest text first).
+  { name: "account-mcp", path: () => "/account/mcp", answers: { "/api/mcp/tokens": { serverUrl: mcpServerUrl, tokens: [] } } },
+  { name: "account-mcp-tokens", path: () => "/account/mcp", answers: { "/api/mcp/tokens": { serverUrl: mcpServerUrl, tokens: mcpTokens } } },
+  {
+    name: "account-mcp-connect",
+    path: () => "/account/mcp",
+    answers: { "/api/mcp/tokens": { serverUrl: mcpServerUrl, tokens: mcpTokens } },
+    write: { method: "POST", path: "/api/mcp/tokens", status: 201, json: { token: mcpTokens[0], value: `kmcp_${"Ab3-_".repeat(8)}xyz`, serverUrl: mcpServerUrl } },
+    open: async (page) => {
+      await page.locator(".mcp-create button[type=submit]").click();
+      await page.locator(".mcp-connect .code-block").first().waitFor();
+    },
+  },
   {
     name: "owner-only",
     path: () => "/machines",

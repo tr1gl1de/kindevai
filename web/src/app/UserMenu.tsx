@@ -90,6 +90,10 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
             <NavIcon page="notifications" />
             {t("nav.notifications")}
           </Link>
+          <Link to="/account/mcp" className="user-menu-item" onClick={() => setOpenOn(null)}>
+            <NavIcon page="mcp" />
+            {t("nav.mcp")}
+          </Link>
           <Link to={otherShell(location, ide)} replace state={shellChoice} className="user-menu-item user-menu-shell" onClick={() => setOpenOn(null)}>
             {t(ide ? "userMenu.oldView" : "userMenu.newView")}
           </Link>

@@ -1,0 +1,83 @@
+/* KIN-645: Account → MCP access. The cards are the page's blocks; the ready text is what stands out. */
+.mcp-page > :is(.card, .disclosure) + :is(.card, .disclosure),
+.mcp-page > .disclosure + .card {
+  margin-top: var(--space-16);
+}
+.mcp-create > * + *,
+.mcp-create .disclosure-body > * + * {
+  margin-top: var(--space-12);
+}
+.mcp-connect {
+  border-color: var(--border-strong);
+}
+.mcp-connect h2:focus-visible,
+.mcp-list-area:focus-visible {
+  outline: var(--focus-ring) solid var(--focus);
+  outline-offset: 4px;
+}
+.mcp-once {
+  display: flex;
+  gap: var(--space-8);
+  align-items: start;
+  margin: 0 0 var(--space-16);
+  font-weight: var(--weight-strong);
+}
+.mcp-once-icon {
+  flex: none;
+}
+.mcp-connect-text {
+  min-width: 0;
+  padding-top: var(--space-12);
+}
+.mcp-connect-text pre {
+  margin: 0;
+  padding: var(--space-12) var(--space-16);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow-x: auto;
+}
+.mcp-list-area {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.mcp-list {
+  display: grid;
+  gap: var(--space-12);
+  margin: 0;
+}
+.mcp-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+  justify-content: space-between;
+  align-items: start;
+  padding: var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.mcp-item-main {
+  flex: 1 1 16rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mcp-name {
+  font-weight: var(--weight-strong);
+}
+.mcp-meta {
+  margin: var(--space-4) 0 0;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.mcp-limits {
+  margin: 0;
+}
+.mcp-limits dt {
+  font-weight: var(--weight-strong);
+}
+.mcp-limits dd {
+  margin: 0 0 var(--space-12);
+}

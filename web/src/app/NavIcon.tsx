@@ -1,11 +1,11 @@
 import { Icon, type IconNode } from "../ui/Icon";
 import {
-  agentIcon, boardIcon, ghRunnersIcon, inboxIcon, machinesIcon, moreIcon, notificationsIcon, overviewIcon, projectsIcon, securityIcon, settingsIcon, tasksIcon,
+  accessIcon, agentIcon, boardIcon, ghRunnersIcon, inboxIcon, machinesIcon, moreIcon, notificationsIcon, overviewIcon, projectsIcon, securityIcon, settingsIcon, tasksIcon,
 } from "../ui/icons";
 import { navPageOf, type NavPage } from "./navigation";
 
 /** One icon per menu item (KIN-157), the user menu's two and the tab bar's "More". */
-const ICONS: Record<NavPage | "notifications" | "security" | "more", IconNode> = {
+const ICONS: Record<NavPage | "notifications" | "security" | "mcp" | "more", IconNode> = {
   overview: overviewIcon,
   inbox: inboxIcon,
   board: boardIcon,
@@ -17,6 +17,7 @@ const ICONS: Record<NavPage | "notifications" | "security" | "more", IconNode> =
   settings: settingsIcon,
   notifications: notificationsIcon,
   security: securityIcon,
+  mcp: accessIcon,
   more: moreIcon,
 };
 
@@ -25,6 +26,6 @@ export const NavIcon = ({ page }: { page: keyof typeof ICONS }) => <Icon of={ICO
 
 /** The icon of the section an address belongs to. Settings adds its own sections (features/settings/SettingsLayout.tsx). */
 export function placeIcon(pathname: string): IconNode | undefined {
-  const page = navPageOf(pathname) ?? (/^\/account\/(security|notifications)$/.exec(pathname)?.[1] as "security" | "notifications" | undefined);
+  const page = navPageOf(pathname) ?? (/^\/account\/(security|notifications|mcp)$/.exec(pathname)?.[1] as "security" | "notifications" | "mcp" | undefined);
   return page === undefined ? undefined : ICONS[page];
 }

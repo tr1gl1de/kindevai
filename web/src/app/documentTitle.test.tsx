@@ -65,6 +65,7 @@ const samples: Record<string, string> = {
   "/approvals/:id": "/approvals/a1",
   "/account/security": "/account/security",
   "/account/notifications": "/account/notifications",
+  "/account/mcp": "/account/mcp",
   "/account/password": "/account/password",
   "/machines": "/machines",
   "/machines/add": "/machines/add",

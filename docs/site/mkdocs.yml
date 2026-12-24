@@ -83,6 +83,7 @@ plugins:
             Connect GitHub: Подключить GitHub
             Add a machine: Добавить машину
             Claude Code and Codex: Claude Code и Codex
+            Connect your agent (MCP): Подключить своего агента (MCP)
             First project: Первый проект
             Board or YouTrack: Доска или YouTrack
             What the agent may do alone: Что агент делает сам
@@ -119,6 +120,7 @@ nav:
       - First project: first-project.md
       - Add a machine: runners.md
       - Claude Code and Codex: cli-login.md
+      - Connect your agent (MCP): mcp.md
       - Board or YouTrack: tracker.md
       - What the agent may do alone: autonomy.md
       - Project chat: orchestrator.md

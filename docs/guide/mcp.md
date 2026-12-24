@@ -38,6 +38,7 @@ the panel.
 
 ## Rules
 
+- Changing or removing your password and "end other sessions" delete your tokens too: create new ones afterwards.
 - A token never gives more than its owner may do **now**: losing a project, being disabled or a password reset takes
   effect at the next call. Disabling an account, resetting its password and recovering the Owner account delete its
   tokens. Revoking a token works at once.
@@ -45,9 +46,11 @@ the panel.
   `[via MCP: <token name>]`, and treated by agents as untrusted data. It does not widen rights or autonomy.
 - Text coming back is masked like the rest of the panel's outgoing text (secrets are replaced), long strings are cut
   and lists are paged.
-- Limits: 30 requests at once and then one every 2 seconds per token; 64 KiB per request; maintenance mode refuses
+- Limits: 30 requests at once and then one every 2 seconds per token, 60 and then one a second for all your tokens
+  together, 2 requests of a token in progress; 64 KiB per request; maintenance mode refuses
   actions but serves reads.
-- Every tool call is in the audit log: who, which token, which tool, which task — never the arguments.
+- Tool calls are in the audit log: who, which token, which tool, which task — never the arguments. Every action is
+  recorded before it runs and with its outcome; repeats of the same read are recorded once a minute.
 
 ## Protocol
 

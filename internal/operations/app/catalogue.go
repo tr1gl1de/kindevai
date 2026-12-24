@@ -204,9 +204,7 @@ func (s *Service) Run(ctx context.Context, c Subject, name string, raw json.RawM
 		if !slices.ContainsFunc(catalogue, func(o operation) bool { return o.Name == name }) {
 			call.Operation = "unknown"
 		}
-		if err := s.Audit.RecordCall(ctx, call); err != nil {
-			return nil, err
-		}
+		s.note(ctx, call)
 		return nil, ErrUnknownOperation
 	}
 	o := catalogue[i]
@@ -216,6 +214,15 @@ func (s *Service) Run(ctx context.Context, c Subject, name string, raw json.RawM
 	case err != nil:
 	case o.Action && s.Paused != nil && s.Paused():
 		err = Refuse("the platform is in maintenance mode: changes are paused")
+	case o.Action:
+		// Recorded before it runs: an action that cannot be audited does not happen.
+		start := call
+		start.Outcome = "started"
+		start.TaskID, start.ProjectID = clip(a.TaskID, 40), clip(a.ProjectID, 40) // as asked, not yet admitted
+		if aerr := s.Audit.RecordCall(ctx, start); aerr != nil {
+			return nil, aerr
+		}
+		out, err = o.handle(ctx, s, c, a, &call)
 	default:
 		out, err = o.handle(ctx, s, c, a, &call)
 	}
@@ -226,8 +233,10 @@ func (s *Service) Run(ctx context.Context, c Subject, name string, raw json.RawM
 	case !errors.As(err, &refused):
 		call.Outcome = "error"
 	}
-	if aerr := s.Audit.RecordCall(ctx, call); aerr != nil {
-		return nil, errors.Join(err, aerr)
+	if o.Action {
+		s.record(ctx, call)
+	} else {
+		s.note(ctx, call)
 	}
 	return out, err
 }

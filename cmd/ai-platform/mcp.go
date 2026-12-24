@@ -64,6 +64,7 @@ func newMCP(inst *bootstrap.Installation, id *identityModule, audit *auditModule
 		Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service, Now: time.Now, Rand: rand.Reader}
 	id.Accounts.Service.MCPTokens = repo
 	id.Recovery.Service.MCPTokens = repo
+	id.Sessions.Service.MCPTokens = repo
 
 	var origins []string
 	for _, u := range strings.Split(publicURL, ",") {
@@ -83,7 +84,7 @@ func newMCP(inst *bootstrap.Installation, id *identityModule, audit *auditModule
 			return scheme + "://" + r.Host + mcphttp.Path
 		}}
 	endpoint := mcphttp.New(mcphttp.Handler{
-		Operations: &operations.Service{Panel: &panel.Panel{ProjectsService: projectsSvc, Workflow: workflow},
+		Operations: &operations.Service{Logger: logger, Panel: &panel.Panel{ProjectsService: projectsSvc, Workflow: workflow},
 			Audit: mcpAudit{audit.Service}, Paused: paused},
 		Authenticate: func(ctx context.Context, value string) (operations.Subject, error) {
 			t, p, err := tokens.Authenticate(ctx, value)

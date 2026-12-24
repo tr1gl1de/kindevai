@@ -12,7 +12,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
@@ -160,7 +162,7 @@ type Call struct {
 	Operation string
 	ProjectID string
 	TaskID    string
-	Outcome   string // ok | refused | error
+	Outcome   string // started (an action, before it runs) | ok | refused | error
 }
 
 // Recorder writes calls to the audit log.
@@ -174,6 +176,53 @@ type Service struct {
 	Audit Recorder
 	// Paused reports maintenance mode: actions are refused, reads are served.
 	Paused func() bool
+	Now    func() time.Time // nil: time.Now
+	Logger *slog.Logger     // nil: discarded
+
+	mu    sync.Mutex
+	noted map[noteKey]time.Time // the reads recorded within the last readEvery
+}
+
+// Reads are polled, so one like the other is recorded once a minute: the audit log shares the only database writer.
+const (
+	readEvery = time.Minute
+	maxNoted  = 4096
+)
+
+type noteKey struct {
+	origin                                Origin
+	operation, projectID, taskID, outcome string
+}
+
+// note records a call that changed nothing. Its failure does not fail the call.
+func (s *Service) note(ctx context.Context, c Call) {
+	now := time.Now
+	if s.Now != nil {
+		now = s.Now
+	}
+	key := noteKey{c.Subject.Origin, c.Operation, c.ProjectID, c.TaskID, c.Outcome}
+	at := now()
+	s.mu.Lock()
+	last, seen := s.noted[key]
+	fresh := seen && at.Sub(last) < readEvery
+	if !fresh {
+		if s.noted == nil || len(s.noted) >= maxNoted {
+			s.noted = map[noteKey]time.Time{}
+		}
+		s.noted[key] = at
+	}
+	s.mu.Unlock()
+	if !fresh {
+		s.record(ctx, c)
+	}
+}
+
+// record writes what already happened: a failure is logged, never returned, so a client does not repeat an action
+// that was done.
+func (s *Service) record(ctx context.Context, c Call) {
+	if err := s.Audit.RecordCall(ctx, c); err != nil && s.Logger != nil {
+		s.Logger.Error("operations: recording a call", "operation", c.Operation, "err", err)
+	}
 }
 
 // Right is the panel right the person needs besides the scope. The use case the handler calls enforces it at every

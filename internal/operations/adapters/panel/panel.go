@@ -160,7 +160,7 @@ func (a *Panel) Messages(ctx context.Context, p auth.Principal, taskID string, l
 	case !errors.Is(err, workflowapp.ErrTaskChatUnavailable):
 		return nil, false, refusal(err)
 	}
-	plan, err := a.Workflow.PlanDiscussion(ctx, p, taskID)
+	plan, err := a.Workflow.ReadPlanDiscussion(ctx, p, taskID)
 	switch {
 	case err == nil:
 		earlier = earlier || plan.Earlier

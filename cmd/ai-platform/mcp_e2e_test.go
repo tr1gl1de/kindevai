@@ -219,8 +219,10 @@ func TestMCPEndToEnd(t *testing.T) {
 	}
 	hidden := s.owner.must(201, "POST", "/api/tasks", map[string]string{"projectId": secret, "title": "Hidden"})
 	hiddenID := hidden.body["task"].(map[string]any)["id"].(string)
-	for _, tool := range []string{"get_task", "get_task_messages", "stop_task", "continue_task"} {
-		if _, msg := act.call(tool, map[string]any{"taskId": hiddenID}); msg != "not found" {
+	for tool, args := range map[string]map[string]any{"get_task": {}, "get_task_messages": {}, "stop_task": {},
+		"continue_task": {}, "send_message": {"text": "x"}, "answer_question": {"questionId": "q", "option": "o"}} {
+		args["taskId"] = hiddenID
+		if _, msg := act.call(tool, args); msg != "not found" {
 			t.Fatalf("%s outside the token: %q", tool, msg)
 		}
 	}

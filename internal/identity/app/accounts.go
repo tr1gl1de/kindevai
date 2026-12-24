@@ -50,7 +50,7 @@ const ScopeAccountPassword = "account:password"
 // AccountsService implements account management (Owner) and self-service password changes. Every change runs in
 // one transaction with its audit event.
 type AccountsService struct {
-	// MCPTokens are revoked with the sessions on disable and password reset (nil: none).
+	// MCPTokens are revoked with the sessions: disable, reset, change and removal of the password (nil: none).
 	MCPTokens CredentialRevoker
 	Accounts  AccountRepository
 	Sessions  SessionRevoker
@@ -319,6 +319,9 @@ func (s *AccountsService) storePassword(ctx context.Context, actor auth.Principa
 	if err := s.revokeGrants(ctx, u.ID); err != nil {
 		return err
 	}
+	if err := revokeCredentials(ctx, s.MCPTokens, u.ID); err != nil {
+		return err
+	}
 	return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindUserPasswordChanged,
 		Subject: userSubject(u.ID), Details: map[string]string{"method": method}})
 }
@@ -369,6 +372,9 @@ func (s *AccountsService) RemovePassword(ctx context.Context, actor auth.Princip
 			return fmt.Errorf("revoking other sessions: %w", err)
 		}
 		if err := s.revokeGrants(ctx, u.ID); err != nil {
+			return err
+		}
+		if err := revokeCredentials(ctx, s.MCPTokens, u.ID); err != nil {
 			return err
 		}
 		if err := record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindUserPasswordRemoved,

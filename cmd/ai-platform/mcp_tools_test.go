@@ -44,6 +44,14 @@ func TestMCPAnswersStopsAndContinues(t *testing.T) {
 			}
 
 			task := approvedTask(t, cp, c.risk)
+			// KIN-144: a program reading the chat is not the person on the page.
+			cp.wf.Viewers = &workflowapp.Viewers{}
+			if _, err := run("get_task_messages", map[string]any{"taskId": task.ID}); err != nil {
+				t.Fatal(err)
+			}
+			if cp.wf.Viewers.Present(ownerP.UserID, task.ID, time.Now()) {
+				t.Fatal("reading over MCP counted as looking at the page")
+			}
 			a := lastAssign(t, cp, runnerID)
 			ex := runnerExecutions{cp.wf}
 			ask := `{"version":1,"kind":"choice","question":"Which store?","options":[{"id":"sqlite","label":"SQLite"},` +
@@ -92,7 +100,8 @@ func TestMCPAnswersStopsAndContinues(t *testing.T) {
 				t.Fatalf("an %s question answered over MCP: %v", c.risk, err)
 			}
 			for _, call := range calls.got {
-				if call.TaskID != task.ID || call.ProjectID != "p1" {
+				// The row written before an action names what the client asked for; its task is not admitted yet.
+				if call.TaskID != task.ID || (call.Outcome != "started" && call.ProjectID != "p1") {
 					t.Fatalf("recorded %+v", call)
 				}
 			}

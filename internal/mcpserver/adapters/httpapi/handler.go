@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/operations/app"
@@ -39,6 +40,8 @@ const (
 
 	callTimeout = 30 * time.Second
 	maxInFlight = 8
+	perToken    = 2 // requests of one token at once, the reading of the body included
+	bodyTimeout = 10 * time.Second
 )
 
 var oldVersions = []string{latestOld, "2025-06-18"}
@@ -62,16 +65,27 @@ type Handler struct {
 	Version string
 	Logger  *slog.Logger
 
-	tokens, failures *ratelimit.Limiter
-	slots            chan struct{}
+	tokens, users, failures *ratelimit.Limiter
+	slots                   chan struct{}
+
+	busy *inProgress
+}
+
+// inProgress counts the requests in progress by token.
+type inProgress struct {
+	mu sync.Mutex
+	n  map[string]int
 }
 
 // New returns a Handler with its limits: each token may burst 30 requests and then one every 2 s; a client address may
-// present 20 refused credentials and then one every 5 s; at most 8 requests run at once.
+// present 20 refused credentials and then one every 5 s; a person's tokens together burst 60 and then one every second;
+// a token has 2 requests in progress; at most 8 requests run at once, counted once their body has arrived.
 func New(h Handler, now func() time.Time) *Handler {
 	h.tokens = ratelimit.New(ratelimit.Config{Burst: 30, Every: 2 * time.Second, MaxKeys: 10_000}, now)
 	h.failures = ratelimit.New(ratelimit.Config{Burst: 20, Every: 5 * time.Second, MaxKeys: 10_000}, now)
+	h.users = ratelimit.New(ratelimit.Config{Burst: 60, Every: time.Second, MaxKeys: 10_000}, now)
 	h.slots = make(chan struct{}, maxInFlight)
+	h.busy = &inProgress{n: map[string]int{}}
 	if h.Logger == nil {
 		h.Logger = slog.New(slog.DiscardHandler)
 	}
@@ -104,9 +118,35 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		return
 	}
-	if !h.tokens.Allow(caller.Origin.Ref) {
+	if !h.tokens.Allow(caller.Origin.Ref) || !h.users.Allow(caller.Principal.UserID) {
 		w.Header().Set("Retry-After", "2")
 		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
+	if !h.enter(caller.Origin.Ref) {
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
+	defer h.leave(caller.Origin.Ref)
+	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+		w.WriteHeader(http.StatusUnsupportedMediaType)
+		return
+	}
+	// The body arrives before a shared slot is taken, so a client that stalls holds only its own.
+	conn := http.NewResponseController(w)
+	_ = conn.SetReadDeadline(time.Now().Add(bodyTimeout)) // not every writer can; the server's timeout remains
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	if err == nil {
+		_ = conn.SetReadDeadline(time.Time{})
+	}
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+		} else {
+			w.WriteHeader(http.StatusBadRequest)
+		}
 		return
 	}
 	select {
@@ -117,23 +157,27 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-		w.WriteHeader(http.StatusUnsupportedMediaType)
-		return
-	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
-	if err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			w.WriteHeader(http.StatusRequestEntityTooLarge)
-		} else {
-			w.WriteHeader(http.StatusBadRequest)
-		}
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), callTimeout)
 	defer cancel()
 	h.serve(ctx, w, r, caller, body)
+}
+
+func (h *Handler) enter(token string) bool {
+	h.busy.mu.Lock()
+	defer h.busy.mu.Unlock()
+	if h.busy.n[token] >= perToken {
+		return false
+	}
+	h.busy.n[token]++
+	return true
+}
+
+func (h *Handler) leave(token string) {
+	h.busy.mu.Lock()
+	defer h.busy.mu.Unlock()
+	if h.busy.n[token]--; h.busy.n[token] <= 0 {
+		delete(h.busy.n, token)
+	}
 }
 
 func (h *Handler) authenticate(r *http.Request) (app.Subject, int) {

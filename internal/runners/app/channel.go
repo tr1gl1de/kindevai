@@ -589,7 +589,9 @@ func (c *Channel) alert(ctx context.Context, topic, key string, payload map[stri
 	if err != nil {
 		return err
 	}
-	if err := c.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterAlerts, Topic: topic, Key: key, Payload: b}); err != nil {
+	// One ordering key: "output storage full" and its recovery are delivered in order (KIN-635).
+	if err := c.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterAlerts, Topic: topic, Key: key, Payload: b,
+		OrderingKey: "runner-output"}); err != nil {
 		return fmt.Errorf("enqueueing %s: %w", topic, err)
 	}
 	return nil

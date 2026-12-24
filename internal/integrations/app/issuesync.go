@@ -101,6 +101,10 @@ type IssueSync struct {
 	Store      WriteStore
 	// Moves (optional) hears what became of the cards people moved (KIN-381).
 	Moves MoveOutcomes
+	// Issues (optional) checks, before an agent's comment is posted, that the issue is still the project's (KIN-649).
+	Issues TrackerIssues
+	// OnAgentRefused (optional) hears of an agent's comment that will never be posted.
+	OnAgentRefused func(ctx context.Context, key, code string) error
 	// Tx (optional) records a delivery's outcome and its alert atomically.
 	Tx  TxRunner
 	Now func() time.Time
@@ -139,7 +143,10 @@ type writePayload struct {
 	Article string `json:"article,omitempty"`
 	Section string `json:"section,omitempty"`
 	Content string `json:"content,omitempty"`
-	At      int64  `json:"at,omitempty"` // KIN-117: when it was enqueued (Unix s), for a delayed comment's note
+	// Agent: a comment a person had an agent write (KIN-649): no task, no alert; Owner: that person sees restricted issues.
+	Agent bool  `json:"agent,omitempty"`
+	Owner bool  `json:"owner,omitempty"`
+	At    int64 `json:"at,omitempty"` // KIN-117: when it was enqueued (Unix s), for a delayed comment's note
 }
 
 var bracedCommandRE = regexp.MustCompile(`^(.+?) \{([^{}]+)\}$`)
@@ -218,6 +225,12 @@ func (s *IssueSync) Move(ctx context.Context, key, projectID, issueID, field, st
 		Field: field, State: state}, "")
 }
 
+// AgentComment enqueues the comment a person had an agent write (KIN-649). The caller checked the person's rights.
+func (s *IssueSync) AgentComment(ctx context.Context, key, projectID, issueID, text string, owner bool) error {
+	return s.enqueue(ctx, key, writePayload{Kind: domain.WriteComment, Agent: true, Owner: owner, ProjectID: projectID,
+		Issue: issueID, Text: text}, "")
+}
+
 // SetState enqueues a state change of the task that the caller has already checked (KIN-477: a tracker action of the
 // task's agent). An empty state is refused.
 func (s *IssueSync) SetState(ctx context.Context, key, taskID, projectID, issueID, field, state string) error {
@@ -281,7 +294,7 @@ func (s *IssueSync) Publication(ctx context.Context, taskID string) (domain.Publ
 // payload over the outbox limit) is recorded as failed instead: the write-back never fails the task change that
 // asked for it. Only storage errors are returned.
 func (s *IssueSync) enqueue(ctx context.Context, key string, p writePayload, reject string) error {
-	if key == "" || len(key) > maxWriteKey || p.TaskID == "" && !p.Move {
+	if key == "" || len(key) > maxWriteKey || p.TaskID == "" && !p.Move && !p.Agent {
 		return &domain.ValidationError{Field: "key", Code: "invalid"}
 	}
 	if id, err := domain.NewIssueID(p.Issue); reject == "" && (err != nil || id != p.Issue) {
@@ -300,7 +313,7 @@ func (s *IssueSync) enqueue(ctx context.Context, key string, p writePayload, rej
 	if reject == "" && len(b) > messaging.MaxPayloadBytes {
 		reject = "too_large"
 	}
-	if reject != "" && p.Move {
+	if reject != "" && (p.Move || p.Agent) {
 		return &domain.ValidationError{Field: "state", Code: reject} // the person is there to be told
 	}
 	now := s.now()
@@ -405,6 +418,15 @@ func (s *IssueSync) HandleWrite(ctx context.Context, d messaging.Delivery) error
 	case err != nil:
 		return err
 	}
+	if p.Agent {
+		code, err := s.agentTarget(ctx, set, p)
+		if code != "" {
+			return s.fail(ctx, d, p, code, errors.New("the issue may not be written to: "+code))
+		}
+		if err != nil {
+			return s.classify(ctx, d, p, err)
+		}
+	}
 	switch p.Kind {
 	case domain.WriteComment:
 		err = s.comment(ctx, set, d.Key, p)
@@ -441,6 +463,33 @@ func (s *IssueSync) HandleWrite(ctx context.Context, d messaging.Delivery) error
 	})
 }
 
+// agentTarget looks at the issue as YouTrack has it now: the project may have been linked elsewhere, the issue moved,
+// or closed to some people since the comment was asked for.
+func (s *IssueSync) agentTarget(ctx context.Context, set YouTrackSettings, p writePayload) (string, error) {
+	shortName, err := s.boundTo(ctx, p.ProjectID)
+	if err != nil {
+		return "", err
+	}
+	if prefix, _, _ := strings.Cut(p.Issue, "-"); shortName == "" || !strings.EqualFold(prefix, shortName) {
+		return "other_project", nil
+	}
+	if s.Issues == nil {
+		return "", nil
+	}
+	i, err := s.Issues.BoardIssue(ctx, set.BaseURL, set.Token, p.Issue, "")
+	if err != nil {
+		return "", err
+	}
+	own, ok := i.Of(shortName)
+	switch {
+	case !ok || own.ID != p.Issue:
+		return "other_project", nil
+	case own.Restricted && !p.Owner:
+		return "not_found", nil
+	}
+	return "", nil
+}
+
 // delayedNote heads a comment posted after later updates of its issue (KIN-117).
 func delayedNote(at int64) string {
 	if at <= 0 {
@@ -460,7 +509,10 @@ func (s *IssueSync) inTx(ctx context.Context, fn func(ctx context.Context) error
 // alertFailed raises the Alert Center's project alert of a failed write (KIN-107). A write enqueued before the
 // payload carried its project raises none.
 func (s *IssueSync) alertFailed(ctx context.Context, key string, p writePayload, code string) error {
-	if p.ProjectID == "" || p.Move {
+	if p.Agent && s.OnAgentRefused != nil {
+		return s.OnAgentRefused(ctx, key, code)
+	}
+	if p.ProjectID == "" || p.Move || p.Agent {
 		return nil
 	}
 	// The key is unique per failure: a write that fails again after a retry raises the alert again (KIN-108).
@@ -472,7 +524,7 @@ func (s *IssueSync) alertFailed(ctx context.Context, key string, p writePayload,
 // alertPublished closes the task's write-back alert when this is the first write published after its latest
 // failure; a write enqueued before that failure does not close it.
 func (s *IssueSync) alertPublished(ctx context.Context, key string, p writePayload) error {
-	if p.ProjectID == "" {
+	if p.ProjectID == "" || p.Agent {
 		return nil
 	}
 	closes, err := s.Store.FollowsFailure(ctx, key)

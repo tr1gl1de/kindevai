@@ -7,8 +7,12 @@ import { useShownData } from "../../ui/errors";
 import { refused } from "../../ui/stale";
 import { usePaused, useReadOnResume } from "../thinking/paused";
 
-export const keys = { chat: (projectId: string) => ["project-chat", projectId] as const };
-const path = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/messages`;
+/** KIN-656: what a chat is about: a project, or `null` for all of the person's projects (KIN-652). */
+export type ChatScope = string | null;
+
+export const keys = { chat: (projectId: ChatScope) => ["project-chat", projectId] as const };
+const base = (projectId: ChatScope) => (projectId === null ? "/api/orchestrator" : `/api/projects/${encodeURIComponent(projectId)}/orchestrator`);
+const path = (projectId: ChatScope) => `${base(projectId)}/messages`;
 
 export const PAGE_SIZE = 30;
 /** Right after a question the answer is awaited: read often. */
@@ -19,7 +23,7 @@ export const IDLE_POLL_MS = 15_000;
 export const WAIT_MS = 2 * 60_000;
 
 /** The project's chat, newest page first, older pages on request. Polled only while the tab is shown. */
-export function useProjectChat(projectId: string) {
+export function useProjectChat(projectId: ChatScope) {
   const paused = usePaused();
   const chat = useInfiniteQuery({
     queryKey: keys.chat(projectId),
@@ -67,7 +71,7 @@ export function useAwaiting(list: ProjectChatMessage[]): boolean {
 export function usePostProjectMessage() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ projectId, signal, ...m }: { projectId: string; text: string; requestKey: string; signal?: AbortSignal }) => api<ProjectChatMessage>("POST", path(projectId), m, signal),
+    mutationFn: ({ projectId, signal, ...m }: { projectId: ChatScope; text: string; requestKey: string; signal?: AbortSignal }) => api<ProjectChatMessage>("POST", path(projectId), m, signal),
     onSuccess: (m, { projectId }) => {
       // The line shows at once, without waiting for the next read; the read then confirms it.
       qc.setQueryData<InfiniteData<ProjectChatPage, number>>(keys.chat(projectId), (old) => {
@@ -82,12 +86,12 @@ export function usePostProjectMessage() {
 }
 
 /** KIN-576: ends the run the person saw. A run that is over already (409) is not an error: everything is read again. */
-export function useStopRun(projectId: string) {
+export function useStopRun(projectId: ChatScope) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (runId: string) => {
       try {
-        return await api<ProjectChatMessage>("POST", `/api/projects/${encodeURIComponent(projectId)}/orchestrator/stop`, { runId });
+        return await api<ProjectChatMessage>("POST", `${base(projectId)}/stop`, { runId });
       } catch (e) {
         if (e instanceof ApiError && e.status === 409) return null;
         throw e;
@@ -109,10 +113,10 @@ export function useStopRun(projectId: string) {
   });
 }
 
-const liveKey = (projectId: string) => ["project-live", projectId] as const;
+const liveKey = (projectId: ChatScope) => ["project-live", projectId] as const;
 
 /** The newest lines, read now. */
-export const readNewest = (projectId: string) => api<ProjectChatPage>("GET", `${path(projectId)}?limit=${PAGE_SIZE}`);
+export const readNewest = (projectId: ChatScope) => api<ProjectChatPage>("GET", `${path(projectId)}?limit=${PAGE_SIZE}`);
 
 const ENDED = new Set(["COMPLETED", "FAILED", "CANCELLED"]);
 /** Tasks that are merely blocked move rarely: they wait for a person. */
@@ -122,15 +126,16 @@ export const BLOCKED_POLL_MS = 60_000;
  * tab, a task on a card may move. */
 export function actionsPace(actions: OrchestratorAction[]): number | false {
   const states = actions.flatMap((a) => (a.tasks ?? []).map((x) => x.state));
-  if (actions.some((a) => a.status === "pending_confirmation") || states.some((x) => x !== "BLOCKED" && !ENDED.has(x))) return IDLE_POLL_MS;
+  // A write queued for the tracker (`accepted`, KIN-656) changes without a word in the chat.
+  if (actions.some((a) => a.status === "pending_confirmation" || (a.status === "accepted" && !!a.issue)) || states.some((x) => x !== "BLOCKED" && !ENDED.has(x))) return IDLE_POLL_MS;
   return states.includes("BLOCKED") ? BLOCKED_POLL_MS : false;
 }
 
-const actionsPath = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/actions`;
+const actionsPath = (projectId: ChatScope) => `${base(projectId)}/actions`;
 /** The newest actions read at once: the cards belong to the lines on screen, which are the newest too. */
 export const ACTIONS_LIMIT = 100;
-const actionsKey = (projectId: string) => ["project-actions", projectId] as const;
-const newestKey = (projectId: string) => ["project-actions", projectId, "newest"] as const;
+const actionsKey = (projectId: ChatScope) => ["project-actions", projectId] as const;
+const newestKey = (projectId: ChatScope) => ["project-actions", projectId, "newest"] as const;
 const noRetryOnRefusal = (n: number, err: unknown) => !(err instanceof ApiError && [403, 404].includes(err.status)) && n < 2;
 
 /**
@@ -139,7 +144,7 @@ const noRetryOnRefusal = (n: number, err: unknown) => !(err instanceof ApiError 
  * caller invalidates both when the newest chat line changes. Off when the chat itself cannot be read (`enabled`); a
  * refusal (403/404) is not retried.
  */
-export function useProjectActions(projectId: string, waiting: boolean, enabled: boolean) {
+export function useProjectActions(projectId: ChatScope, waiting: boolean, enabled: boolean) {
   const paused = usePaused();
   const read = (before: number, signal: AbortSignal) =>
     api<OrchestratorActionsPage>("GET", `${actionsPath(projectId)}?limit=${ACTIONS_LIMIT}${before ? `&before=${before}` : ""}`, undefined, signal);
@@ -186,7 +191,7 @@ function merge(pages: OrchestratorActionsPage[] | undefined, pagesAt: number, ne
   return [...new Map((newestAt >= pagesAt ? [...a, ...b] : [...b, ...a]).map((x) => [x.id, x])).values()];
 }
 
-const livePath = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/live`;
+const livePath = (projectId: ChatScope) => `${base(projectId)}/live`;
 /** A run is followed this often while it waits or runs (the runner sends about once a second); idle, rarely. */
 export const LIVE_POLL_MS = 1500;
 export const LIVE_IDLE_MS = 10_000;
@@ -221,7 +226,7 @@ export function gatherRun(was: RunStream | undefined, r: OrchestratorLive): RunS
  * asking only for what came after the last read. A capped read is followed by another at once. A refusal (403/404)
  * is not retried; nothing is read when `enabled` is false.
  */
-export function useRunStream(projectId: string, enabled: boolean) {
+export function useRunStream(projectId: ChatScope, enabled: boolean) {
   const qc = useQueryClient();
   const key = liveKey(projectId);
   const paused = usePaused();
@@ -253,7 +258,7 @@ export type Decision = { action: OrchestratorAction; decision: "confirm" | "dism
  * shown (KIN-582); dismiss drops it. What the server returns goes into the cache at once. A refusal (decided elsewhere,
  * proposal changed) reads the list again, and the tap stays pending until it is read.
  */
-export function useDecideAction(projectId: string) {
+export function useDecideAction(projectId: ChatScope) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ action: a, decision }: Decision) =>

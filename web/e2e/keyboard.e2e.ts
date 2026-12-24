@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import type { Variant } from "./support/matrix";
+import { tabBarBack } from "./support/overviewLayout";
 import { ids, prepare, settle, test } from "./support/page";
 import { screens } from "./support/screens";
 
@@ -86,3 +87,43 @@ for (const name of walks) {
     expect(stops, "controls on the page").toBeGreaterThan(8);
   });
 }
+
+// KIN-636: the tab bar is away while a field has the focus and comes back late (KIN-577). Tab from the field to a control
+// that lies where the bar will be: the bar must not come back on top of it. Both pairs: in the page and at its end.
+test("a control reached with Tab from a field stays above the tab bar", async ({ page }, info) => {
+  test.skip(!["mobile-dark-ru", "miniapp-dark-en"].includes(info.project.name), "the phone and the Mini App: a touch screen with the bar");
+  const s = screens.find((x) => x.name === "issue")!;
+  await prepare(page, info.project.metadata as Variant, s);
+  await page.goto(s.path(ids()));
+  await settle(page);
+  // Numbers the Tab stops of the page's content where a text field is followed by a control that is not one.
+  const pairs = await page.evaluate(() => {
+    const field = 'textarea, input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"])';
+    const stops = [...document.querySelectorAll<HTMLElement>("main :is(a[href], button, input, textarea, select, summary, [tabindex='0'])")]
+      .filter((e) => !e.matches(":disabled, [tabindex='-1']") && e.checkVisibility({ visibilityProperty: true }));
+    const found = stops.flatMap((e, i) => {
+      const next = stops[i + 1];
+      return e.matches(field) && next && !next.matches(field) ? [[e, next] as const] : [];
+    });
+    return [...new Set([found[0], found.at(-1)])].map((pair, i) => {
+      pair?.[0].setAttribute("data-from", String(i));
+      pair?.[1].setAttribute("data-to", String(i));
+      return i;
+    }).length;
+  });
+  expect(pairs, "fields followed by a control").toBeGreaterThan(0);
+  for (let i = 0; i < pairs; i++) {
+    const from = page.locator(`[data-from="${i}"]`);
+    const to = page.locator(`[data-to="${i}"]`);
+    await from.focus();
+    await expect(page.locator(".tab-bar")).toBeHidden();
+    // The next stop lies at the bottom edge of the window: in view for the browser only as long as there is no bar.
+    await to.evaluate((el) => scrollBy(0, el.getBoundingClientRect().bottom - innerHeight + 4));
+    await page.keyboard.press("Tab");
+    await expect(to).toBeFocused();
+    await page.evaluate(tabBarBack);
+    const bar = await page.locator(".tab-bar").boundingBox();
+    const at = await to.boundingBox();
+    expect(at!.y + at!.height, `pair ${i}: the focused control ends above the bar`).toBeLessThanOrEqual(bar!.y);
+  }
+});

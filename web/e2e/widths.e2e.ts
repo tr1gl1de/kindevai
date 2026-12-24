@@ -78,7 +78,7 @@ for (const width of [600, 786, 800, 940]) {
   });
 }
 
-// KIN-634: narrower than three fields the line is a button and the set filters in words; the dates open in the sheet.
+// KIN-634: narrower than three fields the line is a button and, under it, the set filters in words; the dates open in the sheet.
 for (const { width, text } of [{ width: 394, text: 100 }, { width: 540, text: 100 }, { width: 599, text: 100 }, { width: 940, text: 200 }]) {
   test(`the audit's filters are compact at ${width} px and ${text}% text`, async ({ page }, info) => {
     const v = info.project.metadata as Variant;

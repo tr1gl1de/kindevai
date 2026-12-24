@@ -40,12 +40,11 @@
 .filter-bar:has(.field > p) .filter-range {
   align-items: flex-start;
 }
-/* KIN-634: the set filters of a compact line, beside its button or under it. */
+/* KIN-634: the set filters of a compact line, on their own line under its button: beside it they wrap into a tall column. */
 .filter-named {
-  flex: 1 1 12rem;
+  flex: 1 0 100%;
   min-width: 0;
   margin: 0;
-  align-self: center;
   overflow-wrap: anywhere;
 }
 .filter-sheet {

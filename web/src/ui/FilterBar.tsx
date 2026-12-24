@@ -23,7 +23,7 @@ export function FilterBar({ label, lead, active = 0, onClear, named, collapseBel
   active?: number;
   /** Clears every filter; offered while one is set. */
   onClear?: () => void;
-  /** The set filters in words ("Actor: carol"), written beside the button where the fields are not in view (KIN-634). */
+  /** The set filters in words ("Actor: carol"), written under the button where the fields are not in view (KIN-634). */
   named?: string[];
   /**
    * The width under which the line itself is too short for the fields (a narrow pane): as on a phone (KIN-586). In px,

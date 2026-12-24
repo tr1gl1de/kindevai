@@ -182,7 +182,7 @@ describe("a compact bar in a narrow container", () => {
     expect(screen.queryByRole("combobox", { name: "State" }) !== null).toBe(inLine);
   });
 
-  it("names the set filters beside the button, which gets the focus back from the sheet", async () => {
+  it("names the set filters under the button, which gets the focus back from the sheet", async () => {
     vi.spyOn(HTMLFormElement.prototype, "clientWidth", "get").mockReturnValue(400);
     const { container } = await renderWithI18n(bar(["Project: Alpha", "Actor: carol"]));
     const user = userEvent.setup();

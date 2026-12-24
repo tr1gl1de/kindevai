@@ -131,4 +131,4 @@ blocker lifted within a minute is not announced. The button opens the card where
     - `/setuserpic` → send `bot-avatar-640.png` as a photo.
     - `/setname`, `/setabouttext`, `/setdescription` → the `en.*` texts from `bot-profile.json`.
     - Russian texts for users with Russian Telegram are set through the Bot API; the full snippet (the token goes to
-      `curl` through stdin, never to the shell history) is in the repository README, section *Telegram*.
+      `curl` through stdin, never to the shell history) is in [docs/brand/telegram](https://github.com/tr1gl1de/kindevai/blob/dev/docs/brand/telegram/README.md).

@@ -23,7 +23,7 @@ Sans, the shell skeleton, WCAG 2.2 AA, 44 px on touch, Telegram's colours in the
 | Role | Rule | Tokens |
 |---|---|---|
 | Ground | The page behind everything. Nothing is written on it but the header and the status line. | `--bg` |
-| Panel | A pane of the shell, a card, a menu. A pane and a card are flat; only what floats casts a shadow. | `--surface`, `--radius-surface` |
+| Panel | A pane of the shell, a card, a menu. A pane and a card are flat; only what floats casts a shadow. One exception (owner, 18.12.2026): the cards of a chat (a message, the composer, a suggestion) have a soft lift. | `--surface`, `--radius-surface`, `--shadow-lift` |
 | Well | What holds raw text: code, a log. | `--bg` |
 | Field | A clean sheet: the surface's own ground and the lightest edge that keeps 3:1; the edge is stronger under the pointer and takes the focus colour in the focus. Disabled is a flat grey shape without an edge, its text muted. | `--surface`, `--field-edge`, `--action-fill` |
 | Main action | One per page and one per dialog, Honey in both. No sheet but `tokens.css` sets `--primary*` (`direction.test.ts`). | `--primary*` |
@@ -33,16 +33,16 @@ Sans, the shell skeleton, WCAG 2.2 AA, 44 px on touch, Telegram's colours in the
 | Radius | An action is a pill. A field and a segmented track have the corner of a control. A surface has the large corner. | `--radius-action`, `--radius-field`, `--radius-surface` |
 | Interface text | 14 px in compact density, 16 px on touch and in the Mini App: names, facts, rows, hints. | `--size-ui`, `--leading-ui` |
 | Reading text | 16 px in every density: chat, plans, Markdown, what a person writes to the agent. | `--size-read`, `--leading-read` |
-| Hover | A light veil of the text colour. It says "this answers". | `--state-hover` |
+| Hover | A light veil of the text colour. It says "this answers", the same on a button, a row, a folded line or a menu item. A control fades to one strength when it is disabled. | `--state-hover`, `--disabled-opacity` |
 | Selected: the row a person is on | The one strong place on a screen: a Honey tint **and** a bar at the leading edge (a list, the menu, the project tree, search results). | `--state-selected`, `--accent` |
 | Selected: what stands around that row | Neutral. The rail and an open task's tab: the ordinary fill and the name in strong. A page's tab: a bar in the text colour. A segment and the header's switches: a raised thumb. In forced colours each gets a `Highlight` line. | `--action-fill`, `--weight-strong`, `--thumb`, `--shadow-thumb` |
 | Link | In a sentence: the link colour, underlined. The title of a thing in a list or a table: the text colour in the label weight, underlined under the pointer and in the focus. A way on ("Show all"): the link colour without a line. The way back: muted. All in `base.css`. | `--link`, `--weight-label` |
 | Amount | A column, a line, a share, a meter in its limits: calm grey, with 3:1 on its own pale track, which ends in a hairline of the same tone so that it is seen on the cream of a page or a dialog. Stale data is a hollow bar. Without data there is no bar, only the words (a dash in a table); a real 0 % is an empty track. Colour only when the value asks for a look (warning, danger) or the caption names it (the peak). | `--chart` |
 | Rhythm | A section, a heading and what it heads, sentences and rows. A stack is parted by its gap alone; a card that only folds is one row tall. | `--gap-section`, `--gap-head`, `--gap-text` |
-| Focus | The 3 px ring, following the element's own corner. | `--focus` |
+| Focus | The 3 px ring, following the element's own corner; inside a box that clips it, drawn inward by its width. | `--focus`, `--focus-ring` |
 | Density | Compact where there is a mouse and a keyboard, comfortable elsewhere ([density.md](density.md)). A component reads the tokens and never asks which one it is in. | `--control-h` |
 
-**A coloured bar at the leading edge means "selected"** and nothing else (`leadingBar.test.ts`). A status is its tint,
+**A coloured bar at the leading edge means "selected"** and nothing else, drawn as a border or as an inset shadow (`leadingBar.test.ts`). A status is its tint,
 icon and words; a quote or a group is indented by a neutral hairline of 2 px at most.
 
 **The blocks of a page are sections** (KIN-486): a heading over its own hairline, `--gap-section` between them, no box.
@@ -62,7 +62,7 @@ space. The one part held at the bottom is a chat's composer, because the convers
 ## Atoms
 
 **Depth tells what a thing is.** The Honey key stands on a lip and goes down when pressed; a field is a clean sheet with a light edge; what is on lies raised on its track; only what
-floats over the page casts a shadow; cards lie flat.
+floats over the page casts a shadow; cards lie flat, but for the chat's (`--shadow-lift`).
 
 | Atom | Look | Tokens |
 |---|---|---|
@@ -72,11 +72,11 @@ floats over the page casts a shadow; cards lie flat.
 | Badge | A state stamp: `--radius-sm` corners, a tint of its tone (`--tint`; the warning has a ground of its own, `--warn-tint`) and no border, the icon in the full tone, the words in the text colour. Neutral keeps a hairline outline. Tags keep the pill. | `--tint`, `--warn-tint`, `--radius-sm` |
 | Tabs | One weight in every state; the current tab's mark is a 3 px rounded bar in the text colour drawn by `::after`, grown from the middle, so a tab never changes size. The workbench's task tabs: the ordinary fill and the name in strong. | `--weight-label`, `--motion-base`, `--action-fill` |
 | List rows | Hover is the state veil, visible on a card too; the current row takes the selected tint and the bar at its leading edge (`nav.css`: the menu, the work list, the project tree). Facts part at a hairline, the next fact's own start edge (it wraps with it), not at a middle dot. | `--state-hover`, `--state-selected`, `--accent` |
-| Card | Flat: no shadow and no hover lift. | — |
+| Card | Flat: no shadow and no hover lift (a chat's cards: `--shadow-lift`). | `--shadow-lift` |
 | Menu, popover, dialog | The floating shadow and a frame in `--float-edge`: the hairline `--border` in light, `--border-strong` in dark, where shadows do not show. While a dialog has more below, its foot has a border and a soft shade. | `--shadow-float`, `--float-edge` |
-| Tooltip | In reverse: the page colour on the text colour (14:1), a transparent frame that forced colours draw. | `--shadow-float` |
+| Tooltip, notice (toast) | In reverse: the page colour on the text colour (14:1), a transparent frame that forced colours draw. The notice line under the header is part of the frame: a hairline, no shadow. | `--shadow-float` |
 | Segmented | One track with the corner of a field; the chosen place is a raised thumb with its word in strong, the others are muted. A radio group for the keyboard and a screen reader; the dots are not drawn. A place that is closed for now can still be reached and says why. `fill` spans the row with tight places: three words fit a phone 320 px wide, and with enlarged text they take more lines. | `--action-fill`, `--thumb`, `--shadow-thumb`, `--radius-field` |
-| Headings | h1 weight 800, h2/h3 700, tracked tighter as they grow (`--tracking-h1/h2/h3`). | `--weight-*`, `--tracking-*` |
+| Headings | h1 weight 800, h2/h3 700, h4–h6 the interface's size in 700, tracked tighter as they grow (`--tracking-h1/h2/h3`). | `--weight-*`, `--tracking-*` |
 | Weight | A role, never a number: stylelint refuses numbers and `bold`. Running text 400, the ones not chosen 500, labels 600, what is strong 700, the page's title 800. | `--weight-text`, `--weight-quiet`, `--weight-label`, `--weight-strong`, `--weight-heading` |
 | Signs | A sort, a change of a figure, a state of a step and a field's error are icons of `ui/icons.ts` with the same meaning in words (seen or for a screen reader), never a typed or CSS symbol. A field's error is `ui/FieldError`. | `ui/icons.ts` |
 
@@ -87,4 +87,10 @@ Rules:
 - A fill that is a mix (`--action-fill`, `--state-selected`) is listed in `contrast.test.ts` (`MIXES`), which computes the
   text on it over every ground, hovered too. A veil over a filled control is a `background-image` (`--state-hover-layer`).
 - Badge tints are checked in `contrast.test.ts`: text 4.5:1 and icon 3:1 on the tint over `--bg`, `--surface`, `--warn-bg`, both themes.
-- Unchanged and non-negotiable: focus rings (3 px, `--focus`), 44 px touch targets, contrast pairs, reduced motion.
+- A label of a group is a caption in the label weight, in sentence case: never capitals or letter spacing.
+- Running text takes `--width-text` (at most 75 letters a line); in Markdown a block of code and a table may be wider
+  (`--width-form`).
+- Every field's placeholder is `--muted` at full strength (`contrast.test.ts`).
+- A dialog's scrim is `--scrim`. A tag's dot has a `--field-edge` ring: its colour is stored by a person and is one for
+  both themes.
+- Unchanged and non-negotiable: focus rings (3 px, `--focus-ring`, `--focus`), 44 px touch targets, contrast pairs, reduced motion.

@@ -211,7 +211,7 @@ legend {
   outline: none;
 }
 .wizard-panel h2:focus-visible {
-  outline: 3px solid var(--focus);
+  outline: var(--focus-ring) solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -306,11 +306,11 @@ textarea {
   display: none;
 }
 .disclosure > summary:hover {
-  background: var(--action-fill);
+  background: var(--state-hover);
 }
 .disclosure > summary:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: -3px;
+  outline: var(--focus-ring) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-ring));
 }
 .disclosure-chevron {
   flex: none;

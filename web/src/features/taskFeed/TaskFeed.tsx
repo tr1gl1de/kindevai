@@ -112,9 +112,12 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
 
   // The field keeps its words to itself: a key pressed in it does not draw the history again.
   const box = useRef<HTMLTextAreaElement>(null);
-  // The button that reads earlier messages is off while it works and goes with the last page: the focus stays in the list.
+  // The button that reads earlier messages is off while it works: the focus stays in the list. After a read the button is
+  // above what is being read, or gone with the last page, so the list takes it; after a failed read the button keeps it.
   const earlierIn = useRef<HTMLElement>(null);
   const readingEarlier = readEarlier.isPending;
+  const earlierFailed = readEarlier.isError;
+  const earlierAsked = readEarlier.submittedAt; // a quick answer may come with no render in between that says "pending"
   const earlierLeft = !!chatAll?.earlier || !!planAll?.earlier;
   useEffect(() => {
     const log = earlierIn.current;
@@ -122,9 +125,9 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
     const button = log.querySelector<HTMLElement>(".task-feed-earlier");
     const at = document.activeElement;
     if (at && at !== document.body && at !== button) earlierIn.current = null; // the person has gone on
-    else (button ?? log).focus({ preventScroll: true });
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `earlierLeft` is the trigger: the button goes with it
-  }, [readingEarlier, earlierLeft]);
+    else ((earlierFailed && button) || log).focus({ preventScroll: true });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `earlierAsked` and `earlierLeft` are triggers
+  }, [readingEarlier, earlierLeft, earlierFailed, earlierAsked]);
   const field = useRef<FeedFieldHandle>(null);
   const [failure, setFailure] = useState<string>();
   const words = (e: unknown): string => {

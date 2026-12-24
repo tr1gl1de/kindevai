@@ -628,3 +628,60 @@ func TestSaveJobFailureKeepsSlotUntilCleanup(t *testing.T) {
 	}
 	f.svc.Wait()
 }
+
+type jobStore = app.Jobs // app.Jobs has a method named Jobs: embed it under another name
+
+// firstCreate holds the first CreateJob until release, then answers it with err.
+type firstCreate struct {
+	jobStore
+	once             sync.Once
+	entered, release chan struct{}
+	err              error
+}
+
+func (f *firstCreate) CreateJob(ctx context.Context, j domain.Job) error {
+	first := false
+	f.once.Do(func() { first = true })
+	if first {
+		close(f.entered)
+		<-f.release
+		if f.err != nil {
+			return f.err
+		}
+	}
+	return f.jobStore.CreateJob(ctx, j)
+}
+
+// KIN-635: the server is held from the moment a start is accepted, so a second start (a double click) cannot run a
+// second installer on it; a start whose job cannot be recorded gives the server back.
+func TestOneJobPerServerFromTheMomentItStarts(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.confirmKey(t)
+	gate := &firstCreate{jobStore: f.svc.Jobs, entered: make(chan struct{}), release: make(chan struct{}),
+		err: errors.New("database is locked")}
+	f.svc.Jobs = gate
+	tg, c := target(t), creds(t)
+	failed := make(chan error, 1)
+	go func() {
+		_, err := f.svc.Start(t.Context(), owner, tg, c)
+		failed <- err
+	}()
+	<-gate.entered
+	_, err := f.svc.Start(t.Context(), owner, target(t), creds(t))
+	close(gate.release)
+	if !errors.Is(err, domain.ErrBusy) {
+		t.Fatalf("second start while the first records its job: %v", err)
+	}
+	if err := <-failed; err == nil {
+		t.Fatal("first start: no error")
+	}
+	j, err := f.svc.Start(t.Context(), owner, target(t), creds(t))
+	if err != nil {
+		t.Fatalf("start after the failed one: %v", err)
+	}
+	if _, err := f.svc.Cancel(t.Context(), owner, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Wait()
+}

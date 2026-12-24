@@ -207,8 +207,15 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// exec runs cmd with stdin; stdout goes to out. The session is killed when ctx ends.
+// hangUpAfter is how long a cancelled command has to end before the connection is closed under it.
+const hangUpAfter = time.Second
+
+// exec runs cmd with stdin; stdout goes to out. The session is killed when ctx ends; a server that no longer answers
+// cannot confirm that, so the connection is closed too (KIN-635) and nothing waits for TCP to give up.
 func (h *Host) exec(ctx context.Context, cmd string, stdin io.Reader, out io.Writer) error {
+	// Registered first: opening the session and sending the signal can block on a dead connection as well.
+	hangUp := context.AfterFunc(ctx, func() { time.AfterFunc(hangUpAfter, func() { _ = h.client.Close() }) })
+	defer hangUp()
 	s, err := h.client.NewSession()
 	if err != nil {
 		return fmt.Errorf("opening an SSH session: %w", err)

@@ -590,6 +590,7 @@ func (s *Service) SweepDecisions(ctx context.Context) (int, error) {
 	expired := 0
 	var failed []error
 	for _, d := range open {
+		expiring := false
 		err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 			d, err := s.Decisions.Decision(ctx, d.ID)
 			if err != nil || d.State != domain.DecisionOpen {
@@ -607,11 +608,14 @@ func (s *Service) SweepDecisions(ctx context.Context) (int, error) {
 			if now.Before(d.ExpiresAt) {
 				return nil
 			}
-			expired++
+			expiring = true
 			return s.expireDecision(ctx, &d, now)
 		})
-		if err != nil {
+		switch {
+		case err != nil:
 			failed = append(failed, fmt.Errorf("closing decision request %s: %w", d.ID, err))
+		case expiring: // counted only once the expiry is committed (KIN-635)
+			expired++
 		}
 	}
 	return expired, errors.Join(failed...)

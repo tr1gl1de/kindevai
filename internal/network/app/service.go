@@ -745,7 +745,41 @@ func (s *Service) config(ctx context.Context, st state, r RunnerRef, commandID s
 			return cu, err
 		}
 	}
-	return cu, nil
+	return cu, s.fit(&cu, r.ID)
+}
+
+// fit keeps the configuration within the channel's body limit (KIN-635): the largest scoped profiles become ones that
+// let nothing run, until it fits. Never dropped: the runner would use its default, which may be wider. The default
+// alone, or with MaxNetworkScoped of these, is well below the limit (domain.MaxRules bounds a profile).
+func (s *Service) fit(cu *protocol.ConfigUpdate, runnerID string) error {
+	for {
+		b, err := json.Marshal(cu)
+		if err != nil || len(b) <= protocol.MaxBodyBytes {
+			return err
+		}
+		largest, size := -1, 0
+		for i, sc := range cu.Network.Scoped {
+			if sc.Profile.Name == protocol.BlockedProfileName {
+				continue
+			}
+			b, err := json.Marshal(sc.Profile)
+			if err != nil {
+				return err
+			}
+			if len(b) > size {
+				largest, size = i, len(b)
+			}
+		}
+		if largest < 0 {
+			return nil // nothing left to shrink; the channel refuses it
+		}
+		sc := &cu.Network.Scoped[largest]
+		// Strict without a proxy: the runner builds no sandbox for it, so the attempt does not start.
+		sc.Profile = protocol.NetworkProfile{Name: protocol.BlockedProfileName, Enforcement: string(domain.EnforcementStrict),
+			DNS: string(domain.DNSProxy), FailClosed: true, Restricted: true}
+		s.logger().Warn("network configuration too large: steps of this scope do not run until the allowlists are shortened",
+			"runner", runnerID, "project", sc.Project, "role", sc.Role)
+	}
 }
 
 // sameEffect reports whether two effective profiles configure the network identically.
@@ -984,8 +1018,9 @@ func (s *Service) egressAlert(ctx context.Context, t domain.Test) error {
 	if err != nil {
 		return err
 	}
+	// The runner's raise and pass share an ordering key: a pass delivered first would leave the alert open (KIN-635).
 	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterAlerts, Topic: topic,
-		Key: "network-test/" + t.ID, Payload: b}); err != nil {
+		Key: "network-test/" + t.ID, Payload: b, OrderingKey: "runner/" + t.RunnerID + "/egress"}); err != nil {
 		return fmt.Errorf("enqueueing %s: %w", topic, err)
 	}
 	return nil

@@ -1,9 +1,11 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -323,4 +325,50 @@ func botIdentity(g domain.GitIdentity) *protocol.GitIdentity {
 		return nil
 	}
 	return &protocol.GitIdentity{Name: g.Name, Email: g.Email}
+}
+
+// slowFinish holds the end of an attempt's workspace (git saving a large worktree) until released.
+type slowFinish struct {
+	*fakeWorkspaces
+	finishing, release chan struct{}
+	once               sync.Once
+}
+
+func (s *slowFinish) Finish(ctx context.Context, step string, fence int64) (*protocol.WorkspaceChanges, error) {
+	s.once.Do(func() { close(s.finishing) })
+	<-s.release
+	return s.fakeWorkspaces.Finish(ctx, step, fence)
+}
+
+// KIN-635: Assign runs in the channel's read loop, where a long wait loses the connection (pings go unanswered). While
+// the older attempt is still being saved it gives up, and the re-sent command starts the newer one, never two at once.
+func TestAssignDoesNotWaitLongForAnOlderAttempt(t *testing.T) {
+	t.Parallel()
+	x, l, _, _ := newExecutor(domain.Policy{})
+	ws := &slowFinish{fakeWorkspaces: slowWorkspaces(), finishing: make(chan struct{}), release: make(chan struct{})}
+	close(ws.gate)
+	x.Workspaces, x.OlderWait = ws, 50*time.Millisecond
+	if err := x.Assign(t.Context(), repoAssignment()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "launch", func() bool { return l.count() == 1 })
+	newer := repoAssignment()
+	newer.Fence = 2
+	done := make(chan error, 1)
+	go func() { done <- x.Assign(t.Context(), newer) }()
+	select {
+	case err := <-done:
+		if err == nil || l.count() != 1 {
+			t.Fatalf("err %v, launches %d", err, l.count())
+		}
+	case <-time.After(5 * time.Second):
+		close(ws.release)
+		t.Fatal("Assign waits for the older attempt's workspace")
+	}
+	<-ws.finishing
+	close(ws.release)
+	waitFor(t, "the re-sent command starts the newer attempt", func() bool {
+		return x.Assign(t.Context(), newer) == nil && l.count() == 2
+	})
+	x.KillAll()
 }

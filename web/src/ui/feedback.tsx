@@ -68,12 +68,15 @@ export function ErrorState({
   message,
   title,
   onRetry,
+  retrying,
   back,
 }: {
   message: string;
   /** What failed, in a few words; defaults to "This could not be loaded". */
   title?: string;
   onRetry?: () => void;
+  /** Said by the "Try again" button while it runs; undefined while it is not running. */
+  retrying?: string;
   back?: BackLink;
 }) {
   const { t } = useTranslation();
@@ -90,7 +93,7 @@ export function ErrorState({
         {(onRetry || back) && (
           <div className="error-state-actions">
             {onRetry && (
-              <Button onClick={onRetry}>{t("app.retry")}</Button>
+              <Button loading={retrying !== undefined} loadingText={retrying} onClick={onRetry}>{t("app.retry")}</Button>
             )}
             {back && (
               <Link className="button ghost" to={back.to}>

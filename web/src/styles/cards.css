@@ -200,7 +200,7 @@
   opacity: var(--disabled-opacity);
 }
 .segments label:has(:focus-visible) {
-  outline: 3px solid var(--focus);
+  outline: var(--focus-ring) solid var(--focus);
   outline-offset: 2px;
 }
 @media (forced-colors: active) {

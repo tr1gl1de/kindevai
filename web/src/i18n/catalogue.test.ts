@@ -171,20 +171,51 @@ describe("one word for one thing (KIN-590)", () => {
 
   it("has no text that nothing shows", () => {
     const files = import.meta.glob("../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
-    const src = Object.entries(files).filter(([f]) => !/\.test\.|\/locales\//.test(f)).map(([, text]) => text).join("\n");
-    const words = new Set(src.match(/[A-Za-z][\w.-]*/g));
-    // Keys put together from parts: `tasks.owner_${state}`, "blockers.kind_" + kind.
+    const sources = Object.entries(files).filter(([f]) => !/\.test\.|\/locales\//.test(f)).map(([, text]) => text);
+    const src = sources.join("\n");
+    const perFile = sources.map((text) => ({ text, words: new Set(text.match(/[A-Za-z][\w.-]*/g)) }));
+    // Keys put together from parts: `tasks.owner_${state}`, "blockers.kind_" + kind. A template names its namespace:
+    // one without (`c${n}`) would stand for every key that starts with its letters.
     const esc = (x: string) => x.replace(/[.*+?^$()[\]{}|\\]/g, "\\$&");
     const built = [
-      ...[...src.matchAll(/`([a-zA-Z][\w.]*\$\{[^`]*)`/g)].map((m) => m[1]!.split(/\$\{[^}]*\}+/).map(esc).join("[\\w.-]+")),
+      ...[...src.matchAll(/`([a-zA-Z]\w*\.[\w.]*\$\{[^`]*)`/g)].map((m) => m[1]!.split(/\$\{[^}]*\}+/).map(esc).join("[\\w.-]+")),
       ...[...src.matchAll(/"([a-zA-Z]\w*\.[\w.]*[_.])"/g)].map((m) => `${esc(m[1]!)}.*`),
     ];
     const pattern = new RegExp(`^(?:${[...new Set(built)].join("|")})$`);
+    // Used: the whole key is written or built; or one file has both its end as a literal ("x" kept in a table) and its
+    // beginning (the namespace the table is read under). A common word somewhere else is no use of a key.
+    const used = (key: string) =>
+      pattern.test(key) || perFile.some((f) => f.words.has(key)) || key.split(".").some((_, i, all) => {
+        if (i === 0) return false;
+        const head = new RegExp(`["'\`]${esc(all.slice(0, i).join("."))}(?!\\w)`);
+        const tail = new RegExp(`["'\`](?:[\\w.]*\\.)?${esc(all.slice(i).join("."))}["'\`]`);
+        return perFile.some((f) => tail.test(f.text) && head.test(f.text));
+      });
     const orphans = leaves(resources.en.translation)
-      .map(([key]) => key.replace(/_(?:zero|one|two|few|many|other)$/, ""))
-      // A part of a key kept in a table ("overview.x" as "x") counts as used: only what is surely unused is told.
-      .filter((key) => !pattern.test(key) && !key.split(".").some((_, i, all) => words.has(all.slice(i).join("."))));
-    expect([...new Set(orphans)]).toEqual([]);
+      // "_other" is a plural form or a value of its own (`queues.wait_other`): either reading may be the used one.
+      .filter(([key]) => !used(key) && !used(key.replace(/_(?:zero|one|two|few|many|other)$/, "")))
+      .map(([key]) => key);
+    expect(orphans).toEqual([]);
+  });
+});
+
+describe("placeholders (KIN-635)", () => {
+  /** The {{variables}} of every text, plural forms taken together: one form may leave the number to the words. */
+  const variables = (lng: "en" | "ru") => {
+    const found = new Map<string, Set<string>>();
+    for (const [key, text] of leaves(resources[lng].translation)) {
+      const stem = key.replace(/_(?:zero|one|two|few|many|other)$/, "");
+      const set = found.get(stem) ?? new Set<string>();
+      for (const m of text.matchAll(/\{\{\s*-?\s*([\w.]+)[^}]*\}\}/g)) set.add(m[1]!);
+      found.set(stem, set);
+    }
+    return new Map([...found].map(([k, v]) => [k, [...v].sort().join(" ")]));
+  };
+
+  it("fills the same variables into the English and the Russian text", () => {
+    const ru = variables("ru");
+    const differ = [...variables("en")].filter(([key, vars]) => ru.get(key) !== vars).map(([key, vars]) => `${key}: en [${vars}] ru [${ru.get(key)}]`);
+    expect(differ).toEqual([]);
   });
 });
 

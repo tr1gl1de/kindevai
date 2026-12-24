@@ -161,12 +161,15 @@ func (t *Telemetry) guarded(kind, machine, session string, gap time.Duration, no
 	return nil
 }
 
-func (t *Telemetry) alert(ctx context.Context, topic, key string, payload map[string]any) error {
+// alert queues an event for the Alert Center. ordering groups a raise with its recovery: delivered out of order, the
+// recovery would find nothing to resolve and the alert would stay open (KIN-635).
+func (t *Telemetry) alert(ctx context.Context, topic, key, ordering string, payload map[string]any) error {
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	if err := t.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterAlerts, Topic: topic, Key: key, Payload: b}); err != nil {
+	if err := t.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterAlerts, Topic: topic, Key: key, Payload: b,
+		OrderingKey: ordering}); err != nil {
 		return fmt.Errorf("enqueueing %s: %w", topic, err)
 	}
 	return nil
@@ -186,7 +189,7 @@ func (t *Telemetry) heartbeat(ctx context.Context, runnerID string, now time.Tim
 		if err != nil || since == nil {
 			return err
 		}
-		return t.alert(ctx, TopicRunnerRecovered, "runner/"+runnerID+"/recovered/"+unixNano(*since),
+		return t.alert(ctx, TopicRunnerRecovered, "runner/"+runnerID+"/recovered/"+unixNano(*since), "runner/"+runnerID,
 			map[string]any{"runnerId": runnerID, "unreachableSince": since.UTC(), "recoveredAt": now.UTC()})
 	})
 }
@@ -217,7 +220,7 @@ func (t *Telemetry) Sweep(ctx context.Context) error {
 			return err
 		}
 		for _, id := range ids {
-			if err := t.alert(ctx, TopicRunnerUnreachable, "runner/"+id+"/unreachable/"+unixNano(now),
+			if err := t.alert(ctx, TopicRunnerUnreachable, "runner/"+id+"/unreachable/"+unixNano(now), "runner/"+id,
 				map[string]any{"runnerId": id, "since": now.UTC(), "missedHeartbeats": domain.MissedHeartbeats}); err != nil {
 				return err
 			}
@@ -275,7 +278,7 @@ func (t *Telemetry) storage(ctx context.Context, machineID string, vs []domain.V
 			}
 			if v.Recovered() && !wasRecovered {
 				key := "storage/" + machineID + "/" + v.Role + "/recovered/" + unixNano(v.ReportedAt)
-				if err := t.alert(ctx, TopicStorageRecovered, key, map[string]any{"machineId": machineID, "role": v.Role,
+				if err := t.alert(ctx, TopicStorageRecovered, key, "storage/"+machineID+"/"+v.Role, map[string]any{"machineId": machineID, "role": v.Role,
 					"volumeId": v.ID, "usedPercent": v.UsedPercent()}); err != nil {
 					return err
 				}
@@ -287,7 +290,7 @@ func (t *Telemetry) storage(ctx context.Context, machineID string, vs []domain.V
 			}
 			// One alert per rise: falling back and rising again later is a new event.
 			key := "storage/" + machineID + "/" + v.Role + "/" + string(lvl) + "/" + unixNano(v.ReportedAt)
-			if err := t.alert(ctx, TopicStorageLevel, key, map[string]any{"machineId": machineID, "role": v.Role,
+			if err := t.alert(ctx, TopicStorageLevel, key, "storage/"+machineID+"/"+v.Role, map[string]any{"machineId": machineID, "role": v.Role,
 				"volumeId": v.ID, "level": lvl, "usedPercent": v.UsedPercent(), "availableBytes": v.AvailableBytes,
 				"totalBytes": v.TotalBytes, "diskHeavyAllowed": v.DiskHeavyAllowed()}); err != nil {
 				return err

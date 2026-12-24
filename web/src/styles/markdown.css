@@ -1,7 +1,11 @@
 /* KIN-406: the agent's Markdown (ui/Markdown.tsx) in the brand's type: running text at 1.5 and at most 75 characters a
    line (WCAG 1.4.8, GOV.UK layout), code in the mono face on the surface, wide tables scroll in their own frame. */
+/* KIN-635: the measure is for running text; a block of code and a wide table take the wider cap. */
+.md :is(p, ul, ol, blockquote) {
+  max-width: var(--width-text);
+}
 .md {
-  max-width: 75ch;
+  max-width: var(--width-form);
   overflow-wrap: anywhere;
   font-size: var(--size-read); /* running text, in any density (KIN-567) */
   line-height: var(--leading-read);
@@ -27,7 +31,7 @@
 }
 .md ul,
 .md ol {
-  padding-left: var(--space-24);
+  padding-inline-start: var(--space-24);
 }
 .md li + li {
   margin-top: var(--space-4);
@@ -71,8 +75,8 @@
   overflow-x: auto;
 }
 .md blockquote {
-  padding-left: var(--space-12);
-  border-left: 2px solid var(--border);
+  padding-inline-start: var(--space-12);
+  border-inline-start: 2px solid var(--border);
   color: var(--muted);
 }
 .md hr {

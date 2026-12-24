@@ -609,3 +609,30 @@ func TestStopAllTerminatesEveryAttemptAndWaits(t *testing.T) {
 	}
 	x.StopAll(protocol.CancelRunnerRevoked) // nothing left: returns at once
 }
+
+// KIN-635: a spool that is full (the Control Plane unreachable for long) must not stop the daemon from starting, or it
+// never connects and never empties the spool: the report is retried, the attempt listed with its result meanwhile.
+func TestRecoverKeepsAReportTheSpoolCannotTake(t *testing.T) {
+	t.Parallel()
+	j, ev := &memJournal{}, &fakeEvents{fail: true}
+	_ = j.Save(domain.Record{Step: "never", Fence: 2})
+	x := &Executor{Launcher: &fakeLauncher{}, Journal: j, Events: ev}
+	t.Cleanup(x.Close)
+	if err := x.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "result listed", func() bool {
+		a := x.Attempts()
+		return len(a) == 1 && !a[0].Running && a[0].Result == protocol.EventFailed
+	})
+	if recs, _ := j.List(); len(recs) != 1 {
+		t.Fatalf("journal %+v", recs)
+	}
+	ev.mu.Lock()
+	ev.fail = false
+	ev.mu.Unlock()
+	waitFor(t, "reported", func() bool { r, _ := j.List(); return len(r) == 0 && len(x.Attempts()) == 0 })
+	if e := ev.last(); e.kind != protocol.EventFailed || !strings.Contains(e.body, "launch interrupted") {
+		t.Fatalf("last event %+v", e)
+	}
+}

@@ -81,6 +81,16 @@ const whileItWorks = (interrupt: Partial<TalkMode> = { stops: [{ stepId: "s1", f
   { kind: "interrupt", maxMessageChars: 1000, messages: instruct.messages, ...interrupt }] });
 const whileThePlanWaits = () => talkOf({ ...discuss, modes: [{ kind: "question", maxMessageChars: 4000 }, { kind: "plan", maxMessageChars: 4000, messages: discuss.messages }] });
 
+describe("a plan message nobody answered (KIN-635)", () => {
+  it("says so in plain words and folds the server's sentence", async () => {
+    serve({ talk: discuss, plan: thread([{ ...said("m1", "user", "Split it", "10:00"), status: "FAILED", reason: "runner went offline" }]) });
+    await renderFeed(feedTask({ revision }));
+    const log = await history();
+    expect(await within(log).findByText("No answer came.")).toBeInTheDocument();
+    expect(within(log).getByText("runner went offline").closest("details")).not.toHaveAttribute("open");
+  });
+});
+
 describe("what a message is, chosen by the person (KIN-422)", () => {
   const mode = (name: string) => screen.getByRole("radio", { name });
   const reload = (client: { invalidateQueries: (f: object) => Promise<void> }) => act(() => client.invalidateQueries({ queryKey: ["tasks", "t1", "talk"] }));
@@ -617,6 +627,22 @@ describe("the one chat of a task (KIN-435)", () => {
     await screen.findByText("Much later");
     expect(screen.queryByText("The oldest")).toBeNull();
     expect(screen.getByRole("button", { name: "Show earlier messages" })).toBeInTheDocument();
+  });
+
+  it("KIN-635: with more still to read, the focus goes to the list, not to the button above the view", async () => {
+    const q = (id: string, text: string, time: string) => ({ id, role: "user", author: "u1", text, createdAt: at(time) });
+    serve();
+    server.use(http.get("/api/tasks/t1/chat", ({ request }) => {
+      const before = new URL(request.url).searchParams.get("before");
+      const messages = before ? [q("q1", "An older one", "08:00")] : [q("q2", "The latest", "09:10")];
+      return json({ active: null, wait: null, canAsk: true, maxMessageChars: 4000, messages, earlier: true });
+    }));
+    await renderFeed();
+    await screen.findByText("The latest");
+    await userEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
+    expect(await screen.findByText("An older one")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show earlier messages" })).toBeInTheDocument();
+    await waitFor(async () => expect(await history()).toHaveFocus());
   });
 
   it("takes over words begun in one of the former fields", async () => {

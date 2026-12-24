@@ -51,7 +51,15 @@ func (s *GitHubService) CIAlerts(ctx context.Context, r domain.Repository, e dom
 	sum := sha256.Sum256([]byte(e.Delivery + "\x00" + r.FullName() + "\x00" + e.Branch + "\x00" + strconv.Itoa(pr) +
 		"\x00" + e.HeadSHA + "\x00" + e.Conclusion))
 	key := "ci/" + hex.EncodeToString(sum[:])
-	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterAlerts, Topic: topic, Key: key, Payload: b}); err != nil {
+	// One queue per pull request, or per branch outside one, as the Alert Center groups them (KIN-635): a success
+	// run before its failure resolves nothing and leaves the alert open. Hashed for the key limit, as above.
+	target := "branch\x00" + e.Branch
+	if pr > 0 {
+		target = "pr\x00" + strconv.Itoa(pr)
+	}
+	group := sha256.Sum256([]byte(r.FullName() + "\x00" + target))
+	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterAlerts, Topic: topic, Key: key, Payload: b,
+		OrderingKey: "ci/" + hex.EncodeToString(group[:])}); err != nil {
 		return fmt.Errorf("enqueueing %s: %w", topic, err)
 	}
 	return nil

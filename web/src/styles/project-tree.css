@@ -9,8 +9,7 @@
   color: var(--muted);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
-  font-weight: var(--weight-strong);
-  text-transform: uppercase;
+  font-weight: var(--weight-label);
 }
 .tree-note {
   padding: var(--space-4) var(--space-12) var(--space-4) var(--space-32);
@@ -32,8 +31,8 @@
   outline: none;
 }
 .tree-project:focus-visible > .tree-row {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline: var(--focus-ring) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-ring));
 }
 .tree-row {
   display: flex;

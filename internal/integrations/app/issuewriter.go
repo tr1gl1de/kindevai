@@ -11,6 +11,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 )
 
 // TopicYouTrackCreateIssue creates a YouTrack issue another context asked for (KIN-61: an alert's analysis task).
@@ -88,6 +89,8 @@ func (r IssueRequest) validate() error {
 
 // RequestIssue enqueues the creation; the message commits with the caller's transaction.
 func (w *IssueWriter) RequestIssue(ctx context.Context, r IssueRequest) error {
+	// Built from alert names and messages: queued masked, as the outbox refuses credential shapes (KIN-635).
+	r.Summary, r.Description = redact.Outbound(r.Summary), redact.Outbound(r.Description)
 	if err := r.validate(); err != nil {
 		return err
 	}

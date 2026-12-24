@@ -63,6 +63,8 @@ func (g *fakeGit) AddWorktree(_ context.Context, mirror, dir, branch, baseSHA st
 	return baseSHA, dir + ".admin", nil
 }
 
+func (g *fakeGit) Exists(string) bool { return false }
+
 func (g *fakeGit) Snapshot(_ context.Context, admin, dir, msg string, who domain.Identity) (string, error) {
 	g.log("snapshot")
 	g.mu.Lock()

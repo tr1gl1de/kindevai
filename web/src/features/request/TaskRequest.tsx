@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import type { TaskDetail } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { errorMessage } from "../../ui/errors";
 import { FilePicker, FileRow } from "../../ui/FilePicker";
 import { formatBytes } from "../../ui/format";
 import { Markdown } from "../../ui/Markdown";
@@ -47,10 +48,19 @@ export function TaskRequest({ d }: { d: TaskDetail }) {
 function AddFiles({ d }: { d: TaskDetail }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
-  const limits = useRequestLimits().data;
+  const read = useRequestLimits();
+  const limits = read.data;
   const [items, setItems] = useState<FileItem[]>([]);
   const running = useRef<() => void>(undefined);
   useEffect(() => () => running.current?.(), []);
+  if (!limits && read.isError) {
+    return (
+      <div className="row">
+        <p className="request-limits">{t("request.filesUnknown", { reason: errorMessage(t, read.error) })}</p>
+        <Button size="sm" onClick={() => void read.refetch()}>{t("request.filesRetry")}</Button>
+      </div>
+    );
+  }
   if (!limits?.files) return null;
   const update = (key: string, patch: Partial<FileItem>) => setItems((list) => list.map((i) => (i.key === key ? { ...i, ...patch } : i)));
 

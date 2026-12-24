@@ -51,6 +51,15 @@ describe("review card (KIN-516)", () => {
     expect(screen.getAllByText(/src\/f11\.go/)).toHaveLength(1);
   });
 
+  // The server lists at most 200 files of an attempt (workflow/domain MaxChangedFiles); filesTotal counts them all.
+  it("KIN-635: counts the files left out from all that changed, not from the listed ones", async () => {
+    const files = Array.from({ length: 200 }, (_, i) => `src/f${i}.go`);
+    await show(card({ pulls: [{ ...card().pulls[0]!, files, filesTotal: 500 }] }));
+    expect(screen.getByText("500 files changed")).toBeInTheDocument();
+    const items = within(screen.getByRole("list", { name: /Files|files/ })).getAllByRole("listitem");
+    expect(items.at(-1)).toHaveTextContent("and 492 more");
+  });
+
   it("shows sensitive paths and files outside the plan when the server reports them", async () => {
     await show(card({ sensitivePaths: [".github/workflows/ci.yml"], outsidePlan: ["docs/x.md"] }));
     expect(screen.getByText(/1 sensitive path: \.github\/workflows\/ci\.yml/)).toBeInTheDocument();

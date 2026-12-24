@@ -215,5 +215,17 @@ out=$(cd "$repo" && YT_PY=/nonexistent/yt.py "$script" flush KIN-7 a 2>&1); rc=$
 [ $rc = 1 ] && case "$out" in *"yt.py not found, set YT_PY"*) true;; *) false;; esac || check "missing yt.py: rc=$rc $out"
 grep -q '	0$' "$seg" || check "missing yt.py: segment marked posted"
 
+# KIN-635: of several plugin versions in the cache the numerically newest yt.py is used (1.10.0, not 1.9.0), as
+# yt_article.py does. The older stubs refuse to work.
+cache="$tmp/plugin-home/.claude/plugins/cache/youtrack-plugin/youtrack"
+for v in 1.2.0 1.9.0 1.10.0; do
+  mkdir -p "$cache/$v/skills/youtrack/scripts"
+  if [ "$v" = 1.10.0 ]; then cp "$tmp/yt.py" "$cache/$v/skills/youtrack/scripts/yt.py"
+  else printf 'import sys\nsys.exit("stale yt.py %s")\n' "$v" >"$cache/$v/skills/youtrack/scripts/yt.py"; fi
+done
+new_repo; printf 'dev\t1000\t1600\t0\n' >"$seg"; : >"$writes"
+out=$(cd "$repo" && env -u YT_PY HOME="$tmp/plugin-home" TASK_TIME_RETRIES=1 "$script" flush KIN-7 a 2>&1); rc=$?
+[ "$rc" = 0 ] && [ "$(rcount)" = 1 ] || check "newest yt.py not used: rc=$rc $out"
+
 [ "$fail" = 0 ] && echo "task-time.test.sh: ok"
 exit "$fail"

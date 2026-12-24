@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Project } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
+import { useKeepFocus } from "../machines/show";
 import { useIntegrations, useProjectIntegrations } from "./api";
 import { youtrackPlace } from "./youtrackPlace";
 
@@ -15,6 +16,7 @@ export function YouTrackOffer({ project }: { project: Project }) {
   const connected = !!useIntegrations().data?.youtrack;
   const link = useProjectIntegrations(project.id, connected);
   const [later, setLater] = useState(false);
+  useKeepFocus(later ? "later" : "offered"); // "Not now" leaves with the offer
   if (!connected || later || !link.data || link.data.youtrackProject) return null;
   return (
     <section className="card youtrack-offer" aria-labelledby="youtrack-offer">

@@ -13,6 +13,7 @@ import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
 import { SelectField } from "../../ui/Field";
 import { FilterBar } from "../../ui/FilterBar";
 import { Intro } from "../../ui/Intro";
+import { numberFormat } from "../../ui/intl";
 import { useNotify } from "../../ui/notify";
 import { PageHeader } from "../../ui/PageHeader";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -303,7 +304,7 @@ function RunnerDetails({ r }: { r: GHRunner }) {
             ]
           : []),
         { key: "wanted", label: t("ghRunners.colWanted"), value: desiredLabel(t, r) },
-        ...(r.usage ? [{ key: "cpu", label: t("ghRunners.cpuUsageLabel"), value: t("ghRunners.cpuOfServer", { percent: Math.round(r.usage.cpuPercent * 10) / 10 }) }] : []),
+        ...(r.usage ? [{ key: "cpu", label: t("ghRunners.cpuUsageLabel"), value: t("ghRunners.cpuOfServer", { percent: numberFormat(i18n.language, { maximumFractionDigits: 1 }).format(r.usage.cpuPercent) }) }] : []),
         {
           key: "github",
           label: t("ghRunners.colGitHub"),

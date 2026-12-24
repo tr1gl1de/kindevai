@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -541,5 +542,25 @@ func TestTheCLIsCommitsAreByTheCommitIdentity(t *testing.T) {
 		if hardened := slices.Contains(cmd.Env, "GIT_CONFIG_GLOBAL="+os.DevNull); hardened != (p != domain.PermissionsBypass) {
 			t.Errorf("%s: git env %v", p, hardened)
 		}
+	}
+}
+
+// KIN-635: tests that exit 0 while something they started still holds their output passed: the output is cut off
+// after the grace period (the leftover dies with the attempt's group).
+func TestPassingTestsWithALeftoverProcessHoldingTheOutputPass(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	pidFile := filepath.Join(state, "leftover.pid")
+	var stderr bytes.Buffer
+	runTests(state, testsFile(t, "sleep 30 & echo $! > '"+pidFile+"'; echo ok; exit 0"), time.Minute, 100*time.Millisecond, &stderr)
+	t.Cleanup(func() {
+		b, _ := os.ReadFile(pidFile)
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid > 1 {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
+	end, out, ok := ReadTests(state, 1<<10)
+	if !ok || end.Code != 0 || end.TimedOut || !strings.Contains(out, "ok") {
+		t.Fatalf("tests %+v %q %v (%s)", end, out, ok, &stderr)
 	}
 }

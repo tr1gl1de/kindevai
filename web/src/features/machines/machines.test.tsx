@@ -190,6 +190,20 @@ describe("what a machine still needs, on its first tab", () => {
     await expectAccessible(container);
   });
 
+  it("KIN-635: says plainly that a task waits when the reason is newer than this page", async () => {
+    serve([ready]);
+    server.use(
+      http.get("/api/agent-queues", () => json({ generatedAt: at, paused: false, agents: [], running: [], queue: [], truncated: false, runners: [{
+        id: "r1", name: "build-01", availability: "online", maxParallel: 2, busy: 1, queued: [],
+        running: [{ id: "q1", taskId: "t1", taskTitle: "Add Apple Pay", status: "running", waitReason: "brand_new", startedAt: at, elapsedMs: 1000 }],
+      }] })),
+    );
+    await renderApp("/machines/r1");
+    const now = await screen.findByRole("region", { name: "Running now" });
+    expect(await within(now).findByText("Waiting")).toBeInTheDocument();
+    expect(now).not.toHaveTextContent("queues.wait_");
+  });
+
   it("asks nothing about the IPv4 while the check is off (KIN-571)", async () => {
     serve([ready], [undecided]);
     await renderApp("/machines/r1");

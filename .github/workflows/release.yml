@@ -13,7 +13,7 @@ name: Release
 # released commit has it, goes on top as written and the generated sections fold under it (KIN-295).
 #
 # What this workflow cannot enforce, because a workflow file can be edited by whoever can push it — the owner MUST
-# configure (see README "Required repository settings"):
+# configure (see docs/guide/ci-and-releases.md, "Required repository settings"):
 #   * a ruleset on main: only the owner may push or merge (main is the release trigger);
 #   * the "production" environment: deployment branches = main only (a required reviewer is optional);
 #   * the ghcr.io/<repo> package: Actions write access only for this repository's release workflow
@@ -246,7 +246,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           # RELEASE_TOKEN (optional): a fine-grained token with contents:write, only if a tag ruleset blocks the
-          # Actions token from creating v* tags (README "Required repository settings"). Unlike GITHUB_TOKEN, a tag
+          # Actions token from creating v* tags (docs/guide/ci-and-releases.md, "Required repository settings"). Unlike GITHUB_TOKEN, a tag
           # pushed with it does start workflows triggered by tags; no workflow here has such a trigger.
           token: ${{ secrets.RELEASE_TOKEN || github.token }}
       - name: Create and push the tag

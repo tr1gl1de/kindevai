@@ -149,7 +149,7 @@ describe("roles of actions and fields (criterion 5)", () => {
   });
 
   it("keeps the focus ring on every button and lets it follow the element's own corner", () => {
-    expect(decl(":focus-visible", "outline")).toBe("3px solid var(--focus)");
+    expect([decl(":root", "--focus-ring"), decl(":focus-visible", "outline")]).toEqual(["3px", "var(--focus-ring) solid var(--focus)"]);
     expect(decl(":focus-visible", "border-radius")).toBeUndefined();
     expect(all.filter((r) => r.selectors.some((s) => s.startsWith(".button")) && /none|^0/.test(r.decls.outline ?? ""))).toEqual([]);
   });
@@ -211,5 +211,65 @@ describe("roles of text (criterion 6)", () => {
 
   it("keeps sentences of the interface at a line height of 1.5 (WCAG 1.4.8)", () => {
     expect(decl(":where(.shell, .workbench, .dialog) p", "line-height")).toBe("1.5");
+  });
+});
+
+// KIN-635: one language of states on every atom, and nothing of a template's look. Every stylesheet, features' too.
+describe("one language of states (KIN-635)", () => {
+  const sheets = files.filter((f) => f.endsWith(".css") && !f.startsWith("gallery/") && f !== "styles.css");
+  const every: { where: string; prop: string; value: string }[] = [];
+  for (const f of sheets)
+    parse(read(f)).walkDecls((d) => void every.push({ where: `${f} ${(d.parent as Rule).selector?.replace(/\s+/g, " ")}`, prop: d.prop, value: d.value }));
+  const offending = (test: (d: (typeof every)[number]) => boolean) => every.filter(test).map((d) => `${d.where} { ${d.prop}: ${d.value} }`);
+
+  it("draws every focus ring --focus-ring wide", () => {
+    expect(offending((d) => d.prop === "outline" && d.value.includes("var(--focus)") && !d.value.startsWith("var(--focus-ring) "))).toEqual([]);
+  });
+
+  it("fades a disabled control by --disabled-opacity alone", () => {
+    expect(offending((d) => d.prop === "opacity" && /disabled/.test(d.where) && !["var(--disabled-opacity)", "1"].includes(d.value))).toEqual([]);
+  });
+
+  it("answers the pointer with the veil", () => {
+    for (const s of [".activity-fold-head:hover", ".disclosure > summary:hover", ".user-menu-item:hover", '.decision-option-live:not(:has([aria-disabled])):hover']) {
+      const rules: string[] = [];
+      for (const f of sheets)
+        parse(read(f)).walkRules((r) => {
+          if (r.selectors.includes(s)) r.walkDecls(/^background(-color)?$/, (d) => void rules.push(d.value));
+        });
+      expect([s, rules]).toEqual([s, ["var(--state-hover)"]]);
+    }
+  });
+
+  it.each([".activity-fold-head", ".wb-tab", ".wb-tab-close", ".message-actions"])("%s changes over time, not at once", (selector) => {
+    const moves = every.filter((d) => d.prop === "transition" && d.where.endsWith(` ${selector}`));
+    expect(moves.map((d) => d.value).join()).toContain("var(--motion-fast)");
+  });
+
+  it("writes no label in capitals", () => {
+    expect(offending((d) => d.prop === "text-transform" && d.value === "uppercase")).toEqual([]);
+  });
+
+  it("takes the measure of running text from --width-text", () => {
+    expect(offending((d) => /^max-(width|inline-size)$/.test(d.prop) && /\dch\b/.test(d.value))).toEqual([]);
+    expect(decl(".md :is(p, ul, ol, blockquote)", "max-width")).toBe("var(--width-text)");
+  });
+
+  it("gives what floats the floating shadow and an edge forced colours draw", () => {
+    expect([decl(".notice", "border"), decl(".notice", "box-shadow")]).toEqual(["1px solid transparent", "var(--shadow-float)"]);
+  });
+
+  it("keeps the lift of the chat's cards and the dialog's scrim among the tokens", () => {
+    expect(every.filter((d) => d.prop === "--shadow-lift" || d.prop === "--scrim").map((d) => d.where.split(" ")[0])).toEqual(["styles/tokens.css", "styles/tokens.css"]);
+    expect(decl(".dialog::backdrop", "background")).toBe("var(--scrim)");
+    expect(decl(".composer", "box-shadow")).toBe("var(--shadow-lift)");
+  });
+
+  it("keeps the headings below h3 on the scale, never the browser's 11 px", () => {
+    for (const h of ["h4", "h5", "h6"]) expect([h, decl(h, "font-size"), decl(h, "line-height")]).toEqual([h, "var(--size-ui)", "var(--leading-ui)"]);
+  });
+
+  it("rings a tag's dot, so any stored colour is seen on either theme", () => {
+    expect(decl(".tag-dot", "box-shadow")).toBe("0 0 0 1px var(--field-edge)");
   });
 });

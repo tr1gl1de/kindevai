@@ -274,7 +274,7 @@ p.overview-facts {
 }
 .state-count {
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  text-align: end;
 }
 .state-track {
   --meter-track: color-mix(in srgb, var(--chart) 8%, var(--surface)); /* as in ui/Meter */

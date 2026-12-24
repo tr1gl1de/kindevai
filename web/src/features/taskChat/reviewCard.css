@@ -73,7 +73,7 @@
   gap: var(--space-8);
 }
 .review-card-body [aria-disabled="true"] {
-  opacity: 0.6;
+  opacity: var(--disabled-opacity);
   cursor: not-allowed;
 }
 @media (max-width: 40rem) {

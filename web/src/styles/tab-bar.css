@@ -47,11 +47,11 @@
   text-decoration: none;
 }
 .tab-link:focus-visible {
-  outline-offset: -2px;
+  outline-offset: calc(-1 * var(--focus-ring));
 }
 .tab-link[aria-current] {
   font-weight: var(--weight-strong);
-  box-shadow: inset 0 3px 0 var(--accent);
+  box-shadow: inset 0 var(--mark) 0 var(--accent);
 }
 .tab-text {
   max-width: 100%;

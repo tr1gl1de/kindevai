@@ -413,11 +413,16 @@ func (e *acceptanceEnv) play(t *testing.T, a protocol.Assign, answer string, tes
 // Knowledge Base article it documents.
 func (e *acceptanceEnv) issueTask(t *testing.T, risk workflow.Risk) workflow.Task {
 	t.Helper()
+	return e.issueTaskTitled(t, risk, "Add a login endpoint")
+}
+
+func (e *acceptanceEnv) issueTaskTitled(t *testing.T, risk workflow.Risk, title string) workflow.Task {
+	t.Helper()
 	ctx := t.Context()
 	if _, err := e.integ.Service.BindYouTrackProject(ctx, ownerP, "p1", "KIN", ""); err != nil {
 		t.Fatal(err)
 	}
-	task, err := e.cp.wf.CreateTask(ctx, "p1", "Add a login endpoint", acceptIssue, "owner1")
+	task, err := e.cp.wf.CreateTask(ctx, "p1", title, acceptIssue, "owner1")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -77,7 +77,9 @@ func newIntegrations(inst *bootstrap.Installation, msg *messagingModule, audit *
 	msg.Outbox.Handle(integrationsapp.TopicRepositorySync, gh.HandleRepositorySync)
 	msg.Outbox.Handle(integrationsapp.TopicBranchCreate, gh.HandleBranchCreate) // KIN-308
 	msg.Inbox.Handle(integrationsapp.TopicGitHubEvent, gh.HandleGitHubEvent)
-	return &integrationsModule{Service: svc, GitHub: gh, HTTP: &integrationshttp.Handler{Service: svc, GitHub: gh, Logger: logger}}
+	return &integrationsModule{Service: svc, GitHub: gh, HTTP: &integrationshttp.Handler{Service: svc, GitHub: gh, Logger: logger,
+		// KIN-635: 600 a minute per address, far above GitHub's own pace.
+		WebhookLimiter: ratelimit.New(ratelimit.Config{Burst: 600, Every: 100 * time.Millisecond, MaxKeys: 10_000}, time.Now)}}
 }
 
 // start ends overdue tests of new YouTrack (KIN-589) and GitHub (KIN-613) settings until ctx ends; the returned func

@@ -224,6 +224,30 @@ describe("agents page (Owner)", () => {
     expect(calls).toEqual(['switch claude {"enabled":false}', "stop claude"]);
   });
 
+  it("keeps the server's field error on its own spare when an earlier one is removed (KIN-635)", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/agents", () => json(settings)),
+      http.put("/api/agents/bindings/implementer", () =>
+        json({ error: "validation", message: "model_format", field: "fallback[1].model" }, 422)),
+    );
+    await renderApp("/agents");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Change who does it: Coder" }));
+    const form = screen.getByRole("dialog", { name: "Coder: who does it" });
+    const add = within(form).getByRole("button", { name: "Add a spare" });
+    await user.click(add);
+    await user.click(add);
+    const program = (group: string) => within(within(form).getByRole("group", { name: group })).getByRole("combobox", { name: "Program" });
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(program("Spare 2")).toBeInvalid());
+    await user.click(within(form).getByRole("button", { name: "Remove spare 1" }));
+    expect(program("Spare 1")).toBeInvalid(); // the one the server refused, under its new number
+    await user.click(within(form).getByRole("button", { name: "Remove spare 1" }));
+    expect(program("Main")).toBeValid();
+    expect(within(form).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("saves a binding with a fallback and shows a field error from the server", async () => {
     let body: AgentBindingRequest | undefined;
     let first = true;

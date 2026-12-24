@@ -141,6 +141,13 @@ func demote(body string, level int) string {
 	return strings.Join(lines, "\n")
 }
 
+// ArticleOfProject reports that a Knowledge Base article id ("KIN-A-19") belongs to the YouTrack project of that
+// short name; no article belongs to an unbound one ("").
+func ArticleOfProject(articleID, shortName string) bool {
+	prefix, _, _ := strings.Cut(articleID, "-")
+	return shortName != "" && prefix == strings.ToUpper(shortName)
+}
+
 // ReplaceSection replaces the body of the first Markdown section whose heading text is heading (up to the next
 // heading of the same or a higher level, outside code fences), or appends "## heading" with body. Headings inside
 // body are demoted below the section, so replacing with the same body changes nothing and a repeated write is

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Me, Project, YouTrackBoard, YouTrackIssuePage, YouTrackRunChoices } from "../../../api/types";
-import { apiError, json, owner, server } from "../../../test/msw";
+import { apiError, heldAnswer, json, owner, server } from "../../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../../test/render";
 import { boardFixture } from "../board/fixtures";
 import { issue, issuePage, status, youtrackBoard } from "./fixtures";
@@ -110,6 +110,30 @@ describe("the board of a project on YouTrack", () => {
     await user.click(screen.getByRole("button", { name: "Show them to the project's members" }));
     expect(await screen.findByText("The Owner and the project's members see these issues.")).toBeInTheDocument();
     expect(sent).toEqual([{ what: "access", body: { access: "members" } }]);
+  });
+
+  it("KIN-635: the switch of who sees the issues keeps the focus, and the new state is announced", async () => {
+    const { now } = setup({ board: youtrackBoard({ status: status({ access: "owner" }) }) });
+    // Held back: the switch is disabled while it saves, and a disabled button lets the focus fall.
+    const saved = heldAnswer();
+    server.use(http.put("/api/projects/p1/youtrack/board/access", async ({ request }) => {
+      const { access } = (await request.json()) as { access: "owner" | "members" };
+      await saved.opened();
+      now.board = { ...now.board, status: { ...now.board.status, access } };
+      return json({ access });
+    }));
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board");
+    await user.click(await screen.findByRole("button", { name: "Show them to the project's members" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled());
+    saved.open();
+    const hide = await screen.findByRole("button", { name: /^Hide them/ });
+    await waitFor(() => expect(hide).toHaveFocus());
+    expect(screen.getByText("The Owner and the project's members see these issues.").closest("output")).not.toBeNull();
+    await user.click(hide);
+    const show = await screen.findByRole("button", { name: "Show them to the project's members" });
+    await waitFor(() => expect(show).toHaveFocus());
+    expect(screen.getByText(/may be more than a project member may see/).closest("output")).not.toBeNull();
   });
 
   it("says what is wrong with the reading and who can act, and keeps the issues", async () => {
@@ -244,6 +268,26 @@ describe("the page of a YouTrack issue", () => {
     server.use(http.get("/api/projects/p1/youtrack/issues/SHOP-1", () => apiError(404, "issue_not_found")));
     await renderApp("/projects/p1/youtrack/SHOP-1");
     expect(await screen.findByRole("region", { name: "SHOP-1 is not here" })).toBeInTheDocument();
+  });
+
+  it("KIN-635: says that reading again runs, and why it failed", async () => {
+    const page = issuePage({ detail: null, readAt: null, problem: "unreachable" });
+    setup({ page });
+    await renderApp("/projects/p1/youtrack/SHOP-1");
+    await screen.findByRole("alert");
+    let answer: (() => void) | undefined;
+    server.use(
+      http.get("/api/projects/p1/youtrack/issues/SHOP-1", async () => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        return apiError(500, "internal");
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const busy = await screen.findByRole("button", { name: "Refreshing…" });
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    await waitFor(() => expect(answer).toBeDefined());
+    answer!();
+    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2));
   });
 
   it("runs the agent with a repository and a tool, says why another tool cannot be chosen, and shows the work", async () => {

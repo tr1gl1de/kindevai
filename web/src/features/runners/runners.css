@@ -118,7 +118,7 @@ table.compact td {
   border-radius: var(--radius);
 }
 .terminal-screen:focus-within {
-  outline: 2px solid var(--focus);
+  outline: var(--focus-ring) solid var(--focus);
   outline-offset: 2px;
 }
 .extra-keys {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 )
 
 // TopicYouTrackWrite delivers one write-back of a task to YouTrack (KIN-38): a comment, a state change or a
@@ -199,12 +200,40 @@ func (s *IssueSync) Article(ctx context.Context, key, taskID, projectID, issueID
 		code, articleID = "invalid_article", ""
 	case strings.TrimSpace(section) == "" || len(section) > MaxSectionBytes || strings.ContainsAny(section, "\r\n"):
 		code = "invalid_section"
+	case redact.Outbound(strings.TrimSpace(section)) != strings.TrimSpace(section):
+		// The article's heading is matched by its exact text: a masked one would be added next to it (KIN-635).
+		code = "invalid_section"
 	case strings.TrimSpace(content) == "" || len(content) > MaxContentBytes:
 		code = "invalid_content"
 	}
 	return s.enqueue(ctx, key, writePayload{Kind: domain.WriteArticle, TaskID: taskID, ProjectID: projectID, Issue: issueID,
 		Article: articleID,
 		Section: strings.TrimSpace(section), Content: content}, code)
+}
+
+// OwnArticles keeps the articles of the YouTrack project the kindevai project is bound to: the others are never
+// written (KIN-635).
+func (s *IssueSync) OwnArticles(ctx context.Context, projectID string, ids []string) ([]string, error) {
+	shortName, err := s.boundTo(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	var own []string
+	for _, id := range ids {
+		if domain.ArticleOfProject(id, shortName) {
+			own = append(own, id)
+		}
+	}
+	return own, nil
+}
+
+// boundTo is the short name of the project's YouTrack project ("" when it has none).
+func (s *IssueSync) boundTo(ctx context.Context, projectID string) (string, error) {
+	shortName, err := s.Connection.YouTrackProjectOf(ctx, projectID)
+	if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrNotBound) {
+		return "", nil
+	}
+	return shortName, err
 }
 
 // Publication sums the task's writes for the task page.
@@ -222,6 +251,8 @@ func (s *IssueSync) enqueue(ctx context.Context, key string, p writePayload, rej
 	if id, err := domain.NewIssueID(p.Issue); reject == "" && (err != nil || id != p.Issue) {
 		reject = "invalid_issue"
 	}
+	// The agent's words may look like a credential; the outbox refuses that, which would fail the caller (KIN-635).
+	p.Text, p.Section, p.Content = redact.Outbound(p.Text), redact.Outbound(p.Section), redact.Outbound(p.Content)
 	p.At = s.now().Unix()
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -344,6 +375,14 @@ func (s *IssueSync) HandleWrite(ctx context.Context, d messaging.Delivery) error
 	case domain.WriteState:
 		err = s.Client.ApplyCommand(ctx, set.BaseURL, set.Token, p.Issue, p.Command)
 	case domain.WriteArticle:
+		// Checked as it is delivered: the token reaches every article, and the binding may have changed (KIN-635).
+		var shortName string
+		if shortName, err = s.boundTo(ctx, p.ProjectID); err != nil {
+			return err
+		}
+		if !domain.ArticleOfProject(p.Article, shortName) {
+			return s.fail(ctx, d, p, "other_project", errors.New("the article is not of the project's YouTrack project"))
+		}
 		err = s.article(ctx, set, p)
 	default:
 		return s.fail(ctx, d, p, "malformed", fmt.Errorf("youtrack write kind %q", p.Kind))

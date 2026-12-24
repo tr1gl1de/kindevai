@@ -81,6 +81,20 @@ export function ProjectChat({ projectId, userId, screen, decorate, tail = EMPTY 
     }
     was.current = working;
   }, [working, projectId, qc]);
+  // KIN-635: the focus stays in the log (as in the task's feed). After a read the button is above what is being read, or
+  // gone with the last page, so the log itself takes it; after a failed read nothing moved and the button keeps it.
+  const olderIn = useRef<HTMLElement>(null);
+  const { isFetchingNextPage: readingOlder, hasNextPage: olderLeft, isFetchNextPageError: olderFailed } = q;
+  const olderPages = q.data?.pages.length; // a quick answer may come with no render in between that says "reading"
+  useEffect(() => {
+    const log = olderIn.current;
+    if (readingOlder || !log) return;
+    const button = log.querySelector<HTMLElement>(".project-chat-older");
+    const at = document.activeElement;
+    if (at && at !== document.body && at !== button) olderIn.current = null; // the person has gone on
+    else ((olderFailed && button) || log).focus({ preventScroll: true });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `olderPages` and `olderLeft` are the triggers
+  }, [readingOlder, olderLeft, olderFailed, olderPages]);
   const headline = useNoticeHeadline();
   const runWords = useRunWords();
   const box = useRef<HTMLTextAreaElement>(null);
@@ -176,14 +190,15 @@ export function ProjectChat({ projectId, userId, screen, decorate, tail = EMPTY 
         <ErrorState message={isApiError(q.error, "not_found") ? t("projectChat.unavailable") : errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : (
         <>
-          {q.hasNextPage && (
-            <Button variant="secondary" size="md" onClick={() => void q.fetchNextPage()} disabled={q.isFetchingNextPage}>
-              {t("projectChat.older")}
-            </Button>
-          )}
-          {all.length === 0 ? (
+          {all.length === 0 && !q.hasNextPage ? (
             <ChatWelcome title={t("projectChat.welcome")} text={t("projectChat.empty")} suggestionsLabel={t("projectChat.suggest.label")} suggestions={suggestions} onPick={empty ? pick : undefined} />
-          ) : <MessageList label={t("projectChat.history")} messages={all} />}
+          ) : <MessageList label={t("projectChat.history")} messages={all} before={q.hasNextPage ? (
+            <Button className="project-chat-older" variant="secondary" size="md" loading={q.isFetchingNextPage}
+              onClick={({ currentTarget }) => {
+                olderIn.current = currentTarget.closest<HTMLElement>("[role=log]");
+                void q.fetchNextPage();
+              }}>{t("projectChat.older")}</Button>
+          ) : undefined} />}
         </>
       )}
       {/* A chat that could not be read yet still shows what waits to go into it. */}

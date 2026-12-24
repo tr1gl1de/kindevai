@@ -1332,6 +1332,8 @@ export const en = {
     publicationError_unauthorized: "YouTrack refused the integration token",
     publicationError_not_configured: "YouTrack is not connected",
     publicationError_not_found: "the issue or article was not found",
+    publicationError_other_project: "the article is not in the YouTrack project linked to this project, so it was not written",
+    publicationError_invalid_section: "the section heading is empty, too long or looks like a secret, so the section was not written",
     publicationError_dead: "delivery stopped by an internal error",
     publicationErrorOther: "YouTrack unavailable: {{code}}",
     docsTitle: "Knowledge Base",
@@ -4749,7 +4751,6 @@ export const en = {
   },
   artifacts: {
     title: "Files",
-    emptyText: "Files the agent returns with an answer or a step show up here.",
     filter: "Type",
     allKinds: "All types",
     groupChat: "Plan chat answer",
@@ -4811,6 +4812,7 @@ export const en = {
       uses_other: "used {{count}} times",
       revoke: "Revoke",
       revokeOne: "Revoke the link created {{at}}",
+      revoked: "Link revoked.",
     },
     kinds: {
       text: "Text",
@@ -4985,8 +4987,6 @@ export const en = {
         drafts_too_large: "Your unsent attachments exceed {{limit}}. Send or remove some first.",
       },
     },
-    send: "Send",
-    sending: "Sending…",
     sent: "Message sent. The agent will answer here.",
     retry: "Send again",
     retrying: "Sending again…",
@@ -6782,7 +6782,6 @@ export const en = {
     jumpToLatest: "Jump to latest",
     answering: "The agent is answering…",
     answered: "Answer ready: {{text}}",
-    inProgress: "in progress",
     output: "Output",
     step: { running: "In progress", done: "Done", failed: "Failed" },
     tools: {

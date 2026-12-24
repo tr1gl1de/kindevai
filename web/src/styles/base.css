@@ -106,6 +106,14 @@ h3 {
   font-weight: var(--weight-strong);
   letter-spacing: var(--tracking-h3);
 }
+/* KIN-635: the scale ends at h3; what is under it takes the interface's step, never the browser's 0.67em. */
+h4,
+h5,
+h6 {
+  font-size: var(--size-ui);
+  line-height: var(--leading-ui);
+  font-weight: var(--weight-strong);
+}
 h1,
 h2,
 h3 {
@@ -127,7 +135,7 @@ p {
 }
 
 :focus-visible {
-  outline: 3px solid var(--focus);
+  outline: var(--focus-ring) solid var(--focus);
   outline-offset: 2px;
 }
 /* A corner for what has none of its own (a link, a heading); anything rounded keeps its shape under the ring. */

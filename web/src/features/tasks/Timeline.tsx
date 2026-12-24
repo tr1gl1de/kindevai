@@ -17,7 +17,7 @@ import { useMe } from "../identity/api";
 import { revisionPath } from "./api";
 import { AttemptRow } from "./AttemptRow";
 import { TaskStateBadge } from "./badges";
-import { buildTimeline, canWork, dayKey, type TimelineEvent } from "./taskActivity";
+import { buildTimeline, canWork, dayKey, yesterdayKey, type TimelineEvent } from "./taskActivity";
 import { PlanningBadge, PrBadges } from "./workBadges";
 import { agentLabel, approverLabel, authorLabel } from "../../ui/labels";
 import { dateFormat } from "../../ui/intl";
@@ -106,7 +106,7 @@ function dayLabel(iso: string, lng: string, today: string, yesterday: string): s
   const key = dayKey(iso);
   const now = new Date();
   if (key === dayKey(now.toISOString())) return today;
-  if (key === dayKey(new Date(now.getTime() - 86_400_000).toISOString())) return yesterday;
+  if (key === yesterdayKey(now)) return yesterday;
   return dateFormat(lng, { dateStyle: "long" }).format(new Date(iso));
 }
 

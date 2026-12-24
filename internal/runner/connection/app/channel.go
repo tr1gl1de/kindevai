@@ -381,7 +381,8 @@ func (c *Channel) room(n int) bool {
 }
 
 // Output returns a writer for a process stream ("stdout" or "stderr"). Write never fails because of a full spool
-// (the output is dropped and counted), so the process is never killed by its pipe; other spool errors are returned.
+// (the output is dropped and counted), so the process is never killed by its pipe; other spool errors are returned,
+// the output they lose counted the same way.
 func (a *Attempt) Output(stream string) io.Writer { return outputWriter{a, stream} }
 
 type outputWriter struct {
@@ -406,10 +407,13 @@ func (w outputWriter) Write(p []byte) (int, error) {
 		}
 		switch {
 		case errors.Is(aerr, ErrSpoolFull):
-			a.dropped.Bytes += int64(n)
-			a.dropped.Chunks++
-			a.ch.dropped.Add(int64(n))
+			a.drop(w.stream, p[:n])
+			written += n
+			p = p[n:]
+			continue
 		case aerr != nil:
+			// The rest of p is lost: callers reading a CLI's output files go on. Counted, so it is reported (KIN-635).
+			a.drop(w.stream, p)
 			return written, aerr
 		}
 		a.offsets[w.stream] += int64(n)
@@ -417,6 +421,18 @@ func (w outputWriter) Write(p []byte) (int, error) {
 		p = p[n:]
 	}
 	return written, nil
+}
+
+// drop counts p as lost output of stream; the stream's offsets move past it.
+func (a *Attempt) drop(stream string, p []byte) {
+	for len(p) > 0 {
+		n := chunkLen(p)
+		a.dropped.Bytes += int64(n)
+		a.dropped.Chunks++
+		a.ch.dropped.Add(int64(n))
+		a.offsets[stream] += int64(n)
+		p = p[n:]
+	}
 }
 
 // chunkLen is the length of the next output chunk of p: at most protocol.MaxOutputChunk bytes, ending after the

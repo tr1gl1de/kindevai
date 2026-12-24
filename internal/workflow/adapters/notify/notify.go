@@ -12,6 +12,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
+	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -96,21 +97,27 @@ func Key(taskID string, e app.TaskEvent) string {
 	return "task/" + taskID + "/" + string(e.Kind) + "/" + e.Seq
 }
 
+// clean is free text as it may be queued: plain (nothing a chat would link) and without credential shapes, which the
+// outbox refuses — that refusal would roll back the transition being announced (KIN-635).
+func clean(s string) string { return redact.Outbound(plaintext.Defang(s)) }
+
 // TaskEvent enqueues the event.
 func (n Notifier) TaskEvent(ctx context.Context, t domain.Task, e app.TaskEvent) error {
 	ev := Event{Kind: string(e.Kind), PullRequest: e.PullRequest, Base: e.Base, Revision: e.Revision, Reason: e.Reason,
-		Count: e.Count, Names: e.Names, Auto: e.Auto, Artifacts: e.Artifacts,
-		Summary: plaintext.Defang(e.Summary), Question: plaintext.Defang(e.Question)}
+		Count: e.Count, Auto: e.Auto, Artifacts: e.Artifacts, Summary: clean(e.Summary), Question: clean(e.Question)}
+	for _, name := range e.Names {
+		ev.Names = append(ev.Names, redact.Outbound(name))
+	}
 	for _, u := range e.Unchecked {
 		ev.Unchecked = append(ev.Unchecked, UncheckedMerge(u))
 	}
 	if d := e.Decision; d != nil {
 		ev.DecisionID, ev.InChat = d.ID, d.InChat
 		for _, o := range d.Options {
-			ev.Options = append(ev.Options, Option{ID: o.ID, Label: plaintext.Defang(o.Label)})
+			ev.Options = append(ev.Options, Option{ID: o.ID, Label: clean(o.Label)})
 		}
 	}
-	b, err := json.Marshal(Payload{TaskID: t.ID, ProjectID: t.ProjectID, Title: t.Title, CreatedBy: t.CreatedBy,
+	b, err := json.Marshal(Payload{TaskID: t.ID, ProjectID: t.ProjectID, Title: redact.Outbound(t.Title), CreatedBy: t.CreatedBy,
 		Event: ev, Participants: e.Participants})
 	if err != nil {
 		return err
@@ -125,7 +132,7 @@ func (n Notifier) TaskEvent(ctx context.Context, t domain.Task, e app.TaskEvent)
 // DecisionClosed enqueues the closing of a request, once per request.
 func (n Notifier) DecisionClosed(ctx context.Context, e app.DecisionClosed) error {
 	b, err := json.Marshal(ClosedPayload{DecisionID: e.DecisionID, TaskID: e.TaskID, State: string(e.State),
-		Label: plaintext.Defang(e.Label), By: e.By, Channel: e.Channel, Words: e.Words, At: e.At.UTC()})
+		Label: clean(e.Label), By: e.By, Channel: e.Channel, Words: e.Words, At: e.At.UTC()})
 	if err != nil {
 		return err
 	}

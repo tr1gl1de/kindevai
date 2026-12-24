@@ -138,13 +138,13 @@ h3.decision-card-heading {
   outline: none;
 }
 .decision-option-live:has(.decision-option-pick:focus-visible) {
-  outline: 3px solid var(--focus);
+  outline: var(--focus-ring) solid var(--focus);
   outline-offset: 2px;
 }
 .decision-option-live:not(:has([aria-disabled])):hover,
 .decision-option-live:has(.decision-option-pick:focus-visible) {
   border-color: var(--control);
-  background: var(--bg);
+  background: var(--state-hover);
 }
 .decision-option-live:not(:has([aria-disabled])):hover .decision-option-ring,
 .decision-option-live:has(.decision-option-pick:focus-visible) .decision-option-ring {

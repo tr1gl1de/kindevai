@@ -13,7 +13,12 @@
 # Env: TASK_TIME_STALE_HOURS, TASK_TIME_RETRIES (default 3), TASK_TIME_RETRY_SLEEP seconds (default 2), TASK_TIME_REPORT=1 posts the flush
 # result as an issue comment through scripts/yt-comment.py (best effort).
 set -euo pipefail
-YT=${YT_PY:-$(ls -d ~/.claude/plugins/cache/youtrack-plugin/youtrack/*/skills/youtrack/scripts/yt.py 2>/dev/null | tail -1 || true)}   # empty: flush refuses, see below
+# the newest plugin version by its numbers (1.10.0 after 1.9.0, as yt_article.py picks it); no `sort -V`, not every BSD has it
+newest_yt() {
+  ls -d ~/.claude/plugins/cache/youtrack-plugin/youtrack/*/skills/youtrack/scripts/yt.py 2>/dev/null |
+    awk -F/ '{ split($(NF - 4), v, /[.-]/); printf "%09d.%09d.%09d\t%s\n", v[1], v[2], v[3], $0 }' | sort | tail -n 1 | cut -f2-
+}
+YT=${YT_PY:-$(newest_yt || true)}   # empty: flush refuses, see below
 store="$(git rev-parse --path-format=absolute --git-common-dir)/kindevai-time"
 mkdir -p "$store"
 

@@ -33,10 +33,11 @@ import (
 // orchestratorTick is how often waiting runs are placed and silent ones ended.
 const orchestratorTick = 5 * time.Second
 
-// wireOrchestratorRuns connects the orchestrator to the workflow, the runner channel and the HTTP handler, and starts
-// the loop until ctx ends; the returned stop waits for it. Call after wireExecution and attachScopeCheck.
-func wireOrchestratorRuns(ctx context.Context, d *sql.DB, users identityapp.UserRepository, svc *orchapp.Service, h *orchhttp.Handler,
-	wf *workflowapp.Service, ch *runnersapp.Channel, logger *slog.Logger) (stop func()) {
+// wireOrchestratorRuns connects the orchestrator to the workflow, the runner channel and the HTTP handler; call after
+// wireExecution and attachScopeCheck. The returned start runs the loop until ctx ends and its stop waits for it: call
+// it once the workflow is fully wired, as a run is placed through its routing and runners (KIN-635).
+func wireOrchestratorRuns(d *sql.DB, users identityapp.UserRepository, svc *orchapp.Service, h *orchhttp.Handler,
+	wf *workflowapp.Service, ch *runnersapp.Channel, logger *slog.Logger) (start func(context.Context) (stop func())) {
 	runs := &orchapp.Runs{Svc: svc, Placer: orchestratorPlacer{wf}, Brief: orchestratorBrief{d, wf}, Tools: orchestratorTools{wf},
 		Actors: orchestratorActors{shareAccounts{users}}, Logger: logger}
 	svc.Executor = orchestratorExecutor{wf}
@@ -53,29 +54,31 @@ func wireOrchestratorRuns(ctx context.Context, d *sql.DB, users identityapp.User
 	if rc := ch.Reconciler; rc != nil {
 		ch.Reconciler = orchestratorReconciler{inner: rc, runs: runs, cancel: wf.CancelOneOff}
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	retention := &orchapp.Retention{Repo: orchdb.NewLogging(d, logger), Audit: svc.Audit, Tx: svc.Tx, Now: time.Now, Logger: logger, Pause: orchestratorRetentionPause} // KIN-553
-	retentionDone := make(chan struct{})
-	go func() { defer close(retentionDone); retention.Run(ctx) }()
-	go func() {
-		defer close(done)
-		// Messages no reply answered before a restart are answered now.
-		if err := runs.Recover(ctx); err != nil && ctx.Err() == nil {
-			logger.Warn("orchestrator recovery", "err", err)
-		}
-		t := time.NewTicker(orchestratorTick)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				runs.Tick(ctx)
+	return func(ctx context.Context) func() {
+		ctx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		retention := &orchapp.Retention{Repo: orchdb.NewLogging(d, logger), Audit: svc.Audit, Tx: svc.Tx, Now: time.Now, Logger: logger, Pause: orchestratorRetentionPause} // KIN-553
+		retentionDone := make(chan struct{})
+		go func() { defer close(retentionDone); retention.Run(ctx) }()
+		go func() {
+			defer close(done)
+			// Messages no reply answered before a restart are answered now.
+			if err := runs.Recover(ctx); err != nil && ctx.Err() == nil {
+				logger.Warn("orchestrator recovery", "err", err)
 			}
-		}
-	}()
-	return func() { cancel(); <-done; <-retentionDone }
+			t := time.NewTicker(orchestratorTick)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					runs.Tick(ctx)
+				}
+			}
+		}()
+		return func() { cancel(); <-done; <-retentionDone }
+	}
 }
 
 // orchestratorRetentionPause lets other writers in between history pruning batches.

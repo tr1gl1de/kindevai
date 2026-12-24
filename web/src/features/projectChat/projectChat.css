@@ -1,5 +1,5 @@
 /* KIN-542: the project's orchestrator chat. Layout comes from .chat-column; only what is its own is here. */
-.project-chat > button {
+.project-chat-older {
   align-self: center;
 }
 /* The page of its own: the history (or its placeholder) takes what the view leaves, the composer stands under it. */

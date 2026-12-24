@@ -173,6 +173,9 @@ type Assign struct {
 	// Reads are the project's other repositories the agent may read (KIN-329), only for a runner that advertised
 	// CapabilityReads and a project whose Owner allowed it. At most MaxReads.
 	Reads []RepositoryRead `json:"reads,omitempty"`
+	// Tools connects the CLI to the panel's MCP server for this run (KIN-648, tools.go). Only for a runner that
+	// advertised CapabilityTools.
+	Tools *PanelTools `json:"tools,omitempty"`
 	// Merge asks a conflict resolution's implementer (KIN-389, merge.go) to merge the head of Base into the step's work
 	// branch (continued from BranchHead) before the CLI starts. Only for a runner that advertised CapabilityMerge.
 	Merge bool `json:"merge,omitempty"`

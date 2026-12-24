@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type {
   EnrollmentToken,
@@ -106,13 +106,14 @@ const jobKey = (id: string) => ["provisioning-jobs", id] as const;
  */
 export function useProvisioningJob(id: string | null, pollMs = 1_500) {
   const qc = useQueryClient();
+  const [refused, setRefused] = useState<string>(); // the job whose stream the browser has given up on
   const q = useQuery<ProvisioningJob>({
     queryKey: jobKey(id ?? ""),
     enabled: id !== null,
     refetchInterval: (query) => {
       const j = query.state.data;
       if (j && finalStatus(j.status)) return false;
-      return typeof EventSource === "undefined" ? pollMs : 10_000;
+      return typeof EventSource === "undefined" || refused === id ? pollMs : 10_000;
     },
     queryFn: ({ signal }) => api<ProvisioningJob>("GET", `${prov}/jobs/${encodeURIComponent(id ?? "")}`, undefined, signal),
   });
@@ -127,6 +128,10 @@ export function useProvisioningJob(id: string | null, pollMs = 1_500) {
         // a malformed event: the poll catches up
       }
     });
+    // A broken connection is reopened by the browser; an answer that is not a stream (a proxy, 5xx) closes it for good.
+    es.onerror = () => {
+      if (es.readyState === EventSource.CLOSED) setRefused(id);
+    };
     return () => es.close();
   }, [id, done, qc]);
   return q;

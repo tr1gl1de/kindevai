@@ -200,6 +200,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			list = append(list, s.issue(i))
 		}
 		out = list
+	case r.Method == http.MethodPost && r.URL.Path == "/api/issues":
+		var n struct{ Summary, Description string }
+		_ = json.NewDecoder(r.Body).Decode(&n)
+		last := 0
+		for id := range s.Issues {
+			v, _ := strconv.Atoi(strings.TrimPrefix(id, s.Project+"-"))
+			last = max(last, v)
+		}
+		i := &Issue{ID: s.Project + "-" + strconv.Itoa(last+1), Summary: n.Summary, Description: n.Description,
+			Created: s.Now().UnixMilli(), Updated: s.Now().UnixMilli()}
+		if len(s.States) > 0 {
+			i.State = s.States[0].Name
+		}
+		s.Issues[i.ID] = i
+		out = map[string]any{"idReadable": i.ID}
 	case r.Method == http.MethodPost && r.URL.Path == "/api/commands":
 		var why string
 		if out, why = s.command(r); why != "" {
@@ -395,6 +410,17 @@ func (s *Server) search(query string) ([]*Issue, string) {
 			}
 			continue
 		}
+		// A quoted phrase: the text search of a marker (KIN-649); "project: {X}" is the braced spelling of it.
+		if after, ok := strings.CutPrefix(rest, "project: {"+s.Project+"}"); ok {
+			rest = after
+			keep(func(i *Issue) bool { return strings.HasPrefix(i.ID, s.Project+"-") })
+			continue
+		}
+		if phrase, after, ok := quoted(rest); ok {
+			rest = after
+			keep(func(i *Issue) bool { return strings.Contains(i.Description, phrase) })
+			continue
+		}
 		if m := dateRE.FindStringSubmatch(rest); m != nil {
 			rest = rest[len(m[0]):]
 			from, _ := time.Parse(time.DateOnly, m[1])
@@ -432,6 +458,14 @@ func (s *Server) search(query string) ([]*Issue, string) {
 		return int(max(min(d, 1), -1))
 	})
 	return found, ""
+}
+
+func quoted(s string) (phrase, rest string, ok bool) {
+	after, ok := strings.CutPrefix(s, `"`)
+	if !ok {
+		return "", s, false
+	}
+	return strings.Cut(after, `"`)
 }
 
 // command applies "State Fixed" to the issues. Like the real parser it takes no braces around a value: "State {Fixed}" is

@@ -40,6 +40,7 @@ func newYouTrackBoards(inst *bootstrap.Installation, msg *messagingModule, integ
 		moves = &integrationsapp.IssueMoves{Boards: boards, Store: store, Movers: trk.Projects.svc, Writer: sync, Source: &youtrack.Client{}}
 		sync.Moves = moves
 	}
+	wireTaskWrites(inst, msg, integ, trk, boards, moves, issueSyncOf(wf)) // KIN-649
 	return &integrationshttp.BoardHandler{Logger: logger, Moves: moves,
 		MoveLimiter: ratelimit.New(ratelimit.Config{Burst: 60, Every: time.Second, MaxKeys: 10_000}, time.Now), Boards: boards, ReadLimiter: reads,
 		RunLimiter: ratelimit.New(ratelimit.Config{Burst: 20, Every: 3 * time.Second, MaxKeys: 10_000}, time.Now),

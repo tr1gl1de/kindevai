@@ -158,7 +158,7 @@ func TestTaskReadSaysItIsStillReading(t *testing.T) {
 	e := newReadsEnv(t)
 	e.yt.Add(youtracktest.Issue{ID: "SHOP-1", Summary: "x", State: "Open", Updated: 1})
 	e.cycle(t)
-	e.reads.Wait = 20 * time.Millisecond
+	e.reads.Wait = 300 * time.Millisecond
 	e.reads.YouTrack.(*app.YouTrackTasks).Pause = nil // nothing delivers the outbox
 	before := e.yt.Seen("/api/issues/SHOP-1")
 	v, err := e.reads.Task(t.Context(), owner, "p1", "SHOP-1")

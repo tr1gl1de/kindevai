@@ -127,3 +127,30 @@ func TestGitHubWebhookIsLimitedPerClient(t *testing.T) {
 		t.Fatalf("another client: %d %s", w.Code, w.Body)
 	}
 }
+
+// KIN-635: the addresses of one IPv6 /64 are one client, as for the rate limit, so rotating them inside it does not
+// take every slot.
+func TestIPv6SubnetIsOneClientOfTheWebhookSlots(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.configureGitHub(t)
+	e.handler.WebhookSlotWait = 50 * time.Millisecond
+	reading, refused := make(chan struct{}, 8), make(chan *httptest.ResponseRecorder, 8)
+	for _, addr := range []string{"[2001:db8::1]", "[2001:db8::2]", "[2001:db8::3]", "[2001:db8::4]"} {
+		e.stall(t, addr, reading, refused)
+	}
+	for range webhookPerClient {
+		<-reading
+	}
+	select {
+	case w := <-refused:
+		if w.Code != http.StatusServiceUnavailable {
+			t.Fatalf("over the subnet's share: %d %s", w.Code, w.Body)
+		}
+	case <-reading:
+		t.Fatal("one /64 holds every slot")
+	}
+	if w := e.signedDelivery(t, "192.0.2.7"); w.Code != http.StatusOK {
+		t.Fatalf("delivery: %d %s", w.Code, w.Body)
+	}
+}

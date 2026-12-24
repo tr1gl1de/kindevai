@@ -1332,6 +1332,8 @@ export const en = {
     publicationError_unauthorized: "YouTrack refused the integration token",
     publicationError_not_configured: "YouTrack is not connected",
     publicationError_not_found: "the issue or article was not found",
+    publicationError_other_project: "the article is not in the YouTrack project linked to this project, so it was not written",
+    publicationError_invalid_section: "the section heading is empty, too long or looks like a secret, so the section was not written",
     publicationError_dead: "delivery stopped by an internal error",
     publicationErrorOther: "YouTrack unavailable: {{code}}",
     docsTitle: "Knowledge Base",

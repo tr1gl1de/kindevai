@@ -922,6 +922,27 @@ describe("task detail", () => {
     expect(within(ru).getByText(/доставка прервана внутренней ошибкой/)).toBeInTheDocument();
   });
 
+  it.each([
+    ["other_project", "the article is not in the YouTrack project linked to this project, so it was not written", "статья не из проекта YouTrack, привязанного к этому проекту, запись в неё не выполнена"],
+    ["invalid_section", "the section heading is empty, too long or looks like a secret, so the section was not written", "заголовок раздела пуст, слишком длинный или похож на секрет, раздел не записан"],
+  ])("says in words why a Knowledge Base section was refused (%s, KIN-635) in English and Russian", async (lastError, en, ruText) => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/tasks/t1", () => json(detail({ task: { ...detail().task, state: "COMPLETED", youtrackIssue: "KIN-7" },
+        publication: { pending: 0, failed: 1, published: 2, lastError } }))),
+      http.get("/api/approvals", () => json([])),
+    );
+    const { unmount } = await renderApp("/tasks/t1?tab=details");
+    const details = await screen.findByRole("region", { name: "Details" });
+    expect(within(details).getByText(new RegExp(en))).toBeInTheDocument();
+    expect(within(details).queryByText(new RegExp(lastError))).not.toBeInTheDocument();
+    unmount();
+    await renderApp("/tasks/t1?tab=details", "ru");
+    const ru = await screen.findByRole("region", { name: "Сведения" });
+    expect(within(ru).getByText(new RegExp(ruText))).toBeInTheDocument();
+  });
+
   it("cancels after naming the task, and retries a failed task (Owner / project admin only)", async () => {
     let state: TaskDetail["task"]["state"] = "RUNNING";
     let cancelBody: unknown;

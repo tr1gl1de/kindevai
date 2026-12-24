@@ -1328,6 +1328,8 @@ export const ru: Messages = {
     publicationError_unauthorized: "YouTrack отклонил токен интеграции",
     publicationError_not_configured: "YouTrack не подключён",
     publicationError_not_found: "задача или статья не найдена",
+    publicationError_other_project: "статья не из проекта YouTrack, привязанного к этому проекту, запись в неё не выполнена",
+    publicationError_invalid_section: "заголовок раздела пуст, слишком длинный или похож на секрет, раздел не записан",
     publicationError_dead: "доставка прервана внутренней ошибкой",
     publicationErrorOther: "YouTrack недоступен: {{code}}",
     docsTitle: "База знаний",

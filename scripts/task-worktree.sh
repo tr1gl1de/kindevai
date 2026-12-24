@@ -115,19 +115,29 @@ else
     git worktree add -b "$branch" "$dir" "$start"
     git config "branch.$branch.taskbase" "$start" # creation point: --prune never treats it as merged work
   fi
-  # Copy git-ignored local files listed in .worktreeinclude (e.g. .env for YouTrack).
-  if [ -f .worktreeinclude ]; then
-    grep -Ev '^\s*(#|$)' .worktreeinclude | while read -r pat; do
-      for f in $pat; do [ -e "$f" ] && mkdir -p "$dir/$(dirname "$f")" && cp --update=none "$f" "$dir/$f"; done
-    done
-  fi
-  # Per-worktree runtime isolation so dev servers / compose stacks of parallel tasks don't collide.
+fi
+# Both steps below only add what is missing, so running again also completes an interrupted creation.
+# Per-worktree runtime isolation so dev servers / compose stacks of parallel tasks don't collide. Written first: nothing
+# after it may leave a worktree without it.
+if [ ! -e "$dir/.worktree.env" ]; then
   n=${id#KIN-}
   cat >"$dir/.worktree.env" <<EOF
 KINDEV_PORT=$((8100 + n % 800))
 KINDEV_DATA_DIR=./data
 COMPOSE_PROJECT_NAME=kindevai-$(tr '[:upper:]' '[:lower:]' <<<"$id")
 EOF
+fi
+# Copy git-ignored local files listed in .worktreeinclude (e.g. .env for YouTrack). A pattern that matches nothing is
+# not an error, and no option of cp is GNU-only (macOS).
+if [ -f .worktreeinclude ]; then
+  { grep -Ev '^[[:space:]]*(#|$)' .worktreeinclude || true; } | while read -r pat; do
+    for f in $pat; do
+      if [ -e "$f" ] && [ ! -e "$dir/$f" ]; then
+        mkdir -p "$dir/$(dirname "$f")"
+        cp -R "$f" "$dir/$f"
+      fi
+    done
+  done
 fi
 echo "worktree: $root/$dir"
 echo "branch:   $branch"

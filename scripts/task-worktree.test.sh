@@ -234,5 +234,34 @@ pkill -9 -P "$holder" 2>/dev/null; kill -9 "$holder" 2>/dev/null; { wait "$holde
 new_task KIN-9592 killed
 check "killed holder leaves no stale lock" test -s "$(wt KIN-9592)/.worktree.env"
 
+# KIN-635: .worktreeinclude never aborts the creation, and every worktree ends up with its isolation file.
+mkdir -p "$tmp/bsd"
+cat >"$tmp/bsd/cp" <<'EOF'
+#!/bin/sh
+for a in "$@"; do case $a in --*) echo "cp: illegal option -- $a" >&2; exit 64 ;; esac; done # BSD cp has no long options
+exec /bin/cp "$@"
+EOF
+chmod +x "$tmp/bsd/cp"
+setup include-missing
+printf '# ignored local files\n.env\n' >"$repo/.worktreeinclude"
+check "no .env: creation succeeds" new_task KIN-9601 noenv
+check "no .env: .worktree.env written" test -s "$(wt KIN-9601)/.worktree.env"
+printf '# nothing yet\n' >"$repo/.worktreeinclude"
+check "only comments in .worktreeinclude: creation succeeds" new_task KIN-9602 comments
+setup include-present
+printf '.env\nmissing.local\n' >"$repo/.worktreeinclude"
+echo KEY=1 >"$repo/.env"
+PATH="$tmp/bsd:$PATH" new_task KIN-9603 bsd; rc=$?
+check "BSD cp: creation succeeds" test "$rc" -eq 0
+check "BSD cp: .env copied" grep -qx KEY=1 "$(wt KIN-9603)/.env"
+check "BSD cp: .worktree.env written" test -s "$(wt KIN-9603)/.worktree.env"
+# "exists": a missing isolation file (an earlier aborted run) is written; existing files are never overwritten.
+rm -f "$(wt KIN-9603)/.worktree.env"; echo KEY=local >"$(wt KIN-9603)/.env"
+check "exists: succeeds" new_task KIN-9603 bsd
+check "exists: .worktree.env restored" grep -qx 'COMPOSE_PROJECT_NAME=kindevai-kin-9603' "$(wt KIN-9603)/.worktree.env"
+check "exists: local .env kept" grep -qx KEY=local "$(wt KIN-9603)/.env"
+echo KINDEV_PORT=1 >"$(wt KIN-9603)/.worktree.env"; new_task KIN-9603 bsd
+check "exists: own .worktree.env kept" grep -qx KINDEV_PORT=1 "$(wt KIN-9603)/.worktree.env"
+
 [ $fail -eq 0 ] && echo "task-worktree.sh tests: ok"
 exit $fail

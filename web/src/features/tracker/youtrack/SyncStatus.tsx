@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { YouTrackBoardStatus } from "../../../api/types";
@@ -70,8 +71,20 @@ function WhoSees({ projectId, status }: { projectId: string; status: YouTrackBoa
   const { t } = useTranslation();
   const save = useSetBoardAccess(projectId);
   const closed = status.access === "owner";
+  // The switch is disabled while it saves, which lets the focus fall to the page: it comes back (KIN-635).
+  const toggle = useRef<HTMLButtonElement>(null);
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (save.isPending || !pressed.current) return;
+    pressed.current = false;
+    if (document.activeElement === document.body) toggle.current?.focus();
+  }, [save.isPending]);
+  const press = () => {
+    pressed.current = true;
+    save.mutate(closed ? "members" : "owner");
+  };
   const button = (
-    <Button size="sm" variant={closed ? "secondary" : "ghost"} loading={save.isPending} loadingText={t("youtrackIssues.saving")} onClick={() => save.mutate(closed ? "members" : "owner")}>
+    <Button ref={toggle} size="sm" variant={closed ? "secondary" : "ghost"} loading={save.isPending} loadingText={t("youtrackIssues.saving")} onClick={press}>
       {t(closed ? "youtrackIssues.showMembers" : "youtrackIssues.hideMembers")}
     </Button>
   );

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Me, Project, YouTrackBoard, YouTrackIssuePage, YouTrackRunChoices } from "../../../api/types";
-import { apiError, json, owner, server } from "../../../test/msw";
+import { apiError, heldAnswer, json, owner, server } from "../../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../../test/render";
 import { boardFixture } from "../board/fixtures";
 import { issue, issuePage, status, youtrackBoard } from "./fixtures";
@@ -113,15 +113,26 @@ describe("the board of a project on YouTrack", () => {
   });
 
   it("KIN-635: the switch of who sees the issues keeps the focus, and the new state is announced", async () => {
-    setup({ board: youtrackBoard({ status: status({ access: "owner" }) }) });
+    const { now } = setup({ board: youtrackBoard({ status: status({ access: "owner" }) }) });
+    // Held back: the switch is disabled while it saves, and a disabled button lets the focus fall.
+    const saved = heldAnswer();
+    server.use(http.put("/api/projects/p1/youtrack/board/access", async ({ request }) => {
+      const { access } = (await request.json()) as { access: "owner" | "members" };
+      await saved.opened();
+      now.board = { ...now.board, status: { ...now.board.status, access } };
+      return json({ access });
+    }));
     const user = userEvent.setup();
     await renderApp("/projects/p1/board");
     await user.click(await screen.findByRole("button", { name: "Show them to the project's members" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled());
+    saved.open();
     const hide = await screen.findByRole("button", { name: /^Hide them/ });
-    expect(hide).toHaveFocus();
+    await waitFor(() => expect(hide).toHaveFocus());
     expect(screen.getByText("The Owner and the project's members see these issues.").closest("output")).not.toBeNull();
     await user.click(hide);
-    expect(await screen.findByRole("button", { name: "Show them to the project's members" })).toHaveFocus();
+    const show = await screen.findByRole("button", { name: "Show them to the project's members" });
+    await waitFor(() => expect(show).toHaveFocus());
     expect(screen.getByText(/may be more than a project member may see/).closest("output")).not.toBeNull();
   });
 

@@ -373,3 +373,32 @@ func TestShareLinkCrossOrigin(t *testing.T) {
 		t.Fatalf("same-origin after a refused cross-site POST %d", c)
 	}
 }
+
+// staleShares reads links as they were before their first use: what concurrent requests of one link see when they all
+// read it before any of them counted a use.
+type staleShares struct{ app.ArtifactShareRepository }
+
+func (s staleShares) ShareByHash(ctx context.Context, hash []byte) (domain.ArtifactShare, error) {
+	sh, err := s.ArtifactShareRepository.ShareByHash(ctx, hash)
+	sh.UsedAt = time.Time{}
+	return sh, err
+}
+
+// KIN-635: the once-a-minute audit of a multi-use link holds for concurrent uses too.
+func TestConcurrentUsesOfAShareAreAuditedOnce(t *testing.T) {
+	t.Parallel()
+	s := shareServer(t)
+	s.svc.Shares = staleShares{s.svc.Shares}
+	c, out := s.create("owner", `{"oneTime":false}`)
+	if c != http.StatusCreated {
+		t.Fatalf("create %d", c)
+	}
+	for range 3 {
+		if resp, _ := s.fetch("POST", s.path(out.URL)); resp.StatusCode != http.StatusOK {
+			t.Fatalf("use %d", resp.StatusCode)
+		}
+	}
+	if n := s.log.count(app.KindArtifactShareUsed); n != 1 {
+		t.Fatalf("%d audit entries: %v", n, s.log.kinds)
+	}
+}

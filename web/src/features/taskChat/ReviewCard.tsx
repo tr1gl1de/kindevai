@@ -211,7 +211,7 @@ function Files({ pull, sensitive }: { pull: ReviewCardData["pulls"][number]; sen
   const { t } = useTranslation();
   const marked = pull.files.filter((f) => sensitive.has(f));
   const shown = [...marked, ...pull.files.filter((f) => !sensitive.has(f)).slice(0, Math.max(0, SHOWN_FILES - marked.length))];
-  const more = pull.files.length - shown.length;
+  const more = Math.max(pull.filesTotal, pull.files.length) - shown.length; // the server lists only so many
   return (
     <ul className="review-card-files plain-list" aria-label={t("reviewCard.filesOf", { repository: pull.repository })}>
       {shown.map((f) => <li key={f}><code>{f}</code>{sensitive.has(f) && <> <Badge tone="warning">{t("reviewCard.sensitiveMark")}</Badge></>}</li>)}

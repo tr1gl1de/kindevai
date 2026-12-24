@@ -1,6 +1,8 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type {
   AgentSettings,
@@ -14,8 +16,10 @@ import type {
   Project,
   TaskDetail,
 } from "../../api/types";
+import { createQueryClient } from "../../app/queryClient";
 import { apiError, json, owner, server } from "../../test/msw";
-import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
+import { expectAccessible, expectStatus, fill, renderApp, renderWithI18n } from "../../test/render";
+import { DiscussionPanel } from "./DiscussionPanel";
 import { lookAtThePage } from "../../test/time";
 
 const member: Me = { id: "u2", login: "bob", role: "user", mustChangePassword: false };
@@ -272,11 +276,29 @@ describe("plan discussion on the task page", () => {
     const log = await screen.findByRole("log", { name: "Task activity" });
     expect(await within(log).findByText("runner went offline")).toBeInTheDocument();
     expect(within(log).getAllByText("No answer")).toHaveLength(2);
+    // KIN-635: plain words first; the server's sentence only as folded technical details.
+    expect(within(log).getAllByText("No answer came.")).toHaveLength(2);
+    expect(within(log).getByText("runner went offline").closest("details")).not.toHaveAttribute("open");
     const buttons = within(log).getAllByRole("button", { name: "Send again" });
     expect(buttons).toHaveLength(1); // only the last failed message
     await user.click(buttons[0]!);
     await expectStatus("Message sent again.");
     expect(retried).toBe("m2");
+  });
+
+  it("KIN-635: the plan chat on its own folds a failed message's reason too", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    taskPage(thread({ messages: [msg({ status: "FAILED", reason: "runner went offline" })] }));
+    await renderWithI18n(
+      <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <DiscussionPanel taskId="t1" currentRevision={1} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("No answer came.")).toBeInTheDocument();
+    const reason = screen.getByText("runner went offline");
+    expect(reason.closest("details")).not.toHaveAttribute("open");
   });
 
   it("is read-only for a project member and explains why", async () => {

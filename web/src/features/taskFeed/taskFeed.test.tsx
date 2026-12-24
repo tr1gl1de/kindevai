@@ -81,6 +81,16 @@ const whileItWorks = (interrupt: Partial<TalkMode> = { stops: [{ stepId: "s1", f
   { kind: "interrupt", maxMessageChars: 1000, messages: instruct.messages, ...interrupt }] });
 const whileThePlanWaits = () => talkOf({ ...discuss, modes: [{ kind: "question", maxMessageChars: 4000 }, { kind: "plan", maxMessageChars: 4000, messages: discuss.messages }] });
 
+describe("a plan message nobody answered (KIN-635)", () => {
+  it("says so in plain words and folds the server's sentence", async () => {
+    serve({ talk: discuss, plan: thread([{ ...said("m1", "user", "Split it", "10:00"), status: "FAILED", reason: "runner went offline" }]) });
+    await renderFeed(feedTask({ revision }));
+    const log = await history();
+    expect(await within(log).findByText("No answer came.")).toBeInTheDocument();
+    expect(within(log).getByText("runner went offline").closest("details")).not.toHaveAttribute("open");
+  });
+});
+
 describe("what a message is, chosen by the person (KIN-422)", () => {
   const mode = (name: string) => screen.getByRole("radio", { name });
   const reload = (client: { invalidateQueries: (f: object) => Promise<void> }) => act(() => client.invalidateQueries({ queryKey: ["tasks", "t1", "talk"] }));

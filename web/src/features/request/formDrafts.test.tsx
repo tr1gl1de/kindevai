@@ -169,6 +169,7 @@ describe("a card's comment (KIN-609)", () => {
     expect(left).toHaveTextContent("second");
     await user.click(within(left).getByRole("button", { name: "Delete draft" }));
     expect(screen.queryByRole("region", { name: "Unsent text" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus()); // KIN-635: not on the body
     expect(stored()).toEqual([]);
     expect(writes).toEqual([]);
   });

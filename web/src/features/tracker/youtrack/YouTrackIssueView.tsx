@@ -7,7 +7,7 @@ import { Card } from "../../../ui/Card";
 import { DescriptionList } from "../../../ui/DescriptionList";
 import { errorMessage } from "../../../ui/errors";
 import { ExternalLink } from "../../../ui/ExternalLink";
-import { ErrorState } from "../../../ui/feedback";
+import { ErrorState, FormAlert } from "../../../ui/feedback";
 import { formatBytes } from "../../../ui/format";
 import { RelativeTime } from "../../../ui/RelativeTime";
 import { Skeleton } from "../../../ui/Skeleton";
@@ -72,11 +72,15 @@ function ReadAt({ projectId, page }: { projectId: string; page: YouTrackIssuePag
   const again = useReadAgain(projectId, page.issue.id);
   if (page.problem) {
     return (
-      <ErrorState
-        title={t(page.detail ? "youtrackIssues.detailOld" : "youtrackIssues.detailFailed")}
-        message={t(`youtrackIssues.detail_${page.problem}`)}
-        onRetry={page.problem === "issue_missing" ? undefined : () => again.mutate()}
-      />
+      <>
+        <ErrorState
+          title={t(page.detail ? "youtrackIssues.detailOld" : "youtrackIssues.detailFailed")}
+          message={t(`youtrackIssues.detail_${page.problem}`)}
+          onRetry={page.problem === "issue_missing" ? undefined : () => again.mutate()}
+          retrying={again.isPending ? t("youtrackIssues.refreshing") : undefined}
+        />
+        {again.isError && <FormAlert message={errorMessage(t, again.error)} />}
+      </>
     );
   }
   if (!page.readAt) return null;

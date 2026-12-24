@@ -485,6 +485,8 @@ describe("add server via SSH", () => {
     const review = await screen.findByRole("region", { name: "Review the plan" });
     expect(await within(review).findByText(/Only Ubuntu and Debian are supported/)).toBeInTheDocument();
     expect(within(review).getByRole("button", { name: "Install" })).toBeDisabled();
+    // KIN-635: the disabled button is told apart from a broken one.
+    expect(within(review).getByRole("button", { name: "Install" })).toHaveAccessibleDescription(/Fix what is listed above/);
     await userEvent.setup().click(within(review).getByRole("button", { name: "Cancel and forget the credentials" }));
     await waitFor(() => expect(cancelled).toBe(true));
     expect(await screen.findByText("Cancelled. The credentials were dropped.")).toBeInTheDocument();

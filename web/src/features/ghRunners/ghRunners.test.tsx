@@ -402,6 +402,14 @@ describe("GitHub runner page", () => {
     expect(screen.getAllByText("4 GiB").length).toBeGreaterThan(0); // the limit line of the facts list
   });
 
+  it("KIN-635: writes the CPU share of the list as the language does", async () => {
+    serve([idle]);
+    const { container } = await renderApp("/github-runners", "ru");
+    const row = (await screen.findByRole("link", { name: "kdv-build01-a" })).closest("tr")!;
+    await userEvent.click(within(row).getByRole("button", { name: /kdv-build01-a/, expanded: false }));
+    await waitFor(() => expect(container).toHaveTextContent("3,5% машины"));
+  });
+
   it("speaks GiB units in Russian on the list (KIN-415)", async () => {
     serve();
     await renderApp("/github-runners", "ru");

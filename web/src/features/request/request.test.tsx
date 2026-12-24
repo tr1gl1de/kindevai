@@ -391,6 +391,17 @@ describe("what was asked, on the task's page", () => {
     await waitFor(() => expect(sent.files).toEqual(["task log.txt"]));
   });
 
+  it("KIN-635: says that the limits could not be read, and offers to read them again", async () => {
+    panel({ detail: created({ description: "Show it." }) });
+    server.use(http.get("/api/attachments/limits", () => apiError(500, "internal")));
+    await renderApp("/tasks/t9");
+    const asked = await screen.findByRole("region", { name: "What should be done" });
+    expect(await within(asked).findByText(/^Files cannot be attached yet:/)).toBeInTheDocument();
+    server.use(http.get("/api/attachments/limits", () => json(LIMITS)));
+    await userEvent.click(within(asked).getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(picker(asked)).not.toBeNull());
+  });
+
   it("leads to the card that has the files", async () => {
     panel({ detail: created({ description: "Show it.", canAddFiles: false, task: { ...created().task, issue: { provider: "local", key: "ALPHA-3" } } }) });
     await renderApp("/tasks/t9");

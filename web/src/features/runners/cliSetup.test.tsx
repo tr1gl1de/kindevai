@@ -136,6 +136,14 @@ describe("the AI CLIs of a runner (KIN-290)", () => {
     expect(within(c).getByRole("button", { name: "Install a separate copy" })).toBeEnabled();
   });
 
+  it("KIN-635: says why an installed CLI cannot be updated while the machine is offline", async () => {
+    serve({ availability: "unreachable", clis: [claude, { ...codexSignedOut }] });
+    await renderApp("/machines/r1");
+    const button = within(await card()).getByRole("button", { name: "Update Codex" });
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(button).toHaveAccessibleDescription("Available when the machine is online.");
+  });
+
   it("waits for an offline runner", async () => {
     serve({ availability: "unreachable" });
     await renderApp("/machines/r1");

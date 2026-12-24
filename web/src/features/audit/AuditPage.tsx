@@ -9,7 +9,7 @@ import { SelectField } from "../../ui/Field";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { FilterBar, FilterRange, FilterText } from "../../ui/FilterBar";
 import { errorMessage } from "../../ui/errors";
-import { formatDateTime } from "../../ui/format";
+import { formatDateTime, formatDay } from "../../ui/format";
 import { useUrlParams } from "../../ui/useUrlParams";
 import { useProjects } from "../projects/api";
 import { useAuditEvents, useAuditKinds } from "./api";
@@ -33,6 +33,12 @@ function readDraft(params: URLSearchParams): Draft {
   for (const f of FIELDS) d[f] = params.get(f) ?? "";
   return d;
 }
+
+/**
+ * KIN-634: three fields of 12rem and their gaps. Narrower, the five fields and "Clear filters" take three lines and push
+ * the log away, so the line is compact.
+ */
+const FILTERS_IN_TWO_LINES = "37.5rem";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -127,7 +133,7 @@ export function AuditPage() {
 }
 
 function Filters({ applied, projects, onChange }: { applied: Draft; projects: Project[]; onChange: (patch: Partial<Draft>) => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const kinds = useAuditKinds();
   // An end before the start waits here with its error instead of emptying the list; the URL keeps the last good range.
   const [inverted, setInverted] = useState<{ from: string; to: string; applied: Draft } | null>(null);
@@ -142,10 +148,23 @@ function Filters({ applied, projects, onChange }: { applied: Draft; projects: Pr
   };
   // A kind from the URL that is not (yet) in the list stays selectable.
   const kindOptions = [...new Set([...(kinds.data ?? []), ...(applied.kind ? [applied.kind] : [])])].sort();
+  // In words, for the compact line, where the fields are out of view (KIN-634).
+  const day = (date: string) => formatDay(dayStart(date) ?? date, i18n.language);
+  const named = (
+    [
+      [t("audit.project"), applied.project && (projects.find((p) => p.id === applied.project)?.name ?? applied.project)],
+      [t("audit.kind"), applied.kind && kindLabel(t, applied.kind)],
+      [t("audit.actor"), applied.actor],
+      [t("audit.from"), DATE_RE.test(applied.from) ? day(applied.from) : applied.from],
+      [t("audit.to"), DATE_RE.test(applied.to) ? day(applied.to) : applied.to],
+    ] as const
+  ).flatMap(([label, value]) => (value ? [`${label}: ${value}`] : []));
   return (
     <FilterBar
       label={t("audit.filters")}
-      active={FIELDS.filter((f) => applied[f]).length}
+      active={named.length}
+      named={named}
+      collapseBelow={FILTERS_IN_TWO_LINES}
       onClear={() => onChange({ actor: "", project: "", kind: "", from: "", to: "" })}
     >
       <SelectField label={t("audit.project")} measure="short" value={applied.project} onChange={(e) => onChange({ project: e.target.value })}>

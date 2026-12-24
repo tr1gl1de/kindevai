@@ -1018,8 +1018,9 @@ func (s *Service) egressAlert(ctx context.Context, t domain.Test) error {
 	if err != nil {
 		return err
 	}
+	// The runner's raise and pass share an ordering key: a pass delivered first would leave the alert open (KIN-635).
 	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterAlerts, Topic: topic,
-		Key: "network-test/" + t.ID, Payload: b}); err != nil {
+		Key: "network-test/" + t.ID, Payload: b, OrderingKey: "runner/" + t.RunnerID + "/egress"}); err != nil {
 		return fmt.Errorf("enqueueing %s: %w", topic, err)
 	}
 	return nil

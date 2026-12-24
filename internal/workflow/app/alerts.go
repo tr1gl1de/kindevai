@@ -34,8 +34,9 @@ func (s *Service) alertNetworkHolds(ctx context.Context, st *domain.Step, runner
 		return err
 	}
 	key := "step/" + st.ID + "/network_hold/" + strconv.FormatInt(st.Fence, 10)
+	// The network context's "check passed" uses the same ordering key, so it cannot overtake this raise (KIN-635).
 	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterAlerts, Topic: TopicEgressCheckFailed, Key: key,
-		Payload: b}); err != nil {
+		Payload: b, OrderingKey: "runner/" + runnerID + "/egress"}); err != nil {
 		return fmt.Errorf("enqueueing %s: %w", TopicEgressCheckFailed, err)
 	}
 	return nil

@@ -1,6 +1,6 @@
 /* KIN-645: Account → MCP access. The cards are the page's blocks; the ready text is what stands out. */
-.mcp-page > :is(.card, .disclosure) + :is(.card, .disclosure),
-.mcp-page > .disclosure + .card {
+.mcp-page > .card,
+.mcp-page > .disclosure {
   margin-top: var(--space-16);
 }
 .mcp-create > * + *,
@@ -35,7 +35,9 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  overflow-x: auto;
+  /* The whole command in sight on any width; what is copied is the text as written. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .mcp-list-area {
   min-width: 0;

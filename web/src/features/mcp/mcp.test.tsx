@@ -61,11 +61,11 @@ describe("MCP access (KIN-645)", () => {
     expect(first).toHaveTextContent("…x4Qa");
     expect(first).toHaveTextContent("Read only");
     expect(first).toHaveTextContent("Shop");
-    expect(first).toHaveTextContent("not used yet");
+    expect(first).toHaveTextContent("Not used yet");
     expect(second).toHaveTextContent("Read and actions");
     expect(second).toHaveTextContent("All your projects");
     expect(second).toHaveTextContent("Expired");
-    expect(second).toHaveTextContent("never expires");
+    expect(second).toHaveTextContent("Never expires");
   });
 
   it("creates with the defaults in one press, moves focus to Connect and shows the Claude Code command", async () => {

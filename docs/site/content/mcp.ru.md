@@ -1,6 +1,3 @@
----
-icon: kindevai/agent
----
 # Подключить своего агента по MCP
 
 Claude Code, Codex и любой другой MCP-клиент могут работать с вашими задачами в Kindevai по вашему токену. HTTP API

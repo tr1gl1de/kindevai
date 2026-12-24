@@ -8,6 +8,7 @@ import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Disclosure } from "../../ui/Disclosure";
 import { errorMessage, useShownData } from "../../ui/errors";
 import { ExternalLink } from "../../ui/ExternalLink";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
@@ -106,7 +107,7 @@ export function McpPage() {
               <dd>{t("mcp.limits.cannotText")}</dd>
             </dl>
             <p>
-              <ExternalLink href={docsUrl(i18n.language, "mcp/")}>{t("mcp.limits.docs")}</ExternalLink>
+              <ExternalLink className="tap-link" href={docsUrl(i18n.language, "mcp/")}>{t("mcp.limits.docs")}</ExternalLink>
             </p>
           </Card>
         </>
@@ -149,8 +150,7 @@ function TokenList({ list, tokens, language, onRevoked }: {
   return (
     <Card title={t("mcp.list.title")}>
       <FormAlert message={error} />
-      <fieldset ref={area} tabIndex={-1} className="mcp-list-area">
-        <legend className="visually-hidden">{t("mcp.list.title")}</legend>
+      <FieldGroup ref={area} legend={t("mcp.list.title")} hideLegend className="mcp-list-area">
         {tokens.length === 0 ? (
           <EmptyState title={t("mcp.list.emptyTitle")} mood="none" level={3}>
             <p>{t("mcp.list.emptyText")}</p>
@@ -195,7 +195,7 @@ function TokenList({ list, tokens, language, onRevoked }: {
             ))}
           </ul>
         )}
-      </fieldset>
+      </FieldGroup>
       {target && (
         <ConfirmDialog
           title={t("mcp.list.revokeTitle", { name: target.name })}

@@ -48,7 +48,9 @@ export default defineConfig({
     // KIN-605: -6.2 kB (measured 479821 B, was 486016 B): the sign-in screens are a chunk of their own (features/identity/signedOutGate.tsx).
     // The Owner raised the ceiling of the first visit from 490 kB to 500 kB (22.12.2026). The limit is 2.5 kB under it and
     // holds a reserve for the UI tasks of epic KIN-566: lower it to the measured size when the epic ends (KIN-601).
-    bundleBudget({ limit: 497_500, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
+    // KIN-645: 498151 B measured with the user menu's way to "MCP access" (route, link, icon, label); the page, its strings
+    // and styles are lazy. Limit = measured + ~100 B, under the Owner's ceiling.
+    bundleBudget({ limit: 498_250, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
   ],
   build: {
     outDir: "dist/app",

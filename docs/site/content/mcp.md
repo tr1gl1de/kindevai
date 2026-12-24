@@ -1,6 +1,3 @@
----
-icon: kindevai/agent
----
 # Connect your agent through MCP
 
 Claude Code, Codex and any other MCP client can work with your Kindevai tasks with a token of yours. The HTTP API

@@ -1709,7 +1709,10 @@ What happens:
 rollback, run on the server by `kindevai-runner-update.service`. The installer adds that unit, the
 `--self-update` flag to the runner's service and, for a system install, a polkit rule that lets the runner start only
 that unit. To opt out, set `--self-update=` (empty) on the runner's `ExecStart` line; the merge keeps it (a removed flag
-would come back from the template).
+would come back from the template). Both polkit rules (this one and the CI slices one) need **polkit 0.106 or newer**:
+on Ubuntu 22.04 or Debian 11 (polkit 0.105) the installer warns, writes no rule and does not add `--self-update` to a
+system service, so update those runners with `install.sh runner --upgrade`; CI workloads under the `kindevai-runner`
+user need a newer system (for example Ubuntu 24.04 or Debian 12).
 
 **Docker Compose.** Upgrading is a tag change. The Control Plane backs the database up by itself before it migrates;
 an export as well is still a good idea:

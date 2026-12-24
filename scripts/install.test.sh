@@ -96,6 +96,11 @@ mk caddy <<'FAKE'
 echo "caddy $*" >>"$FAKE_LOG"
 [ -z "${FAKE_CADDY_INVALID:-}" ]
 FAKE
+mk pkaction <<'FAKE'
+#!/bin/sh
+[ "${FAKE_POLKIT:-}" != broken ] || exit 1
+echo "pkaction version ${FAKE_POLKIT:-124}"
+FAKE
 for c in useradd chown; do
   mk "$c" <<'FAKE'
 #!/bin/sh
@@ -149,7 +154,7 @@ fresh() {
   export KINDEV_INSTALL_TTY="$tmp/no-tty" KINDEV_INSTALL_POLKIT_DIR="$tmp/polkit$n"
   mkdir -p "$KINDEV_INSTALL_PROC/sys/kernel" "$KINDEV_INSTALL_PROC/sys/user" "$KINDEV_INSTALL_UNIT_DIR"
   echo Linux >"$KINDEV_INSTALL_PROC/version"
-  unset KINDEV_INSTALL_GROUP_FILE XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS FAKE_CADDY_INVALID FAKE_INACTIVE FAKE_NRESTARTS FAKE_UNHEALTHY FAKE_SERVER_DOWN FAKE_INACTIVE_UNTIL_RESTART NO_COLOR
+  unset KINDEV_INSTALL_GROUP_FILE XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS FAKE_CADDY_INVALID FAKE_INACTIVE FAKE_NRESTARTS FAKE_UNHEALTHY FAKE_SERVER_DOWN FAKE_INACTIVE_UNTIL_RESTART FAKE_POLKIT NO_COLOR
   umask 077
   gh_fake 1 ok # not logged in, whatever the machine running the tests has
 }
@@ -545,6 +550,23 @@ says "cp afterwards: setup token" "setup-token --data-dir"; quiet "cp afterwards
 notcalled "running cp again: no restart" "systemctl --user restart"
 : >"$FAKE_LOG"; export FAKE_INACTIVE_UNTIL_RESTART=1; run control-plane; ok "stopped cp"; unset FAKE_INACTIVE_UNTIL_RESTART
 called "stopped cp: started" "systemctl --user restart kindevai"
+
+# ---- KIN-635: polkit before 0.106 (Ubuntu 22.04, Debian 11) does not read the installer's JavaScript rules ----
+fresh; export FAKE_UID=0 FAKE_POLKIT=0.105 KINDEV_INSTALL_GROUP_FILE="$tmp/group$n"; echo "docker:x:998:" >"$KINDEV_INSTALL_GROUP_FILE"
+run runner --ci-workloads --bin-dir "$HOME/b"; ok "old polkit"
+says "old polkit: warned" "warning: polkit 0.105 is older than 0.106"; says "old polkit: CI slices" "cannot manage its CI runner slices"
+[ ! -e "$KINDEV_INSTALL_POLKIT_DIR" ] || bad "old polkit: wrote rules nothing reads"
+quiet "old polkit: no rule reported" "Wrote .*\.rules"
+! grep -q -- '^ExecStart=.* --self-update' "$KINDEV_INSTALL_UNIT_DIR/kindevai-runner.service" || bad "old polkit: opted in to Dashboard updates"
+has "old polkit: ci flag stays" "$KINDEV_INSTALL_UNIT_DIR/kindevai-runner.service" " --ci-workloads\$"
+# A user service needs no polkit: nothing changes there.
+fresh; export FAKE_POLKIT=0.105; run runner; ok "old polkit, user service"; quiet "old polkit, user service" polkit
+has "old polkit, user opt-in" "$(user_unit kindevai-runner)" " --self-update=user\$"
+for v in 0.106 121 broken; do
+  fresh; export FAKE_UID=0 FAKE_POLKIT=$v; run runner --bin-dir "$HOME/b"; ok "polkit $v"; quiet "polkit $v" "older than 0.106"
+  [ -f "$KINDEV_INSTALL_POLKIT_DIR/50-kindevai-runner-update.rules" ] || bad "polkit $v: no update rule"
+  has "polkit $v: opt-in" "$KINDEV_INSTALL_UNIT_DIR/kindevai-runner.service" " --self-update=system\$"
+done
 
 # ---- packaging and robustness ----
 fresh; sed '$d' "$script" >"$tmp/truncated.sh"; rc=0; sh "$tmp/truncated.sh" control-plane >"$tmp/out" 2>&1 || rc=$?

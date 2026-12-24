@@ -630,10 +630,28 @@ ci_unit() {
   fi
 }
 
+# polkit reads JavaScript .rules files from 0.106 on; 0.105 (Ubuntu 22.04, Debian 11) only reads .pkla, which cannot
+# restrict a rule to single units, so there the installer writes none. Versions after 0.120 are plain numbers (121, …).
+polkit_version() { pkaction --version 2>/dev/null | awk '{ print $NF }'; }
+polkit_old() {
+  case $(polkit_version) in
+    0.[0-9] | 0.[0-9][0-9] | 0.10[0-5]) return 0 ;;
+  esac
+  return 1
+}
+
+check_polkit() {
+  [ "$MODE" = system ] && polkit_old || return 0
+  warn "polkit $(polkit_version) is older than 0.106 and ignores the installer's rules: agent updates from the Dashboard are not enabled (upgrade with install.sh instead; an existing --self-update=system would fail, set --self-update= (empty) on the runner's ExecStart)"
+  [ "$CI_WORKLOADS" = 0 ] ||
+    warn "without polkit 0.106 the runner also cannot manage its CI runner slices: CI workloads need a newer system (e.g. Ubuntu 24.04 or Debian 12)"
+}
+
 # KIN-213: the system runner user manages the CI runners' systemd slices (kindevai-ghr*.slice: limits, start, stop)
 # without root. The rule allows only those verbs on those units, for that user; nothing else changes.
 ci_polkit() {
   [ "$CI_WORKLOADS" = 1 ] && [ "$MODE" = system ] || return 0
+  ! polkit_old || return 0
   rule=$POLKIT_DIR/50-kindevai-runner-slices.rules
   mkdir -p "$POLKIT_DIR"
   cat >"$TMP/polkit" <<EOF
@@ -692,6 +710,7 @@ install_update_unit() {
 # KIN-232: the system runner user may start the update unit, and nothing else: one verb on one unit, for that user.
 update_polkit() {
   [ "$MODE" = system ] || return 0
+  ! polkit_old || return 0
   rule=$POLKIT_DIR/50-kindevai-runner-update.rules
   mkdir -p "$POLKIT_DIR"
   cat >"$TMP/polkit-update" <<EOF
@@ -714,7 +733,8 @@ runner_unit() {
   u=$TMP/x/deploy/runner
   case $MODE in
     system) sed -e "s#/usr/local/bin/ai-runner run --data-dir /var/lib/kindevai-runner#$EXE run --data-dir $DATA_DIR#" "$u/kindevai-runner.service" |
-      sed -e "s#^Environment=KINDEV_RUNNER_CLI_HOME=.*#Environment=KINDEV_RUNNER_CLI_HOME=$CLI_HOME#" ;;
+      sed -e "s#^Environment=KINDEV_RUNNER_CLI_HOME=.*#Environment=KINDEV_RUNNER_CLI_HOME=$CLI_HOME#" |
+      if polkit_old; then sed -e 's/ --self-update=system//'; else cat; fi ;; # it may not start the update unit
     user) sed -e "s#%h/.local/bin/ai-runner run --data-dir %h/.local/share/kindevai-runner#$EXE run --data-dir $DATA_DIR#" "$u/kindevai-runner-user.service" ;;
     launchd)
       mkdir -p "$HOME/Library/Logs"
@@ -835,6 +855,7 @@ rollback_runner() {
 setup_runner() {
   check_runner_prerequisites
   runner_template
+  check_polkit
   [ "$MODE" != system ] || ensure_user
   enrolled_now=0 unit_new=0 first_start=0
   [ -z "$UNIT" ] || [ -e "$UNIT" ] || unit_new=1

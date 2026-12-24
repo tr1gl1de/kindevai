@@ -283,15 +283,24 @@ func (c *Channel) Serve(ctx context.Context, s Session) {
 	}
 }
 
+func (c *Channel) readFailed(ctx context.Context, runnerID string, err error) {
+	if ctx.Err() == nil {
+		c.Logger.Warn("reading runner commands failed; retrying", "runner", runnerID, "err", err)
+	}
+}
+
 func (c *Channel) streamCommands(ctx context.Context, s Session, wake chan struct{}) error {
 	var sent, progress int64 = -1, -1
 	progressAt := c.Now()
 	tick := time.NewTicker(c.PollInterval)
 	defer tick.Stop()
 	for {
+		// A failed read is retried at the next poll: ending the stream would leave a connected session that gets no
+		// command until it reconnects (KIN-635). A failed Send ends it: the connection is gone.
 		st, ok, err := c.Repo.Channel(ctx, s.RunnerID)
 		if err != nil {
-			return err
+			c.readFailed(ctx, s.RunnerID, err)
+			ok = false
 		}
 		if ok {
 			if st.CommandAcked != progress {
@@ -308,7 +317,7 @@ func (c *Channel) streamCommands(ctx context.Context, s Session, wake chan struc
 			if free := c.Window - int(sent-st.CommandAcked); free > 0 && sent < st.CommandSeq {
 				cmds, err := c.Repo.CommandsAfter(ctx, s.RunnerID, sent, min(free, commandBatch))
 				if err != nil {
-					return err
+					c.readFailed(ctx, s.RunnerID, err)
 				}
 				if sent == st.CommandAcked { // nothing was in flight: the wait for an ACK starts now (KIN-349)
 					progressAt = c.Now()

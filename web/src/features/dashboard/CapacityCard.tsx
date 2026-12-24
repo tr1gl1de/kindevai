@@ -83,7 +83,7 @@ const tightest = (s: StorageOverview | undefined) =>
  * KIN-273: whether the agents have where to work, in one card instead of four (runners online, CLI limits KIN-172,
  * storage KIN-20, GitHub runners KIN-219): figures for what limits the work, then a line per machine that needs
  * attention. What is fine is not listed; the pages behind the links have everything. Folded (KIN-643), it opens by
- * itself and says so in its heading while something is wrong: a failed read, no machine, or a line that needs a look.
+ * itself while something is wrong (a failed read, no machine, a line that needs a look); shut, its heading says so.
  */
 export function CapacityCard({ onSettled, optional, fold }: { onSettled?: () => void; optional?: boolean; fold?: SectionFold }) {
   const { t, i18n } = useTranslation();
@@ -136,7 +136,7 @@ export function CapacityCard({ onSettled, optional, fold }: { onSettled?: () => 
     <>
       {/* No machine at all is a problem of its own: the same words, as a warning. */}
       {none && <Badge tone="warning">{t("overview.machinesOnline", { online: 0, total: 0 })}</Badge>}
-      {approved.length > 0 && <span className="capacity-count">{t("overview.machinesOnline", { online, total: approved.length })}</span>}{" "}
+      {approved.length > 0 && <span>{t("overview.machinesOnline", { online, total: approved.length })}</span>}{" "}
       {lines.length > 0 && <Badge tone={lines[0]!.urgency === 0 ? "danger" : "warning"}>{t("overview.attention")}: {lines.length}</Badge>}
     </>
   );

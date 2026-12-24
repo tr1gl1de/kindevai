@@ -177,10 +177,6 @@ p.overview-facts {
 }
 /* KIN-557: three meters in a row once the card is wide enough for a label and its value (Claude Code 96%), in the
    hybrid shell's half-width card as well; narrower, as many as fit 9 rem. */
-/* KIN-643: open, the link to the machines carries the count; the heading does not say it twice. */
-.capacity-card h2:has([aria-expanded="true"]) ~ .section-summary .capacity-count {
-  display: none;
-}
 .capacity-body {
   display: grid;
   align-content: start;

@@ -76,7 +76,7 @@ export interface SectionFold {
 /**
  * A titled part of a page: heading with optional actions on its right, a short description, then the content.
  * `block` gives it a surface of its own. With `fold` (KIN-643) the heading is a disclosure button (APG accordion): the
- * body is `hidden` while shut, the summary stands beside the title and the actions come with the body. Folded blocks
+ * body is `hidden` while shut; the summary stands beside the title of a shut one, the actions come with the body. Folded blocks
  * are stacked on one surface by a `section-stack` around them.
  */
 export function Section({
@@ -100,7 +100,8 @@ export function Section({
   const [kept, toggle] = useKeptOpen(fold?.rememberAs, fold?.defaultOpen ?? false);
   const open = !fold || kept;
   const summary = fold?.summary;
-  const summarised = summary !== undefined && summary !== null && summary !== false;
+  // What the open body shows is not said twice, and a summary that changes there moves nothing under the reader.
+  const summarised = !open && summary !== undefined && summary !== null && summary !== false;
   const body = (
     <>
       {description && <p className="muted">{description}</p>}

@@ -60,9 +60,9 @@ card.
 | What stays open | What is needed at once: what waits for the person, what failed, what runs now. It does not fold. |
 | What folds | Figures, history and the state of things that are fine. Never removed, only folded. |
 | Heading | The title is the button (`aria-expanded`, `aria-controls`); the whole row is its target, 44 px high at least. Shut content is `hidden`: out of the tab order and of the screen reader. |
-| Summary | Right in the row: what one learns without opening (a count with plural forms, a figure, a state badge). |
+| Summary | Right in the row of a shut block: what one learns without opening (a count, a figure, a state badge). Open, the body says it, so it goes: nothing is said twice and nothing moves when it changes. |
 | Actions | Come with the body; a shut row holds only the title and the summary. |
-| Attention | A block with a failure or something to decide opens by itself and says so in its summary; once open it is not shut under the reader. A person's choice to shut it is kept, and the summary still says it. |
+| Attention | A block with a failure or something to decide opens by itself; once open it is not shut under the reader. A person's choice to shut it is kept, and the summary of the shut row still says it. |
 | Memory | The choice is kept in this browser per person (`kindevai.section.*`), read before the first paint. |
 | Empty | The summary says so ("0 events"); the body holds `EmptyState` with `mood="none"`. |
 

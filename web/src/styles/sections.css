@@ -115,6 +115,21 @@
   min-height: var(--tap);
   margin-bottom: 0;
 }
+/* A summary that wraps keeps its room from the rules above and below. */
+.section-stack > .section-fold > .section-head {
+  padding-block: var(--space-4);
+  align-content: center;
+}
+/* On a phone the summary always has a line of its own, under the title. */
+@media (max-width: 767.98px) {
+  .section-fold > .section-head > .section-summary {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    margin-inline-start: 0;
+    padding-inline-start: var(--space-24);
+    text-align: start;
+  }
+}
 .section-toggle {
   display: flex;
   align-items: center;
@@ -168,12 +183,6 @@
 }
 .section-fold > .section-head > .card-actions {
   position: relative;
-}
-/* Open, the actions take the far end; the summary stays by them. */
-.section-fold > .section-head > .section-summary + .card-actions {
-  margin-inline-start: var(--space-8);
-}
-.section-fold > .section-head > h2 + .card-actions {
   margin-inline-start: auto;
 }
 .section-body {

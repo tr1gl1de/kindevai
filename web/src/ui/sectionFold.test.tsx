@@ -47,6 +47,13 @@ describe("Section with fold", () => {
     expect(open()).toBe(false);
   });
 
+  it("says its summary only while shut: open, the body says it", async () => {
+    render(<Section title="Events" fold={{ summary: "3 events" }}>x</Section>);
+    await userEvent.click(toggle());
+    expect(screen.queryByText("3 events")).not.toBeInTheDocument();
+    expect(toggle()).not.toHaveAttribute("aria-describedby");
+  });
+
   it("holds an empty state, told by the summary before it is opened", async () => {
     render(
       <Section title="Events" fold={{ summary: "None" }}>

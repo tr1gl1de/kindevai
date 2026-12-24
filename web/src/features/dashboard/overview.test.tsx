@@ -577,14 +577,14 @@ describe("the overview's blocks", () => {
     expect(isOpen(await head("Recent activity"))).toBe(false);
   });
 
-  it("opens the capacity by itself while a machine needs a look, and says so in its heading", async () => {
+  it("opens the capacity by itself while a machine needs a look", async () => {
     signedIn();
     serve();
     server.use(http.get("/api/runners", () => json([])));
     await renderApp("/");
     const capacity = await head("Capacity");
     await waitFor(() => expect(isOpen(capacity)).toBe(true));
-    expect(capacity).toHaveAccessibleDescription(/Machines online: 0 of 0/);
+    expect(screen.getByRole("link", { name: "Add a machine" })).toBeInTheDocument();
   });
 
   it("keeps saying so when the person has shut it", async () => {
@@ -604,6 +604,8 @@ describe("the overview's blocks", () => {
     await renderApp("/");
     const metrics = await head("Key metrics");
     await waitFor(() => expect(isOpen(metrics)).toBe(true));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    await userEvent.click(metrics);
     expect(metrics).toHaveAccessibleDescription("Could not load");
   });
 

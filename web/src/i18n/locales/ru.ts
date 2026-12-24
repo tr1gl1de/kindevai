@@ -5294,6 +5294,9 @@ export const ru: Messages = {
     reason_terminal_refused: "В доступе отказано",
     reason_terminal_busy: "На машине слишком много сеансов",
     kinds: {
+      mcp_token_created: "Создан токен MCP",
+      mcp_token_revoked: "Токен MCP отозван",
+      mcp_tool_called: "Вызван инструмент MCP",
       audit_review_revoked: "Проверка безопасности: объекты отозваны",
       maintenance_enabled: "Включён режим обслуживания",
       maintenance_disabled: "Выключен режим обслуживания",

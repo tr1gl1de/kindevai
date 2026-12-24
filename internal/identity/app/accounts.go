@@ -27,6 +27,11 @@ type SessionRevoker interface {
 	DeleteByUser(ctx context.Context, userID string, keep []byte) error
 }
 
+// CredentialRevoker ends a user's other standing credentials (KIN-644: MCP tokens).
+type CredentialRevoker interface {
+	DeleteByUser(ctx context.Context, userID string) error
+}
+
 // PasswordHashVerifier hashes and verifies passwords.
 type PasswordHashVerifier interface {
 	Hash(ctx context.Context, password string) (string, error)
@@ -45,14 +50,16 @@ const ScopeAccountPassword = "account:password"
 // AccountsService implements account management (Owner) and self-service password changes. Every change runs in
 // one transaction with its audit event.
 type AccountsService struct {
-	Accounts AccountRepository
-	Sessions SessionRevoker
-	Tx       TxRunner
-	Audit    AuditLog
-	Hasher   PasswordHashVerifier
-	Rand     io.Reader
-	Now      func() time.Time
-	NewID    func() string
+	// MCPTokens are revoked with the sessions on disable and password reset (nil: none).
+	MCPTokens CredentialRevoker
+	Accounts  AccountRepository
+	Sessions  SessionRevoker
+	Tx        TxRunner
+	Audit     AuditLog
+	Hasher    PasswordHashVerifier
+	Rand      io.Reader
+	Now       func() time.Time
+	NewID     func() string
 	// StepUp confirms a first password on a passwordless account (KIN-170); nil refuses it (fail closed).
 	StepUp StepUpConsumer
 	// GrantRevoker, if set, revokes the user's step-up grants and challenges when the password changes or is
@@ -184,6 +191,9 @@ func (s *AccountsService) SetDisabled(ctx context.Context, actor auth.Principal,
 		if err := s.Sessions.DeleteByUser(ctx, userID, nil); err != nil {
 			return fmt.Errorf("revoking sessions: %w", err)
 		}
+		if err := revokeCredentials(ctx, s.MCPTokens, userID); err != nil {
+			return err
+		}
 		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: kind,
 			Subject: userSubject(u.ID), Details: map[string]string{"login": string(u.Login)}})
 	})
@@ -212,6 +222,9 @@ func (s *AccountsService) ResetPassword(ctx context.Context, actor auth.Principa
 		}
 		if err := s.Sessions.DeleteByUser(ctx, userID, nil); err != nil {
 			return fmt.Errorf("revoking sessions: %w", err)
+		}
+		if err := revokeCredentials(ctx, s.MCPTokens, userID); err != nil {
+			return err
 		}
 		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindUserPasswordReset,
 			Subject: userSubject(u.ID), Details: map[string]string{"login": string(u.Login)}})
@@ -369,4 +382,14 @@ func (s *AccountsService) RemovePassword(ctx context.Context, actor auth.Princip
 		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindPasskeyOnlyEnabled,
 			Subject: userSubject(u.ID), Details: map[string]string{"passkeys": strconv.Itoa(m.Passkeys)}})
 	})
+}
+
+func revokeCredentials(ctx context.Context, c CredentialRevoker, userID string) error {
+	if c == nil {
+		return nil
+	}
+	if err := c.DeleteByUser(ctx, userID); err != nil {
+		return fmt.Errorf("revoking tokens: %w", err)
+	}
+	return nil
 }

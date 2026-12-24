@@ -57,9 +57,9 @@ var (
 	jwtRe      = regexp.MustCompile(`eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*`)
 	telegramRe = regexp.MustCompile(`^[0-9]{6,12}:[A-Za-z0-9_-]{30,}$`)
 	awsKeyRe   = regexp.MustCompile(`^(AKIA|ASIA)[A-Z0-9]{16}$`)
-	// Well-known token prefixes: GitHub, GitLab, Slack, OpenAI/Anthropic-style API keys, YouTrack permanent tokens.
+	// Well-known token prefixes: GitHub, GitLab, Slack, OpenAI/Anthropic-style API keys, YouTrack permanent tokens, the panel's MCP tokens.
 	tokenPrefixes = []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "xoxb-", "xoxp-",
-		"xoxa-", "xoxr-", "xoxs-", "sk-", "perm:", "perm-"}
+		"xoxa-", "xoxr-", "xoxs-", "sk-", "perm:", "perm-", "kmcp_"}
 )
 
 // minRandomLen is the shortest value judged by its randomness alone.

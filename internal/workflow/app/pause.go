@@ -105,6 +105,25 @@ func (s *Service) ResumeTaskAs(ctx context.Context, p auth.Principal, taskID str
 	return t, err
 }
 
+// LiftPauseAs is ResumeTaskAs for a paused task only (KIN-644): a task that is not paused is domain.ErrInvalidTransition,
+// never resumed as one blocked on CI, which could merge.
+func (s *Service) LiftPauseAs(ctx context.Context, p auth.Principal, taskID string) (domain.Task, error) {
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		switch paused, err := s.Repo.TaskPaused(ctx, taskID); {
+		case err != nil:
+			return err
+		case !paused:
+			return fmt.Errorf("task %s is not paused: %w", taskID, domain.ErrInvalidTransition)
+		}
+		_, err := s.ResumeTaskAs(ctx, p, taskID)
+		return err
+	})
+	if err != nil {
+		return domain.Task{}, err
+	}
+	return s.Repo.Task(ctx, taskID)
+}
+
 // syncFinishedWhilePaused moves a running task whose execution finished during the pause on to verification (syncTask
 // held it back).
 func (s *Service) syncFinishedWhilePaused(ctx context.Context, t domain.Task) error {

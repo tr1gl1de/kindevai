@@ -140,3 +140,10 @@ export function dayKey(iso: string): string {
   const d = new Date(iso);
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 }
+
+/** The key of the calendar day before `now`: not 24 hours ago, a day of a clock change is longer or shorter. */
+export function yesterdayKey(now: Date): string {
+  const d = new Date(now);
+  d.setDate(d.getDate() - 1);
+  return dayKey(d.toISOString());
+}

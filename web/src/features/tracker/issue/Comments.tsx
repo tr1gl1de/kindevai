@@ -7,7 +7,7 @@ import { Badge } from "../../../ui/Badge";
 import { Button } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
-import { errorMessage } from "../../../ui/errors";
+import { errorMessage, useShownData } from "../../../ui/errors";
 import { TextAreaField } from "../../../ui/Field";
 import { ErrorState, FormAlert } from "../../../ui/feedback";
 import { Menu } from "../../../ui/Menu";
@@ -31,11 +31,12 @@ const MAX_COMMENT_KB = 16;
 export function Comments({ issue, me }: { issue: IssueDetail; me: Me }) {
   const { t } = useTranslation();
   const comments = useComments(issue.key);
-  const all = comments.data?.pages.flat() ?? [];
+  // KIN-574: what was read stays through a failed read, and the app says it may be old; a failed further page is said here.
+  const all = useShownData({ ...comments, notApplied: comments.isFetchNextPageError })?.pages.flat() ?? [];
   return (
     <Card title={t("issue.comments")} className="issue-comments">
       {comments.isPending && <Skeleton variant="text" />}
-      {comments.isError && <ErrorState message={errorMessage(t, comments.error)} onRetry={() => void comments.refetch()} />}
+      {comments.isError && !comments.data && <ErrorState message={errorMessage(t, comments.error)} onRetry={() => void comments.refetch()} />}
       {comments.isSuccess && all.length === 0 && <p className="muted">{t("issue.noComments")}</p>}
       {all.length > 0 && (
         <ol className="plain-list">
@@ -44,6 +45,7 @@ export function Comments({ issue, me }: { issue: IssueDetail; me: Me }) {
           ))}
         </ol>
       )}
+      {comments.isFetchNextPageError && <ErrorState message={errorMessage(t, comments.error)} onRetry={() => void comments.fetchNextPage()} />}
       {comments.hasNextPage && (
         <Button loading={comments.isFetchingNextPage} onClick={() => void comments.fetchNextPage()}>
           {t("issue.moreComments")}

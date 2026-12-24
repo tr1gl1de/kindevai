@@ -7,7 +7,8 @@ import { useRunners, useStorageOverview } from "../features/runners/queries";
 import { useTask } from "../features/tasks/queries";
 import { currentRun } from "../features/tasks/currentRun";
 import { LevelBadge } from "../ui/Badge";
-import { Loading } from "../ui/feedback";
+import { errorMessage, useShownData } from "../ui/errors";
+import { ErrorState, Loading } from "../ui/feedback";
 import { Name } from "../ui/CliText";
 import { agentLabel } from "../ui/labels";
 
@@ -125,8 +126,11 @@ function DiskLevel({ runnerId }: { runnerId: string }) {
 function RunnersOverview() {
   const { t } = useTranslation();
   const runners = useRunners(RUNNER_REFRESH_MS);
+  const data = useShownData(runners);
   if (runners.isPending) return <Loading />;
-  const list = (runners.data ?? []).filter((r) => r.status === "approved");
+  // KIN-635: a read that failed is not "no machines"; what was read before stays (KIN-574).
+  if (runners.isError && !data) return <ErrorState message={errorMessage(t, runners.error)} onRetry={() => void runners.refetch()} />;
+  const list = (data ?? []).filter((r) => r.status === "approved");
   if (!list.length) return <p className="muted small">{t("workspace.noRunners")}</p>;
   const online = list.filter((r) => r.availability === "online").length;
   return (

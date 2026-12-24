@@ -237,6 +237,28 @@ describe("Link Telegram — website side", () => {
     expect(within(section).getByText("Waiting for the confirmation in Telegram…")).toBeInTheDocument();
   });
 
+  it.each([
+    ["awaiting_code", "This is not me — cancel"],
+    ["awaiting_telegram", "Cancel linking"],
+  ] as const)("KIN-635: says when the link could not be cancelled (%s)", async (state, button) => {
+    let status: TelegramLinkStatus = { configured: true, identity: null, request: null };
+    server.use(
+      http.get("/api/auth/me", () => json(alice)),
+      http.get("/api/telegram/link", () => json(status)),
+      http.post("/api/telegram/link", () => {
+        status = { ...status, request: { state, expiresAt: "2026-11-24T12:10:00Z" } };
+        return json({ state: "awaiting_telegram", expiresAt: "2026-11-24T12:10:00Z", url: "https://t.me/kindev_bot/app?startapp=link_tok" }, 201);
+      }),
+      http.post("/api/telegram/link/cancel", () => apiError(500, "internal")),
+    );
+    await renderApp("/account/password");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Telegram" });
+    await user.click(await within(section).findByRole("button", { name: "Link Telegram" }));
+    await user.click(await within(section).findByRole("button", { name: button }));
+    expect(await within(section).findByRole("alert")).toBeInTheDocument();
+  });
+
   it("says when Telegram is not set up", async () => {
     server.use(http.get("/api/auth/me", () => json(alice)));
     await renderApp("/account/password");

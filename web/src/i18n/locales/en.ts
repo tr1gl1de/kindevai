@@ -4749,7 +4749,6 @@ export const en = {
   },
   artifacts: {
     title: "Files",
-    emptyText: "Files the agent returns with an answer or a step show up here.",
     filter: "Type",
     allKinds: "All types",
     groupChat: "Plan chat answer",
@@ -4811,6 +4810,7 @@ export const en = {
       uses_other: "used {{count}} times",
       revoke: "Revoke",
       revokeOne: "Revoke the link created {{at}}",
+      revoked: "Link revoked.",
     },
     kinds: {
       text: "Text",
@@ -4985,8 +4985,6 @@ export const en = {
         drafts_too_large: "Your unsent attachments exceed {{limit}}. Send or remove some first.",
       },
     },
-    send: "Send",
-    sending: "Sending…",
     sent: "Message sent. The agent will answer here.",
     retry: "Send again",
     retrying: "Sending again…",
@@ -6782,7 +6780,6 @@ export const en = {
     jumpToLatest: "Jump to latest",
     answering: "The agent is answering…",
     answered: "Answer ready: {{text}}",
-    inProgress: "in progress",
     output: "Output",
     step: { running: "In progress", done: "Done", failed: "Failed" },
     tools: {

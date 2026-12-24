@@ -24,7 +24,7 @@ func wirePlanner(wf *workflowapp.Service, inst *bootstrap.Installation, msg *mes
 	wf.AgentNotes = workflowdb.New(inst.DB) // KIN-398: messages to the agent while a task works
 	wf.Chats = workflowdb.New(inst.DB)      // KIN-417: the task chat (answers dispatched by KIN-419)
 	wf.IssueContext = plannerContext{reader: integrationsapp.IssueContextReader{Settings: integ.Service.YouTrackSettings,
-		Source: &youtrack.Client{}}}
+		Source: &youtrack.Client{}}, project: integ.Service.YouTrackProjectOf}
 	msg.Outbox.Handle(workflowapp.TopicPlanningContext, wf.HandlePlanningContext)
 }
 
@@ -32,10 +32,16 @@ func wirePlanner(wf *workflowapp.Service, inst *bootstrap.Installation, msg *mes
 // text stays untrusted data: the workflow only bounds and fences it.
 type plannerContext struct {
 	reader integrationsapp.IssueContextReader
+	// project is the YouTrack short name bound to a project ("" none): the only articles the planner may read.
+	project func(ctx context.Context, projectID string) (string, error)
 }
 
-func (p plannerContext) IssueContext(ctx context.Context, _ string, issue workflow.IssueRef) (workflow.PlanningContext, error) {
-	c, err := p.reader.Read(ctx, issue.Key)
+func (p plannerContext) IssueContext(ctx context.Context, projectID string, issue workflow.IssueRef) (workflow.PlanningContext, error) {
+	shortName, err := p.project(ctx, projectID)
+	if err != nil {
+		return workflow.PlanningContext{}, fmt.Errorf("reading the project's YouTrack binding: %w", err)
+	}
+	c, err := p.reader.Read(ctx, shortName, issue.Key)
 	if errors.Is(err, integrationsapp.ErrContextUnavailable) {
 		return workflow.PlanningContext{}, fmt.Errorf("%w: %w", workflowapp.ErrContextUnavailable, err)
 	}

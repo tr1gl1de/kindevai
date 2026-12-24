@@ -317,3 +317,27 @@ func Fields(m map[string]string) map[string]string {
 	}
 	return out
 }
+
+// Outbound masks free text (a title, a question, a chat message) for an outgoing message: Credentials leaves the
+// result unchanged, which is what the outbox checks, so a message with credential-shaped text is queued masked
+// instead of being refused and rolling back the change that announced it. Unlike Credentials it keeps line breaks.
+func Outbound(s string) string {
+	if Credentials(s) == s {
+		return s
+	}
+	lines := strings.Split(pemRe.ReplaceAllString(s, Placeholder), "\n")
+	for i, line := range lines {
+		if red := Credentials(line); red != line { // the words are joined with single spaces: keep the indentation
+			lines[i] = line[:len(line)-len(strings.TrimLeft(line, " \t"))] + red + line[len(strings.TrimRight(line, " \t\r")):]
+		}
+	}
+	out := strings.Join(lines, "\n")
+	for range 3 { // a pair split over lines ("Bearer\n<token>") shows only in the whole text
+		next := Credentials(out)
+		if next == out {
+			return out
+		}
+		out = next
+	}
+	return Placeholder
+}

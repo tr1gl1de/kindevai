@@ -17,6 +17,7 @@ import (
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 )
 
 // Outbox: one Telegram message to one linked user. The Telegram adapter registers the handler.
@@ -167,6 +168,16 @@ type SendPayload struct {
 	Stacked bool `json:"stacked,omitempty"`
 	// Track: the sender stores the delivered message's id under the message key, so it can be edited (KIN-498).
 	Track bool `json:"track,omitempty"`
+}
+
+// mask queues the payload's free text (titles, names, subjects, the agent's words) without credential shapes: the
+// outbox refuses them, which would roll back the change being announced (KIN-635). Links and callback data are ours.
+func (p *SendPayload) mask() {
+	p.Text = redact.Outbound(p.Text)
+	p.Actions = slices.Clone(p.Actions)
+	for i := range p.Actions {
+		p.Actions[i].Text = redact.Outbound(p.Actions[i].Text)
+	}
 }
 
 // CallbackAction is an inline button whose press Telegram reports as a callback_query with Data.
@@ -603,8 +614,10 @@ func (s *Service) send(ctx context.Context, users []string, t domain.Notificatio
 		if !prefs.Wants(t) || (len(skip) > 0 && skip[0](prefs)) {
 			continue
 		}
-		b, err := json.Marshal(SendPayload{ChatID: chat, Text: text(prefs.Language),
-			Button: domain.ButtonLabel(prefs.Language, t), StartParam: startParam})
+		p := SendPayload{ChatID: chat, Text: text(prefs.Language),
+			Button: domain.ButtonLabel(prefs.Language, t), StartParam: startParam}
+		p.mask()
+		b, err := json.Marshal(p)
 		if err != nil {
 			return err
 		}

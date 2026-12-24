@@ -14,6 +14,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 )
 
 // TopicYouTrackWrite delivers one write-back of a task to YouTrack (KIN-38): a comment, a state change or a
@@ -222,6 +223,8 @@ func (s *IssueSync) enqueue(ctx context.Context, key string, p writePayload, rej
 	if id, err := domain.NewIssueID(p.Issue); reject == "" && (err != nil || id != p.Issue) {
 		reject = "invalid_issue"
 	}
+	// The agent's words may look like a credential; the outbox refuses that, which would fail the caller (KIN-635).
+	p.Text, p.Section, p.Content = redact.Outbound(p.Text), redact.Outbound(p.Section), redact.Outbound(p.Content)
 	p.At = s.now().Unix()
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

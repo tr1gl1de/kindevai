@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 	"github.com/tr1gl1de/kindevai/internal/tracker/app"
 )
 
@@ -39,7 +40,7 @@ type Notifier struct{ Outbox Outbox }
 
 // CardBlocked enqueues the event.
 func (n Notifier) CardBlocked(ctx context.Context, e app.CardBlocked) error {
-	b, err := json.Marshal(Payload{CardID: e.CardID, CardKey: e.CardKey, Title: e.Title, ProjectID: e.ProjectID,
+	b, err := json.Marshal(Payload{CardID: e.CardID, CardKey: e.CardKey, Title: redact.Outbound(e.Title), ProjectID: e.ProjectID,
 		BlockedBy: e.BlockedBy, BlockedByID: e.BlockedByID, People: e.People, Actor: e.Actor})
 	if err != nil {
 		return err

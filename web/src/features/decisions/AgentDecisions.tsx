@@ -143,7 +143,7 @@ export function optionLabel(t: TFunction, d: AgentDecision, id: string): string 
   return d.options.find((o) => o.id === id)?.label ?? id;
 }
 
-function Decision({ taskId, d, step, canAnswer, userId, onClosed }: {
+export function Decision({ taskId, d, step, canAnswer, userId, onClosed }: {
   taskId: string; d: AgentDecision; step?: string; canAnswer: boolean; userId: string; onClosed: () => void;
 }) {
   const { t, i18n } = useTranslation();

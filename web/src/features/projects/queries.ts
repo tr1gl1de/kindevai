@@ -10,6 +10,6 @@ export const keys = {
   members: (id: string) => ["projects", id, "members"] as const,
 };
 
-export function useProjects() {
-  return useQuery({ queryKey: keys.all, queryFn: ({ signal }) => api<Project[]>("GET", "/api/projects", undefined, signal) });
+export function useProjects(enabled = true) {
+  return useQuery({ enabled, queryKey: keys.all, queryFn: ({ signal }) => api<Project[]>("GET", "/api/projects", undefined, signal) });
 }

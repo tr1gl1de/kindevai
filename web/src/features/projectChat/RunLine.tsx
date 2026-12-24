@@ -16,9 +16,10 @@ const WAIT_KEY = {
 /** What the current run is doing, in words. */
 export function useRunWords() {
   const { t } = useTranslation();
-  return (run: RunStream) => {
+  return (run: RunStream, everywhere = false) => {
     if (run.state !== "waiting") return t("projectChat.run.working");
     const why = own(WAIT_KEY, run.wait);
+    if (everywhere && why === "no_runner") return t("projectChat.main.wait_no_runner");
     return why ? t(WAIT_KEY[why]) : t("projectChat.run.waiting");
   };
 }
@@ -28,7 +29,7 @@ export function useRunWords() {
  * stays usable the whole time: what is written meanwhile is answered next.
  */
 export function RunLine({ projectId, run, onStopped }: {
-  projectId: string;
+  projectId: string | null;
   run: RunStream;
   /** `over`: the answer had ended by itself before the tap arrived. */
   onStopped: (over: boolean) => void;
@@ -41,7 +42,7 @@ export function RunLine({ projectId, run, onStopped }: {
     <div className="row run-line">
       <p className="line run-line-words muted">
         {run.state === "waiting" ? <Icon of={queuesIcon} size={16} /> : <Spinner size="sm" />}
-        <span>{words(run)}</span>
+        <span>{words(run, projectId === null)}</span>
       </p>
       <Button variant="ghost" size="sm" icon={<Icon of={stopIcon} />} disabled={stop.isPending}
         onClick={() => void stop.mutateAsync(run.runId!).then((m) => onStopped(!m), () => undefined /* said below */)}>

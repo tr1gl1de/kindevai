@@ -212,8 +212,14 @@ func (g *Git) outsideMerge(ctx context.Context, admin, dir, ref string, unmerged
 	if err != nil {
 		return nil, nil, false
 	}
+	// The other side's changes count too: a resolution can leave a path as HEAD has it in the merged tree (a binary
+	// conflict taken from them, a modify/delete resolved by deleting), and it is no longer unmerged once staged.
+	theirs, err := g.worktreeRun(ctx, admin, "", append(diff, "--name-only", "--end-of-options", "HEAD...MERGE_HEAD")...)
+	if err != nil {
+		return nil, nil, false
+	}
 	touched := map[string]bool{}
-	for _, p := range append(domain.ParseZList(out), unmerged...) {
+	for _, p := range slices.Concat(domain.ParseZList(out), domain.ParseZList(theirs), unmerged) {
 		touched[p] = true
 	}
 	out, err = g.worktreeRun(ctx, admin, "", append(diff, "--name-status", "--end-of-options", "HEAD", ref)...)
@@ -257,12 +263,7 @@ func (g *Git) rescue(ctx context.Context, admin, dir string, merging bool) (stri
 	index := filepath.Join(admin, "kindevai-rescue.index")
 	defer func() { _ = os.Remove(index) }()
 	_ = os.Remove(index + ".lock") // of a runner killed here: only the writer lock's holder uses this index
-	// A copy of the real index knows the files added against the ignore rules.
-	b, err := os.ReadFile(filepath.Join(admin, "index")) //nolint:gosec // G304: our cache
-	if err == nil {
-		err = os.WriteFile(index, b, 0o600) //nolint:gosec // G703: a fixed name in our cache
-	}
-	if err != nil {
+	if err := copyIndex(filepath.Join(admin, "index"), index); err != nil {
 		return "", err
 	}
 	env := []string{"GIT_DIR=" + admin, "GIT_WORK_TREE=" + dir, "GIT_INDEX_FILE=" + index}
@@ -300,6 +301,24 @@ func (g *Git) rescue(ctx context.Context, admin, dir string, merging bool) (stri
 	ref := rescuePrefix(admin) + commit
 	_, err = g.worktreeRun(ctx, admin, dir, "update-ref", ref, commit)
 	return ref, err
+}
+
+// copyIndex copies the worktree's index, which knows the files added against the ignore rules. The copy keeps the
+// original's time: git reads a file again when it is not older than the index ("racy git"), and a newer copy would
+// take a file rewritten in the second it was added for unchanged.
+func copyIndex(from, to string) error {
+	st, err := os.Stat(from)
+	if err != nil {
+		return err
+	}
+	b, err := os.ReadFile(from) //nolint:gosec // G304: our cache
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(to, b, 0o600); err != nil { //nolint:gosec // G703: a fixed name in our cache
+		return err
+	}
+	return os.Chtimes(to, st.ModTime(), st.ModTime())
 }
 
 // maxRescues is how many rescue refs a worktree keeps.

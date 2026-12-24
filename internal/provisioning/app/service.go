@@ -201,39 +201,47 @@ func (s *Service) Start(ctx context.Context, actor auth.Principal, t domain.Targ
 		}
 		return domain.Job{}, err
 	}
-	s.mu.Lock()
-	for _, l := range s.live {
-		if l.target.Host == t.Host && l.target.Port == t.Port {
-			s.mu.Unlock()
-			c.Wipe()
-			return domain.Job{}, fmt.Errorf("%w: a job for %s is still running", domain.ErrBusy, t.Address())
-		}
-	}
-	s.mu.Unlock()
-	select {
-	case s.sem <- struct{}{}:
-	default:
-		c.Wipe()
-		return domain.Job{}, domain.ErrBusy
-	}
 	j := domain.NewJob(s.NewID(), t, c.Method, actor.UserID, s.Now())
-	if err := s.Jobs.CreateJob(ctx, j); err != nil {
-		<-s.sem
-		c.Wipe()
-		return domain.Job{}, err
-	}
-	s.audit(ctx, actor, KindStarted, "provisioning_job:"+j.ID, map[string]string{"target": t.String(), "auth": string(c.Method)})
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	l := &live{id: j.ID, target: t, job: j, actor: actor, confirm: make(chan struct{}, 1), cancel: cancel}
 	l.free = sync.OnceFunc(func() {
 		delete(s.live, l.id)
 		<-s.sem
 	})
-	s.mu.Lock()
-	s.live[j.ID] = l
-	s.mu.Unlock()
+	if err := s.reserve(l); err != nil {
+		cancel()
+		c.Wipe()
+		return domain.Job{}, err
+	}
+	if err := s.Jobs.CreateJob(ctx, j); err != nil {
+		s.mu.Lock()
+		l.free()
+		s.mu.Unlock()
+		cancel()
+		c.Wipe()
+		return domain.Job{}, err
+	}
+	s.audit(ctx, actor, KindStarted, "provisioning_job:"+j.ID, map[string]string{"target": t.String(), "auth": string(c.Method)})
 	s.wg.Go(func() { s.run(runCtx, l, c, known) })
 	return j, nil
+}
+
+// reserve takes the target and one of the running slots for l, in one step: two starts cannot both pass the check.
+func (s *Service) reserve(l *live) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, other := range s.live {
+		if other.target.Host == l.target.Host && other.target.Port == l.target.Port {
+			return fmt.Errorf("%w: a job for %s is still running", domain.ErrBusy, l.target.Address())
+		}
+	}
+	select {
+	case s.sem <- struct{}{}:
+	default:
+		return domain.ErrBusy
+	}
+	s.live[l.id] = l
+	return nil
 }
 
 // Wait blocks until every job goroutine has finished its clean-up (credentials wiped, slot released).

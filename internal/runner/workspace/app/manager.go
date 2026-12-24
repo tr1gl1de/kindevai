@@ -96,6 +96,24 @@ type Git interface {
 	Push(ctx context.Context, mirror, repository, branch, sha string, tok Token) error
 }
 
+// IndexUnlocker is implemented by a Git that drops a worktree's stale index lock: a git killed while writing the index
+// leaves it, and every later add, commit or merge there fails. Call it only while no process can use the worktree
+// (its writer lock is held and the attempt's processes are gone).
+type IndexUnlocker interface {
+	UnlockIndex(admin string) error
+}
+
+func (m *Manager) unlockIndex(admin string) error {
+	u, ok := m.Git.(IndexUnlocker)
+	if !ok {
+		return nil
+	}
+	if err := u.UnlockIndex(admin); err != nil {
+		return fmt.Errorf("removing the stale index lock: %w", err)
+	}
+	return nil
+}
+
 // Rewriter is implemented by a Git that puts the attempt's commits in the commit identity's name (KIN-438).
 type Rewriter interface {
 	// Rewrite recreates, by who, the commits of HEAD not reachable from exclude whose author or committer is someone
@@ -439,6 +457,12 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 			return Prepared{}, fmt.Errorf("reading the branch: %w", err)
 		}
 	}
+	if reused {
+		if err := m.unlockIndex(admin); err != nil {
+			discard()
+			return Prepared{}, err
+		}
+	}
 	var merged *MergeReport
 	if r.Merge && r.ReadOnly {
 		discard()
@@ -678,6 +702,9 @@ func (m *Manager) Finish(ctx context.Context, step string, fence int64) (*Result
 		}
 	}
 	defer unlock()
+	if err := m.unlockIndex(meta.Admin); err != nil {
+		return nil, err
+	}
 	after, _, err := m.Scanner.Scan(meta.Dir)
 	if err != nil {
 		return nil, fmt.Errorf("scanning instructions: %w", err)

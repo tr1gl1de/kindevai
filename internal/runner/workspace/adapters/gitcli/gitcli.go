@@ -431,6 +431,15 @@ func (g *Git) owns(admin, dir string) bool {
 	return err == nil && strings.TrimSpace(string(b)) == filepath.Join(dir, ".git")
 }
 
+// UnlockIndex implements app.IndexUnlocker.
+func (g *Git) UnlockIndex(admin string) error {
+	err := os.Remove(filepath.Join(admin, "index.lock"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 // Snapshot implements app.Git.
 func (g *Git) Snapshot(ctx context.Context, admin, dir, message string, who domain.Identity) (string, error) {
 	if _, err := g.worktreeRun(ctx, admin, dir, "add", "--all"); err != nil {

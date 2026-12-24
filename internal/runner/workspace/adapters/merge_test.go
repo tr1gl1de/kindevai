@@ -184,3 +184,54 @@ func TestFailedPreparationKeepsAReusedWorktreesWork(t *testing.T) {
 		t.Fatalf("uncommitted work lost: %q %v", b, err)
 	}
 }
+
+// KIN-635: an agent's git killed while writing the index leaves index.lock behind. The runner owns the workspace (its
+// lock, the process group killed), so the lock is stale: the work is still saved, and a kept worktree can be merged into.
+func TestAStaleIndexLockDoesNotBlockSavingTheWork(t *testing.T) {
+	t.Parallel()
+	m, _, published, _ := mergeRepo(t)
+	ctx := t.Context()
+	req := app.Request{Step: "s1", Fence: 2, Task: "KIN-7", Repository: "acme/api", Base: "dev", BranchHead: published}
+	p, err := m.Prepare(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(git(t, p.Dir, "rev-parse", "--absolute-git-dir"), "index.lock")
+	write(t, filepath.Join(p.Dir, "new.go"), "package main\n")
+	write(t, lock, "")
+	res, err := m.Finish(ctx, "s1", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.HeadSHA == published || res.Total == 0 {
+		t.Fatalf("work not saved: %+v", res)
+	}
+}
+
+// KIN-635: the same lock in a worktree kept by an earlier attempt must not fail the next attempt's merge.
+func TestAStaleIndexLockDoesNotBlockMergingIntoAReusedWorktree(t *testing.T) {
+	t.Parallel()
+	m, _, published, dev := mergeRepo(t)
+	broken := false
+	m.Scanner = flakyScanner{broken: &broken}
+	ctx := t.Context()
+	req := app.Request{Step: "s1", Fence: 2, Task: "KIN-7", Repository: "acme/api", Base: "dev", BranchHead: published}
+	p, err := m.Prepare(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(git(t, p.Dir, "rev-parse", "--absolute-git-dir"), "index.lock"), "")
+	broken = true
+	if _, err := m.Finish(ctx, "s1", 2); err == nil {
+		t.Fatal("finish: no error")
+	}
+	broken = false
+	req.Fence, req.Merge = 3, true
+	p, err = m.Prepare(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.BaseSHA != dev || p.Merge == nil {
+		t.Fatalf("%+v", p)
+	}
+}

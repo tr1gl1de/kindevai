@@ -75,26 +75,26 @@ function WhoSees({ projectId, status }: { projectId: string; status: YouTrackBoa
       {t(closed ? "youtrackIssues.showMembers" : "youtrackIssues.hideMembers")}
     </Button>
   );
-  const failed = <FormAlert message={save.isError ? errorMessage(t, save.error) : undefined} />;
-  if (!closed) {
-    return (
-      <>
-        <div className="row youtrack-status-line">
-          <p className="muted small">{t("youtrackIssues.membersSee")}</p>
+  // KIN-635: one tree for both states, so the switch stays the same element (and keeps the focus); the words that say who
+  // sees the issues stand in a status, so the new state is announced.
+  return (
+    <div className={closed ? "youtrack-note" : undefined}>
+      <div>
+        <div className={closed ? undefined : "row youtrack-status-line"}>
+          <p className={closed ? undefined : "muted small"}>
+            <output>
+              {closed ? (
+                <>
+                  <strong>{t("youtrackIssues.onlyYou")}</strong> {t("youtrackIssues.accessWarning")}
+                </>
+              ) : (
+                t("youtrackIssues.membersSee")
+              )}
+            </output>
+          </p>
           {button}
         </div>
-        {failed}
-      </>
-    );
-  }
-  return (
-    <div className="youtrack-note">
-      <div>
-        <p>
-          <strong>{t("youtrackIssues.onlyYou")}</strong> {t("youtrackIssues.accessWarning")}
-        </p>
-        {button}
-        {failed}
+        <FormAlert message={save.isError ? errorMessage(t, save.error) : undefined} />
       </div>
     </div>
   );

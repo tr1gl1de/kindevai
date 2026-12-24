@@ -112,6 +112,19 @@ describe("the board of a project on YouTrack", () => {
     expect(sent).toEqual([{ what: "access", body: { access: "members" } }]);
   });
 
+  it("KIN-635: the switch of who sees the issues keeps the focus, and the new state is announced", async () => {
+    setup({ board: youtrackBoard({ status: status({ access: "owner" }) }) });
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board");
+    await user.click(await screen.findByRole("button", { name: "Show them to the project's members" }));
+    const hide = await screen.findByRole("button", { name: /^Hide them/ });
+    expect(hide).toHaveFocus();
+    expect(screen.getByText("The Owner and the project's members see these issues.").closest("output")).not.toBeNull();
+    await user.click(hide);
+    expect(await screen.findByRole("button", { name: "Show them to the project's members" })).toHaveFocus();
+    expect(screen.getByText(/may be more than a project member may see/).closest("output")).not.toBeNull();
+  });
+
   it("says what is wrong with the reading and who can act, and keeps the issues", async () => {
     const { now } = setup({ me: member, board: youtrackBoard({ status: status({ problem: "unauthorized" }) }) });
     const first = await renderApp("/projects/p1/board");

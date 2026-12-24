@@ -231,3 +231,53 @@ func TestCancelDuringASlowFetchOnARealRepository(t *testing.T) {
 	}
 	x.KillAll()
 }
+
+// KIN-640: a project chat turn of a project with a repository gets a read-only worktree under the chat's pseudo-task;
+// its end pushes nothing and leaves neither the worktree nor its branch (a new one per message).
+func TestProjectChatWorkspaceLeavesNothing(t *testing.T) {
+	t.Parallel()
+	remotes, src := t.TempDir(), t.TempDir()
+	g := func(dir string, args ...string) string {
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_AUTHOR_NAME=d", "GIT_AUTHOR_EMAIL=d@x",
+			"GIT_COMMITTER_NAME=d", "GIT_COMMITTER_EMAIL=d@x")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	g(src, "init", "-q", "-b", "dev")
+	g(src, "commit", "-q", "--allow-empty", "-m", "init")
+	remote := filepath.Join(remotes, "acme", "api.git")
+	g(remotes, "clone", "-q", "--bare", src, remote)
+	ws, err := newWorkspaces(t.TempDir(), "/bin/ai-runner", "file://"+remotes, 0, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := protocol.ProjectChatTask("p1")
+	var admin string
+	dir, prep, err := ws.Prepare(t.Context(), sessionapp.WorkspaceRequest{Step: "orch-JBSWY3DP", Fence: 1, Task: task,
+		Repository: "acme/api", Base: "dev", Token: sessiondomain.NewSecret(""), ReadOnly: true,
+		GitDir: func(d string) { admin = d }})
+	if err != nil || prep.Branch != "feature/"+task+"--orch-JBSWY3DP" {
+		t.Fatalf("%+v %v", prep, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mirror := filepath.Dir(filepath.Dir(admin))
+	if _, err := ws.Finish(t.Context(), "orch-JBSWY3DP", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the worktree stays: %v", err)
+	}
+	if got := g(mirror, "for-each-ref", "refs/heads/feature/"); got != "" {
+		t.Fatalf("branches left in the mirror: %s", got)
+	}
+	if got := g(remote, "for-each-ref", "refs/heads/feature/"); got != "" {
+		t.Fatalf("pushed: %s", got)
+	}
+}

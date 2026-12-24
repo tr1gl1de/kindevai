@@ -8,6 +8,7 @@ import { errorMessage } from "../../../ui/errors";
 import { EmptyState, ErrorState } from "../../../ui/feedback";
 import { Segmented } from "../../../ui/Segmented";
 import { Skeleton } from "../../../ui/Skeleton";
+import { useNotify } from "../../../ui/notify";
 import { useWidth } from "../../../ui/useWidth";
 import { useAgentQueues } from "../../queues/api";
 import { BOARD_POLL_MS } from "../board/api";
@@ -133,7 +134,8 @@ function AsBoard({ projectId, canMove, filters, data, narrow, settled, filtered,
   const work = useMemo(() => workByTask(queue), [queue]);
   const href = useCallback((c: IssueCard) => issueHref(projectId, c.key), [projectId]);
   const move = useMoveYouTrackIssue(projectId);
-  const dismiss = useDismissMove(projectId);
+  const notify = useNotify();
+  const dismiss = useDismissMove(projectId, (key, error) => notify(t("youtrackIssues.dismissFailed", { key, reason: errorMessage(t, error) })));
   return (
     <BoardView
       projectId={projectId}

@@ -242,6 +242,18 @@ describe("moving a card of YouTrack", () => {
     await waitFor(() => expect(dismissed).toEqual(["SHOP-2"]));
   });
 
+  it("brings the note back and says so when it could not be closed", async () => {
+    const { now } = setup();
+    now.board = moved(youtrackBoard(), { to: "Done", refused: "http_400" });
+    server.use(http.delete("/api/projects/p1/youtrack/issues/SHOP-2/move", () => apiError(403, "forbidden")));
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board");
+    const note = "Not moved to Done: YouTrack did not allow it.";
+    await user.click(await screen.findByRole("button", { name: "Close the note on SHOP-2" }));
+    await expectStatus(/^The note on SHOP-2 was not closed\./);
+    expect(screen.getByText(note)).toBeInTheDocument();
+  });
+
   it("goes back at once when the panel refuses", async () => {
     setup();
     server.use(http.post("/api/projects/p1/youtrack/issues/SHOP-2/move", () => apiError(403, "forbidden")));

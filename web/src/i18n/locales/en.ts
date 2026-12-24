@@ -5733,6 +5733,7 @@ export const en = {
     columnCut: "The {{shown}} most recently changed of {{count}}. The list has them all.",
     moving: "Waiting for YouTrack to take the move",
     moveSent: "{{key}} goes to {{column}}: waiting for YouTrack.",
+    dismissFailed: "The note on {{key}} was not closed. {{reason}}",
     refused_rule: "Not moved to {{column}}: YouTrack did not allow it.",
     refused_rights: "Not moved to {{column}}: the token may not change issues in YouTrack.",
     refused_gone: "Not moved to {{column}}: the issue is no longer in YouTrack.",

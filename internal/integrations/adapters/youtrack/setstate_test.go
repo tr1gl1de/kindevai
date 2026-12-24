@@ -28,7 +28,7 @@ func TestSetState(t *testing.T) {
 		{name: "enum field", fieldType: "SingleEnumIssueCustomField", field: "Stage", state: "Done", want: "Done"},
 		{name: "field not known", state: "Done", want: "Done"},
 		{name: "rule refuses", field: "Stage", state: "Done", refuse: "Set the Fix version first", want: "Open", status: 400},
-		{name: "unknown value", field: "Stage", state: "Nowhere", want: "Open", status: 400},
+		{name: "unknown value", field: "Stage", state: "Nowhere", want: "Open", unsent: true, status: 400},
 		{name: "no such field", field: "Phase", state: "Done", want: "Open", unsent: true, status: 400},
 		{name: "state machine", fieldType: "StateMachineIssueCustomField", field: "Stage", state: "On the test server", want: "On the test server", command: true},
 		{name: "state machine refuses", fieldType: "StateMachineIssueCustomField", field: "Stage", state: "Done", refuse: "Not from here", want: "Open", command: true, status: 400},
@@ -64,6 +64,9 @@ func TestSetState(t *testing.T) {
 			}
 			if got := yt.Issue("SHOP-1").State; got != tc.want {
 				t.Fatalf("state = %q", got)
+			}
+			if tc.unsent && yt.Seen("POST ") != 0 {
+				t.Fatal("something was sent to YouTrack")
 			}
 			if sent := yt.Seen("POST /api/commands ") > 0; sent != tc.command {
 				t.Fatalf("command sent = %v", sent)

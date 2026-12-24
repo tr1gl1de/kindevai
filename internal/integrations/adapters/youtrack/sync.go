@@ -109,23 +109,23 @@ type settableFieldJSON struct {
 	} `json:"projectCustomField"`
 }
 
-// value is the field's own name of the state, which may be given in any case or as its translation; known: the field
-// takes it.
-func (f settableFieldJSON) value(state string) (name string, known bool) {
-	if f.Project == nil || f.Project.Bundle == nil {
-		return state, false
+// value is the field's own name of the state, which may be given in any case or as its translation; listed: the field
+// tells which values it takes; known: the state is one of them.
+func (f settableFieldJSON) value(state string) (name string, listed, known bool) {
+	if f.Project == nil || f.Project.Bundle == nil || len(f.Project.Bundle.Values) == 0 {
+		return state, false, false
 	}
 	for _, v := range f.Project.Bundle.Values {
 		if strings.EqualFold(v.Name, state) {
-			return v.Name, true
+			return v.Name, true, true
 		}
 	}
 	for _, v := range f.Project.Bundle.Values {
 		if strings.EqualFold(v.Localized, state) {
-			return v.Name, true
+			return v.Name, true, true
 		}
 	}
-	return state, false
+	return state, true, false
 }
 
 // directTypes are the fields whose value is set by its name. A state machine takes events instead, and other types are
@@ -163,8 +163,12 @@ func (c *Client) SetState(ctx context.Context, baseURL string, token domain.Secr
 	if target == nil {
 		return unsent("the issue has no field " + cmp.Or(field, "of states"))
 	}
-	value, known := target.value(state)
+	value, listed, known := target.value(state)
+	noValue := "the field " + target.Name + " has no value " + state
 	if slices.Contains(directTypes, target.Type) {
+		if listed && !known { // removed or renamed in YouTrack: not to be mistaken for a rule that refuses the move
+			return unsent(noValue)
+		}
 		body, err := json.Marshal(map[string]any{"customFields": []map[string]any{
 			{"name": target.Name, "$type": target.Type, "value": map[string]string{"name": value}}}})
 		if err != nil {
@@ -176,7 +180,7 @@ func (c *Client) SetState(ctx context.Context, baseURL string, token domain.Secr
 	// The command is text: only a value the field takes goes into it, so it cannot carry a second command.
 	command, ok := domain.StateCommand(target.Name, value)
 	if !ok || !known {
-		return unsent("the field " + target.Name + " has no value " + state)
+		return unsent(noValue)
 	}
 	err = c.ApplyCommand(ctx, baseURL, token, issueID, command)
 	var se *app.StatusError

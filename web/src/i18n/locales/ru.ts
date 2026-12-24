@@ -5729,6 +5729,7 @@ export const ru: Messages = {
     columnCut: "Показаны последние изменённые: {{shown}} из {{count}}. Все задачи есть в списке.",
     moving: "Ждём, пока YouTrack примет перенос",
     moveSent: "{{key}} переносится в «{{column}}»: ждём ответа YouTrack.",
+    dismissFailed: "Пометка на {{key}} не закрыта. {{reason}}",
     refused_rule: "Не перенесена в «{{column}}»: YouTrack не разрешил.",
     refused_rights: "Не перенесена в «{{column}}»: токену нельзя менять задачи в YouTrack.",
     refused_gone: "Не перенесена в «{{column}}»: задачи больше нет в YouTrack.",

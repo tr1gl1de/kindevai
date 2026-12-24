@@ -87,8 +87,8 @@ All commands take `--data-dir` (default `/var/lib/kindevai-runner` as root, othe
 | `--cli-install` | `KINDEV_RUNNER_CLI_INSTALL` | `on` | [install of Claude Code / Codex from the panel](runners-reference.md#cli-install): `on` or `off` |
 | `--max-parallel-steps` | — | `0` (no own limit) | most workflow steps assigned at once; the panel's `--runner-slot-ceiling` still applies |
 | `--commit-identity` | `KINDEV_RUNNER_COMMIT_IDENTITY` | your git identity | `Name <email>`: author and committer of every commit of a task on this machine. Without it: `user.name` and `user.email` of the CLI home, else the GitHub App's bot, else a neutral name |
-| `--agent-hooks` | `KINDEV_RUNNER_AGENT_HOOKS` | off | let the AI programs run this machine's own hooks in tasks that may edit; never in read-only runs, and the repository's hooks never run |
-| `--agent-mcp` | `KINDEV_RUNNER_AGENT_MCP` | off | let the AI programs start this machine's own MCP servers, under the same rules |
+| `--agent-hooks` | `KINDEV_RUNNER_AGENT_HOOKS` | off | let the AI programs run this machine's own hooks in tasks that may edit; never in read-only runs, and the repository's hooks never run. [They are not limited by the agent's permissions](security.md#machine-extensions) |
+| `--agent-mcp` | `KINDEV_RUNNER_AGENT_MCP` | off | let the AI programs start this machine's own MCP servers, under the same rules. [Same warning](security.md#machine-extensions) |
 | `--agent-git-credentials` | `KINDEV_RUNNER_AGENT_GIT_CREDENTIALS` | `scoped` | which [git credentials](security.md#sandbox) the programs an agent runs get: `scoped` (the project's repositories and `--agent-git-allow`) or `operator` (your own for every address) |
 | `--agent-git-allow` | `KINDEV_RUNNER_AGENT_GIT_ALLOW` | — | comma-separated address prefixes whose git dependencies may use your credentials too |
 | `--self-update` | `KINDEV_RUNNER_SELF_UPDATE` | empty (off); `install.sh` sets it with systemd | `system` or `user`: allow [updates from the panel](upgrading-reference.md#update-agent) |

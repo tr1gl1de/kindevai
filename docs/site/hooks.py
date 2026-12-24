@@ -4,12 +4,11 @@
                                       site's theme, the language follows the page; select it to enlarge (assets/zoom.js)
 ![What it shows](scheme:github-key)   a drawing of a page that is not ours (GitHub, BotFather): docs/site/schemes/<name>.html
 
-A picture that does not exist fails the build, and so does a version that is out of date (version_check.py).
-{{version}} on a page is extra.version of mkdocs.yml.
+A picture that does not exist fails the build, and so does a version written by hand. {{version}} on a page is the latest
+release (version_check.py).
 """
 
 import html
-import os
 import re
 import sys
 from pathlib import Path
@@ -55,11 +54,13 @@ def scheme(alt: str, key: str, page: str) -> str:
 
 
 def on_config(config):
-    found = version_check.problems(
-        str(config.extra.get("version", "")), HERE, version_check.release_tags(HERE), bool(os.environ.get("CI"))
-    )
+    found = version_check.hand_written(HERE)
     if found:
         raise PluginError("\n".join(found))
+    version, warning = version_check.site_version(version_check.release_tags(HERE), str(config.extra.get("version", "")))
+    if warning:
+        print(f"WARNING -  {warning}", file=sys.stderr)  # not through mkdocs' logger: --strict would fail on it
+    config.extra["version"] = version
     return config
 
 

@@ -87,8 +87,8 @@
 | `--cli-install` | `KINDEV_RUNNER_CLI_INSTALL` | `on` | [установка Claude Code / Codex из панели](runners-reference.md#cli-install): `on` или `off` |
 | `--max-parallel-steps` | — | `0` (без своего лимита) | сколько шагов назначать одновременно; потолок панели `--runner-slot-ceiling` действует всегда |
 | `--commit-identity` | `KINDEV_RUNNER_COMMIT_IDENTITY` | ваши имя и почта git | `Имя <почта>`: автор и коммиттер всех коммитов задач на этой машине. Без него: `user.name` и `user.email` из каталога программ ИИ, иначе бот GitHub App, иначе нейтральное имя |
-| `--agent-hooks` | `KINDEV_RUNNER_AGENT_HOOKS` | выключено | разрешить программам ИИ запускать хуки этой машины в задачах, где можно менять код; в запусках только для чтения — никогда, хуки репозитория не запускаются |
-| `--agent-mcp` | `KINDEV_RUNNER_AGENT_MCP` | выключено | разрешить программам ИИ запускать MCP-серверы этой машины, по тем же правилам |
+| `--agent-hooks` | `KINDEV_RUNNER_AGENT_HOOKS` | выключено | разрешить программам ИИ запускать хуки этой машины в задачах, где можно менять код; в запусках только для чтения — никогда, хуки репозитория не запускаются. [Разрешения агента их не ограничивают](security.md#machine-extensions) |
+| `--agent-mcp` | `KINDEV_RUNNER_AGENT_MCP` | выключено | разрешить программам ИИ запускать MCP-серверы этой машины, по тем же правилам. [То же предупреждение](security.md#machine-extensions) |
 | `--agent-git-credentials` | `KINDEV_RUNNER_AGENT_GIT_CREDENTIALS` | `scoped` | какие [учётные данные git](security.md#sandbox) получают программы, запущенные агентом: `scoped` (репозитории проекта и `--agent-git-allow`) или `operator` (ваши для любого адреса) |
 | `--agent-git-allow` | `KINDEV_RUNNER_AGENT_GIT_ALLOW` | — | начала адресов через запятую, git-зависимостям по которым тоже можно отдавать ваши учётные данные |
 | `--self-update` | `KINDEV_RUNNER_SELF_UPDATE` | пусто (выключено); `install.sh` задаёт его при systemd | `system` или `user`: разрешить [обновление из панели](upgrading-reference.md#update-agent) |

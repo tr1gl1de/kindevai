@@ -1,8 +1,8 @@
-"""The site's version lives in one place, `extra.version` of mkdocs.yml (KIN-642).
+"""The version of the documentation site (KIN-642): pages write {{version}}, the banner reads config.extra.version.
 
-Pages write {{version}} and the banner reads config.extra.version. Run by hooks.py on every build; tested by
-scripts/docs-version.test.sh. The site describes the dev branch: the latest release plus what is not released yet, so
-extra.version may be newer than the latest stable tag (a release being prepared), never older.
+It is the latest stable release tag of the repository, found at build time, so a release needs no edit of the site
+(release.yml rebuilds it). Without tags (a shallow clone, a fork) extra.version of mkdocs.yml stands in. No page may
+write the version it describes by hand. Run by hooks.py on every build; tested by scripts/docs-version.test.sh.
 """
 
 import re
@@ -19,6 +19,7 @@ HAND_WRITTEN = re.compile(
 
 
 def release_tags(repo: Path) -> list[str]:
+    # Every tag, not `git describe`: release tags sit on main's merge commits, which dev does not reach.
     try:
         out = subprocess.run(["git", "-C", str(repo), "tag", "--list", "v*"], capture_output=True, text=True, check=True)
     except (OSError, subprocess.CalledProcessError):
@@ -26,20 +27,19 @@ def release_tags(repo: Path) -> list[str]:
     return out.stdout.split()
 
 
-def problems(version: str, site: Path, tags: list[str], require_tags: bool) -> list[str]:
-    """What is wrong with the version of the site in `site` (the folder of mkdocs.yml); empty: nothing."""
+def site_version(tags: list[str], fallback: str) -> tuple[str, str]:
+    """The version to show and, when the fallback stands in for a tag, a warning saying so."""
+    releases = [tuple(map(int, m.groups())) for m in map(STABLE.fullmatch, tags) if m]
+    if releases:
+        return ".".join(map(str, max(releases))), ""
+    return fallback, f"no release tags in this checkout: the site says v{fallback}, extra.version of mkdocs.yml"
+
+
+def hand_written(site: Path) -> list[str]:
+    """The places in `site` (the folder of mkdocs.yml) that write the version by hand; empty: none."""
     found = []
     for file in sorted([*site.glob("content/**/*.md"), *site.glob("overrides/**/*.html")]):
         for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1):
             if HAND_WRITTEN.search(line):
                 found.append(f"{file.relative_to(site)}:{number}: a version written by hand; use {PLACEHOLDER}")
-    if not STABLE.fullmatch(f"v{version}"):
-        return [*found, f"extra.version must look like 1.2.3, got {version!r}"]
-    releases = [tuple(map(int, m.groups())) for m in map(STABLE.fullmatch, tags) if m]
-    if not releases:
-        if require_tags:
-            found.append("no release tags to compare extra.version with: check out with the tags (fetch-depth: 0)")
-    elif tuple(map(int, version.split("."))) < max(releases):
-        latest = ".".join(map(str, max(releases)))
-        found.append(f"extra.version is {version}, the latest release is {latest}: set it in docs/site/mkdocs.yml")
     return found

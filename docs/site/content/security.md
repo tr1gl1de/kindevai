@@ -57,6 +57,12 @@ without root:
   expected and direct connections, DNS and host sockets are blocked. Otherwise the CLI never starts — there is no
   direct fallback.
 - **Permission bypass** (`--dangerously-skip-permissions` and the like) is the Owner's switch and works with or without the optional sandbox; a strict profile you assigned must still verify (fail-closed). Without a sandbox the CLI has the runner user's rights on the host.
+- **Your own hooks and MCP servers** <span id="machine-extensions"></span> are off unless you start the runner with
+  `--agent-hooks` or `--agent-mcp`, and never run in read-only runs (reviews, chats). They are programs of their own: the
+  agent's permission rules do not limit what they do, and text in a task can steer the agent into using an MCP tool.
+  Without the sandbox they run with everything the runner's user can reach: files, network, keys. Inside the strict
+  sandbox they are confined like the AI program itself, so a script or server from your home folder may be missing there;
+  they can still read the copies of the CLI login and settings files. Turn them on only for what you would let any task use.
 - **Repository settings narrow only.** A repository's `.claude/settings.json` and `.codex/config.toml` are read from the
   base branch, never from the agent's working copy; only permission rules are taken, and hooks, env, MCP servers and
   bypass switches are ignored. The runner machine's own `~/.claude` and `~/.codex` belong to its operator and apply as is.

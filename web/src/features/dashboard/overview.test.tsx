@@ -1,10 +1,11 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Me, Overview } from "../../api/types";
 import * as catalogue from "../../i18n";
 import { apiError, json, owner, server } from "../../test/msw";
+import { openOverviewBlocks } from "../../test/overviewBlocks";
 import { expectAccessible, renderApp } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
 
@@ -57,6 +58,9 @@ function serve(o: Overview = busy) {
 
 const tile = (name: string) => screen.findByRole("article", { name });
 const delta = (t: HTMLElement) => t.querySelector(".stat-delta");
+
+// Most of what is read here stands in a folded block (KIN-643): the tests look at it as after a person opened them.
+beforeEach(() => openOverviewBlocks(owner.id));
 
 describe("overview dashboard", () => {
   it("shows the key metrics with trends against the previous period", async () => {
@@ -269,8 +273,8 @@ describe("overview dashboard", () => {
     server.use(http.get("/api/overview", () => json(busy)), http.get("/api/agent-queues", () => held.then(() => apiError(500, "internal"))));
     await renderApp("/");
     await screen.findByText("Loading metrics");
-    // What waits, the pair under it and the metrics; the details are folded (KIN-486).
-    expect(document.querySelectorAll(".skeleton-card")).toHaveLength(4);
+    // What waits, what runs and the stack of folded blocks (KIN-643).
+    expect(document.querySelectorAll(".skeleton-card")).toHaveLength(3);
     expect(document.querySelector(".overview[hidden]")).not.toBeNull();
     answer();
     expect(await tile("Tasks done")).toBeVisible();
@@ -398,6 +402,7 @@ describe("first merged change (KIN-162)", () => {
   // before (the demo has 12 completed tasks), whatever this browser remembers.
   it.each([["en", "Overview"], ["ru", "Обзор"]] as const)("does not show when changes were merged before (%s)", async (lng, title) => {
     window.localStorage.clear();
+    openOverviewBlocks(owner.id);
     signedIn();
     serve();
     const many = Array.from({ length: 12 }, (_, i) => done(`t${i}`, `2026-12-0${(i % 9) + 1}T10:00:00Z`));
@@ -526,21 +531,88 @@ describe("overview: the way into the project chat", () => {
   });
 });
 
-// KIN-486/KIN-594: one clear main thing: what waits, then what runs; statistics and events are folded away.
-describe("the overview's rhythm", () => {
-  it("draws its blocks as sections and folds statistics and activity", async () => {
+// KIN-643: blocks told apart; only what is needed at once is open, the rest is one row each with its summary.
+describe("the overview's blocks", () => {
+  const head = (name: string) => screen.findByRole("button", { name });
+  const isOpen = (b: HTMLElement) => b.getAttribute("aria-expanded") === "true";
+  const FOLDED = ["Capacity", "Key metrics", "Agent hours per day", "Tasks by state", "Integrations", "Recent activity"];
+
+  beforeEach(() => window.localStorage.clear());
+
+  it("shows what waits and what runs, and folds the rest under its summary, loading nothing away", async () => {
+    signedIn();
+    serve();
+    const { container } = await renderApp("/");
+    expect(await head("Key metrics")).toHaveAccessibleDescription("7 days 12 tasks done 4 pull requests merged");
+    // What is needed at once is there without a click: these blocks do not fold.
+    for (const name of [/^Waiting for you/, /^Working now/]) {
+      const region = screen.getByRole("region", { name });
+      expect(within(region).queryByRole("button", { expanded: false })).not.toBeInTheDocument();
+      expect(region).toHaveClass("section-block");
+    }
+    expect(isOpen(await head("Agent hours per day"))).toBe(false);
+    expect(await head("Agent hours per day")).toHaveAccessibleDescription("12.5 hr");
+    expect(await head("Tasks by state")).toHaveAccessibleDescription("16 tasks Failed: 1");
+    expect(await head("Recent activity")).toHaveAccessibleDescription("3 events");
+    for (const name of FOLDED.filter((n) => n !== "Capacity")) expect(isOpen(await head(name))).toBe(false);
+    expect(screen.queryByRole("article", { name: "Tasks done" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Tasks by state" })).not.toBeInTheDocument();
+    // Nothing is lost: one stack holds them all, in order.
+    const stack = container.querySelector<HTMLElement>(".section-stack")!;
+    expect([...stack.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(FOLDED);
+    await expectAccessible(container);
+  });
+
+  it("opens a block with one click and remembers it for this person", async () => {
     signedIn();
     serve();
     const user = userEvent.setup();
-    const { container } = await renderApp("/");
-    await tile("Tasks done");
-    const overview = container.querySelector<HTMLElement>("div.overview:not([hidden])")!;
-    expect(overview.querySelector(".card")).toBeNull();
-    const summary = within(overview).getByText("Statistics and activity");
-    const more = summary.closest("details")!;
-    expect(more).not.toHaveAttribute("open");
-    expect(more).toContainElement(within(overview).getByRole("heading", { name: "Recent activity", hidden: true }));
-    await user.click(summary);
-    expect(more).toHaveAttribute("open");
+    const first = await renderApp("/");
+    await user.click(await head("Tasks by state"));
+    expect(screen.getByRole("list", { name: "Tasks by state" })).toBeInTheDocument();
+    expect(window.localStorage.getItem(`kindevai.section.overview.states.${owner.id}`)).toBe("open");
+    first.unmount();
+    await renderApp("/");
+    expect(isOpen(await head("Tasks by state"))).toBe(true);
+    expect(isOpen(await head("Recent activity"))).toBe(false);
+  });
+
+  it("opens the capacity by itself while a machine needs a look, and says so in its heading", async () => {
+    signedIn();
+    serve();
+    server.use(http.get("/api/runners", () => json([])));
+    await renderApp("/");
+    const capacity = await head("Capacity");
+    await waitFor(() => expect(isOpen(capacity)).toBe(true));
+    expect(capacity).toHaveAccessibleDescription(/No machines/);
+  });
+
+  it("keeps saying so when the person has shut it", async () => {
+    window.localStorage.setItem(`kindevai.section.overview.capacity.${owner.id}`, "closed");
+    signedIn();
+    serve();
+    server.use(http.get("/api/runners", () => json([])));
+    await renderApp("/");
+    const capacity = await head("Capacity");
+    await waitFor(() => expect(capacity).toHaveAccessibleDescription(/No machines/));
+    expect(isOpen(capacity)).toBe(false);
+  });
+
+  it("opens the metrics on a failed read", async () => {
+    signedIn();
+    server.use(http.get("/api/overview", () => apiError(500, "internal")));
+    await renderApp("/");
+    const metrics = await head("Key metrics");
+    await waitFor(() => expect(isOpen(metrics)).toBe(true));
+    expect(metrics).toHaveAccessibleDescription("Could not load");
+  });
+
+  it("counts in Russian by its plural forms", async () => {
+    signedIn();
+    serve({ ...busy, tasksCompleted: { current: 21, previous: 9 }, prsMerged: { current: 2, previous: 6 } });
+    await renderApp("/", "ru");
+    expect(await head("Ключевые показатели")).toHaveAccessibleDescription("7 дней 21 задача готова 2 пул-реквеста слито");
+    expect(await head("Задачи по состояниям")).toHaveAccessibleDescription("16 задач С ошибкой: 1");
+    expect(await head("Последние события")).toHaveAccessibleDescription("3 события");
   });
 });

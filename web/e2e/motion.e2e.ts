@@ -210,6 +210,7 @@ test("a changed number comes from its side, and the page takes a click meanwhile
   only(info.project.name, ["desktop-light-en", "mobile-dark-en"]);
   await recordLayoutShift(page);
   const speed = await open(page, info.project.metadata as Variant, "/");
+  await page.locator(".kpi-section .section-toggle").click(); // KIN-643: the metrics are folded at first
   const figure = page.locator(".stat-value").first();
   const week = await figure.textContent();
   const place = () => figure.evaluate((el: HTMLElement) => [el.offsetLeft, el.offsetTop, el.offsetHeight]);

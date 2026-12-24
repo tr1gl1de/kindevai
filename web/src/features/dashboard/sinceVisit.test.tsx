@@ -4,6 +4,7 @@ import { http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverviewNews } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
+import { openOverviewBlocks } from "../../test/overviewBlocks";
 import { expectAccessible, renderApp } from "../../test/render";
 import { readVisit, writeVisit } from "./since";
 
@@ -52,6 +53,7 @@ const loaded = () => screen.findByRole("article", { name: "Tasks done" });
 
 beforeEach(() => {
   localStorage.clear();
+  openOverviewBlocks(owner.id);
   server.use(http.get("/api/auth/me", () => json(owner)));
   projects();
 });

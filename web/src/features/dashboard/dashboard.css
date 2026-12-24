@@ -1,48 +1,23 @@
 /* Overview (KIN-158, KIN-273): what waits, what runs and on what, the metrics, then the details. Brand tokens only. */
-.overview,
-.overview-now,
-.overview-grid {
+.overview {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--gap-section);
-}
-.overview {
   container: overview / inline-size;
   margin-top: var(--space-16);
 }
 .overview[hidden] {
   display: none;
 }
-/* The grid's gap is the only room between the blocks: sections under a line each, not cards (KIN-486). */
+/* The grid's gap is the only room between the blocks (their surfaces: ui/Card `Section`, KIN-643). */
 .overview > :is(section, div),
 .overview .page-section {
   margin-block: 0;
   min-width: 0;
 }
-.overview-now,
-.overview-grid {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-}
 
 .overview .section-head {
   gap: 0 var(--space-8);
-}
-.overview-grid .activity-card {
-  grid-column: 1 / -1;
-}
-/* A member has no integrations: the charts share the row. */
-.overview-grid:not(:has(.integrations-card)) {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
-}
-/* Two columns: the charts pair up and the integrations take the next row, side by side. */
-@container overview (min-width: 656px) and (max-width: 991.98px) {
-  .overview-grid > .integrations-card {
-    grid-column: 1 / -1;
-  }
-  .integrations-card .integration-status {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    column-gap: var(--space-24);
-  }
 }
 
 /* The waiting and working lists: the title, its facts, then a button or a badge; one line in a wide card. */
@@ -53,7 +28,7 @@
 .waiting-card .card-actions,
 .working-card .card-actions,
 .capacity-card .card-actions,
-.overview-grid .card-actions {
+.overview .section-stack .card-actions {
   gap: 0 var(--space-12);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
@@ -192,9 +167,6 @@ p.overview-facts {
 }
 
 /* Capacity: what limits the work side by side, then a line per machine that needs attention. */
-.capacity-card .section-head {
-  margin-bottom: 0;
-}
 .capacity-card p {
   margin: 0;
 }
@@ -205,7 +177,11 @@ p.overview-facts {
 }
 /* KIN-557: three meters in a row once the card is wide enough for a label and its value (Claude Code 96%), in the
    hybrid shell's half-width card as well; narrower, as many as fit 9 rem. */
-.capacity-card {
+/* KIN-643: open, the link to the machines carries the count; the heading does not say it twice. */
+.capacity-card h2:has([aria-expanded="true"]) ~ .section-summary .capacity-count {
+  display: none;
+}
+.capacity-body {
   display: grid;
   align-content: start;
   gap: var(--space-12);
@@ -461,9 +437,7 @@ p.overview-facts {
 
 /* KIN-185: on a phone the chart is a little denser. KIN-273: so are the states, two to a line without the bars. */
 @media (max-width: 767.98px) {
-  .overview,
-  .overview-now,
-  .overview-grid {
+  .overview {
     gap: var(--space-16);
   }
   /* The 44 px links bring their own room. */

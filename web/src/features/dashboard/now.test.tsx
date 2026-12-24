@@ -9,6 +9,7 @@ import type {
 import * as catalogue from "../../i18n";
 import { stubMotion } from "../../test/motion";
 import { apiError, json, owner, server } from "../../test/msw";
+import { openOverviewBlocks } from "../../test/overviewBlocks";
 import { expectAccessible, renderApp } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
 
@@ -22,7 +23,10 @@ const overview: Overview = {
 };
 const signedIn = (me: Me = owner) => server.use(http.get("/api/auth/me", () => json(me)), http.get("/api/overview", () => json(overview)));
 const member: Me = { ...owner, role: "user" };
-beforeEach(() => signedIn());
+beforeEach(() => {
+  signedIn();
+  openOverviewBlocks(owner.id); // KIN-643: the capacity and the rest, as a person who opened them sees them
+});
 const region = (name: string | RegExp) => screen.findByRole("region", { name });
 
 const approval = (a: Partial<Approval> = {}): Approval => ({

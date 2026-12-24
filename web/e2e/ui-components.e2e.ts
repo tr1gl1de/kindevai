@@ -104,6 +104,8 @@ test("the header keeps to one line and no metric is cut on a 320 px phone", asyn
   await settle(page);
   const middles = await page.locator(".topbar :is(a, button):visible").evaluateAll((xs) => xs.map((x) => { const b = x.getBoundingClientRect(); return Math.round(b.top + b.height / 2); }));
   expect(Math.max(...middles) - Math.min(...middles), "header in one line (px)").toBeLessThanOrEqual(4);
+  await page.locator(".kpi-section .section-toggle").click(); // KIN-643: the metrics are folded at first
+  await expect(page.locator(".stat-value").first()).toBeVisible();
   expect(await page.locator(".stat-value").evaluateAll((xs) => xs.filter((x) => x.scrollWidth > x.clientWidth).map((x) => x.textContent))).toEqual([]);
   expect(await smallTouchTargets(page)).toEqual([]);
 });

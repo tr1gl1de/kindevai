@@ -106,6 +106,7 @@ export const HELPERS = [
   "theme",
   "useFirstLoad",
   "useCappedWait",
+  "useKeptOpen",
   "pageFocus",
   "useHighlightNew",
   "useMediaQuery",

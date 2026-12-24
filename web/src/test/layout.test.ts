@@ -574,4 +574,8 @@ describe("atoms (KIN-485)", () => {
     expect(decl(".wb-tab-close", "flex")).toBe("none");
     for (const side of ["width", "height"]) expect(parseFloat(decl(".wb-tab-close", side) ?? "0")).toBeGreaterThanOrEqual(24);
   });
+
+  it("KIN-635: makes the open-tab close button a touch target under a coarse pointer", () => {
+    for (const side of ["width", "height"]) expect(decl(".wb-tab-close", side, "@media (pointer: coarse)")).toBe("var(--tap)");
+  });
 });

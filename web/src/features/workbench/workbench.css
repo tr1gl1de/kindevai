@@ -229,6 +229,12 @@ html:has(.workbench) body {
   background: var(--state-hover);
   color: var(--text);
 }
+@media (pointer: coarse) {
+  .wb-tab-close {
+    width: var(--tap);
+    height: var(--tap);
+  }
+}
 
 .wb-status {
   grid-area: status;

@@ -132,4 +132,4 @@ Mini App — это панель внутри Telegram. В том же чате:
     - `/setuserpic` → отправьте `bot-avatar-640.png` как фото.
     - `/setname`, `/setabouttext`, `/setdescription` → тексты `en.*` из `bot-profile.json`.
     - Русские тексты для пользователей с русским Telegram задаются через Bot API; готовый фрагмент (токен передаётся
-      `curl` через stdin и не попадает в историю shell) — в README репозитория, раздел *Telegram*.
+      `curl` через stdin и не попадает в историю shell) — в [docs/brand/telegram](https://github.com/tr1gl1de/kindevai/blob/dev/docs/brand/telegram/README.ru.md).

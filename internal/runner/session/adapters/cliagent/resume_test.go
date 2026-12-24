@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
 )
@@ -198,5 +199,40 @@ func TestChatTurnArgs(t *testing.T) {
 		"sonnet", "resume", "sess-1", "-"}
 	if got := (Codex{}).Args(req, domain.PermissionsReadOnly); !slices.Equal(got, want) {
 		t.Errorf("codex args\n got %q\nwant %q", got, want)
+	}
+}
+
+// KIN-640: a project chat's sessions accumulate turn by turn, so only the newest few are kept, with their transcripts.
+func TestResumeKeepsFewProjectChatSessions(t *testing.T) {
+	t.Parallel()
+	for _, confined := range []bool{false, true} {
+		f := newResumeFixture(t)
+		task := protocol.ProjectChatTask("P1")
+		base := f.claudeBase(confined)
+		if confined {
+			base = filepath.Join(f.root, "P1", task, domain.AgentClaude)
+		}
+		var queries []app.SessionQuery
+		var files []string
+		for i := range 6 {
+			dir := t.TempDir()
+			id := "sess-" + string(rune('a'+i))
+			file := filepath.Join(base, ClaudeProjectDir(dir), id+".jsonl")
+			write(t, file, "{}")
+			q := app.SessionQuery{Project: "P1", Task: task, Agent: domain.AgentClaude, Session: id, Workdir: dir, Dir: dir, Confined: confined}
+			f.r.Remember(q)
+			queries, files = append(queries, q), append(files, file)
+		}
+		next := t.TempDir()
+		for i, q := range queries {
+			q.Dir, q.Workdir = next, next
+			kept := i >= len(queries)-maxProjectChatSessions
+			if got := f.r.Resumable(q); got != kept {
+				t.Fatalf("confined %v session %d: resumable %v", confined, i, got)
+			}
+			if _, err := os.Lstat(files[i]); (err == nil) != kept {
+				t.Fatalf("confined %v session %d: transcript kept %v", confined, i, err == nil)
+			}
+		}
 	}
 }

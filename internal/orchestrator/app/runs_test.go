@@ -131,6 +131,26 @@ func TestMessagesQueueWhileRunActiveAndResume(t *testing.T) {
 	}
 }
 
+// KIN-640: a resumed session grows with every message, so a run that failed (its token cap, say) is retried in a fresh
+// one instead of failing the same way for good.
+func TestFailedRunIsRetriedInAFreshSession(t *testing.T) {
+	t.Parallel()
+	f := newRuns(t)
+	f.say(t, "alpha")
+	f.say(t, "beta")
+	r := f.pl.reqs[0]
+	if err := f.runs.Complete(t.Context(), r.StepID, "r1", r.Fence, `{"reply":"a"}`, "sess-1"); err != nil {
+		t.Fatal(err)
+	}
+	r = f.pl.reqs[1]
+	if err := f.runs.Fail(t.Context(), r.StepID, "r1", r.Fence, "over budget"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.pl.reqs) != 3 || f.pl.reqs[2].Session.ID != "" || strings.Contains(f.pl.reqs[2].Prompt, "earlier session") {
+		t.Fatalf("retry %d: %+v", len(f.pl.reqs), f.pl.reqs[len(f.pl.reqs)-1].Session)
+	}
+}
+
 // A late, wrong-fence or wrong-runner report changes nothing.
 func TestStaleReportsAreRefused(t *testing.T) {
 	t.Parallel()

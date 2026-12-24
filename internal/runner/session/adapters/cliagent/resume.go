@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runner/platform/secfile"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
@@ -61,6 +62,10 @@ const (
 	maxClaudeProjectDir = 200
 	// maxIndexed bounds the sessions remembered per task (the oldest go first).
 	maxIndexed = 256
+	// maxProjectChatSessions bounds the sessions of a project chat, which gets one per message and is never purged
+	// (KIN-640): the older ones go with their transcripts. More than one, as a failed answer's session is not the one
+	// the next message continues.
+	maxProjectChatSessions = 4
 )
 
 var (
@@ -105,7 +110,7 @@ func readIndex(name string) []indexed {
 }
 
 // Remember records that an attempt of the task ran q.Session in q.Workdir (not for a chat turn: its sessions are
-// removed) and, for Codex, copies the attempt's rollout from its own CODEX_HOME (in q.Dir) back to where the task's
+// removed, except a project chat's, KIN-640) and, for Codex, copies the attempt's rollout from its own CODEX_HOME (in q.Dir) back to where the task's
 // sessions are kept (an earlier record of a session whose rollout could not be kept is dropped). Best effort: a
 // session that was not recorded is not resumed.
 func (r *Resume) Remember(q app.SessionQuery) {
@@ -120,8 +125,17 @@ func (r *Resume) Remember(q app.SessionQuery) {
 	if keep {
 		list = append(list, indexed{Agent: q.Agent, ID: q.Session, Dir: q.Workdir, Confined: q.Confined, At: r.now()})
 	}
-	if len(list) > maxIndexed {
-		list = list[len(list)-maxIndexed:]
+	limit := maxIndexed
+	if protocol.IsProjectChatTask(q.Task) {
+		limit = maxProjectChatSessions
+	}
+	if len(list) > limit {
+		if limit == maxProjectChatSessions {
+			for _, e := range list[:len(list)-limit] {
+				r.Forget(app.SessionQuery{Project: q.Project, Task: q.Task, Agent: e.Agent, Workdir: e.Dir, Confined: e.Confined})
+			}
+		}
+		list = list[len(list)-limit:]
 	}
 	b, err := json.Marshal(list)
 	if err != nil {

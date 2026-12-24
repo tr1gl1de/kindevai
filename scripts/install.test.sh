@@ -79,13 +79,16 @@ mk systemctl <<'FAKE'
 echo "systemctl $*" >>"$FAKE_LOG"
 [ -z "${FAKE_NO_SYSTEMD:-}" ] || exit 1
 case "$*" in
-  *is-active*) [ -z "${FAKE_INACTIVE:-}" ] || exit 3 ;;
+  *is-active*)
+    [ -z "${FAKE_INACTIVE:-}" ] || exit 3
+    [ -z "${FAKE_INACTIVE_UNTIL_RESTART:-}" ] || grep -q "^systemctl .*restart" "$FAKE_LOG" || exit 3 ;;
   *show*NRestarts*) echo "${FAKE_NRESTARTS:-0}" ;;
 esac
 FAKE
 mk launchctl <<'FAKE'
 #!/bin/sh
 echo "launchctl $*" >>"$FAKE_LOG"
+[ "$1" != print ] || [ -z "${FAKE_INACTIVE:-}" ] || exit 113
 [ "$1" != bootstrap ] || [ "$(grep -c "launchctl bootstrap" "$FAKE_LOG")" -gt "${FAKE_BOOTSTRAP_FAILS:-0}" ]
 FAKE
 mk caddy <<'FAKE'
@@ -146,7 +149,7 @@ fresh() {
   export KINDEV_INSTALL_TTY="$tmp/no-tty" KINDEV_INSTALL_POLKIT_DIR="$tmp/polkit$n"
   mkdir -p "$KINDEV_INSTALL_PROC/sys/kernel" "$KINDEV_INSTALL_PROC/sys/user" "$KINDEV_INSTALL_UNIT_DIR"
   echo Linux >"$KINDEV_INSTALL_PROC/version"
-  unset KINDEV_INSTALL_GROUP_FILE XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS FAKE_CADDY_INVALID FAKE_INACTIVE FAKE_NRESTARTS FAKE_UNHEALTHY FAKE_SERVER_DOWN NO_COLOR
+  unset KINDEV_INSTALL_GROUP_FILE XDG_DATA_HOME XDG_CONFIG_HOME FAKE_OS FAKE_ARCH FAKE_UID FAKE_LATEST FAKE_OFFLINE FAKE_KERNEL FAKE_NO_SYSTEMD FAKE_ENROLL_FAIL FAKE_BOOTSTRAP_FAILS FAKE_CADDY_INVALID FAKE_INACTIVE FAKE_NRESTARTS FAKE_UNHEALTHY FAKE_SERVER_DOWN FAKE_INACTIVE_UNTIL_RESTART NO_COLOR
   umask 077
   gh_fake 1 ok # not logged in, whatever the machine running the tests has
 }
@@ -486,6 +489,34 @@ says "unhealthy cp" "rolled back"; [ "$(ver "$HOME/.local/bin/ai-platform")" = 1
 fresh; run control-plane; mkdir -p "$HOME/.local/share/kindevai/backups"; : >"$HOME/.local/share/kindevai/backups/pre-migration-20261211T170405Z-v0061-to-v0062.db"
 latest 1.2.4; export FAKE_UNHEALTHY=all; run control-plane --upgrade; fails "cp rollback also unhealthy"
 says "restore hint" "pre-migration-20261211T170405Z-v0061-to-v0062.db"
+
+# ---- KIN-635: "Nothing to do" only for a service that is already running and that this run did not change ----
+# The first run writes the unit but cannot start it (not enrolled); the next one enrolls and must start the service.
+fresh; run runner; ok "unit before enrollment"; : >"$HOME/tok"
+run runner --server https://cp.example --token-file "$HOME/tok"; ok "enroll on the second run"
+called "second run: enabled" "systemctl --user enable kindevai-runner"; called "second run: started" "systemctl --user restart kindevai-runner"
+says "second run: fingerprint hint" "ai-runner fingerprint"; quiet "second run" "Nothing to do"
+# Enrolled by hand, as the first run's hint says: the next run starts the stopped service.
+fresh; run runner; mkdir -p "$HOME/.local/share/kindevai-runner"; echo {} >"$HOME/.local/share/kindevai-runner/config.json"
+: >"$FAKE_LOG"
+export FAKE_INACTIVE_UNTIL_RESTART=1; run runner; ok "enrolled by hand"; unset FAKE_INACTIVE_UNTIL_RESTART
+called "enrolled by hand: started" "systemctl --user restart kindevai-runner"; says "enrolled by hand: fingerprint hint" "ai-runner fingerprint"
+: >"$FAKE_LOG"; run runner; ok "running runner again"; says "running runner again" "Nothing to do"
+notcalled "running runner again: no restart" "systemctl --user restart"
+# The same on macOS (launchd).
+fresh; export FAKE_OS=Darwin; run runner; ok "macos: unit before enrollment"; : >"$HOME/tok"
+run runner --server https://cp.example --token-file "$HOME/tok"; ok "macos: enroll on the second run"
+called "macos: started" "launchctl bootstrap"; says "macos: fingerprint hint" "ai-runner fingerprint"
+: >"$FAKE_LOG"; export FAKE_INACTIVE=1; run runner; ok "macos: stopped runner"; called "macos: stopped runner started" "launchctl bootstrap"
+unset FAKE_INACTIVE; : >"$FAKE_LOG"; run runner; says "macos: running runner" "Nothing to do"; notcalled "macos: running runner: no restart" "launchctl bootstrap"
+# The Control Plane installed with --no-service, then as a service.
+fresh; run control-plane --no-service; ok "cp binary only"; run control-plane; ok "cp service afterwards"
+called "cp afterwards: enabled" "systemctl --user enable kindevai"; called "cp afterwards: started" "systemctl --user restart kindevai"
+says "cp afterwards: setup token" "setup-token --data-dir"; quiet "cp afterwards" "Nothing to do"; quiet "cp afterwards" "Upgraded"
+: >"$FAKE_LOG"; run control-plane; ok "running cp again"; says "running cp again" "Nothing to do"
+notcalled "running cp again: no restart" "systemctl --user restart"
+: >"$FAKE_LOG"; export FAKE_INACTIVE_UNTIL_RESTART=1; run control-plane; ok "stopped cp"; unset FAKE_INACTIVE_UNTIL_RESTART
+called "stopped cp: started" "systemctl --user restart kindevai"
 
 # ---- packaging and robustness ----
 fresh; sed '$d' "$script" >"$tmp/truncated.sh"; rc=0; sh "$tmp/truncated.sh" control-plane >"$tmp/out" 2>&1 || rc=$?

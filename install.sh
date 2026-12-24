@@ -781,6 +781,15 @@ runner_template() {
   runner_unit | ci_unit >"$TMP/runner-unit"
 }
 
+# Whether the service is up (launchd: loaded, it keeps the process alive itself).
+service_active() {
+  if [ "$MODE" = launchd ]; then
+    launchctl print "gui/$(id -u)/io.kindevai.runner" >/dev/null 2>&1
+  else
+    ctl is-active --quiet "$NAME"
+  fi
+}
+
 # After a restart: the service stays active and systemd does not restart it for HEALTH_SECONDS.
 runner_healthy() {
   case $MODE in system | user) ;; *) return 0 ;; esac
@@ -814,10 +823,13 @@ setup_runner() {
   check_runner_prerequisites
   runner_template
   [ "$MODE" != system ] || ensure_user
+  enrolled_now=0 unit_new=0 first_start=0
+  [ -z "$UNIT" ] || [ -e "$UNIT" ] || unit_new=1
   if [ -e "$DATA_DIR/config.json" ]; then
     [ -z "$SERVER" ] || say "This runner is already enrolled; keeping its registration"
   elif [ -n "$SERVER" ]; then
     enroll || die "enrollment failed; $EXE is installed, fix the problem and run this again"
+    enrolled_now=1
   fi
   if [ "$CI_WORKLOADS" = 1 ]; then
     [ "$OS" = linux ] || die "--ci-workloads needs Linux"
@@ -841,18 +853,24 @@ setup_runner() {
   fi
   if [ "$MODE" = none ]; then
     say "No service manager was set up. Start the runner with: $EXE run --data-dir $DATA_DIR"
-  elif [ "$SAME" = 1 ] && [ "$UNIT_CHANGED" = 0 ]; then
-    done_ok "Nothing to do: the runner is already $VERSION"
-    return
-  elif [ "$INSTALLED" = 1 ] && [ "$MODE" != launchd ]; then
-    if ! start_service || ! runner_healthy; then rollback_runner; fi
-    [ "$SAME" = 1 ] || done_ok "Upgraded the runner ${CURRENT:-?} -> ${VERSION#v}; it is running"
-    return
   else
-    start_service
+    # Nothing to do only when this run changed nothing about a service that is already up: a unit written by an
+    # earlier run may never have been started (not enrolled then).
+    if [ "$SAME" = 1 ] && [ "$UNIT_CHANGED" = 0 ]; then
+      if [ "$enrolled_now$unit_new" = 00 ] && service_active; then
+        done_ok "Nothing to do: the runner is already $VERSION"
+        return
+      fi
+      first_start=1
+    fi
+    if [ "$INSTALLED" = 1 ] && [ "$MODE" != launchd ]; then
+      if ! start_service || ! runner_healthy; then rollback_runner; fi
+    else
+      start_service
+    fi
     if [ "$INSTALLED" = 1 ]; then # launchd: no health check, no rollback (README)
       [ "$SAME" = 1 ] || done_ok "Upgraded the runner ${CURRENT:-?} -> ${VERSION#v}; it is running"
-      return
+      [ "$enrolled_now" = 1 ] || [ "$first_start" = 1 ] || return 0
     fi
   fi
   say "Next: compare the fingerprint with the runner's card in the Dashboard, approve it, then log the AI CLIs in:"
@@ -916,10 +934,12 @@ setup_control_plane() {
   else
     [ "$MODE" != system ] || ensure_user
     control_plane_unit >"$TMP/cp-unit"
+    unit_new=0
+    [ -e "$UNIT" ] || unit_new=1
     write_unit <"$TMP/cp-unit"
     kept=$(sed -n 's/^ExecStart=.* --addr[ =]\([^ ]*\).*/\1/p' "$UNIT" | head -n 1)
     ADDR=${kept:-$ADDR}
-    if [ "$SAME" = 1 ]; then
+    if [ "$SAME" = 1 ] && [ "$unit_new" = 0 ] && service_active; then
       done_ok "Nothing to do: the Control Plane is already $VERSION"
       return
     fi
@@ -929,8 +949,9 @@ setup_control_plane() {
     fi
     wait_healthy
     if [ "$INSTALLED" = 1 ]; then
-      done_ok "Upgraded the Control Plane ${CURRENT:-?} -> ${VERSION#v}; it is healthy"
-      return
+      [ "$SAME" = 1 ] || done_ok "Upgraded the Control Plane ${CURRENT:-?} -> ${VERSION#v}; it is healthy"
+      # A service set up only now (after --no-service) or one that was down still needs the first-run hints.
+      [ "$SAME" = 1 ] || [ "$unit_new" = 1 ] || return 0
     fi
   fi
   case $ADDR in

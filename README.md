@@ -1681,7 +1681,9 @@ curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh |
 What happens:
 
 1. It shows `current -> target` (the latest release, or `--version`). If they are the same, the binary stays; the
-   runner's service file is still brought up to date (and the runner restarted and checked only if it changed).
+   runner's service file is still brought up to date (and the runner restarted and checked only if it changed). A service
+   that is not running (set up without `--server` or `--no-service` earlier, enrolled only now, or stopped) is started,
+   for both components; "Nothing to do" means it is already up.
 2. It downloads the release over HTTPS and checks the SHA-256 against the release's `SHA256SUMS`. When `gh` is logged
    in and knows `gh attestation verify` (Ubuntu's package is too old; update it from https://cli.github.com) it also
    checks the build provenance (`--verify-attestation` makes that check mandatory). The new binary must run

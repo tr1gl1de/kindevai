@@ -323,7 +323,7 @@
 }
 .board-card-refused .technical-details {
   color: var(--muted);
-  font-weight: var(--weight-body);
+  font-weight: var(--weight-text);
 }
 .board-card-fact {
   margin: 0;

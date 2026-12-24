@@ -91,6 +91,20 @@ describe("queue controls", () => {
     expect(within(await bar("First in line")).queryByRole("button", { name: "Move up" })).toBeNull(); // the head has nowhere to go
   });
 
+  it.each([
+    ["Pause", "Resume", { paused: true }],
+    ["Pin to the top", "Unpin", { pinned: true }],
+  ])("KIN-635: after %s the focus is on the button that took its place", async (press, next, change) => {
+    let q = queues();
+    serve(() => q);
+    await renderApp("/queues");
+    await row("Second in line");
+    q = queues({}, { wait: [first, { ...second, ...change }] });
+    await userEvent.setup().click(within(await bar("Second in line")).getByRole("button", { name: press }));
+    const after = await within(await bar("Second in line")).findByRole("button", { name: next });
+    await waitFor(() => expect(after).toHaveFocus());
+  });
+
   it("pins and unpins; a pinned task says so", async () => {
     let q = queues();
     const posts = serve(() => q);

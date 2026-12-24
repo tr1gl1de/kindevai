@@ -19,6 +19,13 @@ type fakeIssueSync struct {
 	articles []string          // key article section
 	pub      Publication
 	refs     []domain.IssueRef // the issue of every write, in order
+	bound    string            // the YouTrack project's article prefix; "": every article is the project's
+}
+
+func (f *fakeIssueSync) OwnArticles(_ context.Context, _ string, _ domain.IssueRef, ids []string) ([]string, error) {
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
+		return f.bound != "" && !strings.HasPrefix(id, f.bound+"-")
+	}), nil
 }
 
 func (f *fakeIssueSync) Comment(_ context.Context, key, _, _ string, issue domain.IssueRef, text string) error {
@@ -273,5 +280,28 @@ func TestDocsDecisionIsStoredWithoutAnIssue(t *testing.T) {
 	}
 	if len(docs.docs) != 1 || docs.docs[0].Status != domain.DocsUnstated || len(s.states)+len(s.comments) != 0 {
 		t.Fatalf("docs %+v, writes %v %v", docs.docs, s.states, s.comments)
+	}
+}
+
+// KIN-635: a plan's docs scope is read from text an agent wrote: an article of another YouTrack project named there is
+// not written, and the outcome says so.
+func TestDocsScopeOutsideTheProjectIsRejected(t *testing.T) {
+	t.Parallel()
+	e, s, docs := newSyncEnv()
+	s.bound = "KIN"
+	p := onlyStep()
+	p.Docs = []string{"KIN-A-19 and HR-A-3"}
+	answer := `{"summary":"did it","articles":[{"article":"KIN-A-19","section":"KIN-38","content":"Own."},` +
+		`{"article":"HR-A-3","section":"Rules","content":"Theirs."}]}`
+	task := e.completeIssueTask(t, p, answer)
+	if len(s.articles) != 1 || !strings.Contains(s.articles[0], "KIN-A-19") {
+		t.Fatalf("articles = %v", s.articles)
+	}
+	d, err := docs.LatestDocs(t.Context(), task.ID)
+	if err != nil || !slices.Equal(d.Rejected, []string{"HR-A-3"}) {
+		t.Fatalf("docs = %+v %v", d, err)
+	}
+	if final, ok := s.comment("task/"+task.ID+"/", "/final"); !ok || !strings.Contains(final, "HR-A-3") {
+		t.Fatalf("final comment %q", final)
 	}
 }

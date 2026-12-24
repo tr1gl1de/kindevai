@@ -34,7 +34,7 @@
 #machine-clis:focus-visible,
 #machine-approval:focus-visible,
 .machine-stack > .terminal-card:focus-visible {
-  outline: 3px solid var(--focus);
+  outline: var(--focus-ring) solid var(--focus);
   outline-offset: 2px;
 }
 .machine-setup h2 {

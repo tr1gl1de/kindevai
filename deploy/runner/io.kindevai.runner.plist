@@ -4,7 +4,7 @@
   kindevai Runner as a launchd user agent (macOS); runs as you, so AI CLIs use your own logins.
   Install (replace YOUR_USER with your short user name, see `id -un`):
     sudo install -m 0755 ai-runner /usr/local/bin/ai-runner
-    ai-runner enroll with your Control Plane URL (see README, section Runner)
+    ai-runner enroll with your Control Plane URL (see docs/guide/runner-daemon.md)
     sed "s/YOUR_USER/$(id -un)/g" io.kindevai.runner.plist > ~/Library/LaunchAgents/io.kindevai.runner.plist
     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.kindevai.runner.plist
 -->

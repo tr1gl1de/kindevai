@@ -141,6 +141,18 @@ describe("business IDE layout", () => {
     expect(Object.keys(localStorage).filter((k) => k.startsWith("kindevai.context-panel"))).toEqual([]);
   });
 
+  it("KIN-635: says that the machines could not be read, not that there are none", async () => {
+    restore = stubViewport(1920);
+    ideServer();
+    server.use(http.get("/api/runners", () => apiError(500, "internal")));
+    await renderApp("/projects");
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Side panel" }));
+    const card = await within(screen.getByRole("complementary", { name: "Context" })).findByRole("region", { name: "Machine status" });
+    expect(await within(card).findByRole("alert")).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(within(card).queryByText("No approved machines yet.")).not.toBeInTheDocument();
+  });
+
   it("remembers a panel closed on a task apart from the other pages", async () => {
     restore = stubViewport(1440);
     ideServer();

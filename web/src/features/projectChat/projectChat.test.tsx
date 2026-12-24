@@ -1,6 +1,6 @@
 // KIN-542: the project chat — history restore, send, older pages, error and empty states; EN and RU, axe, phone width.
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { I18nextProvider } from "react-i18next";
@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectChatMessage, ProjectChatPage } from "../../api/types";
 import { createQueryClient } from "../../app/queryClient";
 import { createI18n, loadFullCatalogue, type Locale } from "../../i18n";
-import { apiError, json, server } from "../../test/msw";
+import { apiError, heldAnswer, json, server } from "../../test/msw";
 import { expectAccessible, fill } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
 import { awaitingAnswer, oldestFirst } from "./api";
@@ -134,6 +134,38 @@ describe("project chat (KIN-542)", () => {
     await user.click(await screen.findByRole("button", { name: "Show older messages" }));
     expect(await screen.findByText("Earlier question")).toBeInTheDocument();
     expect(asked).toContain("2");
+  });
+
+  it("KIN-635: the button for older messages heads the log, shows it is reading, and leaves the focus in the log", async () => {
+    const older = heldAnswer();
+    server.use(http.get(base, async ({ request }) => {
+      if (!new URL(request.url).searchParams.get("before")) return json(page([msg("m2", 2, "assistant", "Latest answer")], 2));
+      await older.opened();
+      return json(page([msg("m1", 1, "user", "Earlier question")]));
+    }));
+    await show();
+    const log = await screen.findByRole("log", { name: /./ });
+    const button = await within(log).findByRole("button", { name: "Show older messages" });
+    await userEvent.setup().click(button);
+    await waitFor(() => expect(button).toHaveAttribute("aria-busy", "true"));
+    older.open();
+    expect(await within(log).findByText("Earlier question")).toBeInTheDocument();
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+    await waitFor(() => expect(log).toHaveFocus());
+  });
+
+  // The older page is put above what is being read: the button, on top of it, is out of view then (WCAG 2.4.11).
+  it("KIN-635: with more still to read, the focus goes to the log, not to the button above the view", async () => {
+    server.use(http.get(base, ({ request }) => {
+      const before = new URL(request.url).searchParams.get("before");
+      return json(before ? page([msg("m2", 2, "user", "Earlier question")], 1) : page([msg("m3", 3, "assistant", "Latest answer")], 2));
+    }));
+    await show();
+    const log = await screen.findByRole("log", { name: /./ });
+    await userEvent.setup().click(await within(log).findByRole("button", { name: "Show older messages" }));
+    expect(await within(log).findByText("Earlier question")).toBeInTheDocument();
+    expect(within(log).getByRole("button", { name: "Show older messages" })).toBeInTheDocument();
+    await waitFor(() => expect(log).toHaveFocus());
   });
 
   it("says the chat is unavailable for someone who may not use it (404)", async () => {

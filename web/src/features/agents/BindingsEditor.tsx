@@ -96,7 +96,20 @@ function BindingForm({ scope, binding, onDone }: { scope: AgentScope; binding: A
   const global = scope.projectId === undefined;
   const own = binding.source === (global ? "global" : "project");
 
-  const update = (i: number, patch: Partial<AgentChoice>) => setChain((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  // The server's mark belongs to one link of the chain: it goes when that link changes and moves with it (KIN-635).
+  const unmark = () => {
+    setFieldError(undefined);
+    setError(undefined);
+  };
+  const update = (i: number, patch: Partial<AgentChoice>) => {
+    if (fieldError?.index === i) unmark();
+    setChain((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  };
+  const remove = (i: number) => {
+    if (fieldError?.index === i) unmark();
+    else if (fieldError && fieldError.index > i) setFieldError({ ...fieldError, index: fieldError.index - 1 });
+    setChain((c) => c.filter((_, j) => j !== i));
+  };
 
   async function submit() {
     setError(undefined);
@@ -169,7 +182,7 @@ function BindingForm({ scope, binding, onDone }: { scope: AgentScope; binding: A
             onChange={(e) => update(i, { model: e.target.value })}
           />
           {i > 0 && (
-            <Button variant="ghost" size="sm" onClick={() => setChain((x) => x.filter((_, j) => j !== i))}>
+            <Button variant="ghost" size="sm" onClick={() => remove(i)}>
               {t("agents.removeFallback", { n: i })}
             </Button>
           )}

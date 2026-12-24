@@ -27,6 +27,7 @@ import { UsageMeter } from "../servers/NodeMeters";
 import type { MachineTab } from "./MachinePage";
 import { missing } from "./readiness";
 import { Approval, Setup } from "./Setup";
+import { waitLabel } from "../queues/QueueItems";
 import { useKeepFocus } from "./show";
 
 /**
@@ -158,7 +159,7 @@ function Now({ runner: r, queues, managed, onOpen }: {
               </div>
               <Badge tone={it.waitReason ? "warning" : "info"}>
                 {it.waitReason
-                  ? t(`queues.wait_${it.waitReason}`)
+                  ? waitLabel(t, it.waitReason)
                   : it.startedAt
                     ? t("queues.elapsed", { duration: formatDuration(coarse(it.elapsedMs), i18n.language) })
                     : t("queues.starting")}

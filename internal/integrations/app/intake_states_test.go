@@ -63,7 +63,7 @@ func TestStateMapIsAProjectSettingOfItsAdmins(t *testing.T) {
 	if err != nil || m["COMPLETED"] != "Fixed" || len(m) != 2 {
 		t.Fatalf("admin: %v, %v", m, err)
 	}
-	if got, _ := e.intake.StateMap(ctx, "p1"); got.Command("RUNNING") != "State {In Progress}" {
+	if got, _ := e.intake.StateMap(ctx, "p1"); got["RUNNING"] != "In Progress" {
 		t.Fatalf("saved = %v", got)
 	}
 	if _, err := e.intake.SetStateMap(ctx, owner, "p2", want); !errors.Is(err, domain.ErrNotBound) {

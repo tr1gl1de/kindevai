@@ -64,8 +64,12 @@ paths:
 - Playwright (`web/playwright.config.ts`, `web/e2e/`) starts the built binary with a fresh demo seed (`ai-platform demo
   --reset`, KIN-154) inside the pinned container and opens every screen of `web/e2e/support/screens.ts`
   in every variant of `web/e2e/support/matrix.ts` (desktop 1440 / tablet 834 / mobile 390 × light/dark EN, RU desktop +
-  mobile × light/dark, Telegram Mini App 390×720 with Telegram light/dark theme params). Each page: full-page screenshot
-  vs the baseline, no horizontal scroll, no console errors (CSP violations included), axe WCAG 2.2 A/AA clean.
+  mobile × light/dark, Telegram Mini App 390×720 with Telegram light/dark theme params). Each page: no horizontal scroll,
+  no console errors (CSP violations included), axe WCAG 2.2 A/AA clean; where its picture is compared (below), a
+  screenshot vs the baseline: the full page, or the window alone for a screen that shows an open menu.
+- **Pictures compared** (KIN-561, `web/e2e/support/pictures.ts`): core screens in every variant, the others in
+  `desktop-light-ru` and `mobile-dark-ru`; page checks run everywhere. A screen is core when a theme or a width can break it
+  unnoticed by those two and it is a main screen or shows the shared parts. `update` compresses losslessly (sharp).
 - Stable by construction: browser clock frozen at the seed's "now" (2026-12-01T09:00Z), UTC, reduced motion, CSS
   animations off, fonts awaited, live API values pinned to the seed's "now" (runner heartbeats, running
   durations, CLI limit resets, the Control Plane's host disk, the disk history: one point, no forecast; `pinLiveValues` in `e2e/support/demo.ts`), `/api/setup/status` (rate-limited) answered by the suite. If a screen still

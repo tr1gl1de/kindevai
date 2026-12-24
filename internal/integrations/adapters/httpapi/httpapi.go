@@ -6,18 +6,20 @@
 package httpapi
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"regexp"
-	"sync"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
+	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 )
 
 // Handler serves the integrations API.
@@ -29,13 +31,11 @@ type Handler struct {
 	StepUp      StepUpFunc
 	SessionHash func(*http.Request) []byte
 
-	slotsOnce sync.Once
-	slots     chan struct{} // bounds webhook bodies held in memory at once
-}
+	WebhookLimiter  *ratelimit.Limiter // GitHub deliveries per client address; nil = unlimited
+	WebhookSlotWait time.Duration      // how long a delivery waits for a slot; 0 = webhookSlotWait
 
-// webhookConcurrency is how many webhook bodies are read at once (memory bound: MaxWebhookBytes each); further
-// deliveries wait for a slot.
-const webhookConcurrency = 4
+	slots webhookSlots // bounds webhook bodies held in memory at once
+}
 
 var signatureRE = regexp.MustCompile(`^sha256=[0-9a-fA-F]{64}$`)
 
@@ -856,18 +856,24 @@ func (h *Handler) webhook(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if h.WebhookLimiter != nil && !h.WebhookLimiter.Allow(httpx.ClientIP(r)) {
+		httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, try again later")
+		return
+	}
 	// Unsigned requests are refused before the body is read or the secret decrypted.
 	if !signatureRE.MatchString(r.Header.Get("X-Hub-Signature-256")) {
 		httpx.WriteError(w, http.StatusUnauthorized, "bad_signature", "signature invalid")
 		return
 	}
-	h.slotsOnce.Do(func() { h.slots = make(chan struct{}, webhookConcurrency) })
-	select {
-	case h.slots <- struct{}{}:
-		defer func() { <-h.slots }()
-	case <-r.Context().Done():
+	wait, cancel := context.WithTimeout(r.Context(), cmp.Or(h.WebhookSlotWait, webhookSlotWait))
+	release, ok := h.slots.acquire(wait, httpx.ClientIP(r))
+	cancel()
+	if !ok {
+		w.Header().Set("Retry-After", "10")
+		httpx.WriteError(w, http.StatusServiceUnavailable, "busy", "too many deliveries at once, try again later")
 		return
 	}
+	defer release()
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxWebhookBytes))
 	if err != nil {
 		var tooBig *http.MaxBytesError

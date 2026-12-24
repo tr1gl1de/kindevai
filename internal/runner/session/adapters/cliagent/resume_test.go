@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
 )
@@ -198,5 +199,95 @@ func TestChatTurnArgs(t *testing.T) {
 		"sonnet", "resume", "sess-1", "-"}
 	if got := (Codex{}).Args(req, domain.PermissionsReadOnly); !slices.Equal(got, want) {
 		t.Errorf("codex args\n got %q\nwant %q", got, want)
+	}
+}
+
+// KIN-640: a project chat's sessions accumulate turn by turn, so only the newest few are kept, with their transcripts.
+func TestResumeKeepsFewProjectChatSessions(t *testing.T) {
+	t.Parallel()
+	for _, confined := range []bool{false, true} {
+		f := newResumeFixture(t)
+		task := protocol.ProjectChatTask("P1")
+		base := f.claudeBase(confined)
+		if confined {
+			base = filepath.Join(f.root, "P1", task, domain.AgentClaude)
+		}
+		var queries []app.SessionQuery
+		var files []string
+		for i := range 6 {
+			dir := t.TempDir()
+			id := "sess-" + string(rune('a'+i))
+			file := filepath.Join(base, ClaudeProjectDir(dir), id+".jsonl")
+			write(t, file, "{}")
+			q := app.SessionQuery{Project: "P1", Task: task, Agent: domain.AgentClaude, Session: id, Workdir: dir, Dir: dir, Confined: confined}
+			f.r.Remember(q)
+			queries, files = append(queries, q), append(files, file)
+		}
+		next := t.TempDir()
+		for i, q := range queries {
+			q.Dir, q.Workdir = next, next
+			kept := i >= len(queries)-maxProjectChatSessions
+			if got := f.r.Resumable(q); got != kept {
+				t.Fatalf("confined %v session %d: resumable %v", confined, i, got)
+			}
+			if _, err := os.Lstat(files[i]); (err == nil) != kept {
+				t.Fatalf("confined %v session %d: transcript kept %v", confined, i, err == nil)
+			}
+		}
+	}
+}
+
+// KIN-640: `claude --resume` keeps the session id, and every message of a project chat runs in a directory of its own,
+// to which the whole transcript is copied. Only the newest turn's directory stays.
+func TestResumeOfOneProjectChatSessionLeavesNoOldTranscripts(t *testing.T) {
+	t.Parallel()
+	for _, confined := range []bool{false, true} {
+		f := newResumeFixture(t)
+		task := protocol.ProjectChatTask("P1")
+		base := f.claudeBase(confined)
+		if confined {
+			base = filepath.Join(f.root, "P1", task, domain.AgentClaude)
+		}
+		for i := range 10 {
+			dir := t.TempDir()
+			q := app.SessionQuery{Project: "P1", Task: task, Agent: domain.AgentClaude, Session: "sess-1", Dir: dir, Workdir: dir,
+				Confined: confined}
+			file := filepath.Join(base, ClaudeProjectDir(dir), "sess-1.jsonl")
+			if i == 0 {
+				write(t, file, "turn\n")
+			} else if !f.r.Resumable(q) {
+				t.Fatalf("confined %v turn %d: not resumable", confined, i)
+			}
+			f.r.Remember(q)
+			if got := entries(t, base); len(got) > maxProjectChatSessions {
+				t.Fatalf("confined %v turn %d: %d project directories", confined, i, len(got))
+			}
+			if !regularFile(file) {
+				t.Fatalf("confined %v turn %d: the turn's transcript is gone", confined, i)
+			}
+		}
+	}
+}
+
+// KIN-640: a Codex rollout of a project chat session that is no longer remembered goes from the task's store.
+func TestResumeDropsOldProjectChatRollouts(t *testing.T) {
+	t.Parallel()
+	f := newResumeFixture(t)
+	task := protocol.ProjectChatTask("P1")
+	store := filepath.Join(f.root, "P1", task, domain.AgentCodex)
+	var ids []string
+	for i := range 6 {
+		id := "0199a-" + string(rune('a'+i))
+		state := t.TempDir()
+		write(t, filepath.Join(state, CodexHomeDir, codexSessionsDir, "2026/12/24/rollout-x-"+id+".jsonl"),
+			`{"type":"session_meta","payload":{"id":"`+id+`"}}`+"\n")
+		f.r.Remember(app.SessionQuery{Project: "P1", Task: task, Agent: domain.AgentCodex, Session: id, Dir: state,
+			Workdir: filepath.Join(state, "work")})
+		ids = append(ids, id)
+	}
+	for i, id := range ids {
+		if kept := i >= len(ids)-maxProjectChatSessions; (codexRollout(store, id) != "") != kept {
+			t.Fatalf("session %d: rollout kept %v", i, !kept)
+		}
 	}
 }

@@ -19,13 +19,25 @@ type IssueMove struct {
 	At      time.Time
 }
 
-// StateCommand is the YouTrack command that sets the field to the state; ok is false for names a command cannot carry.
+// RefusalShownFor is how long a refused move is told on its card (KIN-641): after a day it is old news, and the card shows
+// what YouTrack has.
+const RefusalShownFor = 24 * time.Hour
+
+// Stale reports a refusal that is not told any more.
+func (m IssueMove) Stale(now time.Time) bool {
+	return m.Refused != "" && now.Sub(m.At) >= RefusalShownFor
+}
+
+// Settable reports whether the state can be given to YouTrack; field may be "" (the issue's state field).
+func Settable(field, state string) bool {
+	return state != "" && !strings.ContainsAny(field+state, "{}") && OneLine(field+state) == field+state
+}
+
+// StateCommand is the YouTrack command that sets the field to the state, for the fields that cannot be set directly
+// (KIN-641). No braces around the value: YouTrack's command parser does not take them.
 func StateCommand(field, state string) (string, bool) {
-	if field == "" {
-		field = "State"
-	}
-	if state == "" || strings.ContainsAny(field+state, "{}") || OneLine(field+state) != field+state {
+	if field == "" || !Settable(field, state) {
 		return "", false
 	}
-	return field + " {" + state + "}", true
+	return field + " " + state, true
 }

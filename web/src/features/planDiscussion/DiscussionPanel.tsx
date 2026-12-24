@@ -12,6 +12,7 @@ import { MessageActions } from "../../ui/MessageActions";
 import { MessageList, type ChatMessage } from "../../ui/MessageList";
 import { ToolCallList } from "../../ui/ToolCalls";
 import { Spinner } from "../../ui/Spinner";
+import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
@@ -32,7 +33,6 @@ import { plainText } from "./plainText";
 import { Markdown } from "../../ui/Markdown";
 import "./planDiscussion.css";
 import { agentLabel } from "../../ui/labels";
-import { FieldError } from "../../ui/FieldError";
 
 export interface DiscussionPanelProps {
   taskId: string;
@@ -222,7 +222,8 @@ function chatMessage(t: TFunction, m: DiscussionMessage, o: {
     under: files,
     error: m.status === "CANCELLED" ? <p className="muted small">{t("planDiscussion.cancelled")}</p> : m.status === "FAILED" && (m.reason || o.retryable) ? (
       <>
-        {m.reason && <FieldError>{m.reason}</FieldError>}
+        <p>{t("taskChat.failed")}</p>
+        {m.reason && <TechnicalDetails>{m.reason}</TechnicalDetails>}
         {o.retryable && <RetryButton taskId={o.taskId} id={m.id} />}
       </>
     ) : undefined,
@@ -360,7 +361,12 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
       )}
       {m.attachments && m.attachments.length > 0 && <MessageAttachments taskId={taskId} files={m.attachments} canDelete={canDeleteFiles} />}
       {m.artifacts && m.artifacts.length > 0 && <MessageArtifacts taskId={taskId} files={m.artifacts} />}
-      {m.status === "FAILED" && m.reason && <FieldError>{m.reason}</FieldError>}
+      {m.status === "FAILED" && m.reason && (
+        <>
+          <p className="small">{t("taskChat.failed")}</p>
+          <TechnicalDetails>{m.reason}</TechnicalDetails>
+        </>
+      )}
       {retryable && <RetryButton taskId={taskId} id={m.id} />}
     </li>
   );

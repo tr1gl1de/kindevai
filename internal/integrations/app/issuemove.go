@@ -25,6 +25,8 @@ type MoveStore interface {
 	// EndMove removes the move with the key and puts the issue as YouTrack has it; i nil: only the state goes back when
 	// refused is set. Nothing happens when a newer move took its place.
 	EndMove(ctx context.Context, projectID, issueID, key string, i *domain.BoardIssue, refused, detail string) error
+	// DismissMove removes the issue's refused move.
+	DismissMove(ctx context.Context, projectID, issueID string) error
 }
 
 // Movers is the projects context's check: may the account change cards (as on the built-in board)?
@@ -34,7 +36,7 @@ type Movers interface {
 
 // MoveWriter is the write-back (IssueSync).
 type MoveWriter interface {
-	Move(ctx context.Context, key, projectID, issueID, command string) error
+	Move(ctx context.Context, key, projectID, issueID, field, state string) error
 }
 
 // IssueMoves moves cards and hears what YouTrack says.
@@ -47,6 +49,25 @@ type IssueMoves struct {
 }
 
 var _ MoveOutcomes = (*IssueMoves)(nil)
+
+// Dismiss takes the note of a refused move off the card (KIN-641). A move on its way stays.
+func (m *IssueMoves) Dismiss(ctx context.Context, actor auth.Principal, projectID, issueID string) error {
+	b := m.Boards
+	return b.Integrations.inTx(ctx, func(ctx context.Context) error {
+		_, issue, err := b.issue(ctx, actor, projectID, issueID)
+		if err != nil {
+			return err
+		}
+		ok, err := m.Movers.CanEditIssues(ctx, projectID, actor.UserID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return domain.ErrForbidden
+		}
+		return m.Store.DismissMove(ctx, projectID, issue.ID)
+	})
+}
 
 // Move puts an issue into a state of the board. A card that is there already stays as it is.
 func (m *IssueMoves) Move(ctx context.Context, actor auth.Principal, projectID, issueID, state string) error {
@@ -67,8 +88,7 @@ func (m *IssueMoves) Move(ctx context.Context, actor auth.Principal, projectID, 
 		if err != nil {
 			return err
 		}
-		command, sendable := domain.StateCommand(o.sync.Schema.Field, state)
-		if !known || !sendable {
+		if !known || !domain.Settable(o.sync.Schema.Field, state) {
 			return &domain.ValidationError{Field: "state", Code: "state_unknown"}
 		}
 		if issue.State == state {
@@ -79,7 +99,7 @@ func (m *IssueMoves) Move(ctx context.Context, actor auth.Principal, projectID, 
 			By: actor.UserID, At: b.Integrations.Now().UTC()}); err != nil {
 			return err
 		}
-		if err := m.Writer.Move(ctx, key, projectID, issue.ID, command); err != nil {
+		if err := m.Writer.Move(ctx, key, projectID, issue.ID, o.sync.Schema.Field, state); err != nil {
 			return err
 		}
 		return b.Integrations.record(ctx, auditapp.UserActor(actor), KindYouTrackCardMoved, projectID, "project:"+projectID,

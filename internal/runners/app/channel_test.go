@@ -828,6 +828,9 @@ func TestOutputStorageFullAlertsAndRecovers(t *testing.T) {
 	if got := ob.topics(); !slices.Equal(got, []string{TopicRunnerOutputFull, TopicRunnerOutputFull, TopicRunnerOutputRecovered}) {
 		t.Fatalf("topics after space was freed = %v", got)
 	}
+	if _, keys := ob.orderingKeys(); !slices.Equal(keys, []string{"runner-output", "runner-output", "runner-output"}) {
+		t.Errorf("ordering keys %q: the recovery must not overtake the raise (KIN-635)", keys)
+	}
 }
 
 // Review of KIN-59: the alert state changes only after the event's transaction commits, so an alert rolled back

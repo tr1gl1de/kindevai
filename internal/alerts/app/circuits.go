@@ -64,7 +64,9 @@ func (m *CircuitMonitor) Poll(ctx context.Context) error {
 			return err
 		}
 		key := "integration/" + s.Adapter + "/" + topic + "/" + strconv.FormatInt(m.Now().UnixNano(), 10)
-		if err := m.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterAlerts, Topic: topic, Key: key, Payload: b}); err != nil {
+		// An adapter's opening and closing are delivered in order, or the closing could run first (KIN-635).
+		if err := m.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterAlerts, Topic: topic, Key: key, Payload: b,
+			OrderingKey: "integration/" + s.Adapter}); err != nil {
 			return fmt.Errorf("enqueueing %s: %w", topic, err)
 		}
 		m.open[s.Adapter] = topic == TopicCircuitOpen

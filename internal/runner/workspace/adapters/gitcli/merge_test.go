@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/runner/workspace/app"
 )
@@ -203,5 +204,186 @@ func TestDeletedFileResolvesAModifyDeleteConflict(t *testing.T) {
 	}
 	if got, err := e.git.Unresolved(ctx, admin, e.wt, []string{"old.txt"}); err != nil || len(got) != 0 {
 		t.Fatalf("unresolved %v %v", got, err)
+	}
+}
+
+// KIN-635: the rescue refs of a worktree do not pile up.
+func TestOnlyTheLastRescuesOfAWorktreeAreKept(t *testing.T) {
+	t.Parallel()
+	e, admin, _, tip := mergeEnv(t, map[string]string{"README.md": "from dev\n"})
+	for range maxRescues + 2 {
+		if _, err := e.git.Merge(t.Context(), admin, e.wt, tip); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(e.wt, "note.txt"), time.Now().String())
+		d, err := e.git.Settle(t.Context(), admin, e.wt)
+		if err != nil || d.Ref == "" {
+			t.Fatalf("%+v %v", d, err)
+		}
+		if got := sh(t, e.mirror, "for-each-ref", "--format=%(refname)", d.Ref); got != d.Ref {
+			t.Fatalf("the new rescue %s is gone", d.Ref)
+		}
+		sh(t, e.wt, "reset", "-q", "--hard") // what was put back, so the next merge starts
+	}
+	if refs := strings.Fields(sh(t, e.mirror, "for-each-ref", "--format=%(refname)", "refs/kindevai/rescue")); len(refs) != maxRescues {
+		t.Fatalf("%d rescue refs", len(refs))
+	}
+}
+
+// KIN-635: a deletion outside the merge is kept too.
+func TestSettleKeepsADeletionOutsideTheMerge(t *testing.T) {
+	t.Parallel()
+	e, admin, _, tip := mergeEnv(t, map[string]string{"README.md": "from dev\n"})
+	if _, err := e.git.Merge(t.Context(), admin, e.wt, tip); err != nil {
+		t.Fatal(err)
+	}
+	sh(t, e.wt, "rm", "-q", "old.txt")
+	d, err := e.git.Settle(t.Context(), admin, e.wt)
+	if err != nil || !d.Restored {
+		t.Fatalf("%+v %v", d, err)
+	}
+	if got := sh(t, e.wt, "status", "--porcelain"); got != "D  old.txt" {
+		t.Fatalf("status %q", got)
+	}
+}
+
+// KIN-635: unmerged paths without a merge in progress: what the merge touched cannot be told, so nothing is put back.
+func TestSettleGuessesNothingWithoutAMergeHead(t *testing.T) {
+	t.Parallel()
+	e, admin, _, tip := mergeEnv(t, map[string]string{"README.md": "from dev\n"})
+	if _, err := e.git.Merge(t.Context(), admin, e.wt, tip); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(admin, "MERGE_HEAD")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(e.wt, "old.txt"), "edited\n")
+	d, err := e.git.Settle(t.Context(), admin, e.wt)
+	if err != nil || d.Ref == "" || d.Restored {
+		t.Fatalf("%+v %v", d, err)
+	}
+	if got := sh(t, e.wt, "status", "--porcelain"); got != "" {
+		t.Fatalf("status %q", got)
+	}
+	if got := sh(t, e.mirror, "show", d.Ref+":old.txt"); got != "edited" {
+		t.Fatalf("rescued %q", got)
+	}
+}
+
+// KIN-635: a changed tracked file git cannot read would be overwritten unsaved: nothing is dropped.
+func TestSettleDropsNothingWhenATrackedFileCannotBeKept(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	e, admin, _, tip := mergeEnv(t, map[string]string{"README.md": "from dev\n"})
+	if _, err := e.git.Merge(t.Context(), admin, e.wt, tip); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(e.wt, "old.txt")
+	write(t, p, "edited\n")
+	if err := os.Chmod(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(p, 0o600) })
+	d, err := e.git.Settle(t.Context(), admin, e.wt)
+	if err == nil || d.Ref != "" || !e.git.Merging(t.Context(), admin) {
+		t.Fatalf("%+v %v", d, err)
+	}
+}
+
+// KIN-635: resolutions that leave a path as the branch had it in git's own three-way merge (a binary conflict resolved
+// to theirs, a modify/delete resolved by deleting) are still the merge's: they are not put back after it is dropped.
+func TestSettlePutsNoResolutionOfTheMergeBack(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		dev     func(t *testing.T, clone string) // what dev does to both.dat after the branch changed it
+		resolve func(t *testing.T, wt string)
+	}{
+		"binary conflict resolved to theirs": {
+			dev: func(t *testing.T, clone string) { write(t, filepath.Join(clone, "both.dat"), "a\x00theirs") },
+			resolve: func(t *testing.T, wt string) {
+				sh(t, wt, "checkout", "-q", "--theirs", "--", "both.dat")
+				sh(t, wt, "add", "both.dat")
+			},
+		},
+		"modify/delete resolved by deleting": {
+			dev:     func(t *testing.T, clone string) { sh(t, clone, "rm", "-q", "both.dat") },
+			resolve: func(t *testing.T, wt string) { sh(t, wt, "rm", "-q", "-f", "both.dat") },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			ctx := t.Context()
+			advanceDev(t, e, "add both.dat", map[string]string{"both.dat": "a\x00base"})
+			fetch := func() string {
+				sha, err := e.git.FetchBase(ctx, e.mirror, "acme/api", "dev", app.Token{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return sha
+			}
+			_, admin, err := e.git.AddWorktree(ctx, e.mirror, e.wt, "feature/KIN-1--s1", fetch())
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(e.wt, "both.dat"), "a\x00ours")
+			head, err := e.git.Snapshot(ctx, admin, e.wt, "work", testWho)
+			if err != nil {
+				t.Fatal(err)
+			}
+			clone := t.TempDir()
+			sh(t, clone, "clone", "-q", "-b", "dev", strings.TrimPrefix(e.git.URL("acme/api"), "file://"), ".")
+			c.dev(t, clone)
+			sh(t, clone, "add", "-A")
+			sh(t, clone, "commit", "-q", "-m", "other task")
+			sh(t, clone, "push", "-q", "origin", "dev")
+			if conflicts, err := e.git.Merge(ctx, admin, e.wt, fetch()); err != nil || len(conflicts) != 1 {
+				t.Fatalf("%+v %v", conflicts, err)
+			}
+			c.resolve(t, e.wt)
+			d, err := e.git.Settle(ctx, admin, e.wt)
+			if err != nil || !d.Restored {
+				t.Fatalf("%+v %v", d, err)
+			}
+			if got := sh(t, e.wt, "status", "--porcelain"); got != "" {
+				t.Fatalf("the dropped resolution is back: %q", got)
+			}
+			if got := sh(t, e.wt, "rev-parse", "HEAD"); got != head {
+				t.Fatalf("HEAD %s", got)
+			}
+		})
+	}
+}
+
+// KIN-635: a file rewritten with the same size in the second it was added ("racy git") is told apart only by the
+// index's own time: the copy the rescue works with keeps it, or the new content is not kept and then reset away.
+func TestSettleKeepsAFileRewrittenInTheSecondItWasAdded(t *testing.T) {
+	t.Parallel()
+	e, admin, _, tip := mergeEnv(t, map[string]string{"README.md": "from dev\n"})
+	ctx := t.Context()
+	sh(t, e.mirror, "config", "core.trustctime", "false") // else the change time alone tells
+	if _, err := e.git.Merge(ctx, admin, e.wt, tip); err != nil {
+		t.Fatal(err)
+	}
+	p, then := filepath.Join(e.wt, "old.txt"), time.Now().Add(-time.Hour).Truncate(time.Second)
+	at := func(path string) {
+		if err := os.Chtimes(path, then, then); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, p, "aaaa\n")
+	at(p)
+	sh(t, e.wt, "add", "old.txt")
+	write(t, p, "bbbb\n")
+	at(p)
+	at(filepath.Join(admin, "index"))
+	d, err := e.git.Settle(ctx, admin, e.wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sh(t, e.mirror, "show", d.Ref+":old.txt"); got != "bbbb" {
+		t.Fatalf("rescued %q", got)
 	}
 }

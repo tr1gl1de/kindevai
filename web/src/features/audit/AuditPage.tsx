@@ -94,7 +94,7 @@ export function AuditPage() {
       </p>
       <Filters applied={applied} projects={projects.data ?? []} onChange={change} />
       {events.isPending && <Skeleton variant="table" columns={4} rows={8} />}
-      {events.isError && <ErrorState message={errorMessage(t, events.error)} onRetry={() => void events.refetch()} />}
+      {events.isError && !events.isFetchNextPageError && <ErrorState message={errorMessage(t, events.error)} onRetry={() => void events.refetch()} />}
       {events.isSuccess && rows.length === 0 && (
         <EmptyState title={t("audit.emptyTitle")}>
           <p>{filtered ? t("audit.empty") : t("audit.emptyAll")}</p>

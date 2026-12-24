@@ -77,7 +77,7 @@ export function ReviewPage() {
     const failed = results.filter((r) => r.status === "failed").length;
     const done = results.filter((r) => r.status === "revoked").length;
     if (failed > 0) setError(t("review.someFailed", { count: failed }));
-    notify(t("review.revokedCount", { count: done }));
+    if (done > 0) notify(t("review.revokedCount", { count: done }));
   }
 
   const sign = useId();

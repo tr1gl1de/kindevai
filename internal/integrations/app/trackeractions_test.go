@@ -153,8 +153,8 @@ func (w *trackerWrites) Comment(_ context.Context, key, taskID, projectID, issue
 	return nil
 }
 
-func (w *trackerWrites) Command(_ context.Context, key, taskID, projectID, issueID, command string) error {
-	w.writes = append(w.writes, fmt.Sprintf("command %s %s %s %s: %s", key, taskID, projectID, issueID, command))
+func (w *trackerWrites) SetState(_ context.Context, key, taskID, projectID, issueID, field, state string) error {
+	w.writes = append(w.writes, fmt.Sprintf("state %s %s %s %s: %s=%s", key, taskID, projectID, issueID, field, state))
 	return nil
 }
 
@@ -261,7 +261,7 @@ func TestTrackerActionsCloseThroughTheOutbox(t *testing.T) {
 	}
 	if len(e.writes.writes) != 2 || !strings.HasPrefix(e.writes.writes[0], "comment "+out[0].Key+"/comment t1 p1 KIN-7: ") ||
 		!strings.Contains(e.writes.writes[0], evidence+" on dev") || !strings.Contains(e.writes.writes[0], "fixed by this run") ||
-		e.writes.writes[1] != "command "+out[0].Key+"/state t1 p1 KIN-7: Stage {Done}" {
+		e.writes.writes[1] != "state "+out[0].Key+"/state t1 p1 KIN-7: Stage=Done" {
 		t.Fatalf("writes = %q", e.writes.writes)
 	}
 	if !slices.Equal(e.audit.kinds(), []string{app.KindTrackerActionApplied}) {

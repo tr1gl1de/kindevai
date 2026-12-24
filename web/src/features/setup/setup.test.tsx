@@ -89,6 +89,17 @@ describe("the guide to the first task (KIN-282)", () => {
     expect(screen.getByRole("link", { name: "More in the documentation" })).toHaveAttribute("href", expect.stringMatching(/troubleshooting\/#github$/));
   });
 
+  it("KIN-635: says why the list of repositories was not read again, with the form shown", async () => {
+    panel({ github: githubApp });
+    server.use(http.post("/api/integrations/github/check", () => apiError(500, "internal")));
+    await renderApp("/setup");
+    await screen.findByLabelText("Repository");
+    const user = userEvent.setup();
+    await user.click(screen.getByText("Not working?"));
+    await user.click(screen.getByRole("button", { name: "Read the list again" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+
   it("creates the project named after the repository chosen from the list", async () => {
     const state = panel({ github: githubApp });
     let made: unknown;

@@ -8,6 +8,9 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
 )
 
+// maxMentionedArticles bounds the article ids looked at in one description.
+const maxMentionedArticles = 100
+
 // MaxContextArticles bounds the linked Knowledge Base articles read for one issue's context package.
 const MaxContextArticles = 3
 
@@ -35,10 +38,12 @@ type IssueContextReader struct {
 	Source   IssueTextSource
 }
 
-// Read returns the issue's description and up to MaxContextArticles linked articles. An article that cannot be
-// read is listed as missing; a final failure of the issue itself wraps ErrContextUnavailable, anything else is
+// Read returns the issue's description and up to MaxContextArticles linked articles of shortName, the YouTrack
+// project bound to the task's project ("" none). The description is untrusted: an article of another project is
+// never requested with the installation's token (KIN-635). An article that cannot be read, or is another project's,
+// is listed as missing; a final failure of the issue itself wraps ErrContextUnavailable, anything else is
 // transient.
-func (r IssueContextReader) Read(ctx context.Context, issueID string) (IssueContext, error) {
+func (r IssueContextReader) Read(ctx context.Context, shortName, issueID string) (IssueContext, error) {
 	id, err := domain.NewIssueID(issueID)
 	if err != nil {
 		return IssueContext{}, fmt.Errorf("%w: %w", ErrContextUnavailable, err)
@@ -55,7 +60,9 @@ func (r IssueContextReader) Read(ctx context.Context, issueID string) (IssueCont
 		return IssueContext{}, err
 	}
 	out := IssueContext{Description: desc}
-	for _, aid := range domain.ArticleIDs(desc, MaxContextArticles) {
+	own, foreign := contextArticles(desc, shortName)
+	out.Missing = foreign
+	for _, aid := range own {
 		a, err := r.Source.Article(ctx, s.BaseURL, s.Token, aid)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -67,6 +74,21 @@ func (r IssueContextReader) Read(ctx context.Context, issueID string) (IssueCont
 		out.Articles = append(out.Articles, a)
 	}
 	return out, nil
+}
+
+// contextArticles splits the articles desc mentions into those of shortName's project and the others, each at most
+// MaxContextArticles.
+func contextArticles(desc, shortName string) (own, foreign []string) {
+	for _, id := range domain.ArticleIDs(desc, maxMentionedArticles) {
+		list := &foreign
+		if domain.ArticleOfProject(id, shortName) {
+			list = &own
+		}
+		if len(*list) < MaxContextArticles {
+			*list = append(*list, id)
+		}
+	}
+	return own, foreign
 }
 
 // final marks the issue failures retrying cannot fix.

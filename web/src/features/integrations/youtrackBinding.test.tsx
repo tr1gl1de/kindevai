@@ -214,6 +214,7 @@ describe("the offer after creating a project (KIN-322)", () => {
     expect(within(offer).getByRole("link", { name: "Choose a YouTrack project" })).toHaveAttribute("href", expect.stringMatching(/^\/projects\/[^/]+\/tracker#youtrack$/));
     await user.click(within(offer).getByRole("button", { name: "Not now" }));
     expect(screen.queryByRole("region", { name: /to YouTrack\?/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus()); // KIN-635: not on the body
   });
 
   it("says nothing without YouTrack", async () => {

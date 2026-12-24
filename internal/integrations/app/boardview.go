@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -230,8 +231,12 @@ func (b *Boards) open(ctx context.Context, actor auth.Principal, projectID strin
 	if o.work, err = b.Work.IssueWork(ctx, projectID); err != nil {
 		return o, err
 	}
-	o.moves, err = b.Store.BoardMoves(ctx, projectID)
-	return o, err
+	if o.moves, err = b.Store.BoardMoves(ctx, projectID); err != nil {
+		return o, err
+	}
+	now := b.Integrations.Now()
+	maps.DeleteFunc(o.moves, func(_ string, m domain.IssueMove) bool { return m.Stale(now) }) // KIN-641
+	return o, nil
 }
 
 func (o opened) sel(f BoardFilter) (BoardSelect, error) {
@@ -297,6 +302,10 @@ func (o opened) version() string {
 		for _, x := range w.Blockers {
 			_, _ = fmt.Fprintf(h, "%s|%s|%s|%s|%q|%d\n", x.Kind, x.Action, x.WhoKind, x.WhoID, x.WhoLabel, x.Since.Unix())
 		}
+	}
+	// A refusal stops being told by the clock alone, so the tag names the ones that are (KIN-641).
+	for _, id := range slices.Sorted(maps.Keys(o.moves)) {
+		_, _ = fmt.Fprintf(h, "%s|%s\n", id, o.moves[id].Refused)
 	}
 	return strconv.FormatInt(o.sync.Version, 36) + "-" + strconv.FormatUint(h.Sum64(), 36)
 }

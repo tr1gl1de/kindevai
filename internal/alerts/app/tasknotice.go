@@ -440,7 +440,7 @@ func (f *flush) user(ctx context.Context, u string, due []domain.NoticeGroup, fo
 		if web := s.webURL("/tasks"); web != "" {
 			p.WebURL, p.WebButton = web, domain.WebButtonLabel(prefs.Language)
 		}
-		if err := f.enqueue(ctx, key, "", p, folded); err != nil {
+		if err := f.enqueue(ctx, key, "", &p, folded); err != nil {
 			return 0, err
 		}
 		n++
@@ -473,7 +473,7 @@ func (f *flush) user(ctx context.Context, u string, due []domain.NoticeGroup, fo
 			p.Actions, p.Stacked, p.Track = s.decisionButtons(dec, chat, u), true, true
 			ordering = chatOrderingKey(chat)
 		}
-		if err := f.enqueue(ctx, key, ordering, p, noticeIDs(g.Notices)); err != nil {
+		if err := f.enqueue(ctx, key, ordering, &p, noticeIDs(g.Notices)); err != nil {
 			return 0, err
 		}
 		if dec != nil && s.DecisionMessages != nil {
@@ -497,8 +497,9 @@ func (f *flush) user(ctx context.Context, u string, due []domain.NoticeGroup, fo
 }
 
 // enqueue sends one message (ordering: its outbox ordering key, "" for none) and marks its notices sent with its
-// key (the rate cap counts the keys).
-func (f *flush) enqueue(ctx context.Context, key, ordering string, p SendPayload, ids []int64) error {
+// key (the rate cap counts the keys). It masks p in place, so a tracked copy of p is the message as queued.
+func (f *flush) enqueue(ctx context.Context, key, ordering string, p *SendPayload, ids []int64) error {
+	p.mask()
 	b, err := json.Marshal(p)
 	if err != nil {
 		return err

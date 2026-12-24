@@ -131,6 +131,22 @@ describe("layout", () => {
 const TOUCH = "@media (pointer: coarse), (max-width: 767.98px)";
 
 describe("phones and the Telegram Mini App", () => {
+  // KIN-635: the body already holds the insets as padding: a screen of 100vh under them is always taller than the view.
+  it("fills the view, not more, on the screens that stand a whole view tall", () => {
+    for (const screen of [".center", ".auth-layout", ".shell"]) {
+      expect([screen, decl(screen, "min-height")]).toEqual([screen, "calc(100dvh - var(--safe-top) - var(--safe-bottom))"]);
+    }
+  });
+
+  // A WebView without dvh (Chrome < 108, iOS < 15.4) drops the whole declaration: vh stands before it.
+  it("keeps those screens a view tall where dvh is not known", () => {
+    for (const [file, screen] of [["styles/page.css", ".center"], ["features/identity/identity.css", ".auth-layout"], ["styles/shell.css", ".shell"]] as const) {
+      const rule = strip(readFileSync(`${src}/${file}`, "utf8")).split(`${screen} {`)[1]!.split("}")[0]!;
+      const heights = rule.split(";").map((d) => d.trim()).filter((d) => d.startsWith("min-height:"));
+      expect([screen, heights]).toEqual([screen, ["100vh", "100dvh"].map((unit) => `min-height: calc(${unit} - var(--safe-top) - var(--safe-bottom))`)]);
+    }
+  });
+
   it("lets the page reach under the notch and keeps it clear with the safe-area insets", () => {
     const html = readFileSync(`${src}/../index.html`, "utf8");
     expect(html).toMatch(/<meta name="viewport" content="[^"]*viewport-fit=cover/);
@@ -574,4 +590,20 @@ describe("atoms (KIN-485)", () => {
     expect(decl(".wb-tab-close", "flex")).toBe("none");
     for (const side of ["width", "height"]) expect(parseFloat(decl(".wb-tab-close", side) ?? "0")).toBeGreaterThanOrEqual(24);
   });
+
+  it("KIN-635: makes the open-tab close button a touch target under a coarse pointer", () => {
+    for (const side of ["width", "height"]) expect(decl(".wb-tab-close", side, "@media (pointer: coarse)")).toBe("var(--tap)");
+  });
+
+  // What stands under the desk's lazy feed (the files, the tracker's actions) must not be seen before the feed is there:
+  // the feed pushes it down when it comes, and `make test-visual` counts that shift. An open dialog stays rendered.
+  it("KIN-635: keeps what stands under the desk's tabs out of sight while the feed loads", () => {
+    const rule = find(".wb-desk > .tabs:has(.wb-feed-wait) ~ :not(:has(dialog[open]))");
+    // In the desk's own sheet: below 1024 px the desk is drawn without the workbench frame and its stylesheet.
+    expect(rule.map((r) => [r.file, r.decls.display])).toEqual([["features/workbench/taskDesk.css", "none"]]);
+    const desk = readFileSync(`${src}/features/workbench/TaskDesk.tsx`, "utf8");
+    expect(desk).toContain('import "./taskDesk.css";');
+    expect(desk).toContain('<div className="wb-feed-wait">');
+  });
+
 });

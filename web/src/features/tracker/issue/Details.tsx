@@ -10,7 +10,7 @@ import { ExternalLink } from "../../../ui/ExternalLink";
 import { Tag } from "../../../ui/Tag";
 import { errorMessage } from "../../../ui/errors";
 import { SelectField, TextField } from "../../../ui/Field";
-import { FormAlert } from "../../../ui/feedback";
+import { ErrorState, FormAlert } from "../../../ui/feedback";
 import { FieldGroup } from "../../../ui/FieldGroup";
 import { Menu } from "../../../ui/Menu";
 import { useNotify } from "../../../ui/notify";
@@ -382,7 +382,7 @@ function Labels({ issue }: { issue: IssueDetail }) {
   return (
     <Row label={t("board.labels")}>
       <LabelChips issue={issue} labels={labels.data} />
-      {labels.isError && <FormAlert message={errorMessage(t, labels.error)} />}
+      {labels.isError && <ErrorState message={errorMessage(t, labels.error)} onRetry={() => void labels.refetch()} />}
       {!isArchived(issue) && (
         <Button ref={opener} size="sm" variant="ghost" disabled={!labels.data} onClick={() => setEditing(true)}>
           {t("issue.editLabels")}

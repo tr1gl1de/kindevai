@@ -36,6 +36,7 @@ import { useTask, useTaskApprovals } from "../tasks/api";
 import { decidable } from "../tasks/taskActivity";
 import { DeskPullRequests } from "../tasks/DeskPullRequests";
 import { TaskHeader } from "../tasks/TaskHeader";
+import "./taskDesk.css";
 
 const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "RunnerStatusCard");
 // KIN-564: the steps with attempts and logs load when the desk shows them (the bundle budget).
@@ -163,7 +164,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
             icon: stepsIcon,
             content: (
               <ChunkErrorBoundary>
-                <Suspense fallback={<Skeleton variant="card" />}>
+                <Suspense fallback={<div className="wb-feed-wait"><Skeleton variant="card" /></div>}>
                   <StepFeed d={d} isOwner={isOwner} onCard={onCard} planShown={!!decision && !card} told={failure?.detail} />
                 </Suspense>
               </ChunkErrorBoundary>

@@ -58,6 +58,8 @@ interface CardEvents {
   key: (card: IssueCard, e: KeyboardEvent<HTMLButtonElement>) => void;
   click: (card: IssueCard, e: MouseEvent<HTMLButtonElement>) => void;
   menuMove: (card: IssueCard, columnId: string, where: "top" | "bottom") => void;
+  /** Closes the note of a refused move, on a board that keeps such notes. */
+  dismiss?: (card: IssueCard) => void;
 }
 
 /**
@@ -100,7 +102,7 @@ export function BoardView({
   /** What tells this view from the same board under other filters; left out, the built-in board's address. */
   viewKey?: string;
   /** The cards live in another system (KIN-381): it decides their order, new ones are made there, and a move is a request to it. */
-  elsewhere?: { move: (vars: MoveVars) => Promise<unknown>; sent: (key: string, column: string) => string };
+  elsewhere?: { move: (vars: MoveVars) => Promise<unknown>; sent: (key: string, column: string) => string; dismiss?: (key: string) => void };
 }) {
   const { t } = useTranslation();
   const notify = useNotify();
@@ -384,17 +386,20 @@ export function BoardView({
     commit(card.id, columnId, where === "top" ? 0 : others.length);
   };
 
-  const latest = useRef<CardEvents>({ key: onHandleKey, click: onHandleClick, menuMove });
+  const dismiss = elsewhere?.dismiss && editable ? (card: IssueCard) => elsewhere.dismiss?.(card.key) : undefined;
+  const latest = useRef<CardEvents>({ key: onHandleKey, click: onHandleClick, menuMove, dismiss });
   useLayoutEffect(() => {
-    latest.current = { key: onHandleKey, click: onHandleClick, menuMove };
+    latest.current = { key: onHandleKey, click: onHandleClick, menuMove, dismiss };
   });
+  const dismissible = !!dismiss;
   const events = useMemo<CardEvents>(
     () => ({
       key: (c, e) => latest.current.key(c, e),
       click: (c, e) => latest.current.click(c, e),
       menuMove: (c, columnId, where) => latest.current.menuMove(c, columnId, where),
+      dismiss: dismissible ? (c) => latest.current.dismiss?.(c) : undefined,
     }),
-    [],
+    [dismissible],
   );
   const created = useCallback(
     (card: IssueCard) => {
@@ -717,7 +722,7 @@ const SortableCard = memo(function SortableCard(props: CardProps) {
       data-dragging={dragging || undefined}
       {...(editable ? listeners : {})}
     >
-      <BoardCardBody card={card} boardLabels={labels} work={work} refused={refused} mine={mine} link href={props.cardHref?.(card)} actions={editable && <CardActions {...props} />} />
+      <BoardCardBody card={card} boardLabels={labels} work={work} refused={refused} mine={mine} link onDismiss={props.events.dismiss && (() => props.events.dismiss?.(card))} href={props.cardHref?.(card)} actions={editable && <CardActions {...props} />} />
     </li>
   );
 });

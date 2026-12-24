@@ -180,7 +180,7 @@ type acceptYouTrack struct {
 	downFor  int
 	failed   int
 	comments []string
-	commands []string
+	updates  []string
 	article  string
 	updated  int64
 }
@@ -211,7 +211,8 @@ func (f *acceptYouTrack) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for i := range ids {
 			ids[i] = map[string]any{"id": strconv.Itoa(i)}
 		}
-		reply(200, map[string]any{"comments": ids})
+		reply(200, map[string]any{"comments": ids, "customFields": []any{
+			map[string]any{"$type": "StateIssueCustomField", "name": "State"}}})
 	case "GET /api/issues/" + acceptIssue + "/comments":
 		out := make([]any, 0, len(f.comments))
 		for _, c := range f.comments {
@@ -223,9 +224,9 @@ func (f *acceptYouTrack) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(body, &in)
 		f.comments = append(f.comments, in.Text)
 		reply(200, map[string]any{"id": "c" + strconv.Itoa(len(f.comments))})
-	case "POST /api/commands":
-		f.commands = append(f.commands, string(body))
-		reply(200, map[string]any{"id": "cmd"})
+	case "POST /api/issues/" + acceptIssue:
+		f.updates = append(f.updates, string(body))
+		reply(200, map[string]any{"id": acceptIssue})
 	case "GET /api/articles/" + acceptArticle:
 		reply(200, map[string]any{"content": f.article, "updated": f.updated})
 	case "POST /api/articles/" + acceptArticle:
@@ -413,11 +414,16 @@ func (e *acceptanceEnv) play(t *testing.T, a protocol.Assign, answer string, tes
 // Knowledge Base article it documents.
 func (e *acceptanceEnv) issueTask(t *testing.T, risk workflow.Risk) workflow.Task {
 	t.Helper()
+	return e.issueTaskTitled(t, risk, "Add a login endpoint")
+}
+
+func (e *acceptanceEnv) issueTaskTitled(t *testing.T, risk workflow.Risk, title string) workflow.Task {
+	t.Helper()
 	ctx := t.Context()
 	if _, err := e.integ.Service.BindYouTrackProject(ctx, ownerP, "p1", "KIN", ""); err != nil {
 		t.Fatal(err)
 	}
-	task, err := e.cp.wf.CreateTask(ctx, "p1", "Add a login endpoint", acceptIssue, "owner1")
+	task, err := e.cp.wf.CreateTask(ctx, "p1", title, acceptIssue, "owner1")
 	if err != nil {
 		t.Fatal(err)
 	}

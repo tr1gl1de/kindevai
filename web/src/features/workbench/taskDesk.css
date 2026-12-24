@@ -1,0 +1,6 @@
+/* KIN-635: the steps' feed of the task desk loads on demand. What stands under the tabs (the files, the tracker's actions)
+   waits for it: shown first, it would be pushed down when the feed comes. The desk's own sheet: below 1024 px it is drawn
+   without the workbench frame and workbench.css. An open dialog (a file's preview from a link) is left rendered. */
+.wb-desk > .tabs:has(.wb-feed-wait) ~ :not(:has(dialog[open])) {
+  display: none;
+}

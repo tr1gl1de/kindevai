@@ -249,7 +249,7 @@ unit_lines() {
 }
 
 # An existing systemd unit names the installed binary and data directory: an upgrade without --bin-dir/--data-dir
-# uses those (only plain paths; anything else falls back to the defaults).
+# uses those (only plain paths; anything else falls back to the defaults). Paths given as options are kept as they are.
 existing_paths() {
   case $MODE in system | user) ;; *) return 0 ;; esac
   [ -f "$UNIT" ] || return 0
@@ -258,19 +258,20 @@ existing_paths() {
   # shellcheck disable=SC2086 # split the ExecStart line into words on purpose
   set -- $line
   set +f
-  case ${1:-} in */"$BIN") [ -n "$BIN_DIR" ] || BIN_DIR=${1%/*} ;; esac
+  unit_bin='' unit_data=''
+  case ${1:-} in */"$BIN") unit_bin=${1%/*} ;; esac
   while [ $# -gt 0 ]; do
     case $1 in
       --data-dir)
-        if [ -z "$DATA_DIR" ]; then DATA_DIR=${2:-}; fi
+        [ -n "$unit_data" ] || unit_data=${2:-}
         shift
         ;;
-      --data-dir=*) if [ -z "$DATA_DIR" ]; then DATA_DIR=${1#--data-dir=}; fi ;;
+      --data-dir=*) [ -n "$unit_data" ] || unit_data=${1#--data-dir=} ;;
     esac
-    shift
+    [ $# -eq 0 ] || shift
   done
-  plain_dir "$BIN_DIR" || BIN_DIR=''
-  plain_dir "$DATA_DIR" || DATA_DIR=''
+  if [ -z "$BIN_DIR" ] && plain_dir "$unit_bin"; then BIN_DIR=$unit_bin; fi
+  if [ -z "$DATA_DIR" ] && plain_dir "$unit_data"; then DATA_DIR=$unit_data; fi
 }
 
 # plain_dir <path>: an absolute path without .. that is not / or a top-level system directory.
@@ -629,10 +630,28 @@ ci_unit() {
   fi
 }
 
+# polkit reads JavaScript .rules files from 0.106 on; 0.105 (Ubuntu 22.04, Debian 11) only reads .pkla, which cannot
+# restrict a rule to single units, so there the installer writes none. Versions after 0.120 are plain numbers (121, …).
+polkit_version() { pkaction --version 2>/dev/null | awk '{ print $NF }'; }
+polkit_old() {
+  case $(polkit_version) in
+    0.[0-9] | 0.[0-9][0-9] | 0.10[0-5]) return 0 ;;
+  esac
+  return 1
+}
+
+check_polkit() {
+  [ "$MODE" = system ] && polkit_old || return 0
+  warn "polkit $(polkit_version) is older than 0.106 and ignores the installer's rules: agent updates from the Dashboard are not enabled (upgrade with install.sh instead; an existing --self-update=system would fail, set --self-update= (empty) on the runner's ExecStart)"
+  [ "$CI_WORKLOADS" = 0 ] ||
+    warn "without polkit 0.106 the runner also cannot manage its CI runner slices: CI workloads need a newer system (e.g. Ubuntu 24.04 or Debian 12)"
+}
+
 # KIN-213: the system runner user manages the CI runners' systemd slices (kindevai-ghr*.slice: limits, start, stop)
 # without root. The rule allows only those verbs on those units, for that user; nothing else changes.
 ci_polkit() {
   [ "$CI_WORKLOADS" = 1 ] && [ "$MODE" = system ] || return 0
+  ! polkit_old || return 0
   rule=$POLKIT_DIR/50-kindevai-runner-slices.rules
   mkdir -p "$POLKIT_DIR"
   cat >"$TMP/polkit" <<EOF
@@ -691,6 +710,7 @@ install_update_unit() {
 # KIN-232: the system runner user may start the update unit, and nothing else: one verb on one unit, for that user.
 update_polkit() {
   [ "$MODE" = system ] || return 0
+  ! polkit_old || return 0
   rule=$POLKIT_DIR/50-kindevai-runner-update.rules
   mkdir -p "$POLKIT_DIR"
   cat >"$TMP/polkit-update" <<EOF
@@ -713,7 +733,8 @@ runner_unit() {
   u=$TMP/x/deploy/runner
   case $MODE in
     system) sed -e "s#/usr/local/bin/ai-runner run --data-dir /var/lib/kindevai-runner#$EXE run --data-dir $DATA_DIR#" "$u/kindevai-runner.service" |
-      sed -e "s#^Environment=KINDEV_RUNNER_CLI_HOME=.*#Environment=KINDEV_RUNNER_CLI_HOME=$CLI_HOME#" ;;
+      sed -e "s#^Environment=KINDEV_RUNNER_CLI_HOME=.*#Environment=KINDEV_RUNNER_CLI_HOME=$CLI_HOME#" |
+      if polkit_old; then sed -e 's/ --self-update=system//'; else cat; fi ;; # it may not start the update unit
     user) sed -e "s#%h/.local/bin/ai-runner run --data-dir %h/.local/share/kindevai-runner#$EXE run --data-dir $DATA_DIR#" "$u/kindevai-runner-user.service" ;;
     launchd)
       mkdir -p "$HOME/Library/Logs"
@@ -772,13 +793,34 @@ enroll() {
   fi
 }
 
+unit_has_ci() { [ -n "$UNIT" ] && [ -f "$UNIT" ] && grep -q -- '--ci-workloads' "$UNIT"; }
+
+# Before anything is downloaded, replaced or enrolled (the token works once): can this host run CI workloads, asked for
+# now or by the existing unit?
+check_ci_workloads() {
+  [ "$COMPONENT" = runner ] || return 0
+  [ "$CI_WORKLOADS" = 1 ] || unit_has_ci || return 0
+  [ "$OS" = linux ] || die "--ci-workloads needs Linux"
+  have docker || die "--ci-workloads needs Docker; install it first (e.g. sudo apt-get install docker.io)"
+  if [ "$MODE" = system ] && ! grep -q '^docker:' "$GROUP_FILE"; then die "--ci-workloads: there is no docker group"; fi
+}
+
 # The runner's unit template in $TMP/runner-unit. An existing unit with --ci-workloads keeps it (KIN-234).
 runner_template() {
-  if [ -n "$UNIT" ] && [ -f "$UNIT" ] && grep -q -- '--ci-workloads' "$UNIT" && [ "$CI_WORKLOADS" = 0 ]; then
+  if unit_has_ci && [ "$CI_WORKLOADS" = 0 ]; then
     say "Keeping --ci-workloads of the existing $UNIT"
     CI_WORKLOADS=1
   fi
   runner_unit | ci_unit >"$TMP/runner-unit"
+}
+
+# Whether the service is up (launchd: loaded, it keeps the process alive itself).
+service_active() {
+  if [ "$MODE" = launchd ]; then
+    launchctl print "gui/$(id -u)/io.kindevai.runner" >/dev/null 2>&1
+  else
+    ctl is-active --quiet "$NAME"
+  fi
 }
 
 # After a restart: the service stays active and systemd does not restart it for HEALTH_SECONDS.
@@ -813,16 +855,15 @@ rollback_runner() {
 setup_runner() {
   check_runner_prerequisites
   runner_template
+  check_polkit
   [ "$MODE" != system ] || ensure_user
+  enrolled_now=0 unit_new=0 first_start=0
+  [ -z "$UNIT" ] || [ -e "$UNIT" ] || unit_new=1
   if [ -e "$DATA_DIR/config.json" ]; then
     [ -z "$SERVER" ] || say "This runner is already enrolled; keeping its registration"
   elif [ -n "$SERVER" ]; then
     enroll || die "enrollment failed; $EXE is installed, fix the problem and run this again"
-  fi
-  if [ "$CI_WORKLOADS" = 1 ]; then
-    [ "$OS" = linux ] || die "--ci-workloads needs Linux"
-    have docker || die "--ci-workloads needs Docker; install it first (e.g. sudo apt-get install docker.io)"
-    if [ "$MODE" = system ] && ! grep -q '^docker:' "$GROUP_FILE"; then die "--ci-workloads: there is no docker group"; fi
+    enrolled_now=1
   fi
   case $MODE in
     system | user) install_runner_unit "$TMP/runner-unit" ;;
@@ -841,18 +882,24 @@ setup_runner() {
   fi
   if [ "$MODE" = none ]; then
     say "No service manager was set up. Start the runner with: $EXE run --data-dir $DATA_DIR"
-  elif [ "$SAME" = 1 ] && [ "$UNIT_CHANGED" = 0 ]; then
-    done_ok "Nothing to do: the runner is already $VERSION"
-    return
-  elif [ "$INSTALLED" = 1 ] && [ "$MODE" != launchd ]; then
-    if ! start_service || ! runner_healthy; then rollback_runner; fi
-    [ "$SAME" = 1 ] || done_ok "Upgraded the runner ${CURRENT:-?} -> ${VERSION#v}; it is running"
-    return
   else
-    start_service
+    # Nothing to do only when this run changed nothing about a service that is already up: a unit written by an
+    # earlier run may never have been started (not enrolled then).
+    if [ "$SAME" = 1 ] && [ "$UNIT_CHANGED" = 0 ]; then
+      if [ "$enrolled_now$unit_new" = 00 ] && service_active; then
+        done_ok "Nothing to do: the runner is already $VERSION"
+        return
+      fi
+      first_start=1
+    fi
+    if [ "$INSTALLED" = 1 ] && [ "$MODE" != launchd ]; then
+      if ! start_service || ! runner_healthy; then rollback_runner; fi
+    else
+      start_service
+    fi
     if [ "$INSTALLED" = 1 ]; then # launchd: no health check, no rollback (README)
       [ "$SAME" = 1 ] || done_ok "Upgraded the runner ${CURRENT:-?} -> ${VERSION#v}; it is running"
-      return
+      [ "$enrolled_now" = 1 ] || [ "$first_start" = 1 ] || return 0
     fi
   fi
   say "Next: compare the fingerprint with the runner's card in the Dashboard, approve it, then log the AI CLIs in:"
@@ -916,10 +963,12 @@ setup_control_plane() {
   else
     [ "$MODE" != system ] || ensure_user
     control_plane_unit >"$TMP/cp-unit"
+    unit_new=0
+    [ -e "$UNIT" ] || unit_new=1
     write_unit <"$TMP/cp-unit"
     kept=$(sed -n 's/^ExecStart=.* --addr[ =]\([^ ]*\).*/\1/p' "$UNIT" | head -n 1)
     ADDR=${kept:-$ADDR}
-    if [ "$SAME" = 1 ]; then
+    if [ "$SAME" = 1 ] && [ "$unit_new" = 0 ] && service_active; then
       done_ok "Nothing to do: the Control Plane is already $VERSION"
       return
     fi
@@ -929,8 +978,9 @@ setup_control_plane() {
     fi
     wait_healthy
     if [ "$INSTALLED" = 1 ]; then
-      done_ok "Upgraded the Control Plane ${CURRENT:-?} -> ${VERSION#v}; it is healthy"
-      return
+      [ "$SAME" = 1 ] || done_ok "Upgraded the Control Plane ${CURRENT:-?} -> ${VERSION#v}; it is healthy"
+      # A service set up only now (after --no-service) or one that was down still needs the first-run hints.
+      [ "$SAME" = 1 ] || [ "$unit_new" = 1 ] || return 0
     fi
   fi
   case $ADDR in
@@ -1050,6 +1100,7 @@ main() {
   for c in curl tar awk; do have "$c" || die "$c is required"; done
   detect_platform
   set_paths
+  check_ci_workloads
   check_server
   plan
   TMP=$(mktemp -d)

@@ -1,7 +1,8 @@
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../ui/Button";
 import { CopyButton } from "../../ui/CopyButton";
+import { holdersOf, keepFocus } from "../machines/show";
 import { useLeftDrafts } from "./useLeftDrafts";
 import "./request.css";
 
@@ -18,6 +19,11 @@ export function LeftDrafts({ under, except, sent, why }: { under: string; except
 function Left({ text, why, forget }: { text: string; why?: string; forget: () => void }) {
   const { t } = useTranslation();
   const id = useId();
+  // The deleted draft takes its buttons along, at times with the card around it: the focus is handed on once they are gone.
+  const around = useRef<HTMLElement[]>(undefined);
+  useEffect(() => () => {
+    if (around.current) keepFocus(undefined, around.current);
+  }, []);
   return (
     <section aria-label={t("request.draftLeftTitle")} className="draft-left">
       <p className="small draft-left-why">{why ?? t("request.draftLeft")}</p>
@@ -25,7 +31,10 @@ function Left({ text, why, forget }: { text: string; why?: string; forget: () =>
       <p id={id} className="draft-left-text" tabIndex={0}>{text}</p>
       <div className="row">
         <CopyButton text={text} size="sm" describedBy={id} failedHint={t("request.draftCopyFailed")} />
-        <Button size="sm" variant="ghost" aria-label={t("request.draftDeleteLabel")} onClick={forget}>
+        <Button size="sm" variant="ghost" aria-label={t("request.draftDeleteLabel")} onClick={({ currentTarget }) => {
+          around.current = holdersOf(currentTarget.closest("section")!);
+          forget();
+        }}>
           {t("request.draftDelete")}
         </Button>
       </div>

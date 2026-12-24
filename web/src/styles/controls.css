@@ -89,7 +89,7 @@ input:where([type="checkbox"], [type="radio"]) {
   }
 }
 :is(.checkbox, .radio, .switch-track):disabled {
-  opacity: 0.6;
+  opacity: var(--disabled-opacity);
 }
 :is(.checkbox, .radio, .switch-track)[aria-invalid="true"]:not(:focus-visible) {
   outline: 2px solid var(--danger);

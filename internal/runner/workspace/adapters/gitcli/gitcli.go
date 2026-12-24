@@ -422,10 +422,22 @@ func (g *Git) AddWorktree(ctx context.Context, mirror, dir, branch, baseSHA stri
 	return fork, admin, checkSHA(fork)
 }
 
+// Exists implements app.Git.
+func (g *Git) Exists(dir string) bool { return exists(dir) }
+
 // owns reports that admin is dir's administrative directory.
 func (g *Git) owns(admin, dir string) bool {
 	b, err := os.ReadFile(filepath.Join(admin, "gitdir")) //nolint:gosec // G304: our cache
 	return err == nil && strings.TrimSpace(string(b)) == filepath.Join(dir, ".git")
+}
+
+// UnlockIndex implements app.IndexUnlocker.
+func (g *Git) UnlockIndex(admin string) error {
+	err := os.Remove(filepath.Join(admin, "index.lock"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // Snapshot implements app.Git.
@@ -519,6 +531,12 @@ func (g *Git) Changes(ctx context.Context, admin, dir, base string) ([]domain.Ch
 		return nil, err
 	}
 	return domain.MergeChanges(tracked, domain.ParseUntracked(out)), nil
+}
+
+// DeleteBranch implements app.Git.
+func (g *Git) DeleteBranch(ctx context.Context, mirror, branch string) error {
+	_, err := g.mirrorRun(ctx, mirror, nil, "update-ref", "-d", "--end-of-options", "refs/heads/"+branch)
+	return err
 }
 
 // RemoveWorktree implements app.Git: git removes the worktree; if it cannot (a corrupted worktree), the

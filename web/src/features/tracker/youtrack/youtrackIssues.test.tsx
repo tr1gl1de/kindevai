@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Me, Project, YouTrackBoard, YouTrackIssuePage, YouTrackRunChoices } from "../../../api/types";
-import { apiError, json, owner, server } from "../../../test/msw";
+import { apiError, heldAnswer, json, owner, server } from "../../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../../test/render";
 import { boardFixture } from "../board/fixtures";
 import { issue, issuePage, status, youtrackBoard } from "./fixtures";
@@ -112,6 +112,30 @@ describe("the board of a project on YouTrack", () => {
     expect(sent).toEqual([{ what: "access", body: { access: "members" } }]);
   });
 
+  it("KIN-635: the switch of who sees the issues keeps the focus, and the new state is announced", async () => {
+    const { now } = setup({ board: youtrackBoard({ status: status({ access: "owner" }) }) });
+    // Held back: the switch is disabled while it saves, and a disabled button lets the focus fall.
+    const saved = heldAnswer();
+    server.use(http.put("/api/projects/p1/youtrack/board/access", async ({ request }) => {
+      const { access } = (await request.json()) as { access: "owner" | "members" };
+      await saved.opened();
+      now.board = { ...now.board, status: { ...now.board.status, access } };
+      return json({ access });
+    }));
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board");
+    await user.click(await screen.findByRole("button", { name: "Show them to the project's members" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled());
+    saved.open();
+    const hide = await screen.findByRole("button", { name: /^Hide them/ });
+    await waitFor(() => expect(hide).toHaveFocus());
+    expect(screen.getByText("The Owner and the project's members see these issues.").closest("output")).not.toBeNull();
+    await user.click(hide);
+    const show = await screen.findByRole("button", { name: "Show them to the project's members" });
+    await waitFor(() => expect(show).toHaveFocus());
+    expect(screen.getByText(/may be more than a project member may see/).closest("output")).not.toBeNull();
+  });
+
   it("says what is wrong with the reading and who can act, and keeps the issues", async () => {
     const { now } = setup({ me: member, board: youtrackBoard({ status: status({ problem: "unauthorized" }) }) });
     const first = await renderApp("/projects/p1/board");
@@ -190,8 +214,44 @@ describe("moving a card of YouTrack", () => {
     expect(sent).toEqual([{ state: "In progress" }]);
     expect(await within(screen.getByRole("region", { name: "In progress" })).findByText("Waiting for YouTrack to take the move")).toBeInTheDocument();
     now.board = moved(youtrackBoard(), { to: "In progress", refused: "http_400", detail: "Set the Fix version first" });
-    expect(await within(screen.getByRole("region", { name: "Open" })).findByText("Not moved. YouTrack says: Set the Fix version first", undefined, { timeout: 12_000 })).toBeInTheDocument();
+    expect(await within(screen.getByRole("region", { name: "Open" })).findByText("Not moved to In progress: YouTrack did not allow it.", undefined, { timeout: 12_000 })).toBeInTheDocument();
+    // YouTrack's own words are folded away under it.
+    expect(screen.getByText("Set the Fix version first")).not.toBeVisible();
+    await user.click(screen.getByText("Technical details"));
+    expect(screen.getByText("Set the Fix version first")).toBeVisible();
     await expectAccessible(container);
+  });
+
+  it("tells a move that could not be sent apart from a refusal, and lets the note be closed", async () => {
+    const { now } = setup();
+    now.board = moved(youtrackBoard(), { to: "Done", refused: "unsent", detail: "the issue has no field Stage" });
+    const dismissed: string[] = [];
+    server.use(http.delete("/api/projects/p1/youtrack/issues/SHOP-2/move", () => {
+      dismissed.push("SHOP-2");
+      now.board = youtrackBoard();
+      return new Response(null, { status: 204 });
+    }));
+    const user = userEvent.setup();
+    const { container } = await renderApp("/projects/p1/board");
+    const note = "Could not send the move to Done: this YouTrack field does not take it.";
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    await expectAccessible(container);
+    await user.click(screen.getByRole("button", { name: "Close the note on SHOP-2" }));
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move SHOP-2" })).toHaveFocus();
+    await waitFor(() => expect(dismissed).toEqual(["SHOP-2"]));
+  });
+
+  it("brings the note back and says so when it could not be closed", async () => {
+    const { now } = setup();
+    now.board = moved(youtrackBoard(), { to: "Done", refused: "http_400" });
+    server.use(http.delete("/api/projects/p1/youtrack/issues/SHOP-2/move", () => apiError(403, "forbidden")));
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board");
+    const note = "Not moved to Done: YouTrack did not allow it.";
+    await user.click(await screen.findByRole("button", { name: "Close the note on SHOP-2" }));
+    await expectStatus(/^The note on SHOP-2 was not closed\./);
+    expect(screen.getByText(note)).toBeInTheDocument();
   });
 
   it("goes back at once when the panel refuses", async () => {
@@ -205,7 +265,7 @@ describe("moving a card of YouTrack", () => {
   });
 
   it("names every kind of failure", () => {
-    expect(["http_400", "http_403", "unauthorized", "not_found", "unavailable", "http_503", "dead"].map(refusalKind)).toEqual(["rule", "rule", "rights", "gone", "away", "away", "away"]);
+    expect(["http_400", "http_403", "unauthorized", "not_found", "unavailable", "http_503", "dead", "unsent"].map(refusalKind)).toEqual(["rule", "rule", "rights", "gone", "away", "away", "away", "unsent"]);
   });
 });
 
@@ -244,6 +304,26 @@ describe("the page of a YouTrack issue", () => {
     server.use(http.get("/api/projects/p1/youtrack/issues/SHOP-1", () => apiError(404, "issue_not_found")));
     await renderApp("/projects/p1/youtrack/SHOP-1");
     expect(await screen.findByRole("region", { name: "SHOP-1 is not here" })).toBeInTheDocument();
+  });
+
+  it("KIN-635: says that reading again runs, and why it failed", async () => {
+    const page = issuePage({ detail: null, readAt: null, problem: "unreachable" });
+    setup({ page });
+    await renderApp("/projects/p1/youtrack/SHOP-1");
+    await screen.findByRole("alert");
+    let answer: (() => void) | undefined;
+    server.use(
+      http.get("/api/projects/p1/youtrack/issues/SHOP-1", async () => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        return apiError(500, "internal");
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const busy = await screen.findByRole("button", { name: "Refreshing…" });
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    await waitFor(() => expect(answer).toBeDefined());
+    answer!();
+    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2));
   });
 
   it("runs the agent with a repository and a tool, says why another tool cannot be chosen, and shows the work", async () => {

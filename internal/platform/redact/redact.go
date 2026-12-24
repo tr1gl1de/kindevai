@@ -189,12 +189,17 @@ func wordSeparated(v string) bool {
 // Text redacts credentials inside free text word by word: secret-shaped words (including long random-looking
 // ones), values of key=value, key: value, URL query and quoted JSON pairs whose key names a secret, and the word
 // after "Bearer"/"Basic". Use it for error texts and logs, where masking an id by mistake is harmless.
-func Text(s string) string { return scrub(s, SecretValue, false) }
+func Text(s string) string { return scrub(s, SecretValue, false, false) }
 
 // Credentials is Text limited to unambiguous credential shapes: auth headers, well-known token prefixes, JWTs,
 // PEM keys, URLs with a password and secret-named parameters. It does not guess by randomness, so opaque ids
 // (GitHub node ids, base64 cursors) in webhook payloads survive.
-func Credentials(s string) string { return scrub(s, knownSecretValue, true) }
+func Credentials(s string) string { return scrub(s, knownSecretValue, true, false) }
+
+// OutboundCredentials is Credentials for text on its way out (KIN-635): documentation may name a credential it does
+// not hold ("?token={token}", "client_secret=$CLIENT_SECRET"), and the markdown after a masked value stays. It is the
+// outbox's check and what Outbound satisfies; what comes in is cleaned with Credentials.
+func OutboundCredentials(s string) string { return scrub(s, knownSecretValue, true, true) }
 
 var (
 	// paramRe matches key=value in query strings and free text; the value stops at a separator or a quote.
@@ -203,21 +208,52 @@ var (
 	pemRe = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----(?s:.*?)(?:-----END [A-Z ]*PRIVATE KEY-----|\z)`)
 	// jsonPairRe matches a quoted JSON string pair, as found in upstream error bodies.
 	jsonPairRe = regexp.MustCompile(`"([A-Za-z0-9_.-]+)"\s*:\s*"((?:[^"\\]|\\.)*)"`)
+	// tailRe matches the backtick that closes a markdown code span after a value, with the punctuation after it.
+	tailRe = regexp.MustCompile("`+[.,:;!?)\\]}]*$")
+	// placeholderRe matches what stands for a value by naming it: $VAR, ${var}, {name}, <name>.
+	placeholderRe = regexp.MustCompile(`^(?:\$([A-Z_][A-Z0-9_]*)|\$\{([A-Za-z_][A-Za-z0-9_]*)\}|` +
+		`\{([A-Za-z_][A-Za-z0-9_.-]*)\}|<([A-Za-z_][A-Za-z0-9_.-]*)>)$`)
+	// comparisonRe matches what follows the first "=" of a comparison with nothing ("token==nil").
+	comparisonRe = regexp.MustCompile(`^=(?:nil|null|None|undefined)?$`)
 )
 
-// maskPairs replaces PEM private keys and the values of secret-named key=value and "key":"value" pairs.
-func maskPairs(s string) string {
+// placeholder reports that the value of a secret-named pair in documentation holds no secret (KIN-635): it is empty,
+// a comparison with nothing, or a placeholder whose own name names a credential ({token}, $CLIENT_SECRET,
+// <your-token>). Anything else inside braces or after a dollar sign ({s3cr3t}, $HUNTER2) is a value.
+func placeholder(v string) bool {
+	body := strings.TrimLeft(tailRe.ReplaceAllString(v, ""), "\"'")
+	if body == "" {
+		return true
+	}
+	body = strings.TrimRight(body, "\"'.,:!?]")
+	if comparisonRe.MatchString(body) {
+		return true
+	}
+	m := placeholderRe.FindStringSubmatch(body)
+	if m == nil {
+		return false
+	}
+	name := m[1] + m[2] + m[3] + m[4] // one of them matched
+	return SecretKey(name) && !SecretValue(name)
+}
+
+// maskPairs replaces PEM private keys and the values of secret-named key=value and "key":"value" pairs. doc (text on
+// its way out) keeps placeholders and the markdown after a value.
+func maskPairs(s string, doc bool) string {
 	if strings.Contains(s, "PRIVATE KEY-----") {
 		s = pemRe.ReplaceAllString(s, Placeholder)
 	}
 	// The regexps only run on text that can hold their pairs: they dominate the cost on process output (KIN-77).
 	if strings.Contains(s, "=") {
 		s = paramRe.ReplaceAllStringFunc(s, func(m string) string {
-			k, _, _ := strings.Cut(m, "=")
-			if SecretKey(k) {
-				return k + "=" + Placeholder
+			k, v, _ := strings.Cut(m, "=")
+			switch {
+			case !SecretKey(k), doc && placeholder(v):
+				return m
+			case doc:
+				return k + "=" + Placeholder + tailRe.FindString(v)
 			}
-			return m
+			return k + "=" + Placeholder
 		})
 	}
 	if !strings.Contains(s, ":") || strings.Count(s, `"`) < 4 {
@@ -233,12 +269,13 @@ func maskPairs(s string) string {
 }
 
 // scrub masks secrets in s. strict (Credentials) needs a generated-looking word after an auth scheme and does not
-// treat "key: value" with a space as a pair, so prose in payloads ("Reset password: steps below") passes.
-func scrub(s string, secret func(string) bool, strict bool) string {
+// treat "key: value" with a space as a pair, so prose in payloads ("Reset password: steps below") passes. doc: see
+// OutboundCredentials.
+func scrub(s string, secret func(string) bool, strict, doc bool) string {
 	if !strings.ContainsFunc(s, func(r rune) bool { return r > ' ' }) {
 		return s
 	}
-	masked := maskPairs(s)
+	masked := maskPairs(s, doc)
 	words := strings.Fields(masked)
 	changed := masked != s
 	// maskNext masks the word after i (and the one after it when that word is an auth scheme).
@@ -274,8 +311,11 @@ func scrub(s string, secret func(string) bool, strict bool) string {
 				words[i] = w[:len(k)+1] + Placeholder
 				changed = true
 				i = maskNext(i, strict)
-			case ok && SecretKey(key) && !strings.HasPrefix(strings.TrimLeft(v, "\""), Placeholder):
+			case ok && SecretKey(key) && (!doc || !placeholder(v)) && !strings.HasPrefix(strings.TrimLeft(v, "\""), Placeholder):
 				words[i] = w[:len(k)+1] + Placeholder
+				if doc {
+					words[i] += tailRe.FindString(v)
+				}
 				changed = true
 			case !strict && len(w) > 1 && strings.ContainsAny(w[len(w)-1:], ":=") &&
 				SecretKey(strings.Trim(w[:len(w)-1], "\"'{")): // "password: hunter2", "password": 12345
@@ -316,4 +356,28 @@ func Fields(m map[string]string) map[string]string {
 		}
 	}
 	return out
+}
+
+// Outbound masks free text (a title, a question, a chat message) for an outgoing message: OutboundCredentials leaves
+// the result unchanged, which is what the outbox checks, so a message with credential-shaped text is queued masked
+// instead of being refused and rolling back the change that announced it. It also keeps line breaks.
+func Outbound(s string) string {
+	if OutboundCredentials(s) == s {
+		return s
+	}
+	lines := strings.Split(pemRe.ReplaceAllString(s, Placeholder), "\n")
+	for i, line := range lines {
+		if red := OutboundCredentials(line); red != line { // the words are joined with single spaces: keep the indentation
+			lines[i] = line[:len(line)-len(strings.TrimLeft(line, " \t"))] + red + line[len(strings.TrimRight(line, " \t\r")):]
+		}
+	}
+	out := strings.Join(lines, "\n")
+	for range 3 { // a pair split over lines ("Bearer\n<token>") shows only in the whole text
+		next := OutboundCredentials(out)
+		if next == out {
+			return out
+		}
+		out = next
+	}
+	return Placeholder
 }

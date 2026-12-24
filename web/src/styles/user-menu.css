@@ -88,7 +88,7 @@
   padding-inline-start: calc(var(--space-8) + var(--space-32)); /* the 20 px icon and its gap of 12 */
 }
 .user-menu-item:hover {
-  background: var(--bg);
+  background: var(--state-hover);
 }
 .user-menu-fields {
   display: flex;

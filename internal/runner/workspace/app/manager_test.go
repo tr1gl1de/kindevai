@@ -63,6 +63,8 @@ func (g *fakeGit) AddWorktree(_ context.Context, mirror, dir, branch, baseSHA st
 	return baseSHA, dir + ".admin", nil
 }
 
+func (g *fakeGit) Exists(string) bool { return false }
+
 func (g *fakeGit) Snapshot(_ context.Context, admin, dir, msg string, who domain.Identity) (string, error) {
 	g.log("snapshot")
 	g.mu.Lock()
@@ -98,6 +100,8 @@ func (g *fakeGit) Changes(_ context.Context, admin, dir, base string) ([]domain.
 	g.log("changes " + base)
 	return g.changes, nil
 }
+
+func (g *fakeGit) DeleteBranch(context.Context, string, string) error { return nil }
 
 func (g *fakeGit) RemoveWorktree(_ context.Context, mirror, dir string) error {
 	g.mu.Lock()

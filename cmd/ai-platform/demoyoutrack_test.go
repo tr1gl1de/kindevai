@@ -3,6 +3,7 @@ package main
 import (
 	"log/slog"
 	"testing"
+	"time"
 
 	integrationsdb "github.com/tr1gl1de/kindevai/internal/integrations/adapters/sqlite"
 	integrationsapp "github.com/tr1gl1de/kindevai/internal/integrations/app"
@@ -37,6 +38,13 @@ func TestDemoWriteBackSucceedsWithoutACall(t *testing.T) {
 			logger := slog.New(slog.DiscardHandler)
 			msg := newMessaging(inst, logger)
 			integ := newIntegrations(inst, msg, newAudit(inst, logger), "", logger)
+			if _, err := inst.DB.ExecContext(ctx,
+				"INSERT INTO projects(id, slug, name, created_at) VALUES ('p1', 'alpha', 'Alpha', '2026-11-25T10:00:00Z')"); err != nil {
+				t.Fatal(err)
+			}
+			if err := integrationsdb.New(inst.DB).SetProjectYouTrack(ctx, "p1", "KIN", time.Now()); err != nil {
+				t.Fatal(err) // an article is written only into its own YouTrack project (KIN-635)
+			}
 			wf := &workflowapp.Service{}
 			wireWriteBack(wf, inst, msg, integ, "")
 			wireDemoWriteBack(tc.demo, wf)

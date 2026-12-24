@@ -190,6 +190,7 @@ function Choose({ app, projects }: { app: GitHubApp; projects: Project[] }) {
           </Button>
         </div>
       </form>
+      <FormAlert message={check.isError ? errorMessage(t, check.error) : undefined} />
       <Trouble docs="troubleshooting/#github" causes={[<span key="list">{notListed} {again}</span>, t("setupGuide.cause_archived")]} />
     </>
   );

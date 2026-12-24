@@ -3,8 +3,9 @@ import { axeViolations, unknownViolations } from "./support/axe";
 import type { Variant } from "./support/matrix";
 import { ids, miniAppFragment, prepare, settle, test } from "./support/page";
 import { screens, type Screen } from "./support/screens";
+import { checkCoreScreens, comparesPicture, skipReason } from "./support/pictures";
 import { layoutShift, recordLayoutShift } from "./support/layoutShift";
-import { blankTail, centreStretch, frameGap, inPageFrame, measureOverview, pageTopInDocument } from "./support/overviewLayout";
+import { blankTail, centreStretch, flattenFrame, frameGap, holdableMedia, inPageFrame, measureOverview, pageTopInDocument, tabBarBack } from "./support/overviewLayout";
 import { smallTouchTargets } from "./support/touch";
 import { layOutName } from "./support/names";
 import { cutTexts } from "./support/cutTexts";
@@ -13,6 +14,9 @@ import { cutTexts } from "./support/cutTexts";
 // baseline, plus page-level checks — no horizontal scroll, no console errors (CSP violations included), axe WCAG 2.2
 // AA clean, no layout shift over 0.1 while the page loads (KIN-271). The checks are soft, so one run reports all of them
 // and still records the screenshot.
+// KIN-561: which of the pictures are compared is support/pictures.ts's to say; the checks run for every one.
+
+checkCoreScreens(screens.map((s) => s.name));
 
 for (const s of screens) {
   test.describe(s.name, () => {
@@ -20,8 +24,8 @@ for (const s of screens) {
 
     test(`${s.name} looks right and passes the page checks`, async ({ page, errors }, info) => {
       const variant = info.project.metadata as Variant;
-      test.skip(variant.miniApp && !!s.noMiniApp, "not a Mini App screen");
-      test.skip(!!s.tabBar && variant.viewport.width >= 1024, "has no tab bar");
+      const skipped = skipReason(s, variant);
+      test.skip(!!skipped, skipped);
       await prepare(page, variant, s);
       await recordLayoutShift(page);
       await page.goto(s.path(ids()) + (variant.miniApp ? miniAppFragment(variant) : ""));
@@ -132,7 +136,8 @@ for (const s of screens) {
       }
 
       // A fixed bar would sit in the middle of a full-page picture and hide what is under it: put it at the page's end.
-      await page.evaluate(() => {
+      // A menu's picture is the window as a person sees it: nothing is moved or freed for it.
+      if (!s.menu) await page.evaluate(() => {
         document.querySelector<HTMLElement>(".shell:has(.tab-bar)")?.style.setProperty("position", "relative");
         document.querySelector<HTMLElement>(".tab-bar")?.style.setProperty("position", "absolute");
         // The same for a bar that sticks to the bottom edge while there is something to save or to do (KIN-276).
@@ -152,25 +157,17 @@ for (const s of screens) {
       // KIN-549: the hybrid shell's rail and side panels scroll inside themselves on screen; in the picture they must not
       // set its height, so they are sized by the row (contain: size) and the page alone decides how tall it is.
       // KIN-567: never shorter than on screen, or a short page is drawn with an empty strip that no person sees.
-      // (Inline styles through the CSSOM: the server's CSP refuses a <style> tag.)
-      const cropped = await page.evaluate(() => {
-        const main = document.getElementById("main");
-        for (const frame of document.querySelectorAll<HTMLElement>(".shell, .workbench")) {
-          if (frame.matches(".workbench")) frame.style.setProperty("min-height", `${frame.getBoundingClientRect().height}px`, "important");
-          frame.style.setProperty("height", "auto", "important");
-          frame.style.setProperty("overflow", "visible", "important");
-        }
-        for (const pane of document.querySelectorAll<HTMLElement>(".wb-rail, .wb-left, .wb-right")) pane.style.setProperty("contain", "size", "important");
-        main?.style.setProperty("overflow-y", "visible", "important");
-        return main ? main.scrollHeight - main.clientHeight : 0;
-      });
+      await page.evaluate(tabBarBack);
+      const cropped = s.menu ? 0 : await page.evaluate(flattenFrame);
       // What is left of the picture's height beyond the page itself (the open tasks bar aside) is a pane stretching the row.
-      const stretch = await page.evaluate(centreStretch);
+      const stretch = s.menu ? 0 : await page.evaluate(centreStretch);
       expect.soft(stretch, "centre taller than its page (px)").toBeLessThanOrEqual(1);
       expect.soft(stretch, "centre shorter than its page and its bars (px)").toBeGreaterThanOrEqual(-1);
-      if (gap) expect.soft((await page.evaluate(frameGap))!.under, "strip under the frame in the picture (px)").toBeLessThanOrEqual(0);
+      if (gap && !s.menu) expect.soft((await page.evaluate(frameGap))!.under, "strip under the frame in the picture (px)").toBeLessThanOrEqual(0);
       expect.soft(cropped, "page cut by its pane in the full-page picture (px)").toBeLessThanOrEqual(1);
-      await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: true });
+      // A menu closes when the window resizes, as a capture of a long page does: its picture is the window only.
+      if (comparesPicture(s.name, info.project.name)) await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: !s.menu });
+      if (s.menu) await expect.soft(page.getByRole("menu"), "the menu after the picture").toBeVisible({ timeout: 1000 });
       // The failures the screen asks for are expected; anything else is a bug.
       const expected = (e: string) => !!s.fail && /^HTTP 500 /.test(e) && s.fail.test(e.slice("HTTP 500 ".length));
       expect.soft(errors.filter((e) => !expected(e)), "console errors").toEqual([]);
@@ -249,6 +246,65 @@ test.describe("page check fixtures", () => {
     expect(await page.evaluate(blankTail), "an empty dvh-sized box under the content (KIN-505)").toBeGreaterThan(300);
     await page.setContent(pane('<p style="margin:0;height:600px">long page</p>'));
     expect(await page.evaluate(blankTail), "a long page ending at its content").toBeLessThanOrEqual(1);
+  });
+  test("a flattened frame stays flat when a pane is mounted again", async ({ page }) => {
+    // A full-page capture passes through a 1×1 window: the shell drops its side panels and mounts new ones (KIN-561).
+    const pane = '<aside class="wb-left"><div style="height:900px">list</div></aside>';
+    await page.setContent(`<div class="workbench" style="display:grid;grid-template-columns:200px 1fr;height:300px">${pane}<main id="main" style="overflow-y:auto">page</main></div>`);
+    await page.evaluate(flattenFrame);
+    const height = () => page.locator(".workbench").evaluate((e) => e.getBoundingClientRect().height);
+    expect(await height(), "flat, as tall as the screen's frame").toBe(300);
+    await page.locator(".wb-left").evaluate((e, html) => { e.outerHTML = html; }, pane);
+    expect(await height(), "after the panel was mounted again").toBe(300);
+  });
+  test("a flattened frame keeps what the app knows of the window", async ({ page }) => {
+    await page.setContent("<p>page</p>");
+    await page.evaluate(holdableMedia);
+    const wide = () => page.evaluate(() => window.matchMedia("(min-width: 300px)").matches);
+    expect(await wide()).toBe(true);
+    await page.evaluate(flattenFrame);
+    await page.setViewportSize({ width: 200, height: 200 });
+    expect(await wide(), "asked in the capture's small window").toBe(true);
+  });
+  test("a flattened frame keeps what a box was scrolled to", async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.setContent('<div id="log" style="height:50vh;overflow-y:auto"><div style="height:1000px">log</div></div>');
+    const top = () => page.locator("#log").evaluate((e) => e.scrollTop);
+    await page.locator("#log").evaluate((e) => (e.scrollTop = 400));
+    await page.evaluate(flattenFrame);
+    await page.setViewportSize({ width: 800, height: 2400 }); // the box holds everything: nothing is scrolled
+    await expect.poll(top).toBe(0);
+    await page.setViewportSize({ width: 800, height: 600 });
+    await expect.poll(top, { timeout: 2000 }).toBe(400);
+  });
+  // KIN-561: a box that stands at its end goes to the end it has now (a chat beside a phone's tab bar that came back),
+  // and one the app itself left short stays short: the picture must show the product's fault.
+  const chat = async (page: import("@playwright/test").Page) => {
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.setContent('<meta name="viewport" content="width=device-width"><div id="log" style="height:50vh;overflow-y:auto"><div style="height:1000px">log</div></div>');
+    const log = page.locator("#log");
+    await log.evaluate((e) => (e.scrollTop = e.scrollHeight));
+    return {
+      top: () => log.evaluate((e) => e.scrollTop),
+      short: () => log.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop),
+    };
+  };
+  test("a flattened frame keeps a box at its end there when its height changes", async ({ page }) => {
+    const { short } = await chat(page);
+    await page.evaluate(flattenFrame);
+    await page.setViewportSize({ width: 800, height: 500 }); // the box is 50 px lower
+    await expect.poll(short, { timeout: 2000 }).toBe(0);
+  });
+  test("a flattened frame leaves a box short of its end where the app left it", async ({ page }) => {
+    const { top, short } = await chat(page);
+    await page.setViewportSize({ width: 800, height: 500 }); // and nothing followed the end
+    expect(await short()).toBe(50);
+    await page.evaluate(flattenFrame);
+    await page.setViewportSize({ width: 800, height: 2400 }); // the capture's window: the box holds everything
+    await expect.poll(top).toBe(0);
+    await page.setViewportSize({ width: 800, height: 500 });
+    await expect.poll(top, { timeout: 2000 }).toBe(700);
+    expect(await short()).toBe(50);
   });
   test("the page's top skips the shell's chrome", async ({ page }) => {
     await page.setContent('<style>body{margin:0}</style><div style="height:90px">chrome</div><main id="main" style="padding:20px">page</main>');

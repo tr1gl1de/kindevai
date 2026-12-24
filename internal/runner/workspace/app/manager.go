@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runner/workspace/domain"
 )
 
@@ -78,6 +79,8 @@ type Git interface {
 	// AddWorktree checks branch out in dir, creating it at baseSHA when it does not exist yet. It returns the
 	// branch's fork point from the base (baseSHA for a new branch) and the worktree's administrative directory.
 	AddWorktree(ctx context.Context, mirror, dir, branch, baseSHA string) (fork, admin string, err error)
+	// Exists reports whether dir is already there, left by an earlier attempt; AddWorktree then reuses it.
+	Exists(dir string) bool
 	// Snapshot commits uncommitted work in the worktree (hooks disabled) and returns HEAD.
 	Snapshot(ctx context.Context, admin, dir, message string, who domain.Identity) (string, error)
 	// Head returns the worktree's HEAD commit without committing anything.
@@ -90,8 +93,78 @@ type Git interface {
 	Patch(ctx context.Context, admin, from, to string, limit int) (string, bool, error)
 	// RemoveWorktree removes the worktree; the branch stays in the mirror.
 	RemoveWorktree(ctx context.Context, mirror, dir string) error
+	// DeleteBranch removes a branch no worktree has checked out from the mirror.
+	DeleteBranch(ctx context.Context, mirror, branch string) error
 	// Push publishes commit sha of the mirror to branch of repository, fast-forward only (KIN-36).
 	Push(ctx context.Context, mirror, repository, branch, sha string, tok Token) error
+}
+
+// IndexUnlocker is implemented by a Git that drops a worktree's stale index lock: a git killed while writing the index
+// leaves it, and every later add, commit or merge there fails. It is called while the worktree's writer lock is held
+// and after the attempt's process group was killed. That is all the guarantee there is: a process that left the group
+// (setsid) or a web terminal's shell does not take the lock, and git has no portable way to tell its lock from a dead
+// one's, so such a git writing at that very moment would lose its lock.
+type IndexUnlocker interface {
+	UnlockIndex(admin string) error
+}
+
+func (m *Manager) unlockIndex(admin string) error {
+	u, ok := m.Git.(IndexUnlocker)
+	if !ok {
+		return nil
+	}
+	if err := u.UnlockIndex(admin); err != nil {
+		return fmt.Errorf("removing the stale index lock: %w", err)
+	}
+	return nil
+}
+
+// Settler is implemented by a Git that drops what an earlier attempt left half done in a worktree (a merge, unmerged
+// paths), so that no conflict marker is ever committed. The files as they were are kept outside the branch.
+type Settler interface {
+	Settle(ctx context.Context, admin, dir string) (Dropped, error)
+}
+
+// Dropped is what a Settler dropped: Ref keeps the files as they were ("": there was nothing to drop); Restored: the
+// changes outside the merge are back in the worktree.
+type Dropped struct {
+	Ref      string
+	Restored bool
+}
+
+// saveLeftover commits what an earlier attempt left in a reused worktree to its branch (KIN-635): from here on nothing
+// this preparation does (a merge, dropping it, a read-only attempt's end) can lose it. Work git cannot commit (a nested
+// repository, an unreadable file) refuses the preparation, the worktree untouched; with mayStart it only warns, so
+// the attempt starts on the files as they are and its agent can repair them.
+func (m *Manager) saveLeftover(ctx context.Context, meta Meta, who domain.Identity, mayStart bool) error {
+	if err := m.unlockIndex(meta.Admin); err != nil {
+		return err
+	}
+	if st, ok := m.Git.(Settler); ok {
+		d, err := st.Settle(ctx, meta.Admin, meta.Dir)
+		if d.Ref != "" {
+			m.logger().Warn("dropped a half-done merge left in the worktree; its files are kept under a rescue ref",
+				"step", meta.Step, "ref", d.Ref, "mirror", meta.Mirror, "otherChangesRestored", d.Restored)
+		}
+		if err != nil {
+			return fmt.Errorf("dropping a half-done merge: %w", err)
+		}
+	}
+	_, err := m.Git.Snapshot(ctx, meta.Admin, meta.Dir, meta.CommitMessage, who)
+	if err != nil && mayStart && ctx.Err() == nil {
+		m.logger().Warn("the earlier attempt's work cannot be committed; starting on the worktree as it is",
+			"step", meta.Step, "err", err)
+		return nil
+	}
+	return err
+}
+
+// dropMerge sets a worktree back to its head before the preparation's merge, after that merge or a later step of the
+// preparation failed (also by a cancelled ctx). Best effort: the next attempt settles what stays.
+func (m *Manager) dropMerge(ctx context.Context, meta Meta) {
+	if mg, ok := m.Git.(Merger); ok && m.unlockIndex(meta.Admin) == nil {
+		_ = mg.AbortMerge(context.WithoutCancel(ctx), meta.Admin, meta.Dir, meta.PreMerge)
+	}
 }
 
 // Rewriter is implemented by a Git that puts the attempt's commits in the commit identity's name (KIN-438).
@@ -159,6 +232,8 @@ type Meta struct {
 	MergeInto string   `json:"mergeInto,omitempty"`
 	PreMerge  string   `json:"preMerge,omitempty"`
 	Conflicts []string `json:"conflicts,omitempty"`
+	// MergePending: the preparation had not finished its merge when this was recorded (KIN-635).
+	MergePending bool `json:"mergePending,omitempty"`
 	// CommitMessage is the message of the commit of work the agent left uncommitted (KIN-438, domain.CommitMessage).
 	CommitMessage string `json:"commitMessage,omitempty"`
 	// Identity is who the attempt's commits are by (KIN-438); StartSHA the branch's head when the attempt began and
@@ -413,6 +488,7 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 		return Prepared{}, err
 	}
 	defer releaseSlot()
+	reused := m.Git.Exists(dir) // the caller holds dir's lock: nothing else creates or removes it
 	fork, admin, tip, err := m.checkout(ctx, r, branch, mirror, dir, &queued)
 	if err != nil {
 		return Prepared{}, err
@@ -420,22 +496,39 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 	meta := Meta{Step: r.Step, Fence: r.Fence, Repository: r.Repository, Branch: branch, Base: r.Base,
 		Mirror: mirror, Dir: dir, Admin: admin, ReadOnly: r.ReadOnly,
 		CommitMessage: domain.CommitMessage(r.CommitMessage), Published: r.BranchHead}
+	// A failed preparation removes the worktree only if it created it (KIN-635). A reused one is kept, without the
+	// preparation's merge. The record goes either way, so releasing the failed attempt never touches the kept worktree.
+	discard := func() {
+		switch {
+		case !reused:
+			_ = m.removeWorktree(mirror, dir)
+		case meta.PreMerge != "":
+			m.dropMerge(ctx, meta)
+		}
+		_ = m.Store.DeleteMeta(r.Step, r.Fence)
+	}
 	who := domain.Effective(r.Identity, domain.Identity{})
 	meta.Identity = &IdentityMeta{Name: who.Name, Email: who.Email}
+	if reused {
+		if err := m.saveLeftover(ctx, meta, who, !r.Merge && !r.ReadOnly); err != nil {
+			discard()
+			return Prepared{}, fmt.Errorf("saving the earlier attempt's work: %w", err)
+		}
+	}
 	if !r.ReadOnly {
 		if meta.StartSHA, err = m.Git.Head(ctx, admin); err != nil {
-			_ = m.removeWorktree(mirror, dir)
+			discard()
 			return Prepared{}, fmt.Errorf("reading the branch: %w", err)
 		}
 	}
 	var merged *MergeReport
 	if r.Merge && r.ReadOnly {
-		_ = m.removeWorktree(mirror, dir)
+		discard()
 		return Prepared{}, fmt.Errorf("%w: a read-only workspace merges nothing", ErrCannotMerge)
 	}
 	if r.Merge {
 		if merged, err = m.merge(ctx, &meta, tip); err != nil {
-			_ = m.removeWorktree(mirror, dir)
+			discard()
 			return Prepared{}, err
 		}
 		fork = tip // the changes are the work against the integration branch's head it now contains
@@ -443,11 +536,11 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 	settings := m.readSettings(ctx, mirror, tip)
 	files, truncated, err := m.Scanner.Scan(dir)
 	if err == nil {
-		meta.BaseSHA, meta.Instructions = fork, files
+		meta.BaseSHA, meta.Instructions, meta.MergePending = fork, files, false
 		err = m.Store.SaveMeta(meta)
 	}
 	if err != nil {
-		_ = m.removeWorktree(mirror, dir)
+		discard()
 		return Prepared{}, fmt.Errorf("recording the workspace: %w", err)
 	}
 	fitted, cut := domain.Fit(files, func(i domain.Instruction) int { return len(i.Path) + entryOverhead }, instructionBudget)
@@ -486,7 +579,7 @@ func (m *Manager) merge(ctx context.Context, meta *Meta, tip string) (*MergeRepo
 		return nil, fmt.Errorf("reading the branch before the merge: %w", err)
 	}
 	// Recorded before the merge: whoever finishes the workspace (a restarted runner too) knows where to set it back.
-	meta.MergeInto, meta.PreMerge, meta.BaseSHA = tip, head, tip
+	meta.MergeInto, meta.PreMerge, meta.BaseSHA, meta.MergePending = tip, head, tip, true
 	if err := m.Store.SaveMeta(*meta); err != nil {
 		return nil, fmt.Errorf("recording the workspace: %w", err)
 	}
@@ -528,6 +621,12 @@ func (m *Manager) finishMerge(ctx context.Context, meta Meta) (*MergeOutcome, er
 	mg, ok := m.Git.(Merger)
 	if !ok {
 		return nil, ErrCannotMerge
+	}
+	if meta.MergePending { // the runner stopped while preparing: the attempt never ran, its merge may be half done
+		if err := mg.AbortMerge(ctx, meta.Admin, meta.Dir, meta.PreMerge); err != nil {
+			return nil, fmt.Errorf("dropping the interrupted merge: %w", err)
+		}
+		return &MergeOutcome{}, nil
 	}
 	unresolved, err := mg.Unresolved(ctx, meta.Admin, meta.Dir, meta.Conflicts)
 	if err != nil {
@@ -667,6 +766,9 @@ func (m *Manager) Finish(ctx context.Context, step string, fence int64) (*Result
 		}
 	}
 	defer unlock()
+	if err := m.unlockIndex(meta.Admin); err != nil {
+		return nil, err
+	}
 	after, _, err := m.Scanner.Scan(meta.Dir)
 	if err != nil {
 		return nil, fmt.Errorf("scanning instructions: %w", err)
@@ -699,6 +801,10 @@ func (m *Manager) Finish(ctx context.Context, step string, fence int64) (*Result
 	}
 	if err := m.Store.DeleteMeta(step, fence); err != nil {
 		return nil, err
+	}
+	// A project chat gets a branch per message and never writes to it (KIN-640): it goes with the worktree.
+	if meta.ReadOnly && protocol.IsProjectChatTask(strings.TrimPrefix(meta.Branch, domain.WorkBranchPrefix)) {
+		_ = m.Git.DeleteBranch(context.Background(), meta.Mirror, meta.Branch) // left behind, it is only a ref
 	}
 	fitted, cut := domain.Fit(files, func(c domain.Change) int { return len(c.Path) + entryOverhead }, changesBudget)
 	ichanged, _ := domain.Fit(domain.InstructionChanges(meta.Instructions, after),

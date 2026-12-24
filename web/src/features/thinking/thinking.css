@@ -9,7 +9,7 @@
   overflow: auto;
   overscroll-behavior: contain; /* at the end of the text the page stays where it is */
   padding: var(--space-8) var(--space-12);
-  border-left: 2px solid var(--border);
+  border-inline-start: 2px solid var(--border);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
   white-space: pre-wrap;

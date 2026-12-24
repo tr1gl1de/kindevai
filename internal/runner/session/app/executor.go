@@ -168,6 +168,10 @@ const (
 // DefaultGrace is how long a cancelled process group has between SIGTERM and SIGKILL.
 const DefaultGrace = 5 * time.Second
 
+// DefaultOlderWait bounds how long an assignment waits for an older attempt of its step to end. It waits in the
+// channel's read loop, where pongs are not read either: it stays below the channel's pong timeout (15 s).
+const DefaultOlderWait = 10 * time.Second
+
 // Executor runs assignments (session context).
 type Executor struct {
 	// Identity chooses an attempt's commit identity from the GitHub App's bot the assignment names (KIN-438): the
@@ -187,6 +191,8 @@ type Executor struct {
 	// Agents runs the AI CLIs (KIN-79); without it a CLI assignment fails.
 	Agents Agents
 	Grace  time.Duration // DefaultGrace when zero
+	// OlderWait is how long Assign waits for an older attempt it stopped (DefaultOlderWait when zero, KIN-635).
+	OlderWait time.Duration
 	// ChangesEvery is how often a running attempt's worktree changes are reported (KIN-51; only when they differ
 	// from the last report); zero reports them only at the attempt's end.
 	ChangesEvery time.Duration
@@ -320,6 +326,13 @@ func (x *Executor) grace() time.Duration {
 	return DefaultGrace
 }
 
+func (x *Executor) olderWait() time.Duration {
+	if x.OlderWait > 0 {
+		return x.OlderWait
+	}
+	return DefaultOlderWait
+}
+
 func (x *Executor) lifetime() context.Context {
 	x.lifeOnce.Do(func() { x.life, x.stopLife = context.WithCancel(context.Background()) })
 	return x.life
@@ -329,6 +342,33 @@ func (x *Executor) init() {
 	if x.runs == nil {
 		x.runs = map[key]*run{}
 	}
+}
+
+// AssignmentOf is the runner's view of an execution.assign: what Assign checks and runs.
+func AssignmentOf(a protocol.Assign) domain.Assignment {
+	as := domain.Assignment{Step: a.Step, Fence: a.Fence, Execution: a.Execution, Task: a.Task,
+		Project: a.Project, Repository: a.Repository, Scope: a.Scope, Adapter: a.Adapter, Scenario: a.Scenario, Base: a.Base,
+		Model: a.Model, Role: a.Role, Prompt: a.Prompt, Resume: a.Resume, BypassPermissions: a.BypassPermissions,
+		TokenBudget: a.MaxTokens, TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, BranchHead: a.BranchHead, Merge: a.Merge,
+		CommitMessage: a.CommitMessage}
+	if a.BotIdentity != nil {
+		as.BotIdentity = domain.GitIdentity{Name: a.BotIdentity.Name, Email: a.BotIdentity.Email}
+	}
+	for _, f := range a.Attachments {
+		as.Attachments = append(as.Attachments, domain.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
+			SHA256: f.SHA256, Kind: f.Kind, Token: domain.NewSecret(f.Token)})
+	}
+	for _, f := range a.ForbiddenFiles { // KIN-229
+		as.ForbiddenFiles = append(as.ForbiddenFiles, domain.FileDigest{SHA256: f.SHA256, Size: f.Size})
+	}
+	for _, r := range a.Reads { // KIN-329
+		ref := domain.ReadRef{Repository: r.Repository, Base: r.Base, Missing: r.Missing}
+		if r.Credential != nil {
+			ref.Token = domain.NewSecret(r.Credential.Token)
+		}
+		as.Reads = append(as.Reads, ref)
+	}
+	return as
 }
 
 // Command applies execution.assign, execution.cancel, sessions.purge and reads.forget; other kinds are logged and acknowledged. It returns an
@@ -341,28 +381,7 @@ func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 			x.logger().Warn("malformed assignment ignored", "id", cmd.ID, "err", err)
 			return nil
 		}
-		as := domain.Assignment{Step: a.Step, Fence: a.Fence, Execution: a.Execution, Task: a.Task,
-			Project: a.Project, Repository: a.Repository, Scope: a.Scope, Adapter: a.Adapter, Scenario: a.Scenario, Base: a.Base,
-			Model: a.Model, Role: a.Role, Prompt: a.Prompt, Resume: a.Resume, BypassPermissions: a.BypassPermissions,
-			TokenBudget: a.MaxTokens, TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, BranchHead: a.BranchHead, Merge: a.Merge,
-			CommitMessage: a.CommitMessage}
-		if a.BotIdentity != nil {
-			as.BotIdentity = domain.GitIdentity{Name: a.BotIdentity.Name, Email: a.BotIdentity.Email}
-		}
-		for _, f := range a.Attachments {
-			as.Attachments = append(as.Attachments, domain.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
-				SHA256: f.SHA256, Kind: f.Kind, Token: domain.NewSecret(f.Token)})
-		}
-		for _, f := range a.ForbiddenFiles { // KIN-229
-			as.ForbiddenFiles = append(as.ForbiddenFiles, domain.FileDigest{SHA256: f.SHA256, Size: f.Size})
-		}
-		for _, r := range a.Reads { // KIN-329
-			ref := domain.ReadRef{Repository: r.Repository, Base: r.Base, Missing: r.Missing}
-			if r.Credential != nil {
-				ref.Token = domain.NewSecret(r.Credential.Token)
-			}
-			as.Reads = append(as.Reads, ref)
-		}
+		as := AssignmentOf(a)
 		if rr, ok := x.Workspaces.(RepositoryReader); ok && len(as.Reads) > 0 {
 			as.ReadsEpoch = rr.ReadsEpoch(as.Project)
 		}
@@ -425,7 +444,8 @@ func (x *Executor) known(k key) (bool, error) {
 
 // Assign runs the attempt unless it is already running or known (an assignment is applied at most once: a
 // repeated command never starts a second process). An assignment the runner's policy refuses fails at once. An
-// older attempt of the same step still running here is stopped (and waited for) before the new one starts.
+// older attempt of the same step still running here is stopped before the new one starts: waited for at most OlderWait,
+// after that the error makes the Control Plane re-send the command.
 func (x *Executor) Assign(ctx context.Context, a domain.Assignment) error {
 	x.mu.Lock()
 	x.init()
@@ -437,6 +457,8 @@ func (x *Executor) Assign(ctx context.Context, a domain.Assignment) error {
 	}
 	x.mu.Unlock()
 	if len(older) > 0 && domain.CheckAssignment(a, x.Policy) == nil {
+		wait := time.NewTimer(x.olderWait())
+		defer wait.Stop()
 		for _, r := range older {
 			x.mu.Lock()
 			x.terminate(r, protocol.CancelStaleFence)
@@ -445,6 +467,8 @@ func (x *Executor) Assign(ctx context.Context, a domain.Assignment) error {
 			case <-r.done:
 			case <-ctx.Done():
 				return ctx.Err()
+			case <-wait.C:
+				return fmt.Errorf("an older attempt of step %s is still ending", a.Step) // re-sent later
 			}
 		}
 	}
@@ -681,7 +705,8 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 }
 
 // sessionEnded tells the session finder about the CLI session a run ended (KIN-418): an attempt's is remembered for
-// the task's chat turns, a chat turn's leftovers are removed.
+// the task's chat turns, a task chat turn's leftovers are removed. A project chat turn's session is remembered: the
+// project's next message continues it (KIN-640).
 func (x *Executor) sessionEnded(r *run, session string) {
 	rec := r.record()
 	if x.Resumable == nil || rec.Task == "" || rec.Agent == "" || rec.AgentDir == "" {
@@ -690,7 +715,7 @@ func (x *Executor) sessionEnded(r *run, session string) {
 	q := SessionQuery{Project: rec.Project, Task: rec.Task, Agent: rec.Agent, Session: session, Dir: rec.AgentState,
 		Workdir: rec.AgentDir, Confined: rec.Sandbox != nil, Resumed: rec.Resumed}
 	switch {
-	case rec.Chat:
+	case rec.Chat && (session == "" || !protocol.IsProjectChatTask(rec.Task)):
 		x.Resumable.Forget(q)
 	case session != "":
 		x.Resumable.Remember(q)
@@ -1784,8 +1809,15 @@ func (x *Executor) Recover(ctx context.Context) error {
 			if rec.Preparing && rec.Workdir == "" {
 				reason = "workspace preparation interrupted by a runner restart"
 			}
-			if err := r.stream.Emit(protocol.EventFailed, protocol.Failure{Reason: reason}); err != nil {
-				return err
+			f := protocol.Failure{Reason: reason}
+			if err := r.stream.Emit(protocol.EventFailed, f); err != nil {
+				// KIN-635: a full spool empties only once the daemon connects, so the start must not wait for it: the
+				// record stays and the report is retried (reportEnd takes x.mu, held here).
+				x.logger().Error("reporting the interrupted attempt; retrying", "step", rec.Step, "fence", rec.Fence, "err", err)
+				r.result = protocol.EventFailed
+				x.runs[k] = r
+				x.wg.Go(func() { x.reportEnd(r, protocol.EventFailed, f) })
+				continue
 			}
 			if err := x.Journal.Finish(rec.Step, rec.Fence); err != nil {
 				return err

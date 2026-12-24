@@ -25,7 +25,10 @@
   gap: var(--space-16);
   max-width: 100%;
   padding: var(--space-12) var(--space-16);
+  /* KIN-635: the edge is drawn by forced colours, which drop the fill (as the tooltip's). */
+  border: 1px solid transparent;
   border-radius: var(--radius);
+  box-shadow: var(--shadow-float);
   background: var(--text);
   color: var(--bg);
   /* KIN-161: a notice rises in and fades out with its message still in it. Radix keeps it mounted until the animation ends. */
@@ -102,8 +105,10 @@
   gap: var(--space-8);
   min-height: var(--tap);
   padding: var(--space-4) var(--space-4) var(--space-4) var(--space-16);
+  border: 0;
   border-bottom: 1px solid var(--border);
   border-radius: 0;
+  box-shadow: none; /* a line of the frame, not a thing that floats */
   background: var(--surface);
   color: var(--text);
   font-size: var(--size-compact);

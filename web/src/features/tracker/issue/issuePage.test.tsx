@@ -1,6 +1,6 @@
 // KIN-246: the card page — fields saved with the version, a conflict that keeps the user's text, comments by people
 // and the agent, links with the cycle explained, history, Run with agent with every refusal, previous runs, delete.
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -283,6 +283,18 @@ describe("editing", () => {
 });
 
 describe("details", () => {
+  it("KIN-635: offers to read the labels again after they could not be read", async () => {
+    const user = userEvent.setup();
+    setup();
+    server.use(http.get("/api/projects/p1/labels", () => apiError(500, "internal"), { once: true }));
+    await open();
+    const details = await region("Details");
+    expect(within(details).getByRole("button", { name: "Edit labels" })).toBeDisabled();
+    await user.click(await within(details).findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(within(details).getByRole("button", { name: "Edit labels" })).toBeEnabled());
+    expect(within(details).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("saves priority, assignee, labels and estimate on their own", async () => {
     const user = userEvent.setup();
     const { sent } = setup();
@@ -374,6 +386,29 @@ describe("comments", () => {
     expect(await screen.findByRole("listitem", { name: "Comment by owner" })).toHaveTextContent("Looks good");
     expect(sent.comments).toEqual(["Looks good"]);
     expect(box).toHaveValue("");
+  });
+
+  it("keeps the comments that were read when reading them again fails (KIN-635)", async () => {
+    setup({ comments: [{ id: "m1", authorKind: "user", authorId: owner.id, authorName: "owner", body: "Still here", createdAt: at, deleted: false }] });
+    const { client } = await open();
+    const card = await region("Comments");
+    expect(await within(card).findByText("Still here")).toBeInTheDocument();
+    server.use(http.get("/api/issues/DEMO-5/comments", () => apiError(500, "internal")));
+    await act(() => client.refetchQueries());
+    expect(await screen.findByText(/may be out of date/i)).toBeInTheDocument(); // the app's one notice says it
+    expect(within(card).getByText("Still here")).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("KIN-635: still says there are no comments when reading them again fails", async () => {
+    setup();
+    const { client } = await open();
+    const card = await region("Comments");
+    expect(await within(card).findByText("No comments yet.")).toBeInTheDocument();
+    server.use(http.get("/api/issues/DEMO-5/comments", () => apiError(500, "internal")));
+    await act(() => client.refetchQueries());
+    expect(await screen.findByText(/may be out of date/i)).toBeInTheDocument();
+    expect(within(card).getByText("No comments yet.")).toBeInTheDocument();
   });
 
   it("lets people edit and delete only their own comments", async () => {

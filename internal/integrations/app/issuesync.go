@@ -14,6 +14,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 )
 
 // TopicYouTrackWrite delivers one write-back of a task to YouTrack (KIN-38): a comment, a state change or a
@@ -58,14 +59,24 @@ type SyncClient interface {
 	// the platform may have posted recently).
 	IssueComments(ctx context.Context, baseURL string, token domain.Secret, issueID string) ([]string, error)
 	AddComment(ctx context.Context, baseURL string, token domain.Secret, issueID, text string) error
-	ApplyCommand(ctx context.Context, baseURL string, token domain.Secret, issueID, command string) error
+	// SetState gives the issue the value of its field; field "" is the issue's state field. ErrStateUnsent: it could not be
+	// put to YouTrack at all.
+	SetState(ctx context.Context, baseURL string, token domain.Secret, issueID, field, state string) error
 	ArticleRevision(ctx context.Context, baseURL string, token domain.Secret, articleID string) (ArticleRevision, error)
 	UpdateArticle(ctx context.Context, baseURL string, token domain.Secret, articleID, content string) error
 }
 
+// ErrStateUnsent: the change could not be put to YouTrack (no such field or value, or a command it cannot read). It is
+// not a refusal of a rule, and a retry does not help.
+var ErrStateUnsent = errors.New("youtrack: the state change cannot be sent")
+
+// UnsentCode is the error code of a write that failed with ErrStateUnsent.
+const UnsentCode = "unsent"
+
 // WriteStore keeps the writes and the projects' state maps.
 type WriteStore interface {
-	StateMap(ctx context.Context, projectID string) (domain.StateMap, error) // domain.ErrNotFound when unbound
+	StateMap(ctx context.Context, projectID string) (domain.StateMap, error)   // domain.ErrNotFound when unbound
+	BoardSync(ctx context.Context, projectID string) (domain.BoardSync, error) // domain.ErrNotFound when never read
 	SaveIssueWrite(ctx context.Context, w domain.IssueWrite) error
 	MarkIssueWrite(ctx context.Context, key string, s domain.WriteStatus, code string, attempts int, at time.Time) error
 	// MoveIssueWrite changes a write's status only while it is from (code "" keeps its error) and reports whether it
@@ -121,11 +132,28 @@ type writePayload struct {
 	ProjectID string           `json:"projectId,omitempty"` // KIN-107: the project of the failure alert
 	Issue     string           `json:"issue"`
 	Text      string           `json:"text,omitempty"`
-	Command   string           `json:"command,omitempty"`
-	Article   string           `json:"article,omitempty"`
-	Section   string           `json:"section,omitempty"`
-	Content   string           `json:"content,omitempty"`
-	At        int64            `json:"at,omitempty"` // KIN-117: when it was enqueued (Unix s), for a delayed comment's note
+	Field     string           `json:"field,omitempty"` // KIN-641: the state's field; "" the issue's state field
+	State     string           `json:"state,omitempty"`
+	// Command is what messages queued before KIN-641 carry instead of Field and State: "<field> {<state>}".
+	Command string `json:"command,omitempty"`
+	Article string `json:"article,omitempty"`
+	Section string `json:"section,omitempty"`
+	Content string `json:"content,omitempty"`
+	At      int64  `json:"at,omitempty"` // KIN-117: when it was enqueued (Unix s), for a delayed comment's note
+}
+
+var bracedCommandRE = regexp.MustCompile(`^(.+?) \{([^{}]+)\}$`)
+
+// stateChange is the field and value to set, also for a message queued before KIN-641 (a dead one put back into the
+// queue). Its "State" was a constant of the write-back, not the project's field.
+func (p writePayload) stateChange() (field, state string) {
+	if m := bracedCommandRE.FindStringSubmatch(p.Command); p.State == "" && m != nil {
+		if m[1] == "State" {
+			return "", m[2]
+		}
+		return m[1], m[2]
+	}
+	return p.Field, p.State
 }
 
 // Bounds of a write (the outbox payload holds at most messaging.MaxPayloadBytes).
@@ -168,27 +196,36 @@ func (s *IssueSync) State(ctx context.Context, key, taskID, projectID, issueID, 
 	if err != nil {
 		return err
 	}
-	cmd := m.Command(taskState)
-	if cmd == "" {
+	state := m[taskState]
+	if state == "" {
 		return nil
 	}
+	field := ""
+	switch b, err := s.Store.BoardSync(ctx, projectID); {
+	case errors.Is(err, domain.ErrNotFound):
+	case err != nil:
+		return err
+	case strings.HasPrefix(issueID, b.ShortName+"-"):
+		field = b.Schema.Field // the project's board says which field holds the state
+	}
 	return s.enqueue(ctx, key, writePayload{Kind: domain.WriteState, TaskID: taskID, ProjectID: projectID, Issue: issueID,
-		Command: cmd}, "")
+		Field: field, State: state}, "")
 }
 
 // Move enqueues the state a person gave an issue on the board (KIN-381), in order with the writes of the issue's task.
-func (s *IssueSync) Move(ctx context.Context, key, projectID, issueID, command string) error {
-	return s.enqueue(ctx, key, writePayload{Kind: domain.WriteState, Move: true, ProjectID: projectID, Issue: issueID, Command: command}, "")
+func (s *IssueSync) Move(ctx context.Context, key, projectID, issueID, field, state string) error {
+	return s.enqueue(ctx, key, writePayload{Kind: domain.WriteState, Move: true, ProjectID: projectID, Issue: issueID,
+		Field: field, State: state}, "")
 }
 
-// Command enqueues a state command of the task that the caller has already checked (KIN-477: a tracker action of the
-// task's agent, built with domain.StateCommand). An empty command is refused.
-func (s *IssueSync) Command(ctx context.Context, key, taskID, projectID, issueID, command string) error {
-	if command == "" {
-		return &domain.ValidationError{Field: "command", Code: "required"}
+// SetState enqueues a state change of the task that the caller has already checked (KIN-477: a tracker action of the
+// task's agent). An empty state is refused.
+func (s *IssueSync) SetState(ctx context.Context, key, taskID, projectID, issueID, field, state string) error {
+	if state == "" {
+		return &domain.ValidationError{Field: "state", Code: "required"}
 	}
 	return s.enqueue(ctx, key, writePayload{Kind: domain.WriteState, TaskID: taskID, ProjectID: projectID, Issue: issueID,
-		Command: command}, "")
+		Field: field, State: state}, "")
 }
 
 // Article enqueues a Knowledge Base section (replaced or added) for the task.
@@ -199,12 +236,40 @@ func (s *IssueSync) Article(ctx context.Context, key, taskID, projectID, issueID
 		code, articleID = "invalid_article", ""
 	case strings.TrimSpace(section) == "" || len(section) > MaxSectionBytes || strings.ContainsAny(section, "\r\n"):
 		code = "invalid_section"
+	case redact.Outbound(strings.TrimSpace(section)) != strings.TrimSpace(section):
+		// The article's heading is matched by its exact text: a masked one would be added next to it (KIN-635).
+		code = "invalid_section"
 	case strings.TrimSpace(content) == "" || len(content) > MaxContentBytes:
 		code = "invalid_content"
 	}
 	return s.enqueue(ctx, key, writePayload{Kind: domain.WriteArticle, TaskID: taskID, ProjectID: projectID, Issue: issueID,
 		Article: articleID,
 		Section: strings.TrimSpace(section), Content: content}, code)
+}
+
+// OwnArticles keeps the articles of the YouTrack project the kindevai project is bound to: the others are never
+// written (KIN-635).
+func (s *IssueSync) OwnArticles(ctx context.Context, projectID string, ids []string) ([]string, error) {
+	shortName, err := s.boundTo(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	var own []string
+	for _, id := range ids {
+		if domain.ArticleOfProject(id, shortName) {
+			own = append(own, id)
+		}
+	}
+	return own, nil
+}
+
+// boundTo is the short name of the project's YouTrack project ("" when it has none).
+func (s *IssueSync) boundTo(ctx context.Context, projectID string) (string, error) {
+	shortName, err := s.Connection.YouTrackProjectOf(ctx, projectID)
+	if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrNotBound) {
+		return "", nil
+	}
+	return shortName, err
 }
 
 // Publication sums the task's writes for the task page.
@@ -222,6 +287,8 @@ func (s *IssueSync) enqueue(ctx context.Context, key string, p writePayload, rej
 	if id, err := domain.NewIssueID(p.Issue); reject == "" && (err != nil || id != p.Issue) {
 		reject = "invalid_issue"
 	}
+	// The agent's words may look like a credential; the outbox refuses that, which would fail the caller (KIN-635).
+	p.Text, p.Section, p.Content = redact.Outbound(p.Text), redact.Outbound(p.Section), redact.Outbound(p.Content)
 	p.At = s.now().Unix()
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -342,8 +409,17 @@ func (s *IssueSync) HandleWrite(ctx context.Context, d messaging.Delivery) error
 	case domain.WriteComment:
 		err = s.comment(ctx, set, d.Key, p)
 	case domain.WriteState:
-		err = s.Client.ApplyCommand(ctx, set.BaseURL, set.Token, p.Issue, p.Command)
+		field, state := p.stateChange()
+		err = s.Client.SetState(ctx, set.BaseURL, set.Token, p.Issue, field, state)
 	case domain.WriteArticle:
+		// Checked as it is delivered: the token reaches every article, and the binding may have changed (KIN-635).
+		var shortName string
+		if shortName, err = s.boundTo(ctx, p.ProjectID); err != nil {
+			return err
+		}
+		if !domain.ArticleOfProject(p.Article, shortName) {
+			return s.fail(ctx, d, p, "other_project", errors.New("the article is not of the project's YouTrack project"))
+		}
 		err = s.article(ctx, set, p)
 	default:
 		return s.fail(ctx, d, p, "malformed", fmt.Errorf("youtrack write kind %q", p.Kind))
@@ -503,6 +579,8 @@ func (s *IssueSync) classify(ctx context.Context, d messaging.Delivery, p writeP
 	switch {
 	case errors.Is(err, errConflict):
 		return s.fail(ctx, d, p, "conflict", err)
+	case errors.Is(err, ErrStateUnsent):
+		return s.fail(ctx, d, p, UnsentCode, err)
 	case errors.As(err, &se) && (se.Status == 401 || se.Status == 403):
 		return s.fail(ctx, d, p, "unauthorized", err)
 	case errors.As(err, &se) && se.Permanent():

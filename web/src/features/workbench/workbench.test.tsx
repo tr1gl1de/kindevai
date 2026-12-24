@@ -158,6 +158,31 @@ describe("workbench (KIN-391)", () => {
     expect(JSON.parse(localStorage.getItem(`kindevai.workbench.tabs.${owner.id}`)!)).toEqual([{ id: "t2", title: "Export CSV" }]);
   });
 
+  it("KIN-635: closing a tab the page does not show hands the focus to its neighbour's tab", async () => {
+    restore = stubViewport(1440);
+    signedIn();
+    localStorage.setItem(`kindevai.workbench.tabs.${owner.id}`, JSON.stringify([{ id: "t1", title: "Add login" }, { id: "t2", title: "Export CSV" }]));
+    const user = userEvent.setup();
+    await renderApp("/?shell=ide");
+    const tabs = await screen.findByRole("navigation", { name: "Open tasks" });
+    await user.click(within(tabs).getByRole("button", { name: "Close Add login" }));
+    await waitFor(() => expect(within(tabs).getByRole("link", { name: /Export CSV/ })).toHaveFocus());
+    await user.click(within(tabs).getByRole("button", { name: "Close Export CSV" }));
+    await waitFor(() => expect(within(tabs).getByRole("link", { name: "Overview" })).toHaveFocus());
+  });
+
+  it("KIN-635: after \"close the other tabs\" the focus is on the current tab", async () => {
+    restore = stubViewport(1440);
+    signedIn();
+    localStorage.setItem(`kindevai.workbench.tabs.${owner.id}`, JSON.stringify([{ id: "t2", title: "Export CSV" }, { id: "t1", title: "Add login" }]));
+    const user = userEvent.setup();
+    await renderApp("/tasks/t1?shell=ide");
+    const tabs = await screen.findByRole("navigation", { name: "Open tasks" });
+    await user.click(await within(tabs).findByRole("button", { name: "All open tasks" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Close the other tabs" }));
+    await waitFor(() => expect(within(tabs).getByRole("link", { name: /Add login/ })).toHaveFocus());
+  });
+
   it("folds panels with the toggles and Alt+1, Alt+2, Alt+0, and remembers the choice", async () => {
     sessionStorage.setItem("kindevai.shell", "ide");
     restore = stubViewport(1440);

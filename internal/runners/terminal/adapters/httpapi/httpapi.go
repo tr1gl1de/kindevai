@@ -450,11 +450,20 @@ func (h *Handler) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	// A recording is up to 32 MiB: longer than the server's WriteTimeout on a slow link (KIN-635).
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(httpx.DownloadTimeout))
+	// The length lets the client tell a cut download; a recording still being written stops at it.
+	w.Header().Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
 	w.Header().Set("Content-Type", "application/x-asciicast")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="terminal-%s-%s.cast"`, runnerID, session))
-	if _, err := io.Copy(w, f); err != nil {
+	if _, err := io.CopyN(w, f, fi.Size()); err != nil {
 		h.logger().Warn("sending terminal recording", "err", err)
 	}
 }

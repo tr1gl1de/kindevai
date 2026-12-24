@@ -1,4 +1,4 @@
-# Справочник настроек
+# Все настройки и флаги { #all-settings-and-flags }
 
 Каждая настройка Control Plane — флаг `ai-platform serve`; у большинства есть переменная окружения с тем же смыслом
 (`KINDEV_*`). Флаг в командной строке важнее переменной. Точный список для вашей версии: `ai-platform serve -h` и
@@ -6,7 +6,7 @@
 
 ## Control Plane (`ai-platform`) { #control-plane }
 
-### Команды
+### Команды { #commands }
 
 | Команда | Назначение |
 |---|---|
@@ -19,7 +19,7 @@
 | `demo` | демо-данные на loopback (используется `make demo`) |
 | `version` | напечатать версию |
 
-### Флаги `serve`
+### Флаги `serve` { #serve-flags }
 
 | Флаг | Переменная | По умолчанию | Значение |
 |---|---|---|---|
@@ -44,10 +44,11 @@
 | `--live-thinking` | `KINDEV_LIVE_THINKING` | `true` | показывать вживую ход мыслей агента, пока идёт попытка; он нигде не хранится. `false`: раннеры его не передают и не запрашивают у CLI |
 | `--runner-slot-ceiling` | `KINDEV_RUNNER_SLOT_CEILING` | `6` | максимум шагов workflow, которые раннер выполняет одновременно (1..64). Раннер без лимита получает 6; `ai-runner run --max-parallel-steps` и лимит Владельца для раннера могут его понизить, но не выше этого потолка. Заданное нечисловое значение останавливает запуск |
 | `--live-answer` | `KINDEV_LIVE_ANSWER` | `true` | показывать ответ в чате задачи, пока AI CLI его пишет, отдельно от хода мыслей; черновик нигде не хранится, сохраняется только готовый ответ. `false`: ответ появляется, когда он готов |
+| `--pre-migration-backups` | `KINDEV_PRE_MIGRATION_BACKUPS` | `3` | сколько копий базы хранить в `<data-dir>/backups`; они делаются [перед тем, как обновление меняет базу](upgrading-reference.md#pre-migration-backup) (1..100); `0` — не делать |
 | `--terminal-recording` | `KINDEV_TERMINAL_RECORDING` | `false` | записывать вывод терминала раннера (ввод — никогда) в asciicast |
 | `--terminal-recording-retention-days` | `KINDEV_TERMINAL_RECORDING_RETENTION_DAYS` | `30` | сколько дней хранятся записи |
 
-### Переменные Docker Compose
+### Переменные Docker Compose { #docker-compose-variables }
 
 | Переменная | По умолчанию | Значение |
 |---|---|---|
@@ -60,7 +61,7 @@
 
 ## Раннер (`ai-runner`) { #runner }
 
-### Команды
+### Команды { #commands_1 }
 
 | Команда | Назначение |
 |---|---|
@@ -75,7 +76,7 @@
 Все команды принимают `--data-dir` (по умолчанию `/var/lib/kindevai-runner` от root, иначе
 `$XDG_DATA_HOME/kindevai-runner` или `~/.local/share/kindevai-runner`).
 
-### Флаги `run`
+### Флаги `run` { #run-flags }
 
 | Флаг | Переменная | По умолчанию | Значение |
 |---|---|---|---|
@@ -84,7 +85,14 @@
 | `--workspace-min-free-mib` | — | `2048` | сколько свободного места нужно перед подготовкой рабочей копии |
 | `--cli-home` | `KINDEV_RUNNER_CLI_HOME` | `HOME` пользователя | отдельный каталог для логинов CLI |
 | `--cli-install` | `KINDEV_RUNNER_CLI_INSTALL` | `on` | [установка Claude Code / Codex из панели](runners-reference.md#cli-install): `on` или `off` |
-| `--max-parallel-steps` | — | `0` (без лимита) | максимум одновременно назначенных шагов |
+| `--max-parallel-steps` | — | `0` (без своего лимита) | сколько шагов назначать одновременно; потолок панели `--runner-slot-ceiling` действует всегда |
+| `--commit-identity` | `KINDEV_RUNNER_COMMIT_IDENTITY` | ваши имя и почта git | `Имя <почта>`: автор и коммиттер всех коммитов задач на этой машине. Без него: `user.name` и `user.email` из каталога программ ИИ, иначе бот GitHub App, иначе нейтральное имя |
+| `--agent-hooks` | `KINDEV_RUNNER_AGENT_HOOKS` | выключено | разрешить программам ИИ запускать хуки этой машины в задачах, где можно менять код; в запусках только для чтения — никогда, хуки репозитория не запускаются. [Разрешения агента их не ограничивают](security.md#machine-extensions) |
+| `--agent-mcp` | `KINDEV_RUNNER_AGENT_MCP` | выключено | разрешить программам ИИ запускать MCP-серверы этой машины, по тем же правилам. [То же предупреждение](security.md#machine-extensions) |
+| `--agent-git-credentials` | `KINDEV_RUNNER_AGENT_GIT_CREDENTIALS` | `scoped` | какие [учётные данные git](security.md#sandbox) получают программы, запущенные агентом: `scoped` (репозитории проекта и `--agent-git-allow`) или `operator` (ваши для любого адреса) |
+| `--agent-git-allow` | `KINDEV_RUNNER_AGENT_GIT_ALLOW` | — | начала адресов через запятую, git-зависимостям по которым тоже можно отдавать ваши учётные данные |
+| `--self-update` | `KINDEV_RUNNER_SELF_UPDATE` | пусто (выключено); `install.sh` задаёт его при systemd | `system` или `user`: разрешить [обновление из панели](upgrading-reference.md#update-agent) |
+| `--update-state-dir` | `KINDEV_RUNNER_UPDATE_STATE_DIR` | `/var/lib/kindevai-runner-update` или `~/.local/state/kindevai-runner-update` | вместе с `--self-update`: где служба обновления оставляет результат |
 | `--measure-space` | — | выкл. | измерять потребителей места раз в 6 ч (страница «Хранилище») |
 | `--usage-probe` | — | выкл. | обновлять лимиты Claude Code запросом `claude -p /usage` без расхода токенов |
 | `--repo-seed owner/name=/abs/path` | `KINDEV_RUNNER_REPO_SEEDS` | — | заполнить зеркало из локальной копии (можно несколько) |
@@ -96,11 +104,11 @@
 | `--dind-image-repos` | — | `docker.io/library/docker` | с `--ci-workloads`: разрешённые репозитории образа dind |
 | — | `KINDEV_RUNNER_SHUTDOWN_GRACE` | `25s` (файл сервиса для CI задаёт `60s`) | время на остановку CI-раннеров при выключении хоста (длительность Go, 5s–10m) |
 
-## Установщик (`install.sh`)
+## Установщик (`install.sh`) { #installer-installsh }
 
 См. [Установка → параметры установщика](installation-reference.md#variants). `… | sh -s -- --help` выводит их для текущей версии.
 
-## Настройки в панели
+## Настройки в панели { #settings-in-the-panel }
 
 Большая часть поведения настраивается в интерфейсе, хранится в базе и попадает в аудит:
 

@@ -39,11 +39,22 @@ task, the form says so beforehand, and somebody who may start agents begins the 
 The trigger tag `kindevai` still works. One issue has one task, whether the button or the tag came first. When the task is
 finished or cancelled, **Run again** starts a new one.
 
-## Move a card
+## Move a card { #move }
 
 Move a card as on the [built-in board](board.md#moving-cards): the issue gets the state of the new column in YouTrack. The card
-says that it waits until YouTrack has answered. If a rule in YouTrack does not allow the move, the card goes back and shows
-YouTrack's reason.
+says that it waits until YouTrack has answered.
+
+If YouTrack does not take the move, the card goes back and a note on it names the column and says why:
+
+| The note | What it means |
+|---|---|
+| "…YouTrack did not allow it." | A rule in YouTrack forbids this move. YouTrack's own words are under **Technical details** |
+| "…the token may not change issues in YouTrack." | The token's user has no right to change the issue |
+| "…the issue is no longer in YouTrack." | The issue was deleted or moved |
+| "…YouTrack did not answer." | The move could not be sent. Move the card again later |
+| "…this YouTrack field does not take it." | The state field does not accept the column's value |
+
+You can close the note on the card. Otherwise it goes away by itself after 24 hours.
 
 Everybody in the project who sees the board may move cards. YouTrack sees the change as made by the token's user. Who moved the card is in the panel's audit log.
 
@@ -86,4 +97,5 @@ somebody opens them.
 | "YouTrack has no project…" | The project was renamed or deleted, or the token's user lost access. Check the link |
 | "YouTrack asked to send fewer requests." | Nothing. Reading goes on by itself at the time shown |
 | "YouTrack does not answer." | Nothing at first. The last issues stay in view and reading goes on by itself |
+| "Not moved to …" or "Could not send the move to …" on a card | The note says why: see [Move a card](#move) |
 | "The Owner has not opened these issues yet" | Ask the Owner to show them to the members |

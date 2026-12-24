@@ -7,6 +7,20 @@
 **Where it is:** on a computer, the right pane next to the task or queue page. On a phone and in the Telegram Mini App, the
 **Chat** button opens it full screen. It is one conversation on every device.
 
+## Who answers { #who-answers }
+
+The assistant is an AI program (Claude Code or Codex) that runs on one of the project's machines, on your subscription or
+key. So the chat needs a machine of the project that is **online**, with such a program **signed in** and switched on. It
+gets a copy of the project's main repository to read and may not change it.
+
+While nothing can answer, your message waits and the chat says why: no machine, all machines busy, or no AI program.
+After 5 minutes of waiting it says that the orchestrator could not answer, and tries again by itself a few times; then
+write again.
+
+A project has one conversation with the program, not one per message: it goes on from the previous answer on the same
+machine. After a failed answer it starts afresh; the history of the chat is sent along either way. To go on from the
+previous answer, the machine needs the Kindevai program v0.6.5 or newer.
+
 ## What the assistant may do
 
 The assistant can only ask for these actions, nothing else:
@@ -65,7 +79,7 @@ These are buttons on the task page. The assistant uses the same actions.
   (for example *Waits for another task that changes the same code* or *Waits for another task with database migrations*). See [Blockers and queue](blockers.md).
 - A machine runs **6 steps at once** by default. On the machine's page the Owner can set a lower number for it. The platform
   ceiling is 6 by default and can be set from 1 to 64 with `--runner-slot-ceiling`, see [All settings](configuration.md).
-- On the queue page, **Raise** moves a task to the front of its priority, **Pin** puts it before everything. Neither takes a
+- On the queue page, **Move up** moves a task to the front of its priority, **Pin to the top** puts it before everything. Neither takes a
   slot from a step that already runs.
 
 ## Summary when a task ends
@@ -89,4 +103,4 @@ early.
   "please add a ticket ..."; a question, a negated clause, "issue" or "file" does not count): one automatic create per
   request. An auto-created task's title and description come from your own words, taken by the server from your message,
   never from the model; if the model proposes a different title or body, or anything else, it is a card to tap
-  (KIN-556, KIN-562). At most one task is created without a tap per message; fenced and quoted lines are not read as requests.
+  At most one task is created without a tap per message; fenced and quoted lines are not read as requests.

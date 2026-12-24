@@ -24,6 +24,8 @@ type IssueSync interface {
 	Comment(ctx context.Context, key, taskID, projectID string, issue domain.IssueRef, text string) error
 	State(ctx context.Context, key, taskID, projectID string, issue domain.IssueRef, taskState string) error
 	Article(ctx context.Context, key, taskID, projectID string, issue domain.IssueRef, articleID, section, content string) error
+	// OwnArticles keeps the ids the issue's project may write (KIN-635: a plan's scope is read from text).
+	OwnArticles(ctx context.Context, projectID string, issue domain.IssueRef, ids []string) ([]string, error)
 	Publication(ctx context.Context, taskID string) (Publication, error)
 }
 
@@ -147,7 +149,13 @@ func (s *Service) decideDocs(ctx context.Context, t domain.Task, writeBack bool)
 			h.DocsNotApplicable = sh.DocsNotApplicable
 		}
 	}
-	d := domain.DecideDocs(t.ID, e.ID, h, rev.Plan().Docs)
+	scope := domain.ScopeArticles(rev.Plan().Docs)
+	if writeBack && len(scope) > 0 {
+		if scope, err = s.IssueSync.OwnArticles(ctx, t.ProjectID, t.Issue(), scope); err != nil {
+			return nil, fmt.Errorf("issue articles: %w", err)
+		}
+	}
+	d := domain.DecideDocs(t.ID, e.ID, h, scope)
 	if s.Docs != nil {
 		if err := s.Docs.SaveDocs(ctx, d); err != nil {
 			return nil, err

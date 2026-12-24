@@ -211,6 +211,31 @@ func (s *IssueSync) Article(ctx context.Context, key, taskID, projectID, issueID
 		Section: strings.TrimSpace(section), Content: content}, code)
 }
 
+// OwnArticles keeps the articles of the YouTrack project the kindevai project is bound to: the others are never
+// written (KIN-635).
+func (s *IssueSync) OwnArticles(ctx context.Context, projectID string, ids []string) ([]string, error) {
+	shortName, err := s.boundTo(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	var own []string
+	for _, id := range ids {
+		if domain.ArticleOfProject(id, shortName) {
+			own = append(own, id)
+		}
+	}
+	return own, nil
+}
+
+// boundTo is the short name of the project's YouTrack project ("" when it has none).
+func (s *IssueSync) boundTo(ctx context.Context, projectID string) (string, error) {
+	shortName, err := s.Connection.YouTrackProjectOf(ctx, projectID)
+	if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrNotBound) {
+		return "", nil
+	}
+	return shortName, err
+}
+
 // Publication sums the task's writes for the task page.
 func (s *IssueSync) Publication(ctx context.Context, taskID string) (domain.Publication, error) {
 	return s.Store.TaskPublication(ctx, taskID)
@@ -350,6 +375,14 @@ func (s *IssueSync) HandleWrite(ctx context.Context, d messaging.Delivery) error
 	case domain.WriteState:
 		err = s.Client.ApplyCommand(ctx, set.BaseURL, set.Token, p.Issue, p.Command)
 	case domain.WriteArticle:
+		// Checked as it is delivered: the token reaches every article, and the binding may have changed (KIN-635).
+		var shortName string
+		if shortName, err = s.boundTo(ctx, p.ProjectID); err != nil {
+			return err
+		}
+		if !domain.ArticleOfProject(p.Article, shortName) {
+			return s.fail(ctx, d, p, "other_project", errors.New("the article is not of the project's YouTrack project"))
+		}
 		err = s.article(ctx, set, p)
 	default:
 		return s.fail(ctx, d, p, "malformed", fmt.Errorf("youtrack write kind %q", p.Kind))

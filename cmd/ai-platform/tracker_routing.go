@@ -107,6 +107,16 @@ func (r trackerRouter) Article(ctx context.Context, key, taskID, projectID strin
 	return nil
 }
 
+// OwnArticles limits what goes to the YouTrack Knowledge Base; a local card's "article" is only a comment on it.
+func (r trackerRouter) OwnArticles(ctx context.Context, projectID string, issue workflow.IssueRef,
+	ids []string) ([]string, error) {
+	yt, _, err := r.route(ctx, projectID, issue)
+	if err != nil || !yt {
+		return ids, err
+	}
+	return r.youtrack.OwnArticles(ctx, projectID, issue, ids)
+}
+
 // Publication is the YouTrack write-back's state (local writes are in the task's transaction: nothing pending).
 func (r trackerRouter) Publication(ctx context.Context, taskID string) (workflowapp.Publication, error) {
 	if r.youtrack == nil {

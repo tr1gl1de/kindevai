@@ -61,6 +61,11 @@ func (w workflowIssueSync) Article(ctx context.Context, key, taskID, projectID s
 	return w.s.Article(ctx, key, taskID, projectID, issue.Key, articleID, section, content)
 }
 
+func (w workflowIssueSync) OwnArticles(ctx context.Context, projectID string, _ workflow.IssueRef,
+	ids []string) ([]string, error) {
+	return w.s.OwnArticles(ctx, projectID, ids)
+}
+
 func (w workflowIssueSync) Publication(ctx context.Context, taskID string) (workflowapp.Publication, error) {
 	p, err := w.s.Publication(ctx, taskID)
 	return workflowapp.Publication{Pending: p.Pending, Failed: p.Failed, Published: p.Published, Superseded: p.Superseded,

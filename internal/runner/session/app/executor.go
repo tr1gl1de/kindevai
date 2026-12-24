@@ -1802,8 +1802,15 @@ func (x *Executor) Recover(ctx context.Context) error {
 			if rec.Preparing && rec.Workdir == "" {
 				reason = "workspace preparation interrupted by a runner restart"
 			}
-			if err := r.stream.Emit(protocol.EventFailed, protocol.Failure{Reason: reason}); err != nil {
-				return err
+			f := protocol.Failure{Reason: reason}
+			if err := r.stream.Emit(protocol.EventFailed, f); err != nil {
+				// KIN-635: a full spool empties only once the daemon connects, so the start must not wait for it: the
+				// record stays and the report is retried (reportEnd takes x.mu, held here).
+				x.logger().Error("reporting the interrupted attempt; retrying", "step", rec.Step, "fence", rec.Fence, "err", err)
+				r.result = protocol.EventFailed
+				x.runs[k] = r
+				x.wg.Go(func() { x.reportEnd(r, protocol.EventFailed, f) })
+				continue
 			}
 			if err := x.Journal.Finish(rec.Step, rec.Fence); err != nil {
 				return err

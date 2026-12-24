@@ -287,3 +287,15 @@ func TestARestartDuringTheMergeLosesNothingAndCommitsNoMarkers(t *testing.T) {
 		})
 	}
 }
+
+// KIN-635: a runner killed while it kept a half-done merge leaves the separate index's lock: it must not block the
+// next attempt.
+func TestALeftRescueIndexLockDoesNotBlockTheNextAttempt(t *testing.T) {
+	t.Parallel()
+	e := reused(t, true, nil)
+	write(t, filepath.Join(git(t, e.dir, "rev-parse", "--absolute-git-dir"), "kindevai-rescue.index.lock"), "")
+	if _, err := e.m.Prepare(t.Context(), e.req); err != nil {
+		t.Fatal(err)
+	}
+	e.clean(t)
+}

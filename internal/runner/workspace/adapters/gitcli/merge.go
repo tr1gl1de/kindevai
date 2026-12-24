@@ -179,6 +179,7 @@ func (g *Git) Settle(ctx context.Context, admin, dir string) error {
 func (g *Git) rescue(ctx context.Context, admin, dir string, merging bool) error {
 	index := filepath.Join(admin, "kindevai-rescue.index")
 	defer func() { _ = os.Remove(index) }()
+	_ = os.Remove(index + ".lock") // of a runner killed here: only the writer lock's holder uses this index
 	env := []string{"GIT_DIR=" + admin, "GIT_WORK_TREE=" + dir, "GIT_INDEX_FILE=" + index}
 	for _, args := range [][]string{{"read-tree", "HEAD"}, {"add", "--all"}} {
 		if _, err := g.run(ctx, env, nil, args...); err != nil {

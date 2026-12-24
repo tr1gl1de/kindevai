@@ -78,6 +78,8 @@ type Git interface {
 	// AddWorktree checks branch out in dir, creating it at baseSHA when it does not exist yet. It returns the
 	// branch's fork point from the base (baseSHA for a new branch) and the worktree's administrative directory.
 	AddWorktree(ctx context.Context, mirror, dir, branch, baseSHA string) (fork, admin string, err error)
+	// Exists reports whether dir is already there, left by an earlier attempt; AddWorktree then reuses it.
+	Exists(dir string) bool
 	// Snapshot commits uncommitted work in the worktree (hooks disabled) and returns HEAD.
 	Snapshot(ctx context.Context, admin, dir, message string, who domain.Identity) (string, error)
 	// Head returns the worktree's HEAD commit without committing anything.
@@ -413,6 +415,7 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 		return Prepared{}, err
 	}
 	defer releaseSlot()
+	reused := m.Git.Exists(dir) // the caller holds dir's lock: nothing else creates or removes it
 	fork, admin, tip, err := m.checkout(ctx, r, branch, mirror, dir, &queued)
 	if err != nil {
 		return Prepared{}, err
@@ -420,22 +423,30 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 	meta := Meta{Step: r.Step, Fence: r.Fence, Repository: r.Repository, Branch: branch, Base: r.Base,
 		Mirror: mirror, Dir: dir, Admin: admin, ReadOnly: r.ReadOnly,
 		CommitMessage: domain.CommitMessage(r.CommitMessage), Published: r.BranchHead}
+	// A failed preparation removes the worktree only if it created it: a reused one may hold unsaved work (KIN-635).
+	// The record goes either way, so releasing the failed attempt never touches the kept worktree.
+	discard := func() {
+		if !reused {
+			_ = m.removeWorktree(mirror, dir)
+		}
+		_ = m.Store.DeleteMeta(r.Step, r.Fence)
+	}
 	who := domain.Effective(r.Identity, domain.Identity{})
 	meta.Identity = &IdentityMeta{Name: who.Name, Email: who.Email}
 	if !r.ReadOnly {
 		if meta.StartSHA, err = m.Git.Head(ctx, admin); err != nil {
-			_ = m.removeWorktree(mirror, dir)
+			discard()
 			return Prepared{}, fmt.Errorf("reading the branch: %w", err)
 		}
 	}
 	var merged *MergeReport
 	if r.Merge && r.ReadOnly {
-		_ = m.removeWorktree(mirror, dir)
+		discard()
 		return Prepared{}, fmt.Errorf("%w: a read-only workspace merges nothing", ErrCannotMerge)
 	}
 	if r.Merge {
 		if merged, err = m.merge(ctx, &meta, tip); err != nil {
-			_ = m.removeWorktree(mirror, dir)
+			discard()
 			return Prepared{}, err
 		}
 		fork = tip // the changes are the work against the integration branch's head it now contains
@@ -447,7 +458,7 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 		err = m.Store.SaveMeta(meta)
 	}
 	if err != nil {
-		_ = m.removeWorktree(mirror, dir)
+		discard()
 		return Prepared{}, fmt.Errorf("recording the workspace: %w", err)
 	}
 	fitted, cut := domain.Fit(files, func(i domain.Instruction) int { return len(i.Path) + entryOverhead }, instructionBudget)

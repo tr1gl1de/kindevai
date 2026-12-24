@@ -422,6 +422,9 @@ func (g *Git) AddWorktree(ctx context.Context, mirror, dir, branch, baseSHA stri
 	return fork, admin, checkSHA(fork)
 }
 
+// Exists implements app.Git.
+func (g *Git) Exists(dir string) bool { return exists(dir) }
+
 // owns reports that admin is dir's administrative directory.
 func (g *Git) owns(admin, dir string) bool {
 	b, err := os.ReadFile(filepath.Join(admin, "gitdir")) //nolint:gosec // G304: our cache

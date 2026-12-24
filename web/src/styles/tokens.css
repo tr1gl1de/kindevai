@@ -57,6 +57,7 @@
   --gap-section: var(--space-24);
   --gap-head: var(--space-8);
   --gap-text: var(--space-12);
+  --focus-ring: 3px; /* KIN-635: the width of every focus ring (never thinner) */
   --hairline: 2px; /* optical gap inside one control (a badge's padding, stacked nav rows), not layout spacing */
   --tap: 44px;
   /* KIN-431: density. Comfortable (default) keeps the touch size; [data-density="compact"] (below) tightens a desktop
@@ -96,6 +97,9 @@
   --shadow-float:
     0 1px 2px color-mix(in srgb, var(--shadow-ink) 10%, transparent),
     0 12px 32px -8px color-mix(in srgb, var(--shadow-ink) 24%, transparent);
+  /* The soft lift of the chat's cards (a message, the composer, a suggestion), the one exception to "cards lie flat"
+     (owner, 18.12.2026): the ink at a low alpha, both themes. */
+  --shadow-lift: 0 1px 2px color-mix(in srgb, var(--shadow-ink) 8%, transparent), 0 4px 16px -8px color-mix(in srgb, var(--shadow-ink) 16%, transparent);
   /* The workbench's floating skeleton: panels lie on the page apart by --frame-gap and lift off it by a soft shadow
      (they stay in place, unlike a menu: a low, wide shadow, not --shadow-float); in dark, where shadows fade, the panel's
      hairline edge carries it. */
@@ -116,6 +120,7 @@
   --state-selected: color-mix(in srgb, var(--primary) 20%, transparent);
   --mark: 3px; /* the bar of what is chosen, as the current tab's */
   --tint: 14%;
+  --feed-mark: var(--space-32); /* the mark of a step in a task's feed; its line starts under it */
   --chart: var(--field-edge); /* a quantity that is neither good nor bad: columns, lines, shares, a meter in its limits */
   --disabled-opacity: 0.55;
   /* Type: weights by role and optical tracking (large sizes set a little tighter, The Elements of Typographic Style). */
@@ -311,6 +316,12 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
+}
+
+/* The dialog's scrim darkens whatever is behind it in either theme: the ink of --terminal-bg. Declared here, not on :root:
+   engines before 2024 do not let ::backdrop inherit, and a dialog would lose its scrim there. */
+::backdrop {
+  --scrim: color-mix(in srgb, #191916 45%, transparent);
 }
 
 /* KIN-353: on a phone a long title takes fewer lines (GOV.UK type scale: the large heading is a quarter smaller there). */

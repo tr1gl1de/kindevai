@@ -149,8 +149,8 @@
 }
 .combobox-option[data-selected="true"] {
   background-image: var(--state-hover-layer);
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline: var(--focus-ring) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-ring));
 }
 .combobox-option[data-disabled="true"] {
   color: var(--muted);

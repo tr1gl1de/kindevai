@@ -39,6 +39,11 @@ textarea {
     border-color var(--motion-fast) var(--ease-enter),
     box-shadow var(--motion-fast) var(--ease-enter);
 }
+/* KIN-463, KIN-635: a placeholder is a visible cue, never the browser's own grey (4.5:1, contrast.test.ts). */
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"])):hover:not(:disabled, :focus, [aria-invalid="true"]),
 select:hover:not(:disabled, :focus, [aria-invalid="true"]),
 textarea:hover:not(:disabled, :focus, [aria-invalid="true"]) {

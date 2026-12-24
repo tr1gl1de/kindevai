@@ -14,7 +14,7 @@ import { BOARD_POLL_MS } from "../board/api";
 import { BoardView } from "../board/BoardView";
 import { NO_FILTERS } from "../board/model";
 import { hasAgentWork, workByTask } from "../board/work";
-import { useMoveYouTrackIssue, useYouTrackBoard, useYouTrackIssues } from "./api";
+import { useDismissMove, useMoveYouTrackIssue, useYouTrackBoard, useYouTrackIssues } from "./api";
 import { IssueFilterBar } from "./IssueFilterBar";
 import { IssueTable } from "./IssueTable";
 import { issueFilterCount, issueHref, NO_ISSUE_FILTERS, refusalKind, toBoard, writeIssueFilters, type IssueFilters, type IssuesView } from "./model";
@@ -125,7 +125,7 @@ function AsBoard({ projectId, canMove, filters, data, narrow, settled, filtered,
         noState: t("youtrackIssues.noState"),
         restricted: t("youtrackIssues.restricted"),
         moving: t("youtrackIssues.moving"),
-        refused: (code, detail) => (detail ? t("youtrackIssues.refusedBecause", { reason: detail }) : t(`youtrackIssues.refused_${refusalKind(code)}`)),
+        refused: (code, column) => t(`youtrackIssues.refused_${refusalKind(code)}`, { column }),
       }),
     [projectId, data, t],
   );
@@ -133,6 +133,7 @@ function AsBoard({ projectId, canMove, filters, data, narrow, settled, filtered,
   const work = useMemo(() => workByTask(queue), [queue]);
   const href = useCallback((c: IssueCard) => issueHref(projectId, c.key), [projectId]);
   const move = useMoveYouTrackIssue(projectId);
+  const dismiss = useDismissMove(projectId);
   return (
     <BoardView
       projectId={projectId}
@@ -149,6 +150,7 @@ function AsBoard({ projectId, canMove, filters, data, narrow, settled, filtered,
       elsewhere={{
         move: ({ key, req }) => move.mutateAsync({ issueId: key, columnId: req.columnId, state: data.columns.find((c) => c.id === req.columnId)?.states[0] ?? "" }),
         sent: (key, column) => t("youtrackIssues.moveSent", { key, column }),
+        dismiss: (key) => dismiss.mutate(key),
       }}
     />
   );

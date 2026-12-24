@@ -88,6 +88,20 @@ export function useMoveYouTrackIssue(projectId: string) {
   });
 }
 
+/** Closes the note of a refused move: gone from the card at once. */
+export function useDismissMove(projectId: string) {
+  const qc = useQueryClient();
+  const boards = { queryKey: [...youtrackKey(projectId), "board"] };
+  return useMutation({
+    mutationFn: (issueId: string) => api<void>("DELETE", `${issuePath(projectId, issueId)}/move`),
+    onMutate: async (issueId) => {
+      await qc.cancelQueries(boards);
+      qc.setQueriesData<YouTrackBoard>(boards, (b) => b && { ...b, issues: b.issues.map((i) => (i.id === issueId ? { ...i, move: undefined } : i)) });
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: youtrackKey(projectId) }),
+  });
+}
+
 /** What may be chosen before a run; the machines come and go, so it is asked again each time the form opens. */
 export function useRunChoices(projectId: string) {
   return useQuery({

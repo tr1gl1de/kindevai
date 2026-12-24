@@ -169,6 +169,7 @@ var unguardedRoutes = map[string]string{
 	"POST /api/projects/{id}/tracker/import/start":                  "routine",
 	"POST /api/projects/{id}/youtrack/board/refresh":                "routine",
 	"POST /api/projects/{id}/youtrack/issues/{issue}/move":          "routine",
+	"DELETE /api/projects/{id}/youtrack/issues/{issue}/move":        "routine",
 	"POST /api/projects/{id}/youtrack/issues/{issue}/run":           "routine",
 	"POST /api/projects/{id}/youtrack/runs":                         "routine",
 	"POST /api/provisioning/hostkey":                                "routine",

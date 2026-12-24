@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/adapters/youtrack"
 	"github.com/tr1gl1de/kindevai/internal/integrations/adapters/youtrack/youtracktest"
@@ -107,7 +108,7 @@ func TestMoveIsSentOnceWhenItsEndCannotBeStored(t *testing.T) {
 	if err := e.sync.HandleWrite(t.Context(), d); err != nil {
 		t.Fatal(err)
 	}
-	if n := e.yt.Seen("POST /api/commands"); n != 1 {
+	if n := e.yt.Seen("POST /api/issues/SHOP-1"); n != 1 {
 		t.Fatalf("the state was sent %d times", n)
 	}
 	e.expect(t, "Done", "Done", false)
@@ -137,7 +138,7 @@ func TestRefusalStaysWhenTheIssueIsElsewhereNow(t *testing.T) {
 	d := e.move(t, "Done")
 	e.yt.Do(func(s *youtracktest.Server) {
 		s.Issues["SHOP-1"].State = "In Progress" // changed in YouTrack before the move arrived
-		s.Status["/api/commands"] = http.StatusForbidden
+		s.Status["POST /api/issues/SHOP-1"] = http.StatusForbidden
 	})
 	if err := e.sync.HandleWrite(t.Context(), d); !messaging.IsPermanent(err) {
 		t.Fatalf("%v", err)
@@ -152,4 +153,66 @@ func TestRefusalStaysWhenTheIssueIsElsewhereNow(t *testing.T) {
 	if m := e.card(t).Move; m == nil || m.Refused != "unauthorized" {
 		t.Fatalf("the reason is overwritten: %+v", m)
 	}
+}
+
+// KIN-641: the note of a refused move can be closed, and is over after a day anyway.
+func TestRefusalNoteIsDismissedOrExpires(t *testing.T) {
+	t.Parallel()
+	refused := func(t *testing.T) *moveEnv {
+		t.Helper()
+		e := newMoveEnv(t)
+		e.yt.Do(func(s *youtracktest.Server) {
+			s.Refuse = func(*youtracktest.Issue, string) string { return "Set the Fix version first" }
+		})
+		if err := e.sync.HandleWrite(t.Context(), e.move(t, "Done")); !messaging.IsPermanent(err) {
+			t.Fatalf("%v", err)
+		}
+		if m := e.card(t).Move; m == nil || m.Detail != "Set the Fix version first" {
+			t.Fatalf("%+v", m)
+		}
+		return e
+	}
+	version := func(t *testing.T, e *moveEnv) string {
+		t.Helper()
+		v, err := e.boards.Version(t.Context(), bob, "p1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	t.Run("dismissed", func(t *testing.T) {
+		t.Parallel()
+		e := refused(t)
+		before := version(t, e)
+		if err := e.moves.Dismiss(t.Context(), bob, "p1", "SHOP-1"); err != nil {
+			t.Fatal(err)
+		}
+		if m := e.card(t).Move; m != nil || version(t, e) == before {
+			t.Fatalf("%+v", m)
+		}
+	})
+	t.Run("a move on its way stays", func(t *testing.T) {
+		t.Parallel()
+		e := newMoveEnv(t)
+		e.move(t, "Done")
+		if err := e.moves.Dismiss(t.Context(), bob, "p1", "SHOP-1"); err != nil {
+			t.Fatal(err)
+		}
+		if m := e.card(t).Move; m == nil {
+			t.Fatal("the move is gone")
+		}
+	})
+	t.Run("a day old", func(t *testing.T) {
+		t.Parallel()
+		e := refused(t)
+		e.now = e.now.Add(domain.RefusalShownFor - time.Second)
+		before := version(t, e)
+		if e.card(t).Move == nil {
+			t.Fatal("gone too early")
+		}
+		e.now = e.now.Add(time.Second)
+		if m := e.card(t).Move; m != nil || version(t, e) == before {
+			t.Fatalf("%+v", m)
+		}
+	})
 }

@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { DocsDecision, Publication } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 
-const knownErrors = ["conflict", "unauthorized", "not_configured", "not_found", "other_project", "invalid_section", "dead"] as const;
+const knownErrors = ["conflict", "unauthorized", "not_configured", "not_found", "other_project", "invalid_section", "dead", "unsent"] as const;
 type KnownError = (typeof knownErrors)[number];
 const isKnown = (code: string): code is KnownError => (knownErrors as readonly string[]).includes(code);
 

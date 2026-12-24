@@ -4,15 +4,17 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Board, BoardColumn, IssueCard, IssuePriority, QueueItem } from "../../../api/types";
 import { Tag } from "../../../ui/Tag";
+import { TechnicalDetails } from "../../../ui/TechnicalDetails";
 import { formatDuration } from "../../../ui/format";
 import { waitsFor, whatHolds } from "../../blockers/who";
 import { TaskStateBadge } from "../../tasks/badges";
 import { ownerState } from "../../tasks/ownerState";
 import { hasDefaultName, needsPerson, personBlocker } from "./model";
 import { workLine } from "./work";
+import { BareButton } from "../../../ui/Button";
 import { Avatar } from "../../../ui/Avatar";
 import { Icon } from "../../../ui/Icon";
-import { agentIcon, blockedIcon, inboxIcon, priorityCriticalIcon, priorityHighIcon, priorityLowIcon } from "../../../ui/icons";
+import { agentIcon, blockedIcon, closeIcon, inboxIcon, priorityCriticalIcon, priorityHighIcon, priorityLowIcon } from "../../../ui/icons";
 
 /** A column's name: the default ones (stored in English) in the user's language, renamed ones as written. */
 export function columnTitle(t: TFunction, c: Pick<BoardColumn, "name" | "category" | "foreign">): string {
@@ -26,7 +28,7 @@ export const safeColor = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : undefin
  * What a card shows on the board: key, priority (not "normal"), title, what holds it, the agent task's state with the
  * agent and its place in the queue, the assignee; then, quietly, labels, estimate and the cards it blocks. Text only — card fields are untrusted input. Everything coloured also has text.
  */
-export function BoardCardBody({ card, boardLabels, work, refused, mine, link, href, actions }: {
+export function BoardCardBody({ card, boardLabels, work, refused, mine, link, href, actions, onDismiss }: {
   card: IssueCard;
   boardLabels: Board["labels"];
   /** The queue's items of the card's task (KIN-278). */
@@ -40,6 +42,8 @@ export function BoardCardBody({ card, boardLabels, work, refused, mine, link, hr
   /** The card's page; a card of the built-in board by default. */
   href?: string;
   actions?: ReactNode;
+  /** Closes the note of the card's refused move (KIN-641). */
+  onDismiss?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const labels = card.labelIds.map((id) => boardLabels.find((l) => l.id === id)).filter((l) => l !== undefined);
@@ -81,7 +85,27 @@ export function BoardCardBody({ card, boardLabels, work, refused, mine, link, hr
           card.title
         )}
       </h3>
-      {(refused ?? card.moveRefused) && <p className="board-card-refused">{refused ?? card.moveRefused}</p>}
+      {(refused ?? card.moveRefused) && (
+        <div className="board-card-refused">
+          <div className="board-card-refused-line">
+            <p>{refused ?? card.moveRefused}</p>
+            {!refused && onDismiss && (
+              <BareButton
+                className="board-card-dismiss"
+                aria-label={t("board.dismissRefused", { key: card.key })}
+                onClick={(e) => {
+                  // The button goes with the note: the focus stays on the card.
+                  e.currentTarget.closest("li")?.querySelector<HTMLElement>("[data-move-handle]")?.focus();
+                  onDismiss();
+                }}
+              >
+                <Icon of={closeIcon} size={14} />
+              </BareButton>
+            )}
+          </div>
+          {!refused && card.moveDetail && <TechnicalDetails>{card.moveDetail}</TechnicalDetails>}
+        </div>
+      )}
       {card.moving && <p className="muted small">{card.moving}</p>}
       {blocked && (
         <p className="board-card-blocked">

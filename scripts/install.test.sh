@@ -506,6 +506,18 @@ fresh; run control-plane; mkdir -p "$HOME/.local/share/kindevai/backups"; : >"$H
 latest 1.2.4; export FAKE_UNHEALTHY=all; run control-plane --upgrade; fails "cp rollback also unhealthy"
 says "restore hint" "pre-migration-20261211T170405Z-v0061-to-v0062.db"
 
+# ---- KIN-635: explicit relative paths win over the existing unit's; only values read from a unit are filtered ----
+fresh; run runner; ok "runner before a relative --bin-dir"
+export FAKE_LATEST=https://github.com/tr1gl1de/kindevai/releases/tag/v1.2.4
+(cd "$HOME" && sh "$script" runner --upgrade --bin-dir rel >"$tmp/out" 2>&1 </dev/null); rc=$?; ok "relative --bin-dir with a unit"
+[ -x "$HOME/rel/ai-runner" ] || bad "relative --bin-dir dropped"
+has "relative --bin-dir in the unit" "$(user_unit kindevai-runner)" "^ExecStart=$HOME/rel/ai-runner run"
+fresh; run control-plane; ok "cp before a relative --data-dir"
+(cd "$HOME" && sh "$script" control-plane --dry-run --data-dir rel-data >"$tmp/out" 2>&1 </dev/null); rc=$?; ok "relative --data-dir with a unit"
+export FAKE_LATEST=https://github.com/tr1gl1de/kindevai/releases/tag/v1.2.4
+(cd "$HOME" && sh "$script" control-plane --upgrade --data-dir rel-data >"$tmp/out" 2>&1 </dev/null); rc=$?; ok "cp upgrade with a relative --data-dir"
+says "relative --data-dir kept" "backs its database up to $HOME/rel-data/backups"
+
 # ---- KIN-635: "Nothing to do" only for a service that is already running and that this run did not change ----
 # The first run writes the unit but cannot start it (not enrolled); the next one enrolls and must start the service.
 fresh; run runner; ok "unit before enrollment"; : >"$HOME/tok"

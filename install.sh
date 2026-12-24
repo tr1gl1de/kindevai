@@ -249,7 +249,7 @@ unit_lines() {
 }
 
 # An existing systemd unit names the installed binary and data directory: an upgrade without --bin-dir/--data-dir
-# uses those (only plain paths; anything else falls back to the defaults).
+# uses those (only plain paths; anything else falls back to the defaults). Paths given as options are kept as they are.
 existing_paths() {
   case $MODE in system | user) ;; *) return 0 ;; esac
   [ -f "$UNIT" ] || return 0
@@ -258,19 +258,20 @@ existing_paths() {
   # shellcheck disable=SC2086 # split the ExecStart line into words on purpose
   set -- $line
   set +f
-  case ${1:-} in */"$BIN") [ -n "$BIN_DIR" ] || BIN_DIR=${1%/*} ;; esac
+  unit_bin='' unit_data=''
+  case ${1:-} in */"$BIN") unit_bin=${1%/*} ;; esac
   while [ $# -gt 0 ]; do
     case $1 in
       --data-dir)
-        if [ -z "$DATA_DIR" ]; then DATA_DIR=${2:-}; fi
+        [ -n "$unit_data" ] || unit_data=${2:-}
         shift
         ;;
-      --data-dir=*) if [ -z "$DATA_DIR" ]; then DATA_DIR=${1#--data-dir=}; fi ;;
+      --data-dir=*) [ -n "$unit_data" ] || unit_data=${1#--data-dir=} ;;
     esac
-    shift
+    [ $# -eq 0 ] || shift
   done
-  plain_dir "$BIN_DIR" || BIN_DIR=''
-  plain_dir "$DATA_DIR" || DATA_DIR=''
+  if [ -z "$BIN_DIR" ] && plain_dir "$unit_bin"; then BIN_DIR=$unit_bin; fi
+  if [ -z "$DATA_DIR" ] && plain_dir "$unit_data"; then DATA_DIR=$unit_data; fi
 }
 
 # plain_dir <path>: an absolute path without .. that is not / or a top-level system directory.

@@ -138,6 +138,15 @@ describe("phones and the Telegram Mini App", () => {
     }
   });
 
+  // A WebView without dvh (Chrome < 108, iOS < 15.4) drops the whole declaration: vh stands before it.
+  it("keeps those screens a view tall where dvh is not known", () => {
+    for (const [file, screen] of [["styles/page.css", ".center"], ["features/identity/identity.css", ".auth-layout"], ["styles/shell.css", ".shell"]] as const) {
+      const rule = strip(readFileSync(`${src}/${file}`, "utf8")).split(`${screen} {`)[1]!.split("}")[0]!;
+      const heights = rule.split(";").map((d) => d.trim()).filter((d) => d.startsWith("min-height:"));
+      expect([screen, heights]).toEqual([screen, ["100vh", "100dvh"].map((unit) => `min-height: calc(${unit} - var(--safe-top) - var(--safe-bottom))`)]);
+    }
+  });
+
   it("lets the page reach under the notch and keeps it clear with the safe-area insets", () => {
     const html = readFileSync(`${src}/../index.html`, "utf8");
     expect(html).toMatch(/<meta name="viewport" content="[^"]*viewport-fit=cover/);

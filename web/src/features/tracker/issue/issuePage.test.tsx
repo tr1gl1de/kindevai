@@ -400,6 +400,17 @@ describe("comments", () => {
     expect(within(card).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
+  it("KIN-635: still says there are no comments when reading them again fails", async () => {
+    setup();
+    const { client } = await open();
+    const card = await region("Comments");
+    expect(await within(card).findByText("No comments yet.")).toBeInTheDocument();
+    server.use(http.get("/api/issues/DEMO-5/comments", () => apiError(500, "internal")));
+    await act(() => client.refetchQueries());
+    expect(await screen.findByText(/may be out of date/i)).toBeInTheDocument();
+    expect(within(card).getByText("No comments yet.")).toBeInTheDocument();
+  });
+
   it("lets people edit and delete only their own comments", async () => {
     const user = userEvent.setup();
     const { sent } = setup({

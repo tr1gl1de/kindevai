@@ -154,6 +154,20 @@ describe("project chat (KIN-542)", () => {
     await waitFor(() => expect(log).toHaveFocus());
   });
 
+  // The older page is put above what is being read: the button, on top of it, is out of view then (WCAG 2.4.11).
+  it("KIN-635: with more still to read, the focus goes to the log, not to the button above the view", async () => {
+    server.use(http.get(base, ({ request }) => {
+      const before = new URL(request.url).searchParams.get("before");
+      return json(before ? page([msg("m2", 2, "user", "Earlier question")], 1) : page([msg("m3", 3, "assistant", "Latest answer")], 2));
+    }));
+    await show();
+    const log = await screen.findByRole("log", { name: /./ });
+    await userEvent.setup().click(await within(log).findByRole("button", { name: "Show older messages" }));
+    expect(await within(log).findByText("Earlier question")).toBeInTheDocument();
+    expect(within(log).getByRole("button", { name: "Show older messages" })).toBeInTheDocument();
+    await waitFor(() => expect(log).toHaveFocus());
+  });
+
   it("says the chat is unavailable for someone who may not use it (404)", async () => {
     server.use(http.get(base, () => apiError(404, "not_found")));
     await show();

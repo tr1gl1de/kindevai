@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
 )
@@ -82,7 +81,7 @@ func (r IssueContextReader) Read(ctx context.Context, shortName, issueID string)
 func contextArticles(desc, shortName string) (own, foreign []string) {
 	for _, id := range domain.ArticleIDs(desc, maxMentionedArticles) {
 		list := &foreign
-		if prefix, _, _ := strings.Cut(id, "-"); shortName != "" && prefix == strings.ToUpper(shortName) {
+		if domain.ArticleOfProject(id, shortName) {
 			list = &own
 		}
 		if len(*list) < MaxContextArticles {

@@ -203,7 +203,20 @@ var (
 	pemRe = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----(?s:.*?)(?:-----END [A-Z ]*PRIVATE KEY-----|\z)`)
 	// jsonPairRe matches a quoted JSON string pair, as found in upstream error bodies.
 	jsonPairRe = regexp.MustCompile(`"([A-Za-z0-9_.-]+)"\s*:\s*"((?:[^"\\]|\\.)*)"`)
+	// tailRe matches the backtick that closes a markdown code span after a value, with the punctuation after it.
+	tailRe = regexp.MustCompile("`+[.,:;!?)\\]}]*$")
+	// placeholderRe matches what stands for a value without being one: $VAR, ${var}, {name}, <name>, and the rest
+	// of a "==" comparison with nothing.
+	placeholderRe = regexp.MustCompile(`^(?:\$[A-Z_][A-Z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\}|` +
+		`\{[A-Za-z_][A-Za-z0-9_.-]*\}|<[A-Za-z_][A-Za-z0-9_.-]*>|=(?:nil|null|None|undefined)?)$`)
 )
+
+// placeholder reports that the value of a secret-named pair holds no secret (KIN-635): it only stands for one, or is
+// empty. A credential's shape inside the braces is still a credential.
+func placeholder(v string) bool {
+	v = strings.TrimRight(strings.TrimLeft(tailRe.ReplaceAllString(v, ""), "\"'"), "\"'.,:!?]")
+	return v == "" || placeholderRe.MatchString(v) && !SecretValue(strings.Trim(v, "${}<>="))
+}
 
 // maskPairs replaces PEM private keys and the values of secret-named key=value and "key":"value" pairs.
 func maskPairs(s string) string {
@@ -213,9 +226,9 @@ func maskPairs(s string) string {
 	// The regexps only run on text that can hold their pairs: they dominate the cost on process output (KIN-77).
 	if strings.Contains(s, "=") {
 		s = paramRe.ReplaceAllStringFunc(s, func(m string) string {
-			k, _, _ := strings.Cut(m, "=")
-			if SecretKey(k) {
-				return k + "=" + Placeholder
+			k, v, _ := strings.Cut(m, "=")
+			if SecretKey(k) && !placeholder(v) {
+				return k + "=" + Placeholder + tailRe.FindString(v)
 			}
 			return m
 		})
@@ -274,8 +287,8 @@ func scrub(s string, secret func(string) bool, strict bool) string {
 				words[i] = w[:len(k)+1] + Placeholder
 				changed = true
 				i = maskNext(i, strict)
-			case ok && SecretKey(key) && !strings.HasPrefix(strings.TrimLeft(v, "\""), Placeholder):
-				words[i] = w[:len(k)+1] + Placeholder
+			case ok && SecretKey(key) && !placeholder(v) && !strings.HasPrefix(strings.TrimLeft(v, "\""), Placeholder):
+				words[i] = w[:len(k)+1] + Placeholder + tailRe.FindString(v)
 				changed = true
 			case !strict && len(w) > 1 && strings.ContainsAny(w[len(w)-1:], ":=") &&
 				SecretKey(strings.Trim(w[:len(w)-1], "\"'{")): // "password: hunter2", "password": 12345

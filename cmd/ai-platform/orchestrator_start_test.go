@@ -44,7 +44,7 @@ func TestOrchestratorRunsStartOnlyWhenTold(t *testing.T) {
 	defer stop()
 	select {
 	case <-spy.asked:
-	case <-t.Context().Done():
+	case <-time.After(30 * time.Second): // t.Context ends only after the test: a bound of its own
 		t.Fatal("no recovery after start")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -231,6 +232,9 @@ func (s *writeStore) status(key string) (domain.WriteStatus, string) {
 }
 
 func issueSync(conn ytConn) (*app.IssueSync, *syncClient, *writeStore, *queue) {
+	if conn.bindings == nil {
+		conn.bindings = map[string]string{"p1": "KIN", "p2": "KIN"}
+	}
 	c, q := newSyncClient(), &queue{}
 	st := &writeStore{states: map[string]domain.StateMap{"p1": {}, "p2": {"RUNNING": "In Progress"}},
 		writes: map[string]domain.IssueWrite{}}
@@ -877,5 +881,55 @@ func TestIssueSyncCommandSetsTheGivenState(t *testing.T) {
 	}
 	if p, _ := s.Publication(ctx, "t1"); p.Published != 1 {
 		t.Fatalf("publication = %+v", p)
+	}
+}
+
+// KIN-635: the write-back's token reaches the whole Knowledge Base, and the article ids come from agents' text: a
+// section is written only into an article of the YouTrack project the kindevai project is bound to.
+func TestArticleOfAnotherYouTrackProjectIsRefused(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		bindings map[string]string
+		article  string
+		written  bool
+	}{
+		"its own":            {map[string]string{"p1": "KIN"}, "KIN-A-19", true},
+		"a lower-case bound": {map[string]string{"p1": "kin"}, "KIN-A-19", true},
+		"another project":    {map[string]string{"p1": "KIN"}, "HR-A-3", false},
+		"a longer prefix":    {map[string]string{"p1": "KIN"}, "KINX-A-1", false},
+		"no binding":         {map[string]string{}, "KIN-A-19", false},
+	} {
+		s, client, st, q := issueSync(ytConn{bindings: c.bindings})
+		client.articles[c.article] = app.ArticleRevision{Content: "## S\n\nold", Updated: 1}
+		if err := s.Article(t.Context(), "k1", "t1", "p1", "KIN-7", c.article, "S", "new"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.HandleWrite(t.Context(), deliveries(q, 1)[0]); (err == nil) != c.written { // a refusal is permanent
+			t.Fatalf("%s: %v", name, err)
+		}
+		w := st.writes["k1"]
+		if c.written != (len(client.writes) == 1) || c.written != (w.Status == domain.WritePublished) ||
+			!c.written && w.Error != "other_project" {
+			t.Errorf("%s: writes %v, record %+v", name, client.writes, w)
+		}
+	}
+}
+
+// KIN-635: the workflow asks which articles of a plan's scope may be written at all.
+func TestOwnArticlesAreThoseOfTheBoundProject(t *testing.T) {
+	t.Parallel()
+	ids := []string{"KIN-A-19", "HR-A-3", "KINX-A-1"}
+	for name, c := range map[string]struct {
+		bindings map[string]string
+		want     []string
+	}{
+		"bound":   {map[string]string{"p1": "kin"}, []string{"KIN-A-19"}},
+		"unbound": {map[string]string{}, nil},
+	} {
+		s, _, _, _ := issueSync(ytConn{bindings: c.bindings})
+		got, err := s.OwnArticles(t.Context(), "p1", ids)
+		if err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v %v, want %v", name, got, err, c.want)
+		}
 	}
 }

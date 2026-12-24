@@ -22,3 +22,42 @@ func TestOutboundPassesTheOutboxCheckAndKeepsLines(t *testing.T) {
 		}
 	}
 }
+
+// KIN-635: documentation that only stands for a value (a placeholder, a comparison) is left as written, and the
+// markdown around a real value survives its masking.
+func TestOutboundKeepsPlaceholdersAndMarkdown(t *testing.T) {
+	t.Parallel()
+	for _, s := range []string{
+		"Open `?token={token}` in the browser",
+		"Set `client_secret=$CLIENT_SECRET` first",
+		"export API_KEY=${API_KEY}",
+		"if token==nil {\n\treturn\n}",
+		"Pass `token=<token>`.",
+		`run with token="$TOKEN"`,
+		"the `token=` parameter",
+		"Send password: {password}",
+	} {
+		if got := Outbound(s); got != s {
+			t.Errorf("%q became %q", s, got)
+		}
+	}
+	for in, want := range map[string]string{
+		"Open `?token=abc123` now":        "Open `?token=[redacted]` now",
+		"Set `password=hunter2`.":         "Set `password=[redacted]`.",
+		"export API_KEY=abc123":           "export API_KEY=[redacted]",
+		"token==abc123":                   "token=[redacted]",
+		"password=$uper$ecret":            "password=[redacted]",
+		"token={ghp_abcDEF123456}":        "token=[redacted]",
+		"token=<perm:abcDEF123456>":       "token=[redacted]",
+		"client_secret={x}hunter2 is bad": "client_secret=[redacted] is bad",
+		`use token="abc123"`:              `use token=[redacted]`,
+	} {
+		got := Outbound(in)
+		if got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+		if Credentials(got) != got {
+			t.Errorf("%q: Credentials still changes %q", in, got)
+		}
+	}
+}

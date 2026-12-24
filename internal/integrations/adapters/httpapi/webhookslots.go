@@ -4,11 +4,13 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 )
 
 // webhookConcurrency is how many webhook bodies are read at once (memory bound: MaxWebhookBytes each); further
 // deliveries wait for a slot, at most webhookSlotWait (GitHub gives up after 10 s and does not redeliver by itself).
-// webhookPerClient leaves a slot free of any one address: the signature is only checked once the body is read, so an
+// webhookPerClient leaves a slot free of any one client (an IPv6 /64 is one, as for the rate limit): the signature is only checked once the body is read, so an
 // unauthenticated client stalling its bodies must not be able to take them all (KIN-635).
 const (
 	webhookConcurrency = 4
@@ -16,7 +18,7 @@ const (
 	webhookSlotWait    = 5 * time.Second
 )
 
-// webhookSlots counts the slots held, in total and by client address; the zero value is ready.
+// webhookSlots counts the slots held, in total and by client; the zero value is ready.
 type webhookSlots struct {
 	mu       sync.Mutex
 	total    int
@@ -24,8 +26,9 @@ type webhookSlots struct {
 	freed    chan struct{} // closed and replaced on every release
 }
 
-// acquire waits until client may hold a slot, or ctx ends.
-func (s *webhookSlots) acquire(ctx context.Context, client string) (release func(), ok bool) {
+// acquire waits until the client at addr may hold a slot, or ctx ends.
+func (s *webhookSlots) acquire(ctx context.Context, addr string) (release func(), ok bool) {
+	client := ratelimit.BucketKey(addr)
 	for {
 		s.mu.Lock()
 		if s.byClient == nil {

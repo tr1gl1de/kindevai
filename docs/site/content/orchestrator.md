@@ -1,63 +1,106 @@
-# Project chat
+# Chats with the orchestrator { #project-chat }
 
-**Run the project by writing to it.** Each project has a chat. You say what you want in plain words, and an AI assistant
-(the orchestrator) answers and can act on the project's tasks: create, pause, interrupt or reorder them.
+**Run your work by writing to it.** You say what you want in plain words, typed or dictated, and an AI assistant (the
+orchestrator) answers and acts: it looks a task up in the tracker, starts it, creates a new one, stops it.
 
-**Who can use it:** the Owner and the project's managers. Other members do not see the chat.
-**Where it is:** on a computer, the right pane next to the task or queue page. On a phone and in the Telegram Mini App, the
-**Chat** button opens it full screen. It is one conversation on every device.
+## Three chats { #levels }
+
+| Chat | What it covers | Who has it | Where it is |
+|---|---|---|---|
+| **Main chat** | All the projects you manage | The Owner and project managers | The start page `/`. On a computer it is the right pane on pages that are not a project or a task. On a phone and in the Telegram Mini App the start page opens with the chat; **Overview** is one tap away |
+| **Project chat** | One project | The Owner and that project's managers | On a computer, the right pane of the project's pages. On a phone and in the Mini App, the **Chat** button |
+| **Task chat** | One task | Everyone who may read the task | On the task's page: [the task chat](first-task.md#chat) |
+
+Each is one conversation on every device. The main chat and a project chat are different conversations: from the main
+chat, open a project's chat when you want to talk about it alone. Other members have neither.
 
 ## Who answers { #who-answers }
 
-The assistant is an AI program (Claude Code or Codex) that runs on one of the project's machines, on your subscription or
-key. So the chat needs a machine of the project that is **online**, with such a program **signed in** and switched on. It
-gets a copy of the project's main repository to read and may not change it.
+The assistant is an AI program (Claude Code or Codex) that runs on one of your machines, on your subscription or key. So a
+chat needs a machine that is **online**, with such a program **signed in** and switched on, and allowed to work on the
+project. In a project chat the program gets a copy of the main repository to read, and may not change it. It reads that
+copy and nothing else on the machine. **A chat answered by Codex does not read the repository's files.** The main chat has
+no copy of any repository.
 
-While nothing can answer, your message waits and the chat says why: no machine, all machines busy, or no AI program.
-After 5 minutes of waiting it says that the orchestrator could not answer, and tries again by itself a few times; then
-write again.
+**Which machine answers the main chat.** One that may work on the most of your projects. Facts about a project go only to
+a machine that may work on that project (your own words go with the question whatever project they name). Projects left
+out are listed under the chat as **Not in this answer**, with the reason: no machine is online, no AI program can answer
+there, or the project is served by another machine (ask in that project's chat). Asking to act in such a project is
+refused; nothing is done.
 
-A project has one conversation with the program, not one per message: it goes on from the previous answer on the same
-machine. After a failed answer it starts afresh; the history of the chat is sent along either way. To go on from the
-previous answer, the machine needs the Kindevai program v0.6.5 or newer.
+While nothing can answer, your message waits and the chat says why: no machine, all machines busy, or no AI program. It is
+answered by itself when a machine appears. After 5 minutes of waiting it says that the orchestrator could not answer, and
+tries again a few times; then write again.
 
-## What the assistant may do
+A chat has one conversation with the program, not one per message: it goes on from the previous answer on the same machine.
+After a failed answer it starts afresh; the history of the chat is sent along either way. To go on from the previous answer,
+the machine needs the Kindevai program v0.6.5 or newer.
 
-The assistant can only ask for these actions, nothing else:
+## What you can say { #what-the-assistant-may-do }
 
-| Action | What happens |
+The words are free; these are examples. In the main chat name the project when it is not clear.
+
+| You write | What happens |
 |---|---|
-| Answer | Replies about a task or the project. |
-| Pause or resume a task | Same as the buttons on the task page. |
-| Reorder tasks | Moves tasks to the front of the queue. |
-| Note to a task | The agent reads it at its next attempt. |
-| Cancel or interrupt a task | Stops it. |
-| Revise the plan of a running task | Changes the steps that have not started. |
-| Create a task | Adds a new task to the project. |
+| "What is up with DAB-85?" | It answers from the tracker: the description, comments, state and links |
+| "Start DAB-85", "start the report export task" | The agent starts on that task, as with **Run the agent** on its card |
+| "Create a task in Shop: fix the sign-in, and start it" | A card is added on the board, or an issue in YouTrack, and the agent starts on it |
+| "Move DAB-85 to review" | The task's stage changes. A stage that closes a task is refused |
+| "Write in DAB-85 that I will check it tomorrow" | A comment in the tracker, in your name |
+| "Stop DAB-85", "continue DAB-85" | The task is paused or resumed, as with the buttons on its page |
+| "What is running?", "What waits for me?" | A summary of your tasks; an agent's question appears as a card with an answer field and **Decide yourself** |
+| "Cancel DAB-85", "put DAB-85 first", "tell the agent of DAB-85 to skip the tests" | Cancel, reorder or a note to the agent; the plan of a running task can also be revised |
 
 It works with **your** rights: you could do the same by hand, and nothing it writes can give it more.
 
-## When it acts alone and when it asks you
+### The assistant reads the tracker itself { #tools }
 
-Text in task titles or in repository files can try to steer the assistant. To lower that risk, the dangerous actions run at
-once only when **your own message** asks for them (a safeguard, not a guarantee, see [Limits](#limits)):
+In a project with the built-in board or a linked YouTrack project the assistant reads tasks on its own. The best way needs
+the panel to have a public address that your machines can reach ([`--public-url`](configuration.md#control-plane)): the
+program on the machine then asks the panel for exactly what it needs while it answers, with a token made for that one
+answer. Without such an address, or when the [strict network profile](network.md) of a machine does not reach the panel,
+the panel puts the tasks you named into the question instead: everyday questions and requests still work, searching and
+looking further do not.
 
-- **Cancel, interrupt, revise a plan:** at once only for a task your message names, by task id, YouTrack key (`KIN-12`) or
-  board key. For any other task you get a card.
-- **Create a task:** at once only if your message asks for something new.
-- **Answer, pause, resume, reorder, note:** at once.
+Text that only some people see in YouTrack is not given to any chat or agent. The YouTrack token stays in the panel; a chat
+reaches only the YouTrack project linked to the Kindevai project. Chats and agents of tasks read the tracker the same way,
+but only read it.
 
-A **card** in the chat says what the assistant wants to do. **Confirm** runs it with your rights. **Dismiss** drops it. A card
-nobody decides expires after 24 hours.
+### What a chat cannot do { #cannot }
 
-Limits keep a mistake small: at most 3 cancel/interrupt/revise and 3 create actions run alone per answer, and at most 30
-automatic actions per project per hour (more are refused, and the chat says so).
+- Merge into `main` or confirm a merge into `dev`: a merge waits for you as a button, on the
+  [review page](first-task.md#7-look-at-the-result).
+- Change settings, rights, members, secrets, integrations or machines.
+- Delete tasks or projects.
+- Reach a project you do not manage, or another YouTrack project than the linked one.
+
+## When it acts alone and when it asks you { #when-it-acts-alone-and-when-it-asks-you }
+
+The rule in one sentence: **it acts at once only when your own message clearly asks for it and names the target without
+doubt.** Otherwise you get a **card** that says what it wants to do, and nothing happens until you tap.
+
+You get a card, for example, when:
+
+- the words fit several tasks or projects (the card asks which one you mean);
+- what asks for the action is not your own request: a pasted log, a quote, code, a line someone else wrote, or a question;
+- it wants to change many things at once, or cancel or interrupt a task you did not name;
+- it wants to write something you did not say.
+
+**Confirm** runs the action with your rights. **Do not do it** drops it. A card nobody decides expires after 24 hours.
+
+!!! tip "Short requests work best"
+    "Start DAB-85" acts at once. A long message with a pasted error and a task id in it asks you first. That is on purpose:
+    task titles, comments and repository files are written by other people and must not be able to order anything. The
+    check is a safeguard, not a guarantee; see [Limits](#limits).
+
+Limits keep a mistake small: per answer only a few actions of one kind run alone, and at most 30 automatic actions per
+project per hour (more are refused, and the chat says so).
 
 If the server restarts while the assistant is working, it picks up your unanswered messages again by itself. While it
 works, the chat shows a live line with its steps.
 
-An action that was interrupted (by a restart, for example) is finished only when repeating it is safe: creating a task, a note.
-It runs with the rights of the person who asked for it or confirmed it, as they are now. Any other action is marked
+An action that was interrupted (by a restart, for example) is finished only when repeating it is safe: creating a task, a
+note. It runs with the rights of the person who asked for it or confirmed it, as they are now. Any other action is marked
 **Failed** with the reason: it may or may not have taken effect, so check the task before you ask again.
 
 ## Stop, pause and change a running task
@@ -89,18 +132,15 @@ sent to Telegram in your language, once per change.
 
 ## How long history is kept
 
-Per project the chat keeps the newest 500 messages (50 to 100000), and an action record stays while it is younger than 90 days
-(1 to 3650) or while its message is still in the chat. The Owner can change this with the settings
+The chat keeps the newest 500 messages (50 to 100000) per project (for the main chat, per person). An action record stays
+while it is younger than 90 days (1 to 3650) or while its message is still in the chat. The Owner can change this with the settings
 `orchestrator.keep_messages` and `orchestrator.keep_action_days`; a value out of range falls back to the default and logs a warning. Unanswered messages and cards waiting for you are never removed
 early.
 
 ## Limits
 
-- The assistant's AI program can read the repository checkout and may repeat some of it in a reply. Replies get only line-level
-  redaction of secrets.
-- "Names a task" means the task id or key appears in the text of the person who wrote the message.
-- *Create a task* runs without a card only for an imperative at the start of a sentence or clause ("create a task ...",
-  "please add a ticket ..."; a question, a negated clause, "issue" or "file" does not count): one automatic create per
-  request. An auto-created task's title and description come from your own words, taken by the server from your message,
-  never from the model; if the model proposes a different title or body, or anything else, it is a card to tap
-  At most one task is created without a tap per message; fenced and quoted lines are not read as requests.
+- A chat's AI program in a project chat can read the repository checkout and may repeat some of it in a reply. Replies get
+  only line-level redaction of secrets.
+- The assistant judges "your own request" by the words, not by understanding: it may ask you to confirm something you
+  meant plainly. Say it again in a short sentence with the task id.
+- A project you no longer manage disappears from the main chat, together with the answers that carried its data.

@@ -40,7 +40,7 @@ Caddy or nginx already runs on the server? Then take [another variant](installat
 |---|---|---|---|
 | `KINDEV_IMAGE_TAG` | Version without `v` | `{{version}}` | [Releases page](https://github.com/tr1gl1de/kindevai/releases) |
 | `DOMAIN` | Your address without `https://` | `ai.example.com` | Your domain provider |
-| `KINDEV_PUBLIC_URL` | The same address with `https://` | `https://ai.example.com` | Machines and links use exactly this address |
+| `KINDEV_PUBLIC_URL` | The same address with `https://` | `https://ai.example.com` | Machines, links, the [chat's tools](orchestrator.md#tools) and [MCP](mcp.md) use exactly this address |
 
 **You should see** the form "Set up Kindevai". The first time, the certificate can take a minute.
 

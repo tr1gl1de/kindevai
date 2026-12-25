@@ -26,7 +26,7 @@ the authoritative list of your version.
 | `--addr` | — | `127.0.0.1:8080` | listen address |
 | `--data-dir` | `KINDEV_DATA_DIR` | `./data` (`/data` in the image) | SQLite, keys, artifacts; created if missing |
 | `--key-file` | — | `<data-dir>/secrets/master.key` | encryption key file |
-| `--public-url` | `KINDEV_PUBLIC_URL` | — | comma-separated public origins (e.g. `https://kindevai.example.com`); runner connections for any other host are refused; used in links (YouTrack, Telegram, shares) |
+| `--public-url` | `KINDEV_PUBLIC_URL` | — | comma-separated public origins (e.g. `https://kindevai.example.com`); runner connections for any other host are refused; used in links (YouTrack, Telegram, shares) and as the address your machines use for the panel's tools in [chats](orchestrator.md#tools) and for your own [MCP](mcp.md) clients |
 | `--trusted-proxies` | `KINDEV_TRUSTED_PROXIES` | none | CIDRs of reverse proxies whose `X-Forwarded-*` headers are trusted (same host: `127.0.0.1/32,::1/128`) |
 | `--runner-plain-ws-peers` | `KINDEV_RUNNER_PLAIN_WS_PEERS` | — | CIDRs treated as this host for plain `ws://` runners besides loopback (the Compose gateway) |
 | `--github-api-url` | `KINDEV_GITHUB_API_URL` | `https://api.github.com` | GitHub Enterprise Server: `https://<host>/api/v3` |

@@ -15,7 +15,7 @@ that stands still, open [Blockers & queue](blockers.md).
 | The machine is online but does nothing | [The machine gets no work](#no-work) |
 | "Not found" next to claude or codex | [The program is not found](#cli-missing) |
 | GitHub answers with an error | [GitHub does not connect](#github) |
-| The project chat does not answer | [The chat does not answer](#chat) |
+| A chat does not answer, leaves a project out or cannot read the tracker | [The chat does not answer](#chat) |
 | A task stopped | [A task stands still](#task) |
 | A check waits forever on GitHub | [GitHub Actions runners do not start](#github-actions-runners) |
 | A code such as `409 oversubscribed` | [All messages and codes](#codes) |
@@ -135,16 +135,32 @@ it looks in fewer folders than your terminal.
 | "The Kindevai server could not open GitHub…" | The panel's computer has no way to `api.github.com` |
 | "No webhook received yet." | On your own computer this is normal. On a server check the webhook address and that the secret is the same in both places |
 
-## The project chat does not answer { #chat }
+## A chat does not answer { #chat }
 
-The chat itself says why. It is answered by an [AI program on one of the project's machines](orchestrator.md#who-answers).
+The chat itself says why. It is answered by an [AI program on one of your machines](orchestrator.md#who-answers).
 
 | The chat says | What to do |
 |---|---|
-| "Waiting for a machine: no machine of the project can answer now" | Is a machine **Online** and allowed for this project? See [The machine gets no work](#no-work) |
+| "Waiting for a machine: no machine of the project can answer now" or, in the main chat, "Waiting for a machine: none can answer now" | Is a machine **Online** and allowed for the project? See [The machine gets no work](#no-work). The answer comes by itself |
 | "Waiting in line: all machines are busy" | Nothing: it starts when a step ends |
 | "Waiting for an AI program: none can answer now…" | [Sign in](cli-login.md) on a machine, switch the program on under **Agents**, or wait for the limit to reset |
 | "No machine took the request in time." | The same as above, then write again |
+| **Not in this answer:** *a project* "no machine is online for it" | Allow a machine to work on that project and bring it online |
+| **Not in this answer:** "no AI agent can answer on its machine" | Check on that machine that the agent is enabled, signed in and within its limit |
+| **Not in this answer:** "it lives on another machine" | Ask in the project's chat, or allow one machine to work on both projects |
+| "no machine may answer about this project, so nothing was done" | Start a machine or give it access to the project, then ask again |
+
+**The main chat is missing.** You need a project that you manage.
+
+**The chat does not look things up in the tracker**, or a search finds nothing although the task exists. The panel's tools need
+a public address that the machine can reach: set [`--public-url`](configuration.md#control-plane). A machine with a
+[strict network profile](network.md) also needs the panel's host in the profile's allowed addresses; a panel on the machine's
+own address cannot be reached from inside the sandbox. Without the tools the chat still answers about the tasks you name by
+id or title. A task's chat then says "The agent works without the tracker tools: the strict network profile of this run does
+not reach the panel." Old machine programs have no tools either: [update the machines](upgrading.md#update-agent).
+
+**A chat answered by Codex fails at once** and says the agent reported an error: an old Codex cannot switch its shell off,
+which a chat requires. Update Codex on the machine.
 
 The answer never comes on v0.6.4 or older? Update the panel: see [older versions](v0-2-0.md#not-in-v0-6-4).
 

@@ -163,7 +163,9 @@ func (r *Runs) prepare(ctx context.Context, projectID string) {
 	scope, book := st.scope, st.book.Clone()
 	_, main := domain.MainOwner(projectID)
 	r.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), prepareTimeout)
+	ctx, stop := r.Svc.untilShutdown(context.WithoutCancel(ctx))
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, prepareTimeout)
 	defer cancel()
 	var tracker domain.TrackerContext
 	var projects []domain.TrackerContext

@@ -18,7 +18,7 @@ var (
 		"не": true, "ни": true, "нет": true, "нельзя": true, "никогда": true}
 )
 
-// OwnLines drops what is not the owner's own instruction: fenced code blocks and quoted lines (">"), where pasted
+// OwnLines drops what is not the owner's own instruction: fenced and indented code, and quoted lines (">"), where pasted
 // material (a file, a log, another person's message) can hold "create a task ..." lines (KIN-562).
 func OwnLines(text string) string {
 	var out []string
@@ -29,7 +29,7 @@ func OwnLines(text string) string {
 			fenced = !fenced
 			continue
 		}
-		if fenced || strings.HasPrefix(t, ">") {
+		if fenced || strings.HasPrefix(t, ">") || strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t") {
 			continue
 		}
 		out = append(out, line)

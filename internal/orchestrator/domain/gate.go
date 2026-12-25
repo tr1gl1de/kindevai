@@ -13,7 +13,7 @@ import (
 // owner's own words ask for it and name its target without doubt: by key, or by a title that fits one task. Several fits
 // are a card to choose from; everything else (a target the words do not name, a text the owner did not say, more than a
 // few at once) is a card to confirm. Nothing read from the tracker takes part in that judgement, only the titles used to
-// find which task a name means.
+// find which task a name means. How the words are read is in requests.go (KIN-665).
 
 // MaxTrackerPerRun bounds the tracker actions of one kind that run without a tap, per run.
 const MaxTrackerPerRun = 3
@@ -29,7 +29,7 @@ const (
 )
 
 var verbs = map[string]*regexp.Regexp{
-	verbStart:   regexp.MustCompile(`^(?:запусти(?:те|ть)?|стартуй(?:те)?|стартани(?:те)?|стартануть|начни(?:те)?|начинай(?:те)?|start|run|launch|kick)$`),
+	verbStart:   regexp.MustCompile(`^(?:запусти(?:те|ть)?|запускай(?:те)?|запустим|стартуй(?:те)?|стартани(?:те)?|стартануть|начни(?:те)?|начинай(?:те)?|start|run|launch|kick)$`),
 	verbMove:    regexp.MustCompile(`^(?:перенеси(?:те)?|перенести|переведи(?:те)?|перевести|передвинь(?:те)?|передвинуть|перемести(?:те)?|переместить|перекинь(?:те)?|перекинуть|верни(?:те)?|поставь(?:те)?|отправь(?:те)?|move|set|mark)$`),
 	verbComment: regexp.MustCompile(`^(?:прокомментируй(?:те)?|прокомментировать|комментарий|комментом|коммент|напиши(?:те)?|написать|отпиши(?:те)?|отписать|comment)$`),
 	verbCreate:  regexp.MustCompile(`^(?:созда(?:й|йте|ть)|заведи(?:те)?|завести|сделай(?:те)?|добавь(?:те)?|добавить|открой(?:те)?|create|make|add|open|file)$`),
@@ -39,9 +39,7 @@ var (
 	taskNoun = regexp.MustCompile(`^(?:задач[ауи]?|тикет\p{L}*|карточк\p{L}*|баг[ау]?|task|ticket|issue|card|bug)$`)
 	// takeInWork is "возьми … в работу": a start said without its verb.
 	takeInWork = regexp.MustCompile(`(?:возьми|возьмите|бери|берите)(?:\s+\S+){0,4}?\s+в\s+работу`)
-	questions  = map[string]bool{"что": true, "чё": true, "че": true, "как": true, "почему": true, "зачем": true, "какой": true, "какая": true,
-		"какие": true, "сколько": true, "где": true, "what": true, "how": true, "why": true, "which": true, "where": true, "статус": true, "status": true}
-	stopWords = map[string]bool{"задача": true, "задачу": true, "задачи": true, "задаче": true, "тикет": true, "тикета": true, "карточку": true,
+	stopWords  = map[string]bool{"задача": true, "задачу": true, "задачи": true, "задаче": true, "тикет": true, "тикета": true, "карточку": true,
 		"task": true, "ticket": true, "issue": true, "the": true, "and": true, "for": true, "про": true, "для": true, "это": true, "эту": true,
 		"пожалуйста": true, "please": true, "мне": true, "надо": true, "нужно": true, "сразу": true, "потом": true, "затем": true, "her": true,
 		"into": true, "with": true, "can": true, "you": true, "что": true, "чтобы": true, "как": true, "так": true, "его": true, "она": true}
@@ -90,8 +88,53 @@ func significant(ws []string) []string {
 	return out
 }
 
-// segment is a part of the owner's words with the verb it asks with ("" for none).
-type segment struct{ verb, text string }
+var spokenKey = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_-])([a-z][a-z0-9_]{0,31})(-| )([0-9]{1,9})(?:$|[^\p{L}\p{N}_-])`)
+
+// keysIn are the task keys the text mentions anywhere: "ABC-1", or as dictated, "abc 1" and "абц 1", when the board's
+// keys start so. It finds what to read; a request's target is stricter (requests).
+func keysIn(text string, board TrackerBoard) []string {
+	prefixes := boardPrefixes(board)
+	var out []string
+	add := func(key string) {
+		if !slices.Contains(out, key) {
+			out = append(out, key)
+		}
+	}
+	for rest := text; ; {
+		m := spokenKey.FindStringSubmatchIndex(rest)
+		if m == nil {
+			break
+		}
+		prefix, sep := strings.ToUpper(rest[m[2]:m[3]]), rest[m[4]:m[5]]
+		if sep == "-" || prefixes[prefix] {
+			add(prefix + "-" + rest[m[6]:m[7]])
+			rest = rest[m[7]:]
+			continue
+		}
+		rest = rest[m[3]:]
+	}
+	for _, t := range tokens(text, prefixes) {
+		if t.key != "" {
+			add(t.key)
+		}
+	}
+	return out
+}
+
+var wordAt = regexp.MustCompile(`[\p{L}\p{N}'’]+`)
+
+// titleSure reports that the words name the task by its title well enough to act without a tap: a title of one word
+// never does, and one word of a longer one only when it is said to be a task.
+func titleSure(said []string, noun bool, t TrackerTask) bool {
+	title := significant(words(t.Title))
+	hit := 0
+	for _, w := range title {
+		if has(said, w) {
+			hit++
+		}
+	}
+	return len(title) >= 2 && (hit >= 2 || noun && hit == 1)
+}
 
 func verbOf(w string) string {
 	for v, re := range verbs {
@@ -100,105 +143,6 @@ func verbOf(w string) string {
 		}
 	}
 	return ""
-}
-
-var wordAt = regexp.MustCompile(`[\p{L}\p{N}'’]+`)
-
-// segments cuts the owner's own words into requests. A question and a negated part ask for nothing. A part without a verb
-// belongs to the request before it in its sentence ("start A-1, A-2"), or to the first one after it ("A-1, move to review").
-func segments(owner string) []segment {
-	text := strings.ReplaceAll(PoliteComma.ReplaceAllString(OwnLines(owner), "$1 "), "ё", "е")
-	var out []segment
-	start := 0
-	for _, loc := range append(SentenceEnd.FindAllStringIndex(text, -1), []int{len(text), len(text)}) {
-		sentence, end := strings.ToLower(text[start:loc[0]]), text[loc[0]:loc[1]]
-		start = loc[1]
-		if strings.ContainsAny(end, "?？") {
-			continue
-		}
-		var pending []string // verbless parts before the first verb
-		last := ""           // the verb in force
-		for _, clause := range ClauseSplit.Split(sentence, -1) {
-			for _, part := range cutAtVerbs(clause) {
-				switch {
-				case Negated(part.text):
-					last, pending = "", nil
-				case part.verb != "":
-					last = part.verb
-					out = append(out, segment{part.verb, strings.Join(append(pending, part.text), " ")})
-					pending = nil
-				case slices.ContainsFunc(words(part.text), func(w string) bool { return questions[w] }) && !strings.Contains(part.text, "чтобы"):
-					last, pending = "", nil
-				case last != "":
-					out = append(out, segment{last, part.text})
-				default:
-					pending = append(pending, part.text)
-				}
-			}
-		}
-	}
-	return out
-}
-
-// cutAtVerbs splits a clause before every verb (and the negator in front of it).
-func cutAtVerbs(clause string) []segment {
-	if takeInWork.MatchString(clause) && !Negated(clause) {
-		return []segment{{verbStart, clause}}
-	}
-	locs := wordAt.FindAllStringIndex(clause, -1)
-	var cuts []int
-	var found []string
-	for i, l := range locs {
-		v := verbOf(clause[l[0]:l[1]])
-		if v == "" {
-			continue
-		}
-		at := l[0]
-		if i > 0 && negators[clause[locs[i-1][0]:locs[i-1][1]]] {
-			at = locs[i-1][0]
-		}
-		cuts, found = append(cuts, at), append(found, v)
-	}
-	if len(cuts) == 0 {
-		return []segment{{"", clause}}
-	}
-	cuts[0] = 0 // what stands before the first verb is its
-	out := make([]segment, 0, len(cuts))
-	for i, v := range found {
-		end := len(clause)
-		if i+1 < len(cuts) {
-			end = cuts[i+1]
-		}
-		out = append(out, segment{v, clause[cuts[i]:end]})
-	}
-	return out
-}
-
-var spokenKey = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_-])([a-z][a-z0-9_]{0,31})(-| )([0-9]{1,9})(?:$|[^\p{L}\p{N}_-])`)
-
-// keysIn are the task keys the text names: "ABC-1", or as dictated, "abc 1", when the board's keys start so.
-func keysIn(text string, board TrackerBoard) []string {
-	prefixes := map[string]bool{}
-	for _, t := range board.Tasks {
-		p, _, _ := strings.Cut(t.Key, "-")
-		prefixes[strings.ToUpper(p)] = true
-	}
-	var out []string
-	for rest := text; ; {
-		m := spokenKey.FindStringSubmatchIndex(rest)
-		if m == nil {
-			return out
-		}
-		prefix, sep := strings.ToUpper(rest[m[2]:m[3]]), rest[m[4]:m[5]]
-		if sep == "-" || prefixes[prefix] {
-			if key := prefix + "-" + rest[m[6]:m[7]]; !slices.Contains(out, key) {
-				out = append(out, key)
-			}
-			rest = rest[m[7]:]
-			continue
-		}
-		rest = rest[m[3]:]
-	}
 }
 
 // titled are the tasks whose titles the words fit best; several when nothing tells them apart.
@@ -317,33 +261,41 @@ type Gate struct {
 	asked   map[string]int      // verb -> how often it is asked
 	creates int
 	done    map[string]int
+	strict  bool
 }
 
 // NewGate reads the requests in the owner's words; board finds the tasks a name means.
 func NewGate(owner string, board TrackerBoard) *Gate {
 	g := &Gate{owner: owner, said: words(owner), sure: map[target]string{}, choice: map[target][]string{}, asked: map[string]int{}, done: map[string]int{}}
-	for _, s := range segments(owner) {
-		if s.verb == verbCreate && !slices.ContainsFunc(words(s.text), taskNoun.MatchString) {
+	for _, r := range requests(owner, board) {
+		g.asked[r.verb]++
+		if r.verb == verbCreate {
 			continue
 		}
-		g.asked[s.verb]++
-		keys := keysIn(s.text, board)
-		if len(keys) == 0 && s.verb != verbCreate {
-			switch t := titled(s.text, board); {
-			case len(t) == 1:
+		keys := r.keys
+		if len(keys) == 0 {
+			t := titled(strings.Join(r.target, " "), board)
+			switch {
+			case len(t) == 1 && slices.ContainsFunc(board.Tasks, func(x TrackerTask) bool {
+				return x.Key == t[0] && titleSure(r.target, r.noun, x)
+			}):
 				keys = t
 			case len(t) > 1:
 				for _, k := range t[:min(len(t), maxChoices)] {
-					g.choice[target{s.verb, k}] = t[:min(len(t), maxChoices)]
+					g.choice[target{r.verb, k}] = t[:min(len(t), maxChoices)]
 				}
 			}
 		}
 		for _, k := range keys {
-			g.sure[target{s.verb, k}] += " " + s.text
+			g.sure[target{r.verb, k}] += " " + strings.Join(r.text, " ")
 		}
 	}
 	return g
 }
+
+// Strict makes every word of a text the owner's own: in a chat over several projects, a part of the model's words could
+// carry text of one project into another's tracker (KIN-665).
+func (g *Gate) Strict() { g.strict = true }
 
 var actionVerb = map[ActionType]string{ActionStartTask: verbStart, ActionSetStage: verbMove, ActionCommentIssue: verbComment}
 
@@ -377,6 +329,9 @@ func (g *Gate) Expand(raw []byte) [][]byte {
 
 // fromOwner reports that at least share of the text's words are the owner's, and every word with a digit in it.
 func (g *Gate) fromOwner(text string, share float64) bool {
+	if g.strict {
+		share = 1
+	}
 	all := significant(words(text))
 	hit := 0
 	for _, w := range words(text) {

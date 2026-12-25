@@ -253,3 +253,24 @@ func TestMainChatRunToolsReachTheCoveredProjects(t *testing.T) {
 		t.Fatalf("after the run: %d", code)
 	}
 }
+
+// KIN-665: what a run reads is masked: a secret pasted into a task must not reach the CLI's session on the runner.
+func TestRunToolAnswersAreMasked(t *testing.T) {
+	t.Parallel()
+	const secret = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+	for name, in := range map[string]any{
+		"tracker task": integrationsapp.TaskView{TaskBrief: integrationsapp.TaskBrief{Key: "S-2", Title: "token " + secret},
+			Description: "use " + secret, Comments: []integrationsapp.TaskComment{{Text: "Authorization: Bearer " + secret}}},
+		"article":  integrationsapp.ArticleView{Content: "password=" + secret},
+		"task":     operations.TaskDetail{Description: secret, Questions: []operations.Question{{Question: secret}}},
+		"messages": map[string]any{"messages": []operations.Message{{Text: "the key is " + secret}}},
+	} {
+		out, err := toolAnswer(masked(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := json.Marshal(out); strings.Contains(string(b), secret) {
+			t.Errorf("%s: %s", name, b)
+		}
+	}
+}

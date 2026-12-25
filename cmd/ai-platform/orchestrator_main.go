@@ -26,11 +26,8 @@ func (a orchestratorAccess) Projects(ctx context.Context, userID string) ([]orch
 	}
 	var out []orchdomain.ProjectRef
 	for _, p := range seen {
-		manage, err := a.projects.CanManageAI(ctx, p.Project.ID, userID)
-		if err != nil {
-			return nil, err
-		}
-		if manage {
+		// The list carries the person's role, which is all CanManageAI looks at: no query per project on every poll.
+		if u.Owner || p.MyRole == string(projectsdomain.RoleProjectAdmin) {
 			out = append(out, orchdomain.ProjectRef{ID: p.Project.ID, Name: string(p.Project.Name), Slug: string(p.Project.Slug)})
 		}
 	}

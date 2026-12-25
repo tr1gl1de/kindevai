@@ -122,6 +122,8 @@ type Executor interface {
 
 // Service is the orchestrator's application service.
 type Service struct {
+	// Shutdown ends when the process is stopping: actions under way are cut off then, to be recovered. Optional.
+	Shutdown context.Context //nolint:containedctx // the process's lifetime, not a request's
 	Repo     Repository
 	Audit    AuditLog
 	Tx       TxRunner
@@ -544,8 +546,11 @@ func (s *Service) sameProject(ctx context.Context, projectID string, act domain.
 // must not leave the action accepted with its outcome lost.
 func (s *Service) run(ctx context.Context, p auth.Principal, rec domain.ActionRecord, act domain.Action) (domain.ActionRecord, error) {
 	status, kind, reason := domain.StatusApplied, KindActionApplied, ""
+	if s.stopping() {
+		return rec, nil // stays accepted; the recovery runs it after the restart
+	}
 	out, err := s.execute(ctx, p, rec, act)
-	if errors.Is(err, domain.ErrQueued) {
+	if errors.Is(err, domain.ErrQueued) || err != nil && s.stopping() { // cut off: what became of it is not known
 		return rec, nil // stays accepted; the recovery looks at it again
 	}
 	if err != nil {
@@ -565,9 +570,24 @@ func (s *Service) run(ctx context.Context, p auth.Principal, rec domain.ActionRe
 	return done, err
 }
 
+// stopping reports that the process is shutting down.
+func (s *Service) stopping() bool { return s.Shutdown != nil && s.Shutdown.Err() != nil }
+
+// untilShutdown ends ctx when the process shuts down, so that waiting for what is under way does not hold it up.
+func (s *Service) untilShutdown(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	if s.Shutdown == nil {
+		return ctx, cancel
+	}
+	stop := context.AfterFunc(s.Shutdown, cancel)
+	return ctx, func() { stop(); cancel() }
+}
+
 // execute runs the action within ExecuteTimeout, whatever becomes of the caller.
 func (s *Service) execute(ctx context.Context, p auth.Principal, rec domain.ActionRecord, act domain.Action) (domain.Outcome, error) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ExecuteTimeout)
+	ctx, stop := s.untilShutdown(context.WithoutCancel(ctx))
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, ExecuteTimeout)
 	defer cancel()
 	if rec.ConfirmedBy != "" {
 		ctx = context.WithValue(ctx, confirmedKey{}, true)
@@ -745,6 +765,9 @@ func (s *Service) finish(ctx context.Context, p auth.Principal, rec domain.Actio
 	return rec, err
 }
 
+// guardKey carries a check run inside the transaction that stores a decision, before it is stored (KIN-665).
+type guardKey struct{}
+
 // store saves rec (under a new id unless it has one) and its audit entry in one transaction.
 func (s *Service) store(ctx context.Context, p auth.Principal, rec domain.ActionRecord, kind string) (domain.ActionRecord, error) {
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
@@ -754,6 +777,11 @@ func (s *Service) store(ctx context.Context, p auth.Principal, rec domain.Action
 		}
 		if rec.SessionID = sess.ID; rec.ID == "" {
 			rec.ID = s.NewID()
+		}
+		if guard, ok := ctx.Value(guardKey{}).(func(domain.ActionRecord) error); ok {
+			if err := guard(rec); err != nil {
+				return err
+			}
 		}
 		saved, err := s.Repo.AddAction(ctx, rec)
 		if err != nil {

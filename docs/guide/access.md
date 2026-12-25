@@ -149,3 +149,7 @@ The Owner creates projects and grants memberships (`project_admin` or `member`);
 manages memberships. Users see only projects they belong to — any other project answers `404`, exactly like a
 missing one. API: `GET/POST /api/projects`, `GET /api/projects/{id}`, `GET /api/projects/{id}/members`,
 `PUT/DELETE /api/projects/{id}/members/{login}`.
+
+## MCP access
+
+A user can connect their own coding agent to the panel with an MCP token: see [MCP access](mcp.md).

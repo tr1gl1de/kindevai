@@ -36,6 +36,8 @@ type trackerModule struct {
 	Projects  trackerProjects
 	Runs      *trackerapp.Runs           // set by wireTrackerWorkflow
 	TaskReads *integrationsapp.TaskReads // set by newYouTrackBoards (KIN-647)
+	// YouTrackRuns starts the agent on a YouTrack task; set by newYouTrackBoards (KIN-650).
+	YouTrackRuns *integrationsapp.IssueRuns
 }
 
 // A user creates at most 60 cards a minute (RFC KB KIN-A-34 §11) and makes 120 changes of any kind (KIN-253).

@@ -88,6 +88,8 @@ type OwnerRecoveredEvent struct {
 // only by `ai-platform recover-owner`, which reads the data directory directly; the link it prints lets the holder
 // set a new Owner password once, within RecoveryTTL.
 type RecoveryService struct {
+	// MCPTokens of the recovered account are revoked: whoever took it over may have made one (nil: none).
+	MCPTokens  CredentialRevoker
 	Recoveries RecoveryRepository
 	Accounts   AccountRepository
 	Sessions   RecoverySessions
@@ -319,6 +321,9 @@ func (s *RecoveryService) finish(ctx context.Context, token string, opts Recover
 		sess.UserID = u.ID
 		if err := s.Sessions.DeleteByUser(ctx, u.ID, nil); err != nil {
 			return fmt.Errorf("revoking sessions: %w", err)
+		}
+		if err := revokeCredentials(ctx, s.MCPTokens, u.ID); err != nil {
+			return err
 		}
 		if err := s.StepUp.RevokeByUser(ctx, u.ID); err != nil {
 			return fmt.Errorf("revoking step-up grants: %w", err)

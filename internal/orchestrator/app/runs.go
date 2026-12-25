@@ -108,6 +108,7 @@ type Runs struct {
 	Brief    Briefer
 	Tools    ToolSource    // optional
 	Actors   ActorResolver // optional
+	Tracker  Tracker       // optional: what a run is told of the project's tracker (KIN-650)
 	Logger   *slog.Logger
 	NewFence func() int64
 
@@ -118,6 +119,8 @@ type Runs struct {
 
 	actorsMu sync.Mutex                // a leaf lock: nothing is called under it
 	actors   map[string]auth.Principal // authors seen in a request since the start
+
+	wg sync.WaitGroup // the tracker's reads and actions under way
 }
 
 type projectState struct {
@@ -129,7 +132,13 @@ type projectState struct {
 	ownerText string              // the author's messages the run answers (untrusted-for-intent checks read this)
 	keys      map[string][]string // task id -> the keys the UI shows for it (issue key, local-board key), for "the owner named it"
 	messageID string              // the newest message the run answers
-	prompt    string              // of the waiting run
+	// input is what the prompt is built from; a run that needsRead is sent only once the tracker has been read (reading:
+	// that is under way), and board is what was read.
+	input     domain.PromptInput
+	needsRead bool
+	reading   bool
+	board     domain.TrackerBoard
+	prompt    string // of the waiting run
 	session   SessionRef
 	// needsStart: Tick starts a run once none is active. Set when starting one failed (the database did) and when a message
 	// arrives during a run; start clears it, as its run takes up every message of its author.
@@ -169,6 +178,9 @@ func (r *Runs) report(ctx context.Context, step, runnerID string, fence int64, f
 			// so a run the draft started has taken it into account.
 			draft.needsStart = draft.run == nil && (draft.needsStart || st.needsStart)
 			*st = *draft
+			if st.run != nil && st.needsRead && !st.reading {
+				r.spawn(func() { r.prepare(context.Background(), projectID) })
+			}
 		})
 		return nil
 	})
@@ -209,6 +221,9 @@ func (r *Runs) change(ctx context.Context, projectID string, fn func(ctx context
 		}
 		return fn(ctx, st)
 	})
+	if err == nil && st != nil && st.run != nil && st.needsRead && !st.reading {
+		r.spawn(func() { r.prepare(context.Background(), projectID) })
+	}
 	if err == nil || st == nil {
 		return err
 	}
@@ -483,7 +498,12 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	}
 	st.run, st.since, st.seqs = run, r.Svc.Now(), seqs
 	st.author, st.ownerText, st.keys, st.messageID = actor, own.String(), keys, last.ID
-	st.prompt = domain.Prompt(domain.PromptInput{Tasks: tasks, History: history, Pending: group, Resumed: st.session.ID != ""})
+	st.input = domain.PromptInput{Tasks: tasks, History: history, Pending: group, Resumed: st.session.ID != ""}
+	st.board, st.reading, st.needsRead = domain.TrackerBoard{}, false, r.Tracker != nil
+	if st.needsRead {
+		return nil // prepare sends it, outside the transaction this runs in
+	}
+	st.prompt = domain.Prompt(st.input)
 	return r.place(ctx, st)
 }
 
@@ -524,6 +544,7 @@ func (r *Runs) Tick(ctx context.Context) {
 	}
 	r.mu.Unlock()
 	for _, pid := range due {
+		r.prepare(ctx, pid) // a run whose tracker was not read yet
 		if err := r.change(ctx, pid, func(ctx context.Context, st *projectState) error { return r.tick(ctx, pid, st) }); err != nil {
 			r.log().Warn("orchestrator run not placed", "project", pid, "err", err)
 			r.startLater(pid, false) // only if there is still no run
@@ -540,7 +561,7 @@ func (r *Runs) tick(ctx context.Context, projectID string, st *projectState) err
 	case run == nil: // answered or stopped meanwhile
 	case run.State == domain.RunWaiting && now.Sub(st.since) > WaitLimit:
 		r.finish(ctx, projectID, st, domain.FailNoRunner, "")
-	case run.State == domain.RunWaiting:
+	case run.State == domain.RunWaiting && !st.needsRead:
 		return r.place(ctx, st)
 	case run.State == domain.RunRunning && now.After(st.deadline):
 		_ = r.Placer.Cancel(ctx, run.RunnerID, run.StepID(), run.Fence, "timeout")
@@ -741,9 +762,25 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 	if _, err := r.Svc.AddAssistantMessage(ctx, pid, out, run.Covers); err != nil {
 		return fmt.Errorf("storing the reply: %w", err)
 	}
-	actor, messageID, policy := st.author, st.messageID, r.policy(st) // start replaces them
+	gate := domain.NewGate(st.ownerText, st.board)
+	actor, messageID, policy := st.author, st.messageID, r.policy(st, gate) // start replaces them
+	var actions [][]byte
 	for _, raw := range reply.Actions {
-		rec, err := r.Svc.SubmitWith(ctx, actor, pid, messageID, raw, policy)
+		actions = append(actions, gate.Expand(raw)...)
+	}
+	later := &deferred{}
+	// The tracker's actions run once this answer is committed, in the order they were asked.
+	r.Svc.Tx.AtCommit(ctx, &r.mu, func() {
+		if run := later.run; len(run) > 0 {
+			r.spawn(func() {
+				for _, f := range run {
+					f()
+				}
+			})
+		}
+	})
+	for _, raw := range actions[:min(len(actions), domain.MaxActionsPerRun)] {
+		rec, err := r.Svc.SubmitWith(withDeferred(ctx, later), actor, pid, messageID, raw, policy)
 		if errors.Is(err, domain.ErrNotFound) {
 			// The author lost the right to use the project: audited by Submit, nothing stored; the rest is not tried.
 			r.log().Warn("orchestrator actions refused: caller may not use the project", "project", pid)
@@ -766,8 +803,10 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 // task the owner's message names (its id or key), create_task only when the message asks for something new; every other
 // one is held as a card to confirm. Pause, resume, reorder, notes and answers stay automatic. The caps and the hourly rate
 // bound what even a named or asked-for action can do in a burst.
-func (r *Runs) policy(st *projectState) Policy {
+func (r *Runs) policy(st *projectState, gate *domain.Gate) Policy {
 	ownerText, keys := st.ownerText, st.keys
+	// Once the run was given what tracker tasks say, pause, resume, reorder and notes need their task named too.
+	told := st.input.Tracker != nil && len(st.input.Tracker.Named) > 0
 	destructive, creates := 0, 0
 	derived := createTitles(ownerText)
 	used := make([]bool, len(derived))
@@ -775,6 +814,18 @@ func (r *Runs) policy(st *projectState) Policy {
 		switch a.Type {
 		case domain.ActionAnswer:
 			return VerdictRun, ""
+		case domain.ActionStartTask, domain.ActionCreateIssue, domain.ActionCommentIssue, domain.ActionSetStage:
+			if !gate.Allow(a) {
+				return VerdictHold, ""
+			}
+		case domain.ActionPauseTask, domain.ActionResumeTask, domain.ActionNoteTask, domain.ActionReorder:
+			if told {
+				for _, id := range a.Tasks() {
+					if !named(ownerText, id, keys[id]) {
+						return VerdictHold, ""
+					}
+				}
+			}
 		case domain.ActionCancelTask, domain.ActionInterruptTask, domain.ActionRevisePlan:
 			if !named(ownerText, a.TaskID, keys[a.TaskID]) || destructive >= MaxDestructivePerRun {
 				return VerdictHold, ""
@@ -783,7 +834,7 @@ func (r *Runs) policy(st *projectState) Policy {
 		case domain.ActionCreateTask:
 			// Only the owner's words create a task unasked: the title is the one the server derives from the message and
 			// the body is the message itself. A model version that differs is held as a card showing it (KIN-562).
-			i, body := derivedTitle(derived, used, a.Title), bodyFence(ownerText)
+			i, body := derivedTitle(derived, used, a.Title), domain.BodyFence(ownerText)
 			if i < 0 || !ownBody(a.Text, ownerText) || len(body) > domain.MaxTextLen || creates >= MaxCreatesPerRun {
 				return VerdictHold, ""
 			}
@@ -827,59 +878,22 @@ const (
 var createPhrase = regexp.MustCompile(`(?i)^\s*` + phraseConj + `(?:` + phrasePolite + `{1,3}(?:` + phraseVerb + `|` + phraseInf + `)|` + phraseVerb + `)\s+` +
 	phraseArt + phraseNoun + `(?:[^\p{L}\p{N}]|$)`)
 
-var (
-	sentenceEnd = regexp.MustCompile(`[.!?？！。\n]+`)
-	clauseSplit = regexp.MustCompile(`[;,；，]+`)
-	politeComma = regexp.MustCompile(`(?i)(please|пожалуйста)\s*,`)
-	negators    = map[string]bool{"not": true, "no": true, "never": true, "cannot": true, "cant": true, "dont": true, "wont": true,
-		"не": true, "ни": true, "нет": true, "нельзя": true, "никогда": true}
-)
-
-// ownLines drops what is not the owner's own instruction: fenced code blocks and quoted lines (">"), where pasted
-// material (a file, a log, another person's message) can hold "create a task ..." lines (KIN-562).
-func ownLines(text string) string {
-	var out []string
-	fenced := false
-	for _, line := range strings.Split(text, "\n") {
-		t := strings.TrimSpace(line)
-		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			fenced = !fenced
-			continue
-		}
-		if fenced || strings.HasPrefix(t, ">") {
-			continue
-		}
-		out = append(out, line)
-	}
-	return strings.Join(out, "\n")
-}
-
-// negated reports whether a clause holds a negator anywhere: English not/no/never/cannot and any n't, Russian не/ни/нельзя/никогда.
-func negated(clause string) bool {
-	for _, w := range strings.FieldsFunc(strings.ToLower(clause), func(r rune) bool { return !unicode.IsLetter(r) && r != '\'' && r != '’' }) {
-		if negators[w] || strings.HasSuffix(w, "n't") || strings.HasSuffix(w, "n’t") {
-			return true
-		}
-	}
-	return false
-}
-
 // createTitles returns, for each explicit create request in the owner's text, the title the server derives for it: the
 // rest of the clause after the phrase, cleaned. A clause is a request only if it opens with the phrase, its sentence does
 // not end in "?" and it holds no negator; fenced and quoted lines are not read. Nothing the model wrote takes part.
 func createTitles(text string) []string {
-	text = politeComma.ReplaceAllString(ownLines(text), "$1 ")
+	text = domain.PoliteComma.ReplaceAllString(domain.OwnLines(text), "$1 ")
 	var out []string
 	start := 0
-	for _, loc := range append(sentenceEnd.FindAllStringIndex(text, -1), []int{len(text), len(text)}) {
+	for _, loc := range append(domain.SentenceEnd.FindAllStringIndex(text, -1), []int{len(text), len(text)}) {
 		sentence, end := text[start:loc[0]], text[loc[0]:loc[1]]
 		start = loc[1]
 		// A question is not a request, in any of its clauses ("create a task, or maybe not?").
 		if strings.ContainsAny(end, "?？") {
 			continue
 		}
-		for _, clause := range clauseSplit.Split(sentence, -1) {
-			if negated(clause) {
+		for _, clause := range domain.ClauseSplit.Split(sentence, -1) {
+			if domain.Negated(clause) {
 				continue
 			}
 			m := createPhrase.FindStringIndex(clause)
@@ -931,27 +945,11 @@ func derivedTitle(derived []string, used []bool, model string) int {
 	return -1
 }
 
-// bodyFence quotes the owner's own message as the body of a task created on its own. The fence is longer than any
-// backtick run inside, so the message cannot close it early.
-func bodyFence(owner string) string {
-	run, longest := 0, 0
-	for _, r := range owner {
-		if r == '`' {
-			run++
-			longest = max(longest, run)
-		} else {
-			run = 0
-		}
-	}
-	fence := strings.Repeat("`", max(3, longest+1))
-	return fence + "owner\n" + strings.TrimSpace(owner) + "\n" + fence
-}
-
 // ownBody reports whether a create's body is empty or exactly the owner's message (plain or fenced): the model's own body
 // text never rides along with an unconfirmed create (KIN-556).
 func ownBody(body, owner string) bool {
 	b := domain.Clean(body) // as ParseAction left it
-	return b == "" || b == domain.Clean(owner) || b == domain.Clean(bodyFence(owner))
+	return b == "" || b == domain.Clean(owner) || b == domain.Clean(domain.BodyFence(owner))
 }
 
 // named reports whether the owner's text names the task by its id or any key the UI shows for it.

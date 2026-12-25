@@ -21,6 +21,8 @@ import (
 	"strings"
 	"testing"
 
+	identityhttp "github.com/tr1gl1de/kindevai/internal/identity/adapters/httpapi"
+
 	approvalsdomain "github.com/tr1gl1de/kindevai/internal/approvals/domain"
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	identity "github.com/tr1gl1de/kindevai/internal/identity/domain"
@@ -212,6 +214,8 @@ func (f *stepUpMatrixFixture) cases() map[string]stepUpMatrixCase {
 		"POST /api/invitations/{id}/revoke": {method: "POST", path: "/api/invitations/" + f.invitation + "/revoke", scope: "invitation_revoke:" + f.invitation},
 		"POST /api/tasks/{id}/merge-without-ci": {method: "POST", path: "/api/tasks/" + f.mergeTask + "/merge-without-ci", body: map[string]bool{"confirm": true},
 			scope: "merge_without_ci:" + f.mergeTask, setup: func(t *testing.T) { f.blockOnCI(t, f.mergeTask) }},
+		"POST /api/mcp/tokens": {method: "POST", path: "/api/mcp/tokens",
+			body: map[string]any{"name": "laptop", "mode": "act", "allProjects": true}, scope: identityhttp.MCPTokenScope},
 		"POST /api/member-starts/notice": {method: "POST", path: "/api/member-starts/notice",
 			body: map[string]any{"projects": []string{p}, "allow": true}, scope: projectshttp.MemberStartsNoticeScope([]string{p})},
 		"POST /api/network/profiles":           {method: "POST", path: "/api/network/profiles", body: map[string]string{"name": "Other"}, scope: "network_profile:new"},

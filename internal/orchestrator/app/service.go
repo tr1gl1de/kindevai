@@ -5,7 +5,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -126,6 +125,7 @@ type Service struct {
 	Tasks    Tasks
 	Executor Executor     // optional
 	Plans    Plans        // optional: without it a proposed plan is shown without what it changes
+	Issues   Issues       // optional: without it a tracker task is shown by its key
 	Logger   *slog.Logger // optional
 	Now      func() time.Time
 	NewID    func() string
@@ -287,6 +287,7 @@ func (s *Service) Actions(ctx context.Context, p auth.Principal, projectID strin
 	if list, err = s.withTasks(ctx, projectID, list...); err != nil {
 		return nil, 0, err
 	}
+	s.describe(ctx, p, projectID, list)
 	return list, next, nil
 }
 
@@ -371,7 +372,7 @@ func (s *Service) withTasks(ctx context.Context, projectID string, recs ...domai
 
 // decided adds the tasks to a record a person just decided. The decision stands whatever the lookup says, so its failure
 // is only logged.
-func (s *Service) decided(ctx context.Context, rec domain.ActionRecord, err error) (domain.ActionRecord, error) {
+func (s *Service) decided(ctx context.Context, p auth.Principal, rec domain.ActionRecord, err error) (domain.ActionRecord, error) {
 	if err != nil {
 		return rec, err
 	}
@@ -382,6 +383,7 @@ func (s *Service) decided(ctx context.Context, rec domain.ActionRecord, err erro
 		}
 		return rec, nil
 	}
+	s.describe(ctx, p, rec.ProjectID, out)
 	return out[0], nil
 }
 
@@ -463,17 +465,31 @@ func (s *Service) SubmitWith(ctx context.Context, p auth.Principal, projectID, m
 			rec.Status, rec.Reason = domain.StatusPending, domain.ReasonNeedsConfirm
 			return s.store(ctx, p, rec, KindActionHeld)
 		}
-		if act.Title != before.Title || act.Text != before.Text {
+		if act.Title != before.Title || act.Text != before.Text || act.Start != before.Start {
 			// What runs is not what the model wrote: record the executed action, and the model's next to it.
 			rec.ModelHash, rec.ModelPayload = rec.PayloadHash, prefix(rec.Payload, MaxRejectedPayload)
-			run, _ := json.Marshal(map[string]string{"type": string(act.Type), "title": act.Title, "text": act.Text})
+			run := act.Encode()
 			rec.Payload, rec.PayloadHash = string(run), domain.PayloadHash(run)
 		}
 	}
 	rec.Status, rec.ID = domain.StatusAccepted, s.NewID()
-	s.begin(rec.ID)
-	defer s.end(rec.ID)
+	if !act.Type.Tracker() || deferredOf(ctx) == nil {
+		s.begin(rec.ID)
+		defer s.end(rec.ID)
+	}
+	d := deferredOf(ctx)
 	rec, err = s.store(ctx, p, rec, KindActionAccepted)
+	if err == nil && s.Executor != nil && d != nil && act.Type.Tracker() {
+		s.begin(rec.ID) // held until the deferred run ends, so the recovery leaves it alone
+		accepted := rec
+		d.run = append(d.run, func() {
+			defer s.end(accepted.ID)
+			if _, err := s.run(context.Background(), p, accepted, act); err != nil && s.Logger != nil {
+				s.Logger.Warn("orchestrator action's outcome not stored", "action", accepted.ID, "err", err)
+			}
+		})
+		return rec, nil
+	}
 	if err != nil || s.Executor == nil {
 		return rec, err
 	}
@@ -502,6 +518,9 @@ func (s *Service) sameProject(ctx context.Context, projectID string, act domain.
 func (s *Service) run(ctx context.Context, p auth.Principal, rec domain.ActionRecord, act domain.Action) (domain.ActionRecord, error) {
 	status, kind, reason := domain.StatusApplied, KindActionApplied, ""
 	out, err := s.execute(ctx, p, rec, act)
+	if errors.Is(err, domain.ErrQueued) {
+		return rec, nil // stays accepted; the recovery looks at it again
+	}
 	if err != nil {
 		if s.Logger != nil {
 			s.Logger.Warn("orchestrator action failed", "action", rec.ID, "type", rec.Type, "project", rec.ProjectID, "err", err)
@@ -512,13 +531,20 @@ func (s *Service) run(ctx context.Context, p auth.Principal, rec domain.ActionRe
 			reason = ee.Reason
 		}
 	}
-	return s.record(ctx, rec, status, reason, out, s.entry(p, rec, kind, status, reason))
+	done, err := s.record(ctx, rec, status, reason, out, s.entry(p, rec, kind, status, reason))
+	if err == nil && status == domain.StatusApplied {
+		s.startCreated(ctx, p, done, act, out.Text)
+	}
+	return done, err
 }
 
 // execute runs the action within ExecuteTimeout, whatever becomes of the caller.
 func (s *Service) execute(ctx context.Context, p auth.Principal, rec domain.ActionRecord, act domain.Action) (domain.Outcome, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ExecuteTimeout)
 	defer cancel()
+	if rec.ConfirmedBy != "" {
+		ctx = context.WithValue(ctx, confirmedKey{}, true)
+	}
 	out, err := s.Executor.Execute(ctx, rec.ID, rec.ProjectID, p, act)
 	out.Text = prefix(out.Text, MaxResult)
 	return out, err
@@ -575,7 +601,7 @@ type Seen struct {
 // domain.ErrChanged, with nothing decided, when that is not what would be applied now.
 func (s *Service) Confirm(ctx context.Context, p auth.Principal, projectID, actionID string, seen Seen) (domain.ActionRecord, error) {
 	rec, err := s.confirm(ctx, p, projectID, actionID, seen)
-	return s.decided(ctx, rec, err)
+	return s.decided(ctx, p, rec, err)
 }
 
 func (s *Service) confirm(ctx context.Context, p auth.Principal, projectID, actionID string, seen Seen) (domain.ActionRecord, error) {
@@ -618,6 +644,11 @@ func (s *Service) confirm(ctx context.Context, p auth.Principal, projectID, acti
 		return domain.ActionRecord{}, err
 	}
 	rec.Status, rec.ConfirmedBy, rec.ConfirmedAt = domain.StatusAccepted, p.UserID, at
+	if perr == nil && act.Choice {
+		if err := s.dropOtherChoices(ctx, p, rec); err != nil && s.Logger != nil {
+			s.Logger.Warn("orchestrator: the other choices not dismissed", "action", rec.ID, "err", err)
+		}
+	}
 	serr := s.sameProject(ctx, projectID, act)
 	if perr != nil || serr != nil && errors.Is(serr, errForeign) {
 		reason := domain.ReasonMalformed
@@ -649,7 +680,7 @@ func (s *Service) Dismiss(ctx context.Context, p auth.Principal, projectID, acti
 		return domain.ActionRecord{}, domain.ErrConflict
 	}
 	rec.Status = domain.StatusDismissed
-	return s.decided(ctx, rec, s.Audit1(ctx, p, rec, KindActionDismissed, domain.StatusDismissed, ""))
+	return s.decided(ctx, p, rec, s.Audit1(ctx, p, rec, KindActionDismissed, domain.StatusDismissed, ""))
 }
 
 func (s *Service) heldAction(ctx context.Context, p auth.Principal, projectID, actionID string) (domain.ActionRecord, error) {

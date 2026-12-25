@@ -3615,11 +3615,20 @@ export interface OrchestratorLive {
   running: boolean;
   /** Only while waiting: why, absent when not known (KIN-576). */
   wait?: "no_runner" | "runners_busy" | "no_agent";
+  /** KIN-653, the main chat: projects the run was not told of; `name` is text people wrote. */
+  uncovered?: UncoveredProject[];
   tools?: ToolCalls;
   /** What to send as `toolsAfter` next: a log place, not a count. */
   toolsNext: number;
   /** More calls wait (cut by the size cap): read again at once. */
   toolsCapped?: boolean;
+}
+
+export interface UncoveredProject {
+  projectId: string;
+  name: string;
+  /** no_runner | no_agent | other_machine */
+  reason: string;
 }
 
 /** A page of the chat, newest first; `nextBefore` is the cursor of the following (older) page, 0 when there is none. */

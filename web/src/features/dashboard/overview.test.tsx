@@ -497,7 +497,7 @@ describe("overview: the way into the project chat", () => {
     serve();
     projects("project_admin", "developer");
     const restore = stubViewport(390);
-    const { container } = await renderApp("/");
+    const { container } = await renderApp("/?view=overview"); // KIN-657: a phone opens "/" with the chat
     const link = await screen.findByRole("link", { name: "Project chat" });
     expect(link).toHaveAttribute("href", "/projects/p1/chat");
     expect(screen.queryByRole("button", { name: "Project chat" })).not.toBeInTheDocument();

@@ -164,6 +164,7 @@ export const CATALOG: Record<Theme, readonly (readonly [icon: IconName, en: stri
     ["menuIcon", "Menu", "Меню", "navigation"],
     ["moreIcon", "More actions", "Другие действия", "ellipsis"],
     ["moveUpIcon", "Move up", "Выше", "order порядок"],
+    ["backIcon", "Back", "Назад", "arrow return стрелка"],
     ["moveDownIcon", "Move down", "Ниже", "order порядок"],
     ["dragIcon", "Drag", "Перетащить", "grip move"],
     ["sortNoneIcon", "Can be sorted", "Можно сортировать", "sort order сортировка"],

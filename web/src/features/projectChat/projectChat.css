@@ -70,7 +70,8 @@
   font-weight: var(--weight-label);
   white-space: nowrap;
 }
-.action-quote {
+.action-quote,
+.chat-uncovered {
   padding: var(--space-8) var(--space-12);
   border-radius: var(--radius);
   background: var(--action-fill);
@@ -122,4 +123,48 @@
 }
 .chat-waits-actions {
   padding-inline: var(--space-16);
+}
+
+/* KIN-657: what the chat is about stands quiet at its head: the scope over all projects, or the way back to it. */
+.chat-scope {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  font-weight: var(--weight-quiet);
+}
+.action-project {
+  margin: 0;
+}
+/* One choice among several: the candidates one under another, each with its button at the end of its row. */
+.action-candidates {
+  margin: 0;
+}
+.action-candidate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-12);
+  padding-block: var(--space-8);
+}
+.action-candidate + .action-candidate {
+  border-top: 1px solid var(--border);
+}
+.action-candidate-what {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.action-candidate-what > p {
+  margin: 0;
+}
+.chat-uncovered > p {
+  margin: 0;
+}
+.action-choice {
+  padding: 0;
+  border: 0;
+}
+.action-choice > legend {
+  padding: 0;
 }

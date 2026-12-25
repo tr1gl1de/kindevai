@@ -1,0 +1,37 @@
+/* KIN-657: "/" with the chat beside the Overview. The switch stands over either; the chat takes what the view leaves, so
+   its field stands at the bottom and the page does not scroll. */
+.home-views {
+  margin: 0 0 var(--space-12);
+}
+.home-views .segments {
+  width: 100%;
+}
+.home-chat {
+  display: flex;
+  flex-direction: column;
+  /* The page's top, its padding, the switch and the bar at the bottom; a view too short for a chat scrolls instead. */
+  block-size: calc(100dvh - var(--page-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - 2 * var(--space-24) - var(--tap) - var(--space-12));
+  min-block-size: 20rem;
+}
+.home-chat > .chat-column.project-chat-screen,
+.home-chat > .skeleton {
+  flex: 1;
+  min-block-size: 0;
+}
+/* An empty chat's welcome scrolls in itself, so the field stays where it is. */
+.home-chat > .project-chat > .chat-welcome {
+  flex: 1 1 0;
+  min-block-size: 0;
+  overflow-y: auto;
+  justify-content: flex-start; /* centred content that overflows would lose its beginning */
+}
+/* Four lines to tap, two by two on a phone, so they fit above the field. */
+.home-chat .chat-suggestions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-8);
+  margin-block-start: var(--space-8);
+}
+.home-chat .chat-suggestion {
+  padding: var(--space-12);
+  overflow-wrap: anywhere;
+}

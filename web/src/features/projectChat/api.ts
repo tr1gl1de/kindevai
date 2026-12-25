@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteD
 import { useEffect, useState } from "react";
 import { ApiError, api } from "../../api/client";
 import type { OrchestratorAction, OrchestratorActionsPage, OrchestratorLive, ProjectChatMessage, ProjectChatPage, ToolCalls } from "../../api/types";
+import { flags } from "./text";
 import { mergeToolCalls } from "../taskChat/api";
 import { useShownData } from "../../ui/errors";
 import { refused } from "../../ui/stale";
@@ -201,6 +202,7 @@ export interface RunStream {
   runId?: string;
   state?: OrchestratorLive["state"];
   wait?: OrchestratorLive["wait"];
+  uncovered?: OrchestratorLive["uncovered"];
   running: boolean;
   tools?: ToolCalls;
   capped: boolean;
@@ -214,6 +216,7 @@ export function gatherRun(was: RunStream | undefined, r: OrchestratorLive): RunS
     runId: r.runId,
     state: r.state,
     wait: r.wait,
+    uncovered: r.uncovered,
     running: r.running,
     tools: mergeToolCalls(same ? was.tools : undefined, r.tools),
     capped: !!r.toolsCapped,
@@ -267,9 +270,12 @@ export function useDecideAction(projectId: ChatScope) {
     onSuccess: async (done) => {
       // A read already on its way was asked before the decision: it must not bring the buttons back.
       await qc.cancelQueries({ queryKey: actionsKey(projectId) });
+      // One of several candidates was picked: the server dropped the others, which only a new read says.
+      const dropped = flags(done).choice;
       const put = (p: OrchestratorActionsPage) => ({ ...p, actions: p.actions.map((x) => (x.id === done.id ? done : x)) });
       qc.setQueryData<InfiniteData<OrchestratorActionsPage, number>>(actionsKey(projectId), (old) => old && { ...old, pages: old.pages.map(put) });
       qc.setQueryData<OrchestratorActionsPage>(newestKey(projectId), (old) => old && put(old));
+      if (dropped) await qc.invalidateQueries({ queryKey: actionsKey(projectId) });
     },
     onError: () => qc.invalidateQueries({ queryKey: actionsKey(projectId) }),
   });

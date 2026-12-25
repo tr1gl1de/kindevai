@@ -82,7 +82,8 @@ describe("workbench (KIN-391)", () => {
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
     // The right panel is the talk on a task; elsewhere it starts closed, its toggle says so.
-    expect(screen.getByRole("button", { name: "Right panel (Alt+2)" })).toHaveAttribute("aria-pressed", "false");
+    // (Until the projects are read an Owner is taken to manage one, KIN-657.)
+    await waitFor(() => expect(screen.getByRole("button", { name: "Right panel (Alt+2)" })).toHaveAttribute("aria-pressed", "false"));
     expect(screen.getByRole("contentinfo", { name: "Status" })).toHaveTextContent("Nothing waits for you");
     expect(sessionStorage.getItem("kindevai.shell")).toBe("ide");
     await expectAccessible(container);

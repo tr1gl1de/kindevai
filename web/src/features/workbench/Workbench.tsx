@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useMatch } from "react-router";
 import type { Me } from "../../api/types";
@@ -23,7 +23,8 @@ import { useMediaQuery } from "../../ui/useMediaQuery";
 import { DemoBadge } from "../demo/DemoBadge";
 import { MaintenanceBanner } from "../maintenance/MaintenanceBanner";
 import { useTask } from "../tasks/queries";
-import { ChatInPanelContext } from "../projectChat/panel";
+import { ChatInPanelContext, MainChatInPanelContext, canChat } from "../projectChat/panel";
+import { useProjects } from "../projects/api";
 import { PausedContext } from "../thinking/paused";
 import { useShellKeys } from "./keys";
 import { OpenTabs } from "./OpenTabs";
@@ -42,6 +43,9 @@ const TaskFeed = page(() => import("../taskFeed/TaskFeed"), "TaskFeed");
 
 // KIN-542: the project's chat, in the right panel while a project is open (managers only).
 const ProjectChat = page(() => import("../projectChat/ProjectChat"), "ProjectChat");
+
+// KIN-657: the chat over all projects, in the right panel outside a project's and a task's pages.
+const MainChat = page(() => import("../projectChat/OrchestratorChat"), "OrchestratorChat");
 
 const isView = (v: unknown): v is "list" | "projects" => v === "list" || v === "projects";
 
@@ -75,8 +79,26 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   const [rightOnTask, setRightOnTask] = useKept("rightOpen", me.id, true, isBoolean);
   const [rightOnOther, setRightOnOther] = useKept("rightOpenElsewhere", me.id, false, isBoolean);
   const [rightOnProject, setRightOnProject] = useKept("rightOpenOnProject", me.id, true, isBoolean);
-  const rightOn = taskId !== null ? rightOnTask : projectId !== null ? rightOnProject : rightOnOther;
-  const setRightOn = taskId !== null ? setRightOnTask : projectId !== null ? setRightOnProject : setRightOnOther;
+  // KIN-657: who manages a project has the chat over all of them in the panel elsewhere, open on "/". Until the projects
+  // are read, what was so last time holds, so the panel does not come or go under the reader.
+  const listed = useProjects().data;
+  const [had, setHad] = useKept("mainChat", me.id, owner, isBoolean);
+  const manages = listed ? listed.some(canChat) : had;
+  useEffect(() => {
+    if (listed && manages !== had) setHad(manages);
+  }, [listed, manages, had, setHad]);
+  const [gone, setGone] = useState(false);
+  const onUnavailable = useCallback(() => setGone(true), []);
+  const mainSide = taskId === null && projectId === null && manages && !gone;
+  const home = pathname === "/";
+  const [rightOnMain, setRightOnMain] = useKept("rightOpenMain", me.id, true, isBoolean);
+  const rightOn = taskId !== null ? rightOnTask : projectId !== null ? rightOnProject : mainSide && home ? rightOnMain : rightOnOther;
+  const setRightOn = taskId !== null ? setRightOnTask : projectId !== null ? setRightOnProject : mainSide && home ? setRightOnMain : setRightOnOther;
+  const arrived = useLocation();
+  const wantMain = (arrived.state as { view?: unknown } | null)?.view === "chat" ? arrived.key : null;
+  useEffect(() => {
+    if (wantMain !== null) setRightOnMain(true); // "All projects" from a project's chat opens the panel that holds it
+  }, [wantMain, setRightOnMain]);
   const [view, setView] = useKept<"list" | "projects">("leftView", me.id, "list", isView);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const task = useTask(taskId ?? "", taskId !== null);
@@ -189,12 +211,14 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         <main ref={main} id="main" className="wb-main" tabIndex={-1}>
           <MaintenanceBanner owner={owner} />
           <ContextPanelSlotContext.Provider value={narrow ? "page" : showRight ? slot : null}>
+            <MainChatInPanelContext.Provider value={!narrow}>
             <ChatInPanelContext.Provider value={talk.onProjectPage && showRight}>
               <PlaceContext.Provider value={placeIcon(pathname)}>
                 {/* KIN-542: the chat's own address leads to the project, whose right panel holds the chat (as the talk's does). */}
                 {chatAddress && !narrow ? <Navigate to={`/projects/${encodeURIComponent(chatAddress.params.id ?? "")}`} replace /> : children}
               </PlaceContext.Provider>
             </ChatInPanelContext.Provider>
+            </MainChatInPanelContext.Provider>
           </ContextPanelSlotContext.Provider>
         </main>
       </div>
@@ -226,6 +250,15 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
               )}
             </div>
             {talk.undecided && <Skeleton variant="card" />}
+            {mainSide && (
+              <div className="wb-side">
+                <ChunkErrorBoundary>
+                  <Suspense fallback={<Skeleton variant="card" />}>
+                    <MainChat projectId={null} userId={me.id} onUnavailable={onUnavailable} />
+                  </Suspense>
+                </ChunkErrorBoundary>
+              </div>
+            )}
             <div ref={projectSide} className="wb-side" hidden={talk.side !== "project"}>
               {talk.chatProject && (
                 <PausedContext.Provider value={talk.side !== "project"}>

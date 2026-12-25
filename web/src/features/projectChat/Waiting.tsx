@@ -13,6 +13,7 @@ import { useTaskDecisions } from "../decisions/api";
 import { useMyBlockers } from "../inbox/useWaiting";
 import { usePaused } from "../thinking/paused";
 import type { ChatScope } from "./api";
+import { ProjectName } from "./ProjectName";
 import { TaskLink } from "./TaskLink";
 import { clip } from "./text";
 
@@ -27,22 +28,25 @@ const inPanel = (href: string) => /^\/(?![/\\])/.test(href);
  * own blockers, so it needs no runner and no word from the model. A task that asked stays while the chat is open, so the
  * card answered under the reader does not vanish with the focus in it.
  */
-export function useWaitingLines(projectId: ChatScope, userId: string, enabled: boolean) {
+export function useWaitingLines(projectId: ChatScope, userId: string, enabled: boolean,
+  /** The chat over all projects: the ones it covers, by id; what waits elsewhere is not its business (KIN-657). */
+  projects?: ReadonlyMap<string, string>) {
   const { t } = useTranslation();
   const paused = usePaused(); // off screen: read again when it is back, not meanwhile
   const q = useMyBlockers(paused ? 0 : POLL_MS);
   const data = useShownData(q);
-  const mine = (data?.blockers ?? []).filter((b) => b.actionable && b.taskId && (projectId === null || b.projectId === projectId));
+  const mine = (data?.blockers ?? []).filter((b) => b.actionable && b.taskId && (projectId === null ? !!projects?.has(b.projectId) : b.projectId === projectId));
   const asking = mine.filter((b) => b.kind === "decision");
   const [asked, setAsked] = useState<ReadonlyMap<string, Blocker>>(() => new Map());
   const fresh = asking.filter((b) => !asked.has(b.taskId!));
   if (fresh.length > 0) setAsked(new Map([...asked, ...fresh.map((b) => [b.taskId!, b] as const)]));
   if (!enabled) return { first: q, lines: [] };
   const line = (id: string, say: string, body: ChatMessage["body"]): ChatMessage => ({ id, author: "notice", text: "", say, body, tail: true });
+  const of = (b: Blocker) => projectId === null && <ProjectName id={b.projectId} name={projects?.get(b.projectId) ?? b.projectName} />;
   const lines = [
     ...[...asked].map(([taskId, b]) => line(`ask-${taskId}`, t("projectChat.waits.question", { title: clip(b.title, 100) }),
-      <Questions blocker={b} userId={userId} live={asking.some((x) => x.taskId === taskId)} />)),
-    ...mine.filter((b) => b.kind === "approval_merge").map((b) => line(`merge-${b.id}`, t("projectChat.waits.merge"), <Merge blocker={b} />)),
+      <>{of(b)}<Questions blocker={b} userId={userId} live={asking.some((x) => x.taskId === taskId)} /></>)),
+    ...mine.filter((b) => b.kind === "approval_merge").map((b) => line(`merge-${b.id}`, t("projectChat.waits.merge"), <>{of(b)}<Merge blocker={b} /></>)),
   ];
   if (q.isError && data === undefined) {
     lines.push(line("waits-failed", "", <ErrorState message={t("projectChat.waits.failed")} onRetry={() => void q.refetch()} />));

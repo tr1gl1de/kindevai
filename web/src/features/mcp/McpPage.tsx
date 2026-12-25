@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import { Badge, ToneIcon } from "../../ui/Badge";
@@ -20,6 +20,13 @@ import { TOKEN_PLACEHOLDER } from "./commands";
 import { ConnectTabs } from "./ConnectTabs";
 import { CreateTokenForm } from "./CreateTokenForm";
 import "./mcp.css";
+
+// What the operation catalogue (internal/operations) offers a token; docs/site/content/mcp.md says the same.
+const LIMITS = [
+  ["mcp.limits.can", ["mcp.limits.read.tasks", "mcp.limits.read.running", "mcp.limits.read.tracker"]],
+  ["mcp.limits.canAct", ["mcp.limits.act.tasks", "mcp.limits.act.run", "mcp.limits.act.queue", "mcp.limits.act.tracker"]],
+  ["mcp.limits.cannot", ["mcp.limits.no.merge", "mcp.limits.no.plans", "mcp.limits.no.settings", "mcp.limits.no.tokens"]],
+] as const;
 
 /**
  * Account → MCP access (KIN-645): the user's own tokens for coding agents. A new token's value is held by this page's
@@ -101,10 +108,18 @@ export function McpPage() {
           )}
           <Card title={t("mcp.limits.title")}>
             <dl className="mcp-limits">
-              <dt>{t("mcp.limits.can")}</dt>
-              <dd>{t("mcp.limits.canText")}</dd>
-              <dt>{t("mcp.limits.cannot")}</dt>
-              <dd>{t("mcp.limits.cannotText")}</dd>
+              {LIMITS.map(([title, items]) => (
+                <Fragment key={title}>
+                  <dt>{t(title)}</dt>
+                  <dd>
+                    <ul>
+                      {items.map((item) => (
+                        <li key={item}>{t(item)}</li>
+                      ))}
+                    </ul>
+                  </dd>
+                </Fragment>
+              ))}
             </dl>
             <p>
               <ExternalLink className="tap-link" href={docsUrl(i18n.language, "mcp/")}>{t("mcp.limits.docs")}</ExternalLink>

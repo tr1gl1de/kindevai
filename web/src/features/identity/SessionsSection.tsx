@@ -119,7 +119,7 @@ export function SessionsSection() {
       {dialog?.kind === "others" && (
         <ConfirmDialog
           title={t("security.sessions.signOutOthersTitle")}
-          text={t("security.sessions.signOutOthersText", { count: dialog.count })}
+          text={`${t("security.sessions.signOutOthersText", { count: dialog.count })} ${t("security.sessions.signOutOthersTokens")}`}
           confirmLabel={t("security.sessions.signOutOthers")}
           cancelLabel={t("security.sessions.keep")}
           busy={revokeOthers.isPending}

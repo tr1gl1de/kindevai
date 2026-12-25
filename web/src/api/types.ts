@@ -1890,6 +1890,7 @@ export type DiscussionNotice =
   | "plan_rejected"
   | "plan_outdated"
   | "plan_not_applied"
+  | "tracker_tools_off"
   | "options_rejected"
   | "conflict_resolved"
   | "conflict_stopped"

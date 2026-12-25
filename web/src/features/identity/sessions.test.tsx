@@ -144,6 +144,7 @@ describe("Active sessions (KIN-176)", () => {
     await user.click(await screen.findByRole("button", { name: "Sign out all other sessions" }));
     const confirm = screen.getByRole("alertdialog", { name: "Sign out all other sessions?" });
     expect(confirm).toHaveTextContent("2 other sessions will have to sign in again. This one stays signed in.");
+    expect(confirm).toHaveTextContent("Your MCP tokens are deleted too.");
     await user.click(within(confirm).getByRole("button", { name: "Sign out all other sessions" }));
     await expectStatus("Signed out 2 other sessions.");
     expect(await screen.findByText("No other sessions. Only this browser is signed in.")).toBeInTheDocument();

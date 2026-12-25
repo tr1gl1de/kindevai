@@ -81,6 +81,8 @@ const (
 	NoticeMergedOnGitHub  = "merged_on_github"
 	NoticeMergedUnchecked = "merged_unchecked"
 	NoticeMergedElsewhere = "merged_elsewhere"
+	// KIN-655: an attempt's strict network profile does not reach the panel: its agent has no tracker tools.
+	NoticeTrackerToolsOff = "tracker_tools_off"
 )
 
 // Discussion bounds.

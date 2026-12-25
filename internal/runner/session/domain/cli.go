@@ -108,6 +108,9 @@ type AgentRequest struct {
 	// knows of, set by the adapter: the ones it switches off.
 	Chat          bool
 	CodexFeatures []string
+	// UserSettings, set by the adapter on a Claude chat turn, says the operator's user settings widen what may be read
+	// (KIN-655): they are not loaded, only what is kept of them.
+	UserSettings *ChatSettings
 }
 
 var (

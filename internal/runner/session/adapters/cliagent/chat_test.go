@@ -46,13 +46,13 @@ func TestCodexChatSwitchesOffWhatReachesOut(t *testing.T) {
 	req.Chat = true
 	argv := args(t, f.adapter(Codex{}, "FAKE_FEATURES="+features), req, domain.PermissionsReadOnly)
 	for _, want := range []string{`web_search="disabled"`, "features.apps=false", "features.multi_agent=false",
-		"features.multi_agent_v2=false", "features.goals=false", "agents.enabled=false"} {
+		"features.multi_agent_v2=false", "features.goals=false", "agents.enabled=false", "features.shell_tool=false"} {
 		if !hasPair(argv, "-c", want) {
 			t.Fatalf("missing %s: %q", want, argv)
 		}
 	}
-	// A key this version does not know would fail the run; the shell stays, as it is how Codex reads files.
-	for _, bad := range []string{"features.browser_use=false", "features.shell_tool=false"} {
+	// A key this version does not know would fail the run.
+	for _, bad := range []string{"features.browser_use=false", "features.unified_exec=false"} {
 		if hasPair(argv, "-c", bad) {
 			t.Fatalf("unexpected %s: %q", bad, argv)
 		}
@@ -67,5 +67,54 @@ func TestCodexChatFailsClosed(t *testing.T) {
 	req.Chat = true
 	if _, err := f.adapter(Codex{}, "FAKE_FEATURES_FAIL=1").Command(req, domain.PermissionsReadOnly); err == nil {
 		t.Fatal("the run was built without the list of features")
+	}
+	// KIN-655: nor when its shell cannot be switched off: the shell reads the host's files, the CLI's login included.
+	if _, err := f.adapter(Codex{}, "FAKE_FEATURES=apps stable true").Command(req, domain.PermissionsReadOnly); err == nil {
+		t.Fatal("the run was built with a shell")
+	}
+}
+
+// KIN-655: an operator's settings that widen what may be read are not loaded into a Claude chat turn; what its login
+// needs is kept, the variables in the environment only.
+func TestClaudeChatDoesNotLoadSettingsThatWidenReads(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		settings string
+		isolated bool
+	}{
+		"none":                  {"", false},
+		"no permissions":        {`{"model":"x","env":{"A":"b"}}`, false},
+		"deny only":             {`{"permissions":{"deny":["Read(~/.ssh/**)"]}}`, false},
+		"allow":                 {`{"env":{"K_TOKEN":"sk-secret"},"apiKeyHelper":"/bin/key","permissions":{"allow":["Read"]}}`, true},
+		"additional dirs":       {`{"permissions":{"additionalDirectories":["/"]}}`, true},
+		"unreadable as written": {`{"permissions":`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			if c.settings != "" {
+				putFile(t, f.home, ".claude/settings.json", c.settings)
+			}
+			req := f.request(domain.AgentClaude)
+			req.Chat = true
+			cmd, err := f.adapter(Claude{}).Command(req, domain.PermissionsReadOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "user"
+			if c.isolated {
+				want = ""
+			}
+			if !hasPair(cmd.Args, "--setting-sources", want) {
+				t.Fatalf("args = %q", cmd.Args)
+			}
+			if name == "allow" {
+				line := strings.Join(cmd.Args, " ")
+				if strings.Contains(line, "sk-secret") || !strings.Contains(line, `"apiKeyHelper":"/bin/key"`) ||
+					!slices.Contains(cmd.Env, "K_TOKEN=sk-secret") {
+					t.Fatalf("args = %q", cmd.Args)
+				}
+			}
+		})
 	}
 }

@@ -130,7 +130,8 @@ func newMCP(inst *bootstrap.Installation, id *identityModule, audit *auditModule
 			Audit: mcpAudit{audit.Service}, Paused: paused, Extensions: extensions},
 		Authenticate: func(ctx context.Context, value string) (operations.Subject, error) {
 			// A run's own token (KIN-654) is no person's token: it is not stored, listed or counted with them.
-			if strings.HasPrefix(value, orchapp.RunTokenPrefix) {
+			// Nor is a task attempt's or a task chat turn's (KIN-655).
+			if strings.HasPrefix(value, orchapp.RunTokenPrefix) || strings.HasPrefix(value, workflowapp.AgentTokenPrefix) {
 				return runSubject(ctx, value)
 			}
 			t, p, err := tokens.Authenticate(ctx, value)

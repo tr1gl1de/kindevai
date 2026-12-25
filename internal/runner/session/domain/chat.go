@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"time"
@@ -25,6 +26,13 @@ const MaxTokenBudget int64 = 1 << 40
 
 // FailureBudget: the run spent more tokens than its budget and was stopped (KIN-418).
 const FailureBudget FailureCode = "budget"
+
+// ChatSettings is what a chat turn takes from operator settings it does not load (KIN-655): Keep are keys of the
+// settings JSON, Env the variables of their "env".
+type ChatSettings struct {
+	Keep map[string]json.RawMessage
+	Env  []string
+}
 
 // Chat reports a chat turn (KIN-418).
 func (a Assignment) Chat() bool { return a.Role == RoleChat }

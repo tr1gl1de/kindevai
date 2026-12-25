@@ -598,6 +598,16 @@ func (s *Service) Effective(ctx context.Context, a auth.Principal, runnerID, pro
 	return st.resolve(runnerID, projectID, role), nil
 }
 
+// Confinement is the effective profile of a CLI run of projectID by role on runnerID, for the platform's own decisions
+// (KIN-655: whether the run reaches the panel). Internal, no principal.
+func (s *Service) Confinement(ctx context.Context, runnerID, projectID, role string) (domain.Effective, error) {
+	st, err := s.load(ctx)
+	if err != nil {
+		return domain.Effective{}, err
+	}
+	return st.resolve(runnerID, projectID, role), nil
+}
+
 // StrictFor returns, for steps of projectID, whether a runner's effective profile is strict with any CLI role
 // (KIN-31): such steps go only to runners that verified their strict egress sandbox. Internal (the scheduler), no
 // principal.

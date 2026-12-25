@@ -91,13 +91,18 @@ func panelRun(t *testing.T, d Dialect, api string, env ...string) (ran, []string
 // panelTurn is panelRun as a reviewer's run or (chat) a chat turn's (KIN-654).
 func panelTurn(t *testing.T, chat bool, d Dialect, api string, env ...string) (ran, []string) {
 	t.Helper()
+	return panelTurnIn(t, newFixture(t), chat, d, api, env...)
+}
+
+// panelTurnIn is panelTurn in a fixture the test prepared.
+func panelTurnIn(t *testing.T, f *fixture, chat bool, d Dialect, api string, env ...string) (ran, []string) {
+	t.Helper()
 	bin, err := exec.LookPath(d.Name())
 	if err != nil {
 		t.Skipf("%s is not installed", d.Name())
 	}
 	out, _ := exec.Command(bin, "--version").Output() //nolint:noctx // a version query
 	t.Logf("%s %s", d.Name(), strings.TrimSpace(string(out)))
-	f := newFixture(t)
 	proxy, calls := stubPanel(t)
 	putFile(t, f.home, ClaudeMCPConfig, `{"hasCompletedOnboarding":true}`)
 	node, _ := exec.LookPath("node") // an npm-installed CLI is a node script
@@ -241,7 +246,7 @@ func TestRealClaudeChatHasNoOtherTools(t *testing.T) {
 	}
 }
 
-// AC (KIN-654): a chat turn of the installed Codex has no agents, apps or web tools: what is left is its own shell and
+// AC (KIN-654, KIN-655): a chat turn of the installed Codex has no agents, apps, web tools or shell: what is left is its
 // patch tool inside the read-only sandbox.
 func TestRealCodexChatHasNoAgentOrWebTools(t *testing.T) {
 	t.Parallel()
@@ -275,8 +280,8 @@ func TestRealCodexChatHasNoAgentOrWebTools(t *testing.T) {
 			t.Errorf("a chat turn's request still has %s", bad)
 		}
 	}
-	if !strings.Contains(first, "exec_command") {
-		t.Fatalf("the shell is how Codex reads: %.2000s", first)
+	if strings.Contains(first, `"name":"exec_command"`) || strings.Contains(first, "function exec_command") {
+		t.Fatalf("a chat turn still has a shell: %.2000s", first) // KIN-655
 	}
 }
 

@@ -4,6 +4,7 @@ package cliagent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"slices"
@@ -19,12 +20,18 @@ import (
 //   - Claude: --tools is an allow-list of the built-in tools, so SendMessage, RemoteTrigger, CronCreate, Workflow,
 //     ScheduleWakeup, Skill and whatever a new version adds are not there. It does not cover MCP: --strict-mcp-config
 //     stays and the built-in claude-artifacts server, which that flag does not stop, is denied.
+//     Read, Glob and Grep reach the working directory alone, through links too, unless the operator's own settings
+//     widen that: such settings are not loaded (chatsettings.go, KIN-655).
 //   - Codex has no allow-list: its features that reach other agents, apps, plugins, the web or a browser are switched
-//     off. What stays is its shell and patch tool inside --sandbox read-only (no writes, no network), which is also how
-//     it reads files. An unknown key in -c fails the run, so only the features the installed version lists are named.
+//     off, and its shell (KIN-655): --sandbox read-only forbids writes and the network but reads the whole host, the
+//     CLI's own login included, so a chat turn of Codex reads no files. An unknown key in -c fails the run, so only the
+//     features the installed version lists are named; a version that cannot switch its shell off answers no chat turn.
 
 // chatTools are Claude's built-in tools of a chat turn.
 const chatTools = "Read,Glob,Grep"
+
+// codexShellFeature is the feature that gives Codex a shell.
+const codexShellFeature = "shell_tool"
 
 // chatDeniedMCP is the built-in MCP server --strict-mcp-config leaves in place.
 const chatDeniedMCP = "mcp__claude-artifacts"
@@ -32,8 +39,8 @@ const chatDeniedMCP = "mcp__claude-artifacts"
 // codexChatOff are the Codex features a chat turn switches off.
 var codexChatOff = []string{"apps", "browser_use", "browser_use_external", "browser_use_full_cdp_access", "collaboration_modes",
 	"computer_use", "goals", "hooks", "image_generation", "in_app_browser", "multi_agent", "multi_agent_v2", "plugins",
-	"remote_plugin", "send_message_to_user_async", "skill_mcp_dependency_install", "sleep_tool", "tool_suggest", "view_image",
-	"workspace_dependencies"}
+	"remote_plugin", "send_message_to_user_async", "shell_tool", "skill_mcp_dependency_install", "sleep_tool",
+	"tool_suggest", "unified_exec", "view_image", "workspace_dependencies"}
 
 func codexChatArgs(known []string) []string {
 	args := []string{"-c", `web_search="disabled"`}
@@ -69,6 +76,9 @@ func codexFeatures(bin string, env []string, dir string) ([]string, error) {
 		if f := strings.Fields(line); len(f) > 0 {
 			names = append(names, f[0])
 		}
+	}
+	if !slices.Contains(names, codexShellFeature) {
+		return nil, errors.New("this Codex cannot switch its shell off, which a chat turn requires: update Codex")
 	}
 	return names, nil
 }

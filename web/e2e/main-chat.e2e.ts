@@ -10,7 +10,7 @@ import { screens } from "./support/screens";
 // no pictures.
 test.use({ storageState: JSON.parse(process.env.VISUAL_STATE ?? "{}") });
 
-for (const name of ["main-chat", "main-chat-empty"]) {
+for (const name of ["main-chat", "main-chat-empty", "orchestrator-chat-cards"]) {
   const chat = screens.find((s) => s.name === name)!;
   test(`${name}: still while it loads, the field in view, the Overview one tap away`, async ({ page }, info) => {
     const v = info.project.metadata as Variant;
@@ -39,7 +39,7 @@ for (const name of ["main-chat", "main-chat-empty"]) {
     } else {
       await expect(page.locator(".work-status")).toContainText(/\S/);
     }
-    if (v.viewport.width >= 1024 && !v.miniApp) return;
+    if ((v.viewport.width >= 1024 && !v.miniApp) || !name.startsWith("main-chat")) return;
     if (name === "main-chat-empty") {
       const tall = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
       expect.soft(tall, "the page scrolls under an empty chat (px)").toBeLessThanOrEqual(1);

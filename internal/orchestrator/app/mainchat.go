@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -173,18 +172,17 @@ func (s *Service) refuseForbidden(ctx context.Context, p auth.Principal, rec dom
 	return rec, domain.ErrNotFound
 }
 
-// sameChoice reports that two held cards are candidates of one choice: asked by one message, of one kind and, for a new
-// task whose project is the choice, of one title.
+// sameChoice reports that two held cards are candidates of one choice: asked by one message, of one kind, and saying the
+// same thing to be done (title, text, stage, start), so that only the target differs. The panel groups them the same way:
+// what was not shown as part of the choice is not dropped with it.
 func sameChoice(a, b domain.ActionRecord) bool {
 	if a.MessageID != b.MessageID || a.Type != b.Type {
 		return false
 	}
-	var x, y struct {
-		Title  string `json:"title"`
-		Choice bool   `json:"choice"`
-	}
-	if json.Unmarshal([]byte(a.Payload), &x) != nil || json.Unmarshal([]byte(b.Payload), &y) != nil {
+	x, xerr := domain.ParseAction([]byte(a.Payload))
+	y, yerr := domain.ParseAction([]byte(b.Payload))
+	if xerr != nil || yerr != nil {
 		return false
 	}
-	return x.Choice && y.Choice && x.Title == y.Title
+	return x.Choice && y.Choice && x.Title == y.Title && x.Text == y.Text && x.Stage == y.Stage && x.Start == y.Start
 }

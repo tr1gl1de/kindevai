@@ -157,3 +157,39 @@ func TestQueuedWriteStaysAcceptedUntilTheTrackerAnswers(t *testing.T) {
 		t.Fatal(f.repo.acts)
 	}
 }
+
+// KIN-668: confirming a candidate drops only the cards that would have done the same thing to another target: a card with
+// another text, stage or start was never shown as part of this choice.
+func TestChoiceIsOnlyWhatWasShown(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		typ, first, second string
+		dropped            bool
+	}{
+		"same text":   {"comment_issue", `"key":"DAB-90","text":"one"`, `"key":"DAB-91","text":"one"`, true},
+		"other text":  {"comment_issue", `"key":"DAB-90","text":"one"`, `"key":"DAB-91","text":"two"`, false},
+		"other stage": {"set_stage", `"key":"DAB-90","stage":"Review"`, `"key":"DAB-91","stage":"Backlog"`, false},
+		"other start": {"create_issue", `"title":"Export"`, `"title":"Export","start":true`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newTrackerRuns(t)
+			f.turn(t, "что там с логином", `{"reply":"which?","actions":[{"type":"`+c.typ+`",`+c.first+`,"choice":true},`+
+				`{"type":"`+c.typ+`",`+c.second+`,"choice":true}]}`)
+			if s := f.status(c.typ); len(s) != 2 || s[0] != domain.StatusPending || s[1] != domain.StatusPending {
+				t.Fatal(f.repo.acts)
+			}
+			a := f.repo.acts[0]
+			if _, err := f.runs.Svc.Confirm(t.Context(), owner, "p1", a.ID, app.Seen{PayloadHash: a.PayloadHash}); err != nil {
+				t.Fatal(err)
+			}
+			want := domain.StatusPending
+			if c.dropped {
+				want = domain.StatusDismissed
+			}
+			if got := f.repo.acts[1].Status; got != want {
+				t.Fatalf("the other card: %s, want %s", got, want)
+			}
+		})
+	}
+}

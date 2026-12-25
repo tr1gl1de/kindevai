@@ -27,7 +27,7 @@ import { UsageMeter } from "../servers/NodeMeters";
 import type { MachineTab } from "./MachinePage";
 import { missing } from "./readiness";
 import { Approval, Setup } from "./Setup";
-import { waitLabel } from "../queues/QueueItems";
+import { waitLabel } from "../queues/waitLabel";
 import { useKeepFocus } from "./show";
 
 /**

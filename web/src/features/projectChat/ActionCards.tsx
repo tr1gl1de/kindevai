@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { OrchestratorAction, OrchestratorProposal, OrchestratorStep, OrchestratorTaskRef } from "../../api/types";
@@ -103,10 +103,13 @@ const DESTRUCTIVE_KEY = {
 /** The actions on a tracker task: they need no task of the panel. A write may wait in the outbox (`accepted`). */
 const TRACKER = new Set<string>(["start_task", "create_issue", "comment_issue", "set_stage"]);
 
+/** A new task, in the panel or in the tracker: what is shown of it is what it will be. */
+const creates = (type: string) => type === "create_task" || type === "create_issue";
+
 /** Whether everything a tracker action would do can be shown: nothing else is confirmed. */
 function shown(type: string, a: OrchestratorAction): boolean {
   const q = a.proposal;
-  if (type === "create_issue") return !!q?.title;
+  if (creates(type)) return !!q?.title;
   if (type === "comment_issue") return !!a.issue && !!q?.text;
   if (type === "set_stage") return !!a.issue && !!q?.stage;
   return !!a.issue || a.tasks.length > 0;
@@ -246,6 +249,21 @@ function Plan({ proposal: { steps = [], removed = [], planRevision } }: { propos
   );
 }
 
+/** Why an action was refused or failed, in the reader's words. */
+function useWhy(projectId?: string | null) {
+  const { t } = useTranslation();
+  const { byTask: holds } = useHolds();
+  const owner = useMe(false).data?.role === "owner";
+  return (x: OrchestratorAction) => {
+    const code = own(REASON_KEY, x.reason);
+    // The chat over all projects refuses what is meant for none of them without saying which project that was.
+    if (x.reason === "other_project" && projectId === null && !x.projectId) return t("projectChat.actions.why", { reason: t("projectChat.actions.reason_outside") });
+    // A refusal over the task's state: the result is that state (KIN-582).
+    const state = x.result === "PAUSED" ? t("projectChat.actions.state_paused") : isTaskState(x.result) ? stateWord(t, ownerState(x.result, { holds: holds.get(x.tasks?.[0]?.id ?? "") }), owner) : (x.result ?? "");
+    return t("projectChat.actions.why", { reason: code ? t(REASON_KEY[code], { state }) : t("projectChat.actions.reason_unknown") });
+  };
+}
+
 /**
  * One action the orchestrator asked for. A created task is its own tile; other things done are a line; what waits, was
  * refused or failed is a card that says who proposes, what, and why. Tasks and links come from the server's `tasks`, the
@@ -266,7 +284,7 @@ export function ActionCard({ action: a, projectId, project, primary = false, sta
   const { t } = useTranslation();
   const decide = useDecideAction(projectId ?? null);
   const { byTask: holds } = useHolds();
-  const owner = useMe(false).data?.role === "owner";
+  const why = useWhy(projectId);
   const card = useRef<HTMLLIElement>(null);
   const q = a.proposal;
   const type: Type | undefined = own(TYPE_KEY, a.type);
@@ -277,15 +295,7 @@ export function ActionCard({ action: a, projectId, project, primary = false, sta
   // Every action but create_task and the tracker's is about a task that must be there; a rejection already says why.
   const gone = !!type && !tracker && tasks.length === 0 && (type === "create_task" ? a.status === "applied" : done || pending);
   const goneLine = gone && <p className="chat-plain-text muted small">{t("projectChat.actions.taskGone")}</p>;
-  // A refusal over the task's state: the result is that state (KIN-582), said in the reader's words.
   const wrongState = a.reason === "wrong_state";
-  const why = (x: OrchestratorAction) => {
-    const code = own(REASON_KEY, x.reason);
-    // The chat over all projects refuses what is meant for none of them without saying which project that was.
-    if (x.reason === "other_project" && projectId === null && !x.projectId) return t("projectChat.actions.why", { reason: t("projectChat.actions.reason_outside") });
-    const state = x.result === "PAUSED" ? t("projectChat.actions.state_paused") : isTaskState(x.result) ? stateWord(t, ownerState(x.result, { holds: holds.get(x.tasks[0]?.id ?? "") }), owner) : (x.result ?? "");
-    return t("projectChat.actions.why", { reason: code ? t(REASON_KEY[code], { state }) : t("projectChat.actions.reason_unknown") });
-  };
   const result = a.result && !wrongState && <ResultNote result={a.result} />;
   // Why it cannot be confirmed: nothing to show, or a plan with nothing to compare it with.
   const unreadable = !gone && (tracker ? (shown(type, a) ? undefined : "projectChat.actions.unreadable")
@@ -398,7 +408,7 @@ export function ActionCard({ action: a, projectId, project, primary = false, sta
   const tile = made || filed;
   const line = !tile && !!type && a.status === "applied";
   return (
-    <li ref={card} tabIndex={-1} className={tile ? "stack action-tile" : line ? "stack action-line" : `stack action-card status-${a.status}`}>
+    <li ref={card} data-action={a.id} tabIndex={-1} className={tile ? "stack action-tile" : line ? "stack action-line" : `stack action-card status-${a.status}`}>
       {body}
     </li>
   );
@@ -406,33 +416,54 @@ export function ActionCard({ action: a, projectId, project, primary = false, sta
 
 /**
  * KIN-657: several held actions of one message that are candidates of one question: shown as one choice, not as cards
- * that would each look like something to do. Confirming one drops the others (the server does), so none is primary.
+ * that would each look like something to do. What will be done stands once, then where; confirming one drops the others
+ * (the server does), so none is primary.
  */
-function Choice({ actions, projectId, projects, stale, onSaid }: {
+function Choice({ actions, projectId, projects, stale, onSaid, onGone }: {
   actions: OrchestratorAction[];
   projectId?: string | null;
   projects?: ReadonlyMap<string, string>;
   stale?: boolean;
   onSaid?: (words: string) => void;
+  /** The choice leaves the page with the focus in it: the id of the action whose card takes its place. */
+  onGone: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const decide = useDecideAction(projectId ?? null);
+  const why = useWhy(projectId);
   const box = useRef<HTMLLIElement>(null);
+  const first = actions[0]!;
+  const picked = useRef(first.id);
+  useLayoutEffect(() => {
+    const el = box.current!;
+    return () => {
+      if (el.contains(document.activeElement)) onGone(picked.current);
+    };
+  }, [onGone]); // stable: the cleanup runs only when the choice leaves the page
   const held = actions.filter((a) => a.status === "pending_confirmation");
-  const creating = actions[0]!.type === "create_issue";
+  const creating = creates(first.type);
+  const { title, text, stage } = first.proposal ?? {};
   const taken = isApiError(decide.error) && decide.error.status === 409;
   const run = async (list: OrchestratorAction[], decision: Decision["decision"]) => {
+    // The buttons are disabled while it runs, and the choice may be gone when it ends.
+    box.current?.focus();
+    picked.current = decision === "confirm" ? list[0]!.id : first.id;
     try {
-      for (const action of list) await decide.mutateAsync({ action, decision });
-      onSaid?.(t(decision === "confirm" ? "projectChat.actions.saidConfirmed" : "projectChat.actions.saidDismissed"));
+      let done: OrchestratorAction | undefined;
+      for (const action of list) done = await decide.mutateAsync({ action, decision });
+      onSaid?.(done && (done.status === "failed" || done.status === "rejected") ? why(done)
+        : t(decision === "confirm" ? "projectChat.actions.saidConfirmed" : "projectChat.actions.saidDismissed"));
     } catch (e) {
       if (isApiError(e) && e.status === 409) onSaid?.(t("projectChat.actions.taken"));
     }
-    box.current?.focus();
   };
   return (
     <li ref={box} tabIndex={-1} className="action-card">
       <FieldGroup className="stack action-choice" legend={t(creating ? "projectChat.actions.pickProject" : "projectChat.actions.pickOne")}>
+      {creating && title && <p className="chat-plain-text action-card-title">{title}</p>}
+      {text && <Words text={text} />}
+      {stage && <Stage name={stage} />}
+      {flags(first).start && <p className="chat-plain-text small">{t("projectChat.actions.startsAfter")}</p>}
       <ul className="plain-list action-candidates">
         {held.map((a) => {
           const project = projects?.get(a.projectId ?? "");
@@ -445,7 +476,6 @@ function Choice({ actions, projectId, projects, stale, onSaid }: {
                 {project && a.projectId && <ProjectName id={a.projectId} name={project} />}
                 {a.issue && <Issue issue={a.issue} />}
                 {tasks.length > 0 && <Tasks tasks={tasks} />}
-                {creating && a.proposal?.title && <p className="chat-plain-text">{a.proposal.title}</p>}
               </div>
               {type && shown(type, a) && (
                 <Button size="sm" variant={destructive(a) ? "danger" : "secondary"} disabled={decide.isPending || stale}
@@ -457,8 +487,6 @@ function Choice({ actions, projectId, projects, stale, onSaid }: {
           );
         })}
       </ul>
-      {actions[0]!.proposal?.text && <Words text={actions[0]!.proposal.text} />}
-      {actions[0]!.proposal?.stage && <Stage name={actions[0]!.proposal.stage} />}
       <div className="actions">
         <Button size="sm" variant="ghost" disabled={decide.isPending} onClick={() => void run(held, "dismiss")}>{t("projectChat.actions.noneOfThem")}</Button>
       </div>
@@ -468,10 +496,16 @@ function Choice({ actions, projectId, projects, stale, onSaid }: {
   );
 }
 
-/** The actions of one line with the candidates of one choice put together: a decided choice leaves only what was chosen. */
+/**
+ * The actions of one line with the candidates of one choice put together: a decided choice leaves only what was chosen.
+ * Candidates differ by their target only: what would be done (as the server compares it, `sameChoice`) is the same.
+ */
 function grouped(actions: OrchestratorAction[]): (OrchestratorAction | OrchestratorAction[])[] {
   const groups = new Map<string, OrchestratorAction[]>();
-  const keyOf = (a: OrchestratorAction) => (flags(a).choice ? `${a.type}\n${a.type === "create_issue" ? (a.proposal?.title ?? "") : ""}` : undefined);
+  const keyOf = (a: OrchestratorAction) => {
+    const { choice, start } = flags(a);
+    return choice ? JSON.stringify([a.type, a.proposal?.title, a.proposal?.text, a.proposal?.stage, start]) : undefined;
+  };
   for (const a of actions) {
     const key = keyOf(a);
     if (key !== undefined) groups.set(key, [...(groups.get(key) ?? []), a]);
@@ -488,6 +522,9 @@ function grouped(actions: OrchestratorAction[]): (OrchestratorAction | Orchestra
   });
 }
 
+/** The actions of one line that have a card of their own, so a button that may be the main one. */
+export const singles = (actions: OrchestratorAction[]): OrchestratorAction[] => grouped(actions).filter((a): a is OrchestratorAction => !Array.isArray(a));
+
 /** The cards of the actions that came from one chat line. `primaryId`: the one held action whose button is the main one. */
 export function ActionCards({ actions, projectId, projects, primaryId, stale, onSaid }: {
   actions: OrchestratorAction[];
@@ -499,11 +536,22 @@ export function ActionCards({ actions, projectId, projects, primaryId, stale, on
   onSaid?: (words: string) => void;
 }) {
   const { t } = useTranslation();
+  const list = useRef<HTMLUListElement>(null);
+  // A choice that left with the focus in it: the card in its place takes it, else the log.
+  const left = useRef<string>(undefined);
+  const gone = useCallback((id: string) => void (left.current = id), []);
+  useLayoutEffect(() => {
+    const id = left.current;
+    if (id === undefined) return;
+    left.current = undefined;
+    const card = [...(list.current?.children ?? [])].find((c): c is HTMLElement => c instanceof HTMLElement && c.dataset.action === id);
+    (card ?? list.current?.closest<HTMLElement>("[role=log]"))?.focus();
+  });
   if (actions.length === 0) return null;
   return (
-    <ul className="plain-list action-cards" aria-label={t("projectChat.actions.list")}>
+    <ul ref={list} className="plain-list action-cards" aria-label={t("projectChat.actions.list")}>
       {grouped(actions).map((a) => (Array.isArray(a)
-        ? <Choice key={a[0]!.id} actions={a} projectId={projectId} projects={projects} stale={stale} onSaid={onSaid} />
+        ? <Choice key={a[0]!.id} actions={a} projectId={projectId} projects={projects} stale={stale} onSaid={onSaid} onGone={gone} />
         : <ActionCard key={a.id} action={a} projectId={projectId} project={projects?.get(a.projectId ?? "")} primary={a.id === primaryId} stale={stale} onSaid={onSaid} />))}
     </ul>
   );

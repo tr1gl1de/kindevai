@@ -26,12 +26,21 @@ const (
 	verbMove    = "move"
 	verbComment = "comment"
 	verbCreate  = "create"
+	// The verbs of the panel's task controls (KIN-665): naming a task is not asking to stop or cancel it.
+	verbStop   = "stop"
+	verbCancel = "cancel"
+	verbResume = "resume"
+	verbRaise  = "raise"
 )
 
 var verbs = map[string]*regexp.Regexp{
-	verbStart:   regexp.MustCompile(`^(?:запусти(?:те|ть)?|запускай(?:те)?|запустим|стартуй(?:те)?|стартани(?:те)?|стартануть|начни(?:те)?|начинай(?:те)?|start|run|launch|kick)$`),
-	verbMove:    regexp.MustCompile(`^(?:перенеси(?:те)?|перенести|переведи(?:те)?|перевести|передвинь(?:те)?|передвинуть|перемести(?:те)?|переместить|перекинь(?:те)?|перекинуть|верни(?:те)?|поставь(?:те)?|отправь(?:те)?|move|set|mark)$`),
-	verbComment: regexp.MustCompile(`^(?:прокомментируй(?:те)?|прокомментировать|комментарий|комментом|коммент|напиши(?:те)?|написать|отпиши(?:те)?|отписать|comment)$`),
+	verbStart:   regexp.MustCompile(`^(?:запусти(?:те|ть)?|запускай(?:те)?|запустим|перезапусти(?:те|ть)?|врубай(?:те)?|вруби(?:те)?|restart|rerun|стартуй(?:те)?|стартани(?:те)?|стартануть|начни(?:те)?|начинай(?:те)?|start|run|launch|kick)$`),
+	verbMove:    regexp.MustCompile(`^(?:перенеси(?:те)?|перенести|переведи(?:те)?|перевести|передвинь(?:те)?|передвинуть|перемести(?:те)?|переместить|перекинь(?:те)?|перекинуть|кинь(?:те)?|закинь(?:те)?|двинь(?:те)?|задвинь(?:те)?|сдвинь(?:те)?|переложи(?:те)?|верни(?:те)?|поставь(?:те)?|отправь(?:те)?|move|set|mark)$`),
+	verbComment: regexp.MustCompile(`^(?:прокомментируй(?:те)?|прокомментировать|комментарий|комментом|коммент|напиши(?:те)?|написать|отпиши(?:те)?|отписать|черкани(?:те)?|чиркани(?:те)?|comment)$`),
+	verbStop:    regexp.MustCompile(`^(?:останови(?:те)?|остановить|останавливай(?:те)?|приостанови(?:те)?|приостановить|тормозни(?:те)?|тормози(?:те)?|стопни(?:те)?|стоп|прерви(?:те)?|прервать|stop|pause|interrupt|halt|suspend)$`),
+	verbCancel:  regexp.MustCompile(`^(?:отмени(?:те)?|отменить|отменяй(?:те)?|cancel|abort)$`),
+	verbResume:  regexp.MustCompile(`^(?:продолжи(?:те)?|продолжай(?:те)?|продолжить|продолжаем|возобнови(?:те)?|возобновить|resume|continue|unpause)$`),
+	verbRaise:   regexp.MustCompile(`^(?:подними(?:те)?|поднять|приоритизируй(?:те)?|raise|prioritize|bump|reorder)$`),
 	verbCreate:  regexp.MustCompile(`^(?:созда(?:й|йте|ть)|заведи(?:те)?|завести|сделай(?:те)?|добавь(?:те)?|добавить|открой(?:те)?|create|make|add|open|file)$`),
 }
 
@@ -127,6 +136,12 @@ var wordAt = regexp.MustCompile(`[\p{L}\p{N}'’]+`)
 // never does, and one word of a longer one only when it is said to be a task.
 func titleSure(said []string, noun bool, t TrackerTask) bool {
 	title := significant(words(t.Title))
+	// A title that itself reads as a command ("run the server locally") names nothing: saying it asks for the command.
+	if all := words(t.Title); len(all) > 0 {
+		if v := verbOf(all[0]); v != "" && v != verbCreate && v != verbComment {
+			return false
+		}
+	}
 	hit := 0
 	for _, w := range title {
 		if has(said, w) {
@@ -269,7 +284,8 @@ func NewGate(owner string, board TrackerBoard) *Gate {
 	g := &Gate{owner: owner, said: words(owner), sure: map[target]string{}, choice: map[target][]string{}, asked: map[string]int{}, done: map[string]int{}}
 	for _, r := range requests(owner, board) {
 		g.asked[r.verb]++
-		if r.verb == verbCreate {
+		// A comment without a text of its own would be made of the request itself.
+		if r.verb == verbCreate || r.verb == verbComment && !r.said {
 			continue
 		}
 		keys := r.keys

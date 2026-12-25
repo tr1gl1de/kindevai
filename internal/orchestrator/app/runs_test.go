@@ -390,7 +390,7 @@ func TestCreateTaskRunsOnlyForAnImperativeWithTheDerivedTitle(t *testing.T) {
 		{"EN please", "Please, make a ticket for the login page", "for the login page", true},
 		{"EN can you", "can you open a task: refactor billing", "refactor billing", true},
 		{"EN second sentence", "Thanks. Add a task: fix the footer.", "fix the footer", true},
-		{"EN second line", "hello\ncreate a task: fix the footer", "fix the footer", true},
+		{"EN second line", "hello\ncreate a task: fix the footer", "fix the footer", false}, // KIN-665: pasted lines ask nothing
 		{"RU explicit", "создай задачу: добавить экспорт отчётов", "добавить экспорт отчётов", true},
 		{"RU new", "Пожалуйста, создай новую задачу: ЭКСПОРТ Отчётов в CSV", "экспорт отчётов в csv", true},
 		{"RU можешь", "можешь создать задачу: экспорт отчётов", "экспорт отчётов", true},

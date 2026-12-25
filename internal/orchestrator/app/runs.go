@@ -985,7 +985,7 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 	gate, spent := turn.fork(words, st.board, main)
 	// start replaces the run's author, message and turn.
 	actor, messageID := st.author, st.messageID
-	policy := r.policy(policyInput{words: st.ownerText, keys: st.keys, main: main, gate: gate, spent: spent,
+	policy := r.policy(policyInput{words: st.ownerText, own: words, keys: st.keys, main: main, gate: gate, spent: spent,
 		told:    func() bool { return main || hasTasks(st.input) || turn.hasRead() },
 		allow:   func() bool { return st.allowAuto(r.Svc.Now()) },
 		created: turn.wasCreated})
@@ -1068,6 +1068,7 @@ func (r *Runs) route(ctx context.Context, book domain.ProjectBook, raw []byte) (
 // policyInput is what a run's policy judges an action by.
 type policyInput struct {
 	words string              // the author's messages the run answers
+	own   string              // those without the project names of a main chat: what a task control is read from
 	keys  map[string][]string // task id -> the keys the UI shows for it
 	main  bool
 	gate  *domain.Gate
@@ -1096,12 +1097,15 @@ func hasTasks(in domain.PromptInput) bool {
 func (r *Runs) policy(in policyInput) Policy {
 	derived := createTitles(in.words)
 	gate, spent := in.gate, in.spent
-	said := domain.Addressed(in.words)
+	said := domain.Addressed(in.own)
+	asked := func(t domain.ActionType, id string) string {
+		return domain.AskedFor(in.own, t, append([]string{id}, in.keys[id]...))
+	}
 	return func(a *domain.Action) (Verdict, string) {
 		if a.Choice {
 			return VerdictHold, "" // one of several: the person picks
 		}
-		if in.main && a.Type == domain.ActionRevisePlan || a.Type == domain.ActionNoteTask && !gate.Said(a.Text, 0.7) {
+		if in.main && a.Type == domain.ActionRevisePlan || a.Type == domain.ActionNoteTask && !gate.Said(a.Text, 1) {
 			return VerdictHold, ""
 		}
 		switch a.Type {
@@ -1115,13 +1119,21 @@ func (r *Runs) policy(in policyInput) Policy {
 		case domain.ActionPauseTask, domain.ActionResumeTask, domain.ActionNoteTask, domain.ActionReorder:
 			if a.Type == domain.ActionNoteTask || in.told() {
 				for _, id := range a.Tasks() {
-					if !named(said, id, in.keys[id]) {
+					source := said
+					if a.Type != domain.ActionNoteTask {
+						source = asked(a.Type, id)
+					}
+					if !named(source, id, in.keys[id]) {
 						return VerdictHold, ""
 					}
 				}
 			}
 		case domain.ActionCancelTask, domain.ActionInterruptTask, domain.ActionRevisePlan:
-			if !named(said, a.TaskID, in.keys[a.TaskID]) || spent.destructive >= MaxDestructivePerRun {
+			source := said
+			if a.Type != domain.ActionRevisePlan {
+				source = asked(a.Type, a.TaskID)
+			}
+			if !named(source, a.TaskID, in.keys[a.TaskID]) || spent.destructive >= MaxDestructivePerRun {
 				return VerdictHold, ""
 			}
 			spent.destructive++
@@ -1176,35 +1188,47 @@ var createPhrase = regexp.MustCompile(`(?i)^\s*` + phraseConj + `(?:` + phrasePo
 var existingKey = regexp.MustCompile(`^(?:\p{L}[\p{L}\p{N}_]{0,31}-\d+(?:[^\p{L}\p{N}]|$)|\p{L}{2,10} \d+$)`)
 
 // createTitles returns, for each explicit create request in the owner's text, the title the server derives for it: the
-// rest of the clause after the phrase, cleaned. A clause is a request only if it opens with the phrase, its sentence does
-// not end in "?" and it holds no negator; fenced and quoted lines are not read. Nothing the model wrote takes part.
+// rest of the clause after the phrase, cleaned. Only the first line of a message asks (KIN-665): the lines after it are
+// the task's description, and what was pasted or retold creates nothing. A clause is a request only if it opens with the
+// phrase, its sentence does not end in "?" and it holds no negator. Nothing the model wrote takes part.
 func createTitles(text string) []string {
-	text = domain.PoliteComma.ReplaceAllString(domain.OwnLines(text), "$1 ")
 	var out []string
-	start := 0
-	for _, loc := range append(domain.SentenceEnd.FindAllStringIndex(text, -1), []int{len(text), len(text)}) {
-		sentence, end := text[start:loc[0]], text[loc[0]:loc[1]]
-		start = loc[1]
-		// A question is not a request, in any of its clauses ("create a task, or maybe not?").
-		if strings.ContainsAny(end, "?？") {
+	for _, line := range domain.FirstLines(text) {
+		if domain.TakesBack(line) {
 			continue
 		}
-		for _, clause := range domain.ClauseSplit.Split(sentence, -1) {
-			if domain.Negated(clause) {
+		line = domain.PoliteComma.ReplaceAllString(line, "$1 ")
+		start := 0
+		for _, loc := range append(domain.SentenceEnd.FindAllStringIndex(line, -1), []int{len(line), len(line)}) {
+			sentence, end := line[start:loc[0]], line[loc[0]:loc[1]]
+			start = loc[1]
+			// A question is not a request, in any of its clauses ("create a task, or maybe not?").
+			if strings.ContainsAny(end, "?？") {
 				continue
 			}
-			m := createPhrase.FindStringIndex(clause)
-			if m == nil {
-				continue
-			}
-			// "Open task ABC-1" asks about a task there is, not for a new one (KIN-665).
-			if t := cleanTitle(clause[m[1]:]); t != "" && !existingKey.MatchString(t) {
-				out = append(out, t)
+			for _, clause := range domain.ClauseSplit.Split(sentence, -1) {
+				m := createPhrase.FindStringIndex(clause)
+				if m == nil && domain.Retold(clause) {
+					return out // the rest is somebody else's
+				}
+				if m == nil && !domain.LeadsOn(clause) {
+					break // what comes before a request here shows it for part of another text
+				}
+				if m == nil || domain.Negated(clause) {
+					continue
+				}
+				// "Open task ABC-1" asks about a task there is, not for a new one (KIN-665).
+				if t := cleanTitle(thenStart.ReplaceAllString(clause[m[1]:], "")); t != "" && !existingKey.MatchString(t) {
+					out = append(out, t)
+				}
 			}
 		}
 	}
 	return out
 }
+
+// thenStart is the "and run it" after what a new task is to do: no part of its title.
+var thenStart = regexp.MustCompile(`(?i)\s+(?:и|and|then)\s+(?:сразу\s+)?(?:запусти(?:те)?|запускай|стартуй|start|run)(?:\s+(?:её|ее|его|it))?(?:\s+сразу)?\s*$`)
 
 // cleanTitle makes owner text a single-line title: control characters (newlines too) and backticks removed, whitespace
 // collapsed, leading separators dropped, cut to domain.MaxTitleLen bytes on a character boundary. Empty when no letter or digit is left.

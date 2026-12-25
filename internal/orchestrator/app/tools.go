@@ -361,7 +361,7 @@ func (r *Runs) ToolWrite(ctx context.Context, token, tool, projectID string, arg
 	if len(actions) == 0 {
 		return nil, fmt.Errorf("%w: %s", ErrToolRefused, NotCovered)
 	}
-	policy := r.policy(policyInput{words: run.words, keys: run.keys, main: main, gate: turn.gate, spent: &turn.spent,
+	policy := r.policy(policyInput{words: run.words, own: words, keys: run.keys, main: main, gate: turn.gate, spent: &turn.spent,
 		told: func() bool { return main || run.named || turn.read },
 		allow: func() bool {
 			r.mu.Lock()

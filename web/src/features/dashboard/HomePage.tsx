@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import type { Me } from "../../api/types";
 import { MainChatInPanelContext, canChat } from "../projectChat/panel";
 import { useProjects } from "../projects/queries";
@@ -44,7 +44,8 @@ function Home({ me }: { me: Me }) {
   const projects = useProjects();
   const [gone, setGone] = useState(false);
   // A way in may name the view: "All projects" from a project's chat (state), or a link with ?view=.
-  const { state, search, key: visit } = useLocation();
+  const { state, search, hash, key: visit } = useLocation();
+  const navigate = useNavigate();
   const asked = (state as { view?: unknown } | null)?.view === "chat" ? "chat" : new URLSearchParams(search).get("view");
   const [kept, setKept] = useState<View | null>(() => (asked === "chat" || asked === "overview" ? asked : keptView(me.id)));
   // The tab "Chat" pressed while "/" already stands.
@@ -55,6 +56,10 @@ function Home({ me }: { me: Me }) {
   }
   const pick = (next: View) => {
     setKept(next);
+    // What a way in named is spent: left in the address it would beat this pick on a reload or on Back.
+    const rest = new URLSearchParams(search);
+    rest.delete("view");
+    void navigate({ search: rest.toString(), hash }, { replace: true, state: null });
     try {
       window.sessionStorage.setItem(key(me.id), next);
     } catch {

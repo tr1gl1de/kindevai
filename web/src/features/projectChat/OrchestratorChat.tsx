@@ -15,7 +15,7 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { useCappedWait } from "../../ui/useCappedWait";
 import { useFirstLoad } from "../../ui/useFirstLoad";
-import { ActionCards, byMessage, destructive } from "./ActionCards";
+import { ActionCards, byMessage, destructive, singles } from "./ActionCards";
 import { keys, oldestFirst, readNewest, useAwaiting, useProjectActions, useProjectChat, usePostProjectMessage, useRunStream, type ChatScope } from "./api";
 import { useWaitingLines } from "./Waiting";
 import { useProject, useProjects } from "../projects/api";
@@ -135,10 +135,9 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
   const [said, setSaid] = useState({ words: "", n: 0 });
   const say = (words: string) => setSaid((last) => ({ words, n: last.n + 1 }));
   const grouped = byMessage(found);
-  // One main button: the oldest action still waiting for a tap.
-  const shownLines = new Set(stored.map((m) => m.id));
-  const primaryId = [...found].sort((a, b) => a.cursor - b.cursor)
-    .find((a) => a.status === "pending_confirmation" && !destructive(a) && shownLines.has(a.messageId ?? ""))?.id;
+  // One main button: the oldest action still waiting for a tap on a card of its own (candidates of a choice are equals).
+  const primaryId = stored.flatMap((m) => singles(grouped.get(m.id) ?? [])).sort((a, b) => a.cursor - b.cursor)
+    .find((a) => a.status === "pending_confirmation" && !destructive(a))?.id;
   const lines: ChatMessage[] = stored.map((m) => {
     const cards = grouped.get(m.id);
     const own = decorate?.(m);

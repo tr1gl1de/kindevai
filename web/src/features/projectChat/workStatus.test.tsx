@@ -84,6 +84,18 @@ describe("the status line over a chat", () => {
     expect(bar).toHaveFocus();
   });
 
+  it("counts work that waits for CI, a limit or a retry, and says what it waits for", async () => {
+    phone();
+    serve({ queue: [item("1", { status: "waiting", position: 0, waitReason: "ci" })] });
+    await renderApp("/");
+    const chat = await region();
+    const bar = await toggle(chat);
+    expect(bar).toHaveTextContent("Running 0Waiting for you 0Queued 1");
+    await userEvent.setup().click(bar);
+    expect(within(chat).getByText("Waits for CI or the merge")).toBeInTheDocument();
+    expect(within(chat).queryByText("Nothing is running or waiting for you")).toBeNull();
+  });
+
   it("says calmly that nothing runs or waits", async () => {
     phone();
     serve();

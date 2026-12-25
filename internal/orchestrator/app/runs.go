@@ -63,8 +63,9 @@ type Placer interface {
 }
 
 // PlaceRequest is a run to send. Session is the CLI session of the previous run: it is continued only on the runner and
-// CLI that held it. A run of a main chat (KIN-652) has no ProjectID and no checkout: OwnerID is whose chat it is and
-// Projects what the prompt tells of, so only a runner that may serve all of them may take it (KIN-653).
+// CLI that held it. A run of a main chat (KIN-652) has no ProjectID, no checkout and no Prompt: OwnerID is whose chat it
+// is and Projects what it may cover. The placer chooses the runner first and asks Compose for the prompt of the projects
+// that runner may be told of (KIN-653).
 type PlaceRequest struct {
 	ProjectID string
 	OwnerID   string
@@ -73,6 +74,15 @@ type PlaceRequest struct {
 	Fence     int64
 	Prompt    string
 	Session   SessionRef
+	// Compose (a main chat's run) writes the prompt for the target and names the session to continue ("" for a fresh
+	// one); ok false: the run is not to be sent after all.
+	Compose func(t Target) (prompt, resume string, ok bool)
+}
+
+// Target is where a run of a main chat is about to go, and the projects it may be told of.
+type Target struct {
+	RunnerID, Agent string
+	Projects        []string
 }
 
 // SessionRef names a CLI session and where it lives.
@@ -85,6 +95,8 @@ type Placement struct {
 	Timeout  time.Duration
 	// Wait is why no runner could take the run.
 	Wait domain.WaitReason
+	// Uncovered (a main chat's run) are the projects the target may not be told of; Name is filled by the caller.
+	Uncovered []domain.Uncovered
 }
 
 // Briefer lists the project's tasks the model may name (untrusted titles; the caller bounds them).
@@ -312,9 +324,13 @@ func (r *Runs) Kick(ctx context.Context, p auth.Principal, projectID string) err
 	own := false // the run is this message's
 	err := r.change(ctx, projectID, func(ctx context.Context, st *projectState) error {
 		r.remember(p)
-		if st.run != nil {
-			st.needsStart = true
-			return nil
+		if run := st.run; run != nil {
+			if run.State != domain.RunWaiting || !run.Told {
+				st.needsStart = true
+				return nil
+			}
+			own = true
+			return r.rebuild(ctx, projectID, st) // nothing was sent: take the new message up now, and say so again
 		}
 		own, st.failures = true, 0
 		return r.start(ctx, projectID, st)
@@ -546,8 +562,43 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	if st.needsRead {
 		return nil // prepare sends it, outside the transaction this runs in
 	}
-	st.prompt = domain.Prompt(st.input)
+	st.prompt = prompt(st.input)
 	return r.place(ctx, st)
+}
+
+// prompt is a project chat's; a main chat's is composed once its runner is known.
+func prompt(in domain.PromptInput) string {
+	if in.Projects != nil {
+		return ""
+	}
+	return domain.Prompt(in)
+}
+
+// compose writes the prompt of a main chat's run for the projects the target covers (KIN-653): their facts and the
+// history written from them, nothing of the others. The CLI session is continued only on the same runner and CLI for the
+// same projects: it holds what it was told before.
+func (r *Runs) compose(st *projectState, t Target) (string, string, bool) {
+	covered := slices.DeleteFunc(slices.Clone(st.scope), func(p domain.ProjectRef) bool { return !slices.Contains(t.Projects, p.ID) })
+	if len(covered) == 0 {
+		return "", "", false
+	}
+	in := st.input
+	in.Projects = slices.DeleteFunc(slices.Clone(st.input.Projects), func(p domain.ProjectFacts) bool {
+		return !slices.Contains(t.Projects, p.ID)
+	})
+	in.History = slices.DeleteFunc(slices.Clone(st.input.History), func(m domain.Message) bool { return !within(m.Projects, covered) })
+	in.Partial = len(covered) < len(st.scope)
+	resume := ""
+	if s := st.session; s.ID != "" && s.RunnerID == t.RunnerID && s.Agent == t.Agent && sameProjects(st.sessionScope, ids(covered)) {
+		resume = s.ID
+	}
+	in.Resumed = resume != ""
+	st.run.Projects = ids(covered)
+	return domain.Prompt(in), resume, true
+}
+
+func sameProjects(a, b []string) bool {
+	return len(a) == len(b) && !slices.ContainsFunc(a, func(id string) bool { return !slices.Contains(b, id) })
 }
 
 func (r *Runs) fence() int64 {
@@ -561,8 +612,17 @@ func (r *Runs) fence() int64 {
 func (r *Runs) place(ctx context.Context, st *projectState) error {
 	run := st.run
 	req := PlaceRequest{ProjectID: run.ProjectID, StepID: run.StepID(), Fence: run.Fence, Prompt: st.prompt, Session: st.session}
-	if owner, main := domain.MainOwner(run.ProjectID); main {
-		req.ProjectID, req.OwnerID, req.Projects = "", owner, run.Projects
+	owner, main := domain.MainOwner(run.ProjectID)
+	stale := false
+	if main {
+		req.ProjectID, req.OwnerID, req.Projects, req.Prompt = "", owner, ids(st.scope), ""
+		req.Compose = func(t Target) (string, string, bool) {
+			// A run that waited long for a machine is built anew: its facts are old.
+			if stale = run.Told && r.Svc.Now().Sub(st.since) > staleAfter; stale {
+				return "", "", false
+			}
+			return r.compose(st, t)
+		}
 	}
 	pl, ok, err := r.Placer.Place(ctx, req)
 	if err != nil {
@@ -570,12 +630,85 @@ func (r *Runs) place(ctx context.Context, st *projectState) error {
 		return fmt.Errorf("placing the orchestrator run: %w", err)
 	}
 	run.Wait = pl.Wait
+	if stale {
+		return r.rebuild(ctx, run.ProjectID, st)
+	}
 	if !ok {
-		return nil // stays waiting; Tick tries again
+		// Stays waiting; Tick tries again.
+		if main && (pl.Wait == domain.WaitNoRunner || pl.Wait == domain.WaitNoAgent) && !run.Told {
+			return r.tellNoMachine(ctx, st, domain.RunFailure(pl.Wait))
+		}
+		return nil
 	}
 	run.State, run.RunnerID, run.Agent = domain.RunRunning, pl.RunnerID, pl.Agent
 	st.deadline = r.Svc.Now().Add(pl.Timeout + Grace)
+	if !main {
+		return nil
+	}
+	run.Uncovered = nil
+	for _, u := range pl.Uncovered {
+		if i := slices.IndexFunc(st.scope, func(p domain.ProjectRef) bool { return p.ID == u.ProjectID }); i >= 0 {
+			u.Name = st.scope[i].Name
+			run.Uncovered = append(run.Uncovered, u)
+		}
+	}
+	return r.auditPlaced(ctx, st)
+}
+
+// staleAfter is how old the facts of a run that waited for a machine may be when it is sent.
+const staleAfter = time.Minute
+
+// rebuild replaces a waiting run, which nothing was sent for, with one built from the chat as it is now, under the same
+// id. st as in start.
+func (r *Runs) rebuild(ctx context.Context, chat string, st *projectState) error {
+	old := st.run
+	st.run = nil
+	if err := r.start(ctx, chat, st); err != nil {
+		st.run = old
+		return err
+	}
+	if st.run != nil {
+		st.run.ID = old.ID
+	}
 	return nil
+}
+
+// tellNoMachine says in the main chat, at once, that no machine can answer (KIN-653). The message stays unanswered and
+// the run keeps waiting. It is not said twice in a row, over restarts too.
+func (r *Runs) tellNoMachine(ctx context.Context, st *projectState, why domain.RunFailure) error {
+	run := st.run
+	run.Told = true
+	last, err := r.Svc.Repo.Messages(ctx, run.ProjectID, 0, 1)
+	if err != nil {
+		return err
+	}
+	if len(last) > 0 && last[0].Notice.Code == domain.NoticeRunFailed && last[0].Notice.Params.Reason == why {
+		return nil
+	}
+	text := "No machine can answer now: none that may serve your projects is online. Start a machine or give one access " +
+		"to your projects. Your message is kept and answered as soon as there is one."
+	if why == domain.FailNoAgent {
+		text = "No AI program can answer now: sign one in on a machine or turn it on for your projects. Your message is " +
+			"kept and answered as soon as one can."
+	}
+	if _, err := r.Svc.addAssistant(ctx, run.ProjectID, text, 0, domain.RunFailedNotice(why, "", true)); err != nil {
+		return fmt.Errorf("telling that no machine can answer: %w", err)
+	}
+	return nil
+}
+
+// auditPlaced records which runner a main chat's run went to and what it was told of. st as in start.
+func (r *Runs) auditPlaced(ctx context.Context, st *projectState) error {
+	run := st.run
+	d := map[string]string{"chat": "main", "runnerId": run.RunnerID, "agent": run.Agent}
+	auditapp.AddList(d, "projects", run.Projects)
+	out := make([]string, 0, len(run.Uncovered))
+	for _, u := range run.Uncovered {
+		out = append(out, u.ProjectID+" "+string(u.Reason))
+	}
+	auditapp.AddList(d, "uncovered", out)
+	return r.Svc.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(st.author), Kind: KindRunPlaced,
+		Subject: "orchestrator_run:" + run.ID, Details: d})
 }
 
 // Tick places waiting runs, starts the ones that could not be started, ends the ones past their time and is called every
@@ -605,7 +738,7 @@ func (r *Runs) tick(ctx context.Context, projectID string, st *projectState) err
 	case run == nil && st.needsStart:
 		return r.start(ctx, projectID, st)
 	case run == nil: // answered or stopped meanwhile
-	case run.State == domain.RunWaiting && now.Sub(st.since) > WaitLimit:
+	case run.State == domain.RunWaiting && !run.Told && now.Sub(st.since) > WaitLimit:
 		r.finish(ctx, projectID, st, domain.FailNoRunner, "")
 	case run.State == domain.RunWaiting && !st.needsRead:
 		return r.place(ctx, st)
@@ -633,7 +766,7 @@ func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, w
 	if retry {
 		text += " Trying again."
 	}
-	if _, err := r.Svc.addAssistant(ctx, projectID, text, 0, domain.RunFailedNotice(why, detail, retry)); err != nil {
+	if _, err := r.Svc.addAssistant(ctx, projectID, text, 0, domain.RunFailedNotice(why, detail, retry), run.Projects...); err != nil {
 		r.log().Warn("orchestrator failure not posted", "project", projectID, "err", err)
 	}
 	if !retry {
@@ -813,6 +946,16 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 	if _, err := r.Svc.addAssistant(ctx, pid, out, run.Covers, domain.Notice{}, run.Projects...); err != nil {
 		return fmt.Errorf("storing the reply: %w", err)
 	}
+	if len(run.Uncovered) > 0 {
+		// A message of its own, of the projects it names: history never takes it to a run that may not be told of them.
+		left := make([]string, len(run.Uncovered))
+		for i, u := range run.Uncovered {
+			left[i] = u.ProjectID
+		}
+		if _, err := r.Svc.addAssistant(ctx, pid, domain.UncoveredLine(run.Uncovered, st.ownerText), run.Covers, domain.Notice{}, left...); err != nil {
+			return fmt.Errorf("storing what was not covered: %w", err)
+		}
+	}
 	_, main := domain.MainOwner(pid)
 	words := st.ownerText
 	if main {
@@ -831,7 +974,7 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 			if err != nil {
 				return err
 			}
-			actions = append(actions, routed...)
+			actions = append(actions, onlyCovered(routed, st.scope, run.Projects)...)
 		}
 	}
 	later := &deferred{}
@@ -846,7 +989,13 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 		}
 	})
 	for _, a := range actions[:min(len(actions), domain.MaxActionsPerRun)] {
-		rec, err := r.Svc.SubmitIn(withDeferred(ctx, later), actor, pid, a.ProjectID, messageID, a.Payload, policy)
+		var rec domain.ActionRecord
+		var err error
+		if main && slices.ContainsFunc(run.Uncovered, func(u domain.Uncovered) bool { return u.ProjectID == a.ProjectID }) {
+			rec, err = r.Svc.refuseUncovered(ctx, actor, pid, a.ProjectID, messageID, a.Payload)
+		} else {
+			rec, err = r.Svc.SubmitIn(withDeferred(ctx, later), actor, pid, a.ProjectID, messageID, a.Payload, policy)
+		}
 		if errors.Is(err, domain.ErrNotFound) {
 			// The author lost the right to use the project: audited by Submit, nothing stored; the rest is not tried.
 			r.log().Warn("orchestrator actions refused: caller may not use the project", "project", pid)
@@ -861,6 +1010,18 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 		r.log().Warn("orchestrator next run not started", "project", pid, "err", err)
 	}
 	return nil
+}
+
+// onlyCovered keeps of one action's routing what the run could know of (KIN-653): a choice between projects offers the
+// covered ones, and an action meant for an uncovered project alone stays, to be refused with its reason.
+func onlyCovered(routed []domain.Routed, scope []domain.ProjectRef, covered []string) []domain.Routed {
+	out := func(a domain.Routed) bool {
+		return !slices.Contains(covered, a.ProjectID) && slices.ContainsFunc(scope, func(p domain.ProjectRef) bool { return p.ID == a.ProjectID })
+	}
+	if kept := slices.DeleteFunc(slices.Clone(routed), out); len(kept) > 0 {
+		return kept
+	}
+	return routed[:min(len(routed), 1)]
 }
 
 // route turns one action of a main chat into actions on the projects it is meant for.
@@ -1081,7 +1242,9 @@ type Live struct {
 	State   domain.RunState // "" when the project has no run in memory
 	Running bool
 	Wait    domain.WaitReason // while waiting: why, "" when not known
-	Tools   ToolsPage
+	// Uncovered (a main chat's run) are the projects it was not told of, as far as the reader still manages them.
+	Uncovered []domain.Uncovered
+	Tools     ToolsPage
 }
 
 // Live returns the run's state and its tool calls after the cursor, for anyone who may use the project.
@@ -1109,6 +1272,11 @@ func (r *Runs) Live(ctx context.Context, p auth.Principal, projectID string, cur
 		out.Wait = run.Wait
 	}
 	out.Tools.Next = cursor
+	for _, u := range run.Uncovered {
+		if within([]string{u.ProjectID}, refs) {
+			out.Uncovered = append(out.Uncovered, u)
+		}
+	}
 	// What a run of the main chat did stays with what it covered: after a project left the person's reach, not shown.
 	if r.Tools != nil && run.State != domain.RunWaiting && within(run.Projects, refs) {
 		page, err := r.Tools.Tools(ctx, run.StepID(), run.Fence, cursor, out.Running)

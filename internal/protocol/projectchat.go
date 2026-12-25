@@ -17,5 +17,9 @@ func ProjectChatTask(projectID string) string {
 	return projectChatPrefix + hex.EncodeToString(h[:16])
 }
 
+// MainChatTask is the pseudo-task of a person's main chat (KIN-653): a project chat's kind to the runner, which keeps
+// and cleans its sessions the same way, and never a project's (a project id has no ":").
+func MainChatTask(userID string) string { return ProjectChatTask("user:" + userID) }
+
 // IsProjectChatTask reports whether task is a project chat's pseudo-task.
 func IsProjectChatTask(task string) bool { return strings.HasPrefix(task, projectChatPrefix) }

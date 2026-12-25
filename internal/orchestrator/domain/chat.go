@@ -98,6 +98,8 @@ const (
 	ReasonWrongState   = "wrong_state"
 	ReasonOtherProject = "other_project"
 	ReasonRateLimited  = "rate_limited"
+	// ReasonNotCovered (KIN-653): the run was not told of the project, as no machine could be.
+	ReasonNotCovered   = "not_covered"
 	ReasonNeedsConfirm = "needs_confirmation"
 	// ReasonInterrupted: the action was interrupted before its outcome was stored and is not run again by itself: whether it
 	// took effect is not known (KIN-592).

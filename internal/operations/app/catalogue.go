@@ -30,11 +30,13 @@ type args struct {
 	States      []string `json:"states"`
 	Cursor      string   `json:"cursor"`
 	Limit       int      `json:"limit"`
+	raw         json.RawMessage
 }
 
 type operation struct {
 	Operation
-	// takes and needs are the argument names, for the strict check.
+	// takes and needs are the argument names, for the strict check. A needed projectId or taskId is admitted before the
+	// gate and the handler run.
 	takes, needs []string
 	handle       func(ctx context.Context, s *Service, c Subject, a args, call *Call) (any, error)
 }
@@ -45,7 +47,7 @@ type prop struct {
 	enum             []string
 }
 
-func define(name, desc string, right Right, action bool, props []prop,
+func define(name, desc string, right Right, gate string, props []prop,
 	handle func(context.Context, *Service, Subject, args, *Call) (any, error)) operation {
 	t := operation{handle: handle}
 	fields := map[string]any{}
@@ -70,7 +72,7 @@ func define(name, desc string, right Right, action bool, props []prop,
 	if err != nil {
 		panic(err) // constant input
 	}
-	t.Operation = Operation{Name: name, Description: desc, InputSchema: schema, Action: action, Right: right}
+	t.Operation = Operation{Name: name, Description: desc, InputSchema: schema, Action: gate != "", Right: right, GateAs: gate}
 	return t
 }
 
@@ -82,20 +84,17 @@ var (
 		desc: "Optional idempotency key (a UUID): a retry with the same key does nothing twice."}
 )
 
-var catalogue = []operation{
-	define("list_projects", "List the projects you can see.", RightView, false, nil,
+var builtin = []operation{
+	define("list_projects", "List the projects you can see.", RightView, "", nil,
 		func(ctx context.Context, s *Service, c Subject, _ args, _ *Call) (any, error) {
 			all, err := s.projects(ctx, c)
 			return map[string]any{"projects": all}, err
 		}),
-	define("list_tasks", "List the tasks of a project, newest first.", RightView, false, []prop{projectID,
+	define("list_tasks", "List the tasks of a project, newest first.", RightView, "", []prop{projectID,
 		{name: "states", kind: "array", desc: "Only these states: CREATED, ANALYZING, READY, AWAITING_APPROVAL, RUNNING, " +
 			"VERIFYING, COMPLETED, BLOCKED, FAILED, CANCELLED."},
 		limit, {name: "cursor", kind: "string", desc: "nextCursor of the previous page."}},
-		func(ctx context.Context, s *Service, c Subject, a args, call *Call) (any, error) {
-			if err := s.project(ctx, c, a.ProjectID, call); err != nil {
-				return nil, err
-			}
+		func(ctx context.Context, s *Service, c Subject, a args, _ *Call) (any, error) {
 			ts, next, err := s.Panel.Tasks(ctx, c.Principal, a.ProjectID, a.States, a.Cursor, page(a.Limit))
 			return struct {
 				Tasks      []Task `json:"tasks"`
@@ -103,44 +102,35 @@ var catalogue = []operation{
 			}{ts, next}, err
 		}),
 	define("get_task", "Get one task: state, steps, what waits for a person, open questions and pull request links.",
-		RightView, false,
-		[]prop{taskID}, func(ctx context.Context, s *Service, c Subject, a args, call *Call) (any, error) {
-			if err := s.task(ctx, c, a.TaskID, call); err != nil {
-				return nil, err
-			}
+		RightView, "",
+		[]prop{taskID}, func(ctx context.Context, s *Service, c Subject, a args, _ *Call) (any, error) {
 			return s.Panel.Task(ctx, c.Principal, a.TaskID)
 		}),
-	define("get_task_messages", "Get the newest messages of a task's chat, oldest first.", RightView, false, []prop{taskID, limit},
-		func(ctx context.Context, s *Service, c Subject, a args, call *Call) (any, error) {
-			if err := s.task(ctx, c, a.TaskID, call); err != nil {
-				return nil, err
-			}
+	define("get_task_messages", "Get the newest messages of a task's chat, oldest first.", RightView, "", []prop{taskID, limit},
+		func(ctx context.Context, s *Service, c Subject, a args, _ *Call) (any, error) {
 			ms, earlier, err := s.Panel.Messages(ctx, c.Principal, a.TaskID, page(a.Limit))
 			return map[string]any{"messages": ms, "hasEarlier": earlier}, err
 		}),
 	define("create_task", "Create a task in a project. Nothing starts by itself: a person starts and approves it in the panel.",
-		RightStart, true, []prop{projectID,
+		RightStart, "create_task", []prop{projectID,
 			{name: "title", kind: "string", desc: "Short title.", required: true},
 			{name: "description", kind: "string", desc: "What is wanted, Markdown."},
 			{name: "repository", kind: "string", desc: "Repository owner/name to start in; default: the project's main one."},
 			requestID},
 		func(ctx context.Context, s *Service, c Subject, a args, call *Call) (any, error) {
-			if err := s.project(ctx, c, a.ProjectID, call); err != nil {
-				return nil, err
-			}
 			t, err := s.Panel.CreateTask(ctx, c.Principal, NewTask{ProjectID: a.ProjectID, Title: a.Title,
 				Description: strings.TrimSpace(a.Description + "\n\n" + c.Origin.Mark()), Repository: a.Repository, RequestKey: a.RequestKey})
 			call.TaskID = t.ID
 			return t, err
 		}),
 	define("send_message", "Write into a task's chat: ask about the task, leave a note the working agent reads, or a message "+
-		"about its plan. It never interrupts a running agent; use stop_task for that.", RightAsk, true, []prop{taskID,
+		"about its plan. It never interrupts a running agent; use stop_task for that.", RightAsk, "note_task", []prop{taskID,
 		{name: "text", kind: "string", desc: "The message, plain text or Markdown (notes: at most about 900 characters).",
 			required: true},
 		{name: "kind", kind: "string", desc: "auto (default) picks what the task takes now.",
 			enum: []string{"auto", "question", "note", "plan"}},
 		requestID},
-		func(ctx context.Context, s *Service, c Subject, a args, call *Call) (any, error) {
+		func(ctx context.Context, s *Service, c Subject, a args, _ *Call) (any, error) {
 			switch a.Kind {
 			case "", "auto":
 				a.Kind = ""
@@ -151,42 +141,115 @@ var catalogue = []operation{
 			if strings.TrimSpace(a.Text) == "" {
 				return nil, Refuse("text is empty")
 			}
-			if err := s.task(ctx, c, a.TaskID, call); err != nil {
-				return nil, err
-			}
 			kind, err := s.Panel.Send(ctx, c.Principal, a.TaskID, a.Kind, c.Origin.Mark()+" "+a.Text, a.RequestKey)
 			return map[string]any{"sent": true, "kind": kind}, err
 		}),
 	define("answer_question", "Answer an agent's open question by picking one of its options (see get_task). Questions of "+
-		"risky plans and confirmations of actions are answered in the panel only.", RightWork, true, []prop{taskID,
+		"risky plans and confirmations of actions are answered in the panel only.", RightWork, "answer", []prop{taskID,
 		{name: "questionId", kind: "string", desc: "Question id from get_task.", required: true},
 		{name: "option", kind: "string", desc: "Option id.", required: true}},
-		func(ctx context.Context, s *Service, c Subject, a args, call *Call) (any, error) {
-			if err := s.task(ctx, c, a.TaskID, call); err != nil {
-				return nil, err
-			}
+		func(ctx context.Context, s *Service, c Subject, a args, _ *Call) (any, error) {
 			return map[string]any{"answered": true}, s.Panel.Answer(ctx, c.Principal, a.TaskID, a.QuestionID, a.Option)
 		}),
-	define("stop_task", "Pause a queued or running task. continue_task lifts the pause.", RightStop, true, []prop{taskID},
-		func(ctx context.Context, s *Service, c Subject, a args, call *Call) (any, error) {
-			if err := s.task(ctx, c, a.TaskID, call); err != nil {
-				return nil, err
-			}
+	define("stop_task", "Pause a queued or running task. continue_task lifts the pause.", RightStop, "pause_task", []prop{taskID},
+		func(ctx context.Context, s *Service, c Subject, a args, _ *Call) (any, error) {
 			return map[string]any{"paused": true}, s.Panel.Stop(ctx, c.Principal, a.TaskID)
 		}),
-	define("continue_task", "Continue a task that is paused.", RightStop, true, []prop{taskID},
-		func(ctx context.Context, s *Service, c Subject, a args, call *Call) (any, error) {
-			if err := s.task(ctx, c, a.TaskID, call); err != nil {
-				return nil, err
-			}
+	define("continue_task", "Continue a task that is paused.", RightStop, "resume_task", []prop{taskID},
+		func(ctx context.Context, s *Service, c Subject, a args, _ *Call) (any, error) {
 			return map[string]any{"paused": false}, s.Panel.Continue(ctx, c.Principal, a.TaskID)
 		}),
+	define("list_running", "Tasks in progress that wait for nobody: new, being planned, queued or worked on.", RightView, "", []prop{
+		{name: "projectId", kind: "string", desc: "Only this project; default: every project you see."}, limit},
+		func(ctx context.Context, s *Service, c Subject, a args, call *Call) (any, error) {
+			return s.grouped(ctx, c, a, call, GroupWorking, GroupPreparing)
+		}),
+	define("list_waiting", "Tasks that wait for a person: approval, an answer, a merge or a blocker. get_task says which.", RightView, "", []prop{
+		{name: "projectId", kind: "string", desc: "Only this project; default: every project you see."}, limit},
+		func(ctx context.Context, s *Service, c Subject, a args, call *Call) (any, error) {
+			return s.grouped(ctx, c, a, call, GroupWaiting)
+		}),
+	define("raise_task", "Move a queued task to the front of its priority class.", RightQueue, "reorder", []prop{taskID},
+		func(ctx context.Context, s *Service, c Subject, a args, _ *Call) (any, error) {
+			return map[string]any{"raised": true}, s.Panel.Raise(ctx, c.Principal, a.TaskID)
+		}),
+	define("pin_task", "Start a queued task before all others. unpin_task lifts it.", RightQueue, "reorder", []prop{taskID},
+		func(ctx context.Context, s *Service, c Subject, a args, _ *Call) (any, error) {
+			return map[string]any{"pinned": true}, s.Panel.Pin(ctx, c.Principal, a.TaskID)
+		}),
+	define("unpin_task", "Lift the pin of a task.", RightQueue, "reorder", []prop{taskID},
+		func(ctx context.Context, s *Service, c Subject, a args, _ *Call) (any, error) {
+			return map[string]any{"pinned": false}, s.Panel.Unpin(ctx, c.Principal, a.TaskID)
+		}),
+}
+
+// grouped lists the tasks of one group in the projects the subject sees, the latest changed first.
+func (s *Service) grouped(ctx context.Context, c Subject, a args, call *Call, groups ...string) (any, error) {
+	var ids []string
+	if a.ProjectID != "" {
+		if err := s.project(ctx, c, a.ProjectID, call); err != nil {
+			return nil, err
+		}
+		ids = []string{a.ProjectID}
+	} else {
+		ps, err := s.projects(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range ps {
+			ids = append(ids, p.ID)
+		}
+	}
+	out, more := []Task{}, false
+	for _, id := range ids {
+		for _, group := range groups {
+			ts, further, err := s.Panel.Grouped(ctx, c.Principal, id, group, page(a.Limit))
+			if err != nil {
+				return nil, err
+			}
+			out, more = append(out, ts...), more || further
+		}
+	}
+	slices.SortStableFunc(out, func(x, y Task) int { return y.UpdatedAt.Compare(x.UpdatedAt) })
+	if n := page(a.Limit); len(out) > n {
+		out, more = out[:n], true
+	}
+	return struct {
+		Tasks []Task `json:"tasks"`
+		More  bool   `json:"more,omitempty"`
+	}{out, more}, nil
+}
+
+// all is the catalogue with the extensions of this service.
+func (s *Service) all() []operation {
+	out := slices.Clone(builtin)
+	for _, x := range s.Extensions {
+		var schema struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+			Required   []string                   `json:"required"`
+		}
+		// Fails closed: an extension without a schema, without a project, or a write without a gate rule is not offered.
+		if json.Unmarshal(x.InputSchema, &schema) != nil || !slices.Contains(schema.Required, "projectId") ||
+			x.Action != (x.GateAs != "") || x.Do == nil {
+			continue
+		}
+		do := x.Do
+		o := operation{Operation: x.Operation, needs: schema.Required,
+			handle: func(ctx context.Context, _ *Service, c Subject, a args, call *Call) (any, error) {
+				return do(ctx, c, a.raw, call)
+			}}
+		for name := range schema.Properties {
+			o.takes = append(o.takes, name)
+		}
+		out = append(out, o)
+	}
+	return out
 }
 
 // Operations lists the subject's operations, always in the same order. A read-only subject has no actions.
 func (s *Service) Operations(c Subject) []Operation {
 	out := []Operation{}
-	for _, o := range catalogue {
+	for _, o := range s.all() {
 		if !o.Action || c.CanAct {
 			out = append(out, o.Operation)
 		}
@@ -195,19 +258,20 @@ func (s *Service) Operations(c Subject) []Operation {
 }
 
 // Run executes an operation. ErrUnknownOperation: not one of this subject; *Refusal: tell the caller; other errors are
-// internal.
+// internal. Some operations wait for the tracker's outbox: never call Run inside a database transaction.
 func (s *Service) Run(ctx context.Context, c Subject, name string, raw json.RawMessage) (any, error) {
-	i := slices.IndexFunc(catalogue, func(o operation) bool { return o.Name == name && (!o.Action || c.CanAct) })
+	all := s.all()
+	i := slices.IndexFunc(all, func(o operation) bool { return o.Name == name && (!o.Action || c.CanAct) })
 	call := Call{Subject: c, Operation: name, Outcome: "refused"}
 	if i < 0 {
 		// The name is the caller's: recorded only when it is one of ours.
-		if !slices.ContainsFunc(catalogue, func(o operation) bool { return o.Name == name }) {
+		if !slices.ContainsFunc(all, func(o operation) bool { return o.Name == name }) {
 			call.Operation = "unknown"
 		}
 		s.note(ctx, call)
 		return nil, ErrUnknownOperation
 	}
-	o := catalogue[i]
+	o := all[i]
 	var out any
 	a, err := parseArgs(o, raw)
 	switch {
@@ -222,9 +286,9 @@ func (s *Service) Run(ctx context.Context, c Subject, name string, raw json.RawM
 		if aerr := s.Audit.RecordCall(ctx, start); aerr != nil {
 			return nil, aerr
 		}
-		out, err = o.handle(ctx, s, c, a, &call)
+		out, err = s.perform(ctx, c, o, a, &call)
 	default:
-		out, err = o.handle(ctx, s, c, a, &call)
+		out, err = s.perform(ctx, c, o, a, &call)
 	}
 	var refused *Refusal
 	switch {
@@ -241,11 +305,33 @@ func (s *Service) Run(ctx context.Context, c Subject, name string, raw json.RawM
 	return out, err
 }
 
+// perform admits the target, asks the caller's gate about a write, and runs the handler.
+func (s *Service) perform(ctx context.Context, c Subject, o operation, a args, call *Call) (any, error) {
+	if slices.Contains(o.needs, "projectId") {
+		if err := s.project(ctx, c, a.ProjectID, call); err != nil {
+			return nil, err
+		}
+	}
+	if slices.Contains(o.needs, "taskId") {
+		if err := s.task(ctx, c, a.TaskID, call); err != nil {
+			return nil, err
+		}
+	}
+	if o.Action && c.Gate != nil {
+		p := Pending{Operation: o.Operation, ProjectID: call.ProjectID, TaskID: call.TaskID, Args: a.raw}
+		if err := c.Gate(ctx, p); err != nil {
+			return nil, err
+		}
+	}
+	return o.handle(ctx, s, c, a, call)
+}
+
 func parseArgs(t operation, raw json.RawMessage) (args, error) {
 	var a args
 	if len(bytes.TrimSpace(raw)) == 0 {
 		raw = []byte("{}")
 	}
+	a.raw = raw
 	var given map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &given); err != nil {
 		return a, Refuse("arguments must be a JSON object")

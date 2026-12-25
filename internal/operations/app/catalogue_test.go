@@ -14,6 +14,12 @@ import (
 type panel struct {
 	app.Panel
 	created int
+	asked   []string
+}
+
+func (p *panel) Grouped(_ context.Context, _ auth.Principal, projectID, group string, _ int) ([]app.Task, bool, error) {
+	p.asked = append(p.asked, projectID+"/"+group)
+	return []app.Task{}, false, nil
 }
 
 func (p *panel) Projects(context.Context, auth.Principal) ([]app.Project, error) {

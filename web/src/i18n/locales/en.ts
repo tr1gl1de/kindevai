@@ -5079,7 +5079,7 @@ export const en = {
       days_other: "In {{count}} days",
       never: "Never",
       readOnly: "Read only",
-      readOnlyHint: "The agent can look, but not create tasks, write in chats or stop work.",
+      readOnlyHint: "The agent can look, but not create or start tasks, write in chats or the tracker, or stop work.",
       projects: "Projects",
       allProjects: "All my projects, also future ones",
       someProjects: "Selected projects",
@@ -5093,7 +5093,7 @@ export const en = {
       nameInvalid: "The server refused this name. Use plain text of at most 64 characters.",
       limit: "You already have 20 tokens. Revoke one you no longer use.",
       submit: "Create token",
-      actsNote: "The agent will be able to create, stop and resume tasks. To let it only look, tick “Read only” under Customize.",
+      actsNote: "The agent will be able to create, start, stop and reorder tasks and write to the tracker. To let it only look, tick “Read only” under Customize.",
     },
     connect: {
       title: "Connect your agent",

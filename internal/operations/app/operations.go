@@ -1,6 +1,6 @@
-// Package app is the catalogue of operations on the panel that something acting for a person may call: today an MCP
-// client with the person's token (KIN-644), later the panel's own orchestrator (KIN-651). It is deliberately a short
-// list, independent of any transport. Every operation goes through the same application services as the web UI, with
+// Package app is the catalogue of operations on the panel that something acting for a person may call: an MCP client
+// with the person's token (KIN-644), and the panel's own orchestrator (KIN-654). The tracker's operations and the start
+// of an agent join as Extensions (KIN-651). It is deliberately a short list, independent of any transport. Every operation goes through the same application services as the web UI, with
 // the rights the person has at this moment, narrowed by the Subject. Everything that arrives in an argument is
 // untrusted input, stored as the person's message or task text; it never changes rights or autonomy.
 //
@@ -27,6 +27,32 @@ type Subject struct {
 	AllProjects bool
 	ProjectIDs  []string // the projects when not AllProjects
 	Origin      Origin
+	// Gate (optional) is the caller's own rule for writes: it is asked after the arguments and the scope are checked,
+	// before anything changes. A *Refusal keeps the operation from running and is what the caller is told. nil: none,
+	// as for a person's own MCP client; its read or act mode is CanAct.
+	Gate func(ctx context.Context, p Pending) error
+}
+
+// Pending is a write about to run.
+type Pending struct {
+	Operation Operation
+	ProjectID string // admitted
+	TaskID    string // admitted; "" when the operation names no panel task
+	Args      json.RawMessage
+}
+
+// The groups of tasks Panel.Grouped answers.
+const (
+	GroupPreparing = "preparing"
+	GroupWorking   = "working"
+	GroupWaiting   = "waiting"
+)
+
+// Extension is an operation another context provides. Its schema requires a projectId, which is admitted before Do; Do
+// checks the person's own rights and words its refusals.
+type Extension struct {
+	Operation
+	Do func(ctx context.Context, c Subject, args json.RawMessage, call *Call) (any, error)
 }
 
 // Origin is where the call comes from, for the audit log and the mark on what it writes.
@@ -137,6 +163,12 @@ type Panel interface {
 	Answer(ctx context.Context, p auth.Principal, taskID, questionID, option string) error
 	Stop(ctx context.Context, p auth.Principal, taskID string) error
 	Continue(ctx context.Context, p auth.Principal, taskID string) error
+	// Grouped returns at most limit tasks of the project's group, and whether there are more.
+	Grouped(ctx context.Context, p auth.Principal, projectID, group string, limit int) ([]Task, bool, error)
+	// Raise, Pin and Unpin order the queue.
+	Raise(ctx context.Context, p auth.Principal, taskID string) error
+	Pin(ctx context.Context, p auth.Principal, taskID string) error
+	Unpin(ctx context.Context, p auth.Principal, taskID string) error
 }
 
 // Refusal is a failure the client is told about, as a tool result with isError.
@@ -174,6 +206,8 @@ type Recorder interface {
 type Service struct {
 	Panel Panel
 	Audit Recorder
+	// Extensions are offered after the built-in operations.
+	Extensions []Extension
 	// Paused reports maintenance mode: actions are refused, reads are served.
 	Paused func() bool
 	Now    func() time.Time // nil: time.Now
@@ -235,6 +269,8 @@ const (
 	RightAsk   Right = "ask"   // write in the task's chat
 	RightWork  Right = "work"  // steer the task's agent
 	RightStop  Right = "stop"  // pause and continue the task
+	RightQueue Right = "queue" // order the queue (Owner or project manager)
+	RightEdit  Right = "edit"  // change the cards of the project's tracker
 )
 
 // Operation describes one operation: what a transport needs to offer it.
@@ -244,4 +280,5 @@ type Operation struct {
 	InputSchema json.RawMessage
 	Action      bool // changes something; false: reads
 	Right       Right
+	GateAs      string // of a write: the orchestrator's action whose gate rule covers it
 }

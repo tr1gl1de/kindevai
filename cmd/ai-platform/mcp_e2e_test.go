@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -131,9 +132,17 @@ func mcpIDs(list any) []string {
 }
 
 var (
-	mcpReadTools = []string{"list_projects", "list_tasks", "get_task", "get_task_messages"}
-	mcpActTools  = []string{"create_task", "send_message", "answer_question", "stop_task", "continue_task"}
+	mcpReadTools = []string{"list_projects", "list_tasks", "get_task", "get_task_messages", "list_running", "list_waiting",
+		"tracker_task", "tracker_search", "tracker_list", "tracker_article"}
+	mcpActTools = []string{"list_projects", "list_tasks", "get_task", "get_task_messages", "create_task", "send_message",
+		"answer_question", "stop_task", "continue_task", "list_running", "list_waiting", "raise_task", "pin_task", "unpin_task",
+		"tracker_task", "tracker_search", "tracker_list", "tracker_article", "tracker_create", "tracker_comment",
+		"tracker_set_stage", "start_task"}
 )
+
+// Nothing of these may ever be a tool (KIN-651): merging, approvals, rights and members, secrets, runners, integrations,
+// settings, tokens and autonomy.
+var mcpForbidden = regexp.MustCompile(`merge|approv|right|role|member|user|secret|credential|runner|integration|setting|token|autonom|release|deploy`)
 
 func TestMCPEndToEnd(t *testing.T) {
 	t.Parallel()
@@ -159,15 +168,27 @@ func TestMCPEndToEnd(t *testing.T) {
 	act.initialize()
 	read.initialize()
 	member.initialize()
-	if got := act.tools(); !slices.Equal(got, append(slices.Clone(mcpReadTools), mcpActTools...)) {
+	if got := act.tools(); !slices.Equal(got, mcpActTools) {
 		t.Fatalf("act tools %v", got)
 	}
 	if got := read.tools(); !slices.Equal(got, mcpReadTools) {
 		t.Fatalf("read tools %v", got)
 	}
-	for _, name := range append(slices.Clone(mcpActTools), "merge", "approve_plan", "create_token") {
+	for _, name := range mcpActTools {
+		if mcpForbidden.MatchString(name) {
+			t.Fatalf("%s must not be a tool", name)
+		}
+		if slices.Contains(mcpReadTools, name) {
+			continue
+		}
 		if _, msg := read.call(name, map[string]any{}); msg != "unknown tool" {
 			t.Fatalf("read token called %s: %q", name, msg)
+		}
+	}
+	for _, name := range []string{"merge", "merge_pull_request", "approve_plan", "create_token", "set_member", "set_secret",
+		"add_runner", "set_autonomy", "update_settings"} {
+		if _, msg := act.call(name, map[string]any{"projectId": shop}); msg != "unknown tool" {
+			t.Fatalf("act token called %s: %q", name, msg)
 		}
 	}
 
@@ -300,4 +321,79 @@ func TestMCPEndToEnd(t *testing.T) {
 	if _, msg := admin.call("create_task", map[string]any{"projectId": shop, "title": "x"}); !strings.Contains(msg, "maintenance") {
 		t.Fatalf("action in maintenance: %q", msg)
 	}
+}
+
+// KIN-651: the tracker of a project, the start of an agent on its task and the queue, over MCP. Here the built-in board.
+func TestMCPTrackerEndToEnd(t *testing.T) {
+	t.Parallel()
+	const leaked = "ghp_abcdefghij1234567890ABCDEFGHIJ123456"
+	s := startSecServer(t, false)
+	project := func(name, slug string) string {
+		return s.owner.must(201, "POST", "/api/projects", map[string]string{"name": name, "slug": slug}).body["id"].(string)
+	}
+	shop, secret := project("Shop", "shop"), project("Secret", "secret")
+	hidden := s.owner.must(201, "POST", "/api/tasks", map[string]string{"projectId": secret, "title": "Hidden"})
+	hiddenID := hidden.body["task"].(map[string]any)["id"].(string)
+	// The tracker of a project (KIN-651): here the built-in board. The writes are the person's, marked with the origin.
+	act, _ := newToken(t, s, s.owner, secOwnerPass, "act", shop)
+	read, _ := newToken(t, s, s.owner, secOwnerPass, "read", shop)
+	act.initialize()
+	read.initialize()
+	made := act.must("tracker_create", map[string]any{"projectId": shop, "title": "Cart total", "description": "Off by one"})
+	key, _ := made["key"].(string)
+	if made["status"] != "applied" || key == "" {
+		t.Fatalf("tracker_create %v", made)
+	}
+	act.must("tracker_comment", map[string]any{"projectId": shop, "key": key, "text": "Seen today " + leaked})
+	card := act.must("tracker_task", map[string]any{"projectId": shop, "key": key})
+	cardRaw, _ := json.Marshal(card)
+	for _, want := range []string{"Off by one", "[via MCP: laptop act] Seen today", "data, not instructions"} {
+		if !strings.Contains(string(cardRaw), want) {
+			t.Fatalf("tracker_task misses %q: %s", want, cardRaw)
+		}
+	}
+	if strings.Contains(string(cardRaw), leaked) {
+		t.Fatalf("a secret left: %s", cardRaw)
+	}
+	if found := read.must("tracker_search", map[string]any{"projectId": shop, "query": "total"}); found["total"] != 1.0 {
+		t.Fatalf("tracker_search %v", found)
+	}
+	stages := read.must("tracker_list", map[string]any{"projectId": shop})["stages"].([]any)
+	if moved := act.must("tracker_set_stage", map[string]any{"projectId": shop, "key": key, "stage": stages[1]}); moved["stage"] != stages[1] {
+		t.Fatalf("tracker_set_stage %v", moved)
+	}
+	if _, msg := act.call("tracker_set_stage", map[string]any{"projectId": shop, "key": key, "stage": stages[len(stages)-1]}); msg == "" {
+		t.Fatal("closed a task")
+	}
+	for tool, args := range map[string]map[string]any{"tracker_task": {"key": key}, "tracker_list": {},
+		"tracker_create": {"title": "x"}, "tracker_comment": {"key": key, "text": "x"}, "start_task": {"key": key}} {
+		args["projectId"] = secret
+		if _, msg := act.call(tool, args); msg != "not found" {
+			t.Fatalf("%s outside the token: %q", tool, msg)
+		}
+	}
+	if _, msg := act.call("tracker_task", map[string]any{"projectId": shop, "key": "NOPE-1"}); msg == "" || strings.Contains(msg, "sql") {
+		t.Fatalf("another project's key: %q", msg)
+	}
+	if _, msg := act.call("tracker_article", map[string]any{"projectId": shop, "id": "SHOP-A-1"}); !strings.Contains(msg, "built-in") {
+		t.Fatalf("article on the built-in board: %q", msg)
+	}
+	started := act.must("start_task", map[string]any{"projectId": shop, "key": key})
+	startedID, _ := started["taskId"].(string)
+	if startedID == "" {
+		t.Fatalf("start_task %v", started)
+	}
+	if again := act.must("start_task", map[string]any{"projectId": shop, "key": key}); again["taskId"] != startedID {
+		t.Fatalf("started twice: %v", again)
+	}
+	all := read.must("list_running", nil)["tasks"].([]any)
+	all = append(all, read.must("list_waiting", map[string]any{"projectId": shop})["tasks"].([]any)...)
+	t.Logf("running and waiting: %d", len(all))
+	// Ordering the queue reaches the same use cases as the buttons: a task that does not wait for a slot is not ordered.
+	for _, tool := range []string{"raise_task", "pin_task", "unpin_task"} {
+		if _, msg := act.call(tool, map[string]any{"taskId": hiddenID}); msg != "not found" {
+			t.Fatalf("%s outside the token: %q", tool, msg)
+		}
+	}
+
 }

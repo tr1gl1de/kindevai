@@ -12,8 +12,8 @@ import (
 // The gate (KIN-650, turned round by KIN-670). What the owner asks for is the model's to understand; the gate reads no
 // verbs. It looks at two things the model cannot be trusted with, as a task's title, a comment or a log may be steering it:
 //   - where the target and the text come from: an action runs without a tap only on a task the author's own words name (own.go)
-//     by key or by a title that fits one task alone, and writes only what the author said of it, unbroken. Work starts only
-//     on a key or on a title said to be one ("the task about …", or quoted): other people write the titles, and one of them
+//     by key or by a title that fits one task alone, and writes all that the author said of it, in their spelling. Work
+//     starts only on a key or on a title said to be one ("the task about …", or quoted): other people write the titles, and one of them
 //     may be an everyday phrase;
 //   - what a mistake costs: cancelling, interrupting, replacing a plan and closing a task are a card whatever was said.
 // So the worst a steered or a mistaken model does unasked is a step that can be taken back, on a task the author has just
@@ -76,8 +76,8 @@ func findTitled(toks []token, board TrackerBoard) titled {
 	title := significant(words(open[0].Title))
 	// Said from its first word on, a title is no request about the task: "run the server locally" asks for just that,
 	// whoever called a task so.
-	out.sure = len(title) >= 2 && !has(title, said[0]) && (fits(said, title) || afterNoun(toks, title))
-	out.title, out.pointed = open[0].Title, afterNoun(toks, title) || beforeNoun(toks, title)
+	out.title, out.pointed = open[0].Title, pointed(toks, title)
+	out.sure = out.pointed || len(title) >= 2 && !has(title, said[0]) && (fits(said, title) || afterNoun(toks, title))
 	out.start = -1
 	for _, t := range toks {
 		if slices.ContainsFunc(words(t.word), func(w string) bool { return telling(w) && has(title, w) }) {
@@ -113,7 +113,7 @@ func resembles(said, title []string, toks []token) bool {
 	if hit == 0 {
 		return false
 	}
-	return hit >= 3 || fits(said, title) || len(title) == 1 && len([]rune(title[0])) >= 5 || afterNoun(toks, title) ||
+	return hit >= 3 || fits(said, title) || len(title) == 1 && len([]rune(title[0])) >= 5 || afterNoun(toks, title) || pointed(toks, title) ||
 		count(said, title) >= len(said)-1 && slices.ContainsFunc(said, func(w string) bool { return len([]rune(w)) >= 4 && has(title, w) })
 }
 
@@ -138,12 +138,31 @@ func afterNoun(toks []token, title []string) bool {
 	return run
 }
 
-// beforeNoun: the word right before an English "task" is the title's ("the login form task").
-func beforeNoun(toks []token, title []string) bool {
-	for i, t := range toks[1:] {
-		before := toks[i].word
-		if t.word != "" && t.word[0] < utf8.RuneSelf && taskNoun.MatchString(t.word) && telling(before) && has(title, before) {
+// pointed: the words say that this is what a task is called: "the task about <title>" or "the <title> task". "Task" next to
+// the title's words is not enough: "close the task, check the tests".
+func pointed(toks []token, title []string) bool {
+	for i, t := range toks {
+		if !taskNoun.MatchString(t.word) {
+			continue
+		}
+		if i+1 < len(toks) && about[toks[i+1].word] && afterNoun(append([]token{t}, toks[i+2:]...), title) {
 			return true
+		}
+		if t.word[0] >= utf8.RuneSelf {
+			continue
+		}
+		for j, long := i-1, false; j >= 0 && !toks[j].sep; j-- {
+			w := toks[j].word
+			if w == "the" {
+				if long {
+					return true
+				}
+				break
+			}
+			if telling(w) && !has(title, w) {
+				break
+			}
+			long = long || telling(w) && len([]rune(w)) >= 4
 		}
 	}
 	return false
@@ -173,12 +192,13 @@ func Named(owner string, board TrackerBoard) (keys []string, choices [][]string)
 type Gate struct {
 	owner string
 	board TrackerBoard
-	named map[string][]string // the tasks the author named -> what they say of it after each naming
+	named map[string][]tail // the tasks the author named -> what they say of it after each naming
 	// pointed are the ones named by a key or by words that say they are a title: work may start on them.
 	pointed map[string]bool
 	// choice: the tasks one mention fits, by each of them.
 	choice map[string][]string
-	fresh  []string // what is said after each "task": what a new one may be called
+	fresh  []tail // what is said after each "task": what a new one may be called
+	whole  bool   // nothing is said below those lines
 	done   map[ActionType]int
 	total  int
 }
@@ -186,7 +206,7 @@ type Gate struct {
 // NewGate reads the author's words; board finds the tasks a title means, refs are the other names (ids and keys) tasks may
 // be said by.
 func NewGate(owner string, board TrackerBoard, refs ...string) *Gate {
-	g := &Gate{owner: owner, board: board, named: map[string][]string{}, pointed: map[string]bool{}, choice: map[string][]string{}, done: map[ActionType]int{}}
+	g := &Gate{owner: owner, whole: true, board: board, named: map[string][]tail{}, pointed: map[string]bool{}, choice: map[string][]string{}, done: map[ActionType]int{}}
 	prefixes := prefixesOf(append(board.keys(), refs...))
 	r := reader{prefixes: prefixes, refs: refs, names: func(quoted string) bool {
 		if t := tokens(quoted, prefixes, refs...); len(t) == 1 && t[0].key != "" {
@@ -195,16 +215,23 @@ func NewGate(owner string, board TrackerBoard, refs ...string) *Gate {
 		return slices.ContainsFunc(board.Tasks, func(t TrackerTask) bool { return t.Title != "" && fold(t.Title) == fold(quoted) })
 	}}
 	for _, s := range r.sentences(owner) {
+		about := func(start, end int, key string) tail {
+			if !s.alone { // the lines below may say more of it
+				return tail{}
+			}
+			return tailOf(r.after(s, start, end, key))
+		}
 		keyed := false
 		for i, t := range s.toks {
 			if t.key != "" {
 				keyed = true
 				g.pointed[t.key] = true
-				g.named[t.key] = append(g.named[t.key], r.after(s, t.start, t.end, t.key))
+				g.named[t.key] = append(g.named[t.key], about(t.start, t.end, t.key))
 			}
 			if taskNoun.MatchString(t.word) && (i == 0 || !thisOne[s.toks[i-1].word]) {
 				if said := r.after(s, t.start, t.end, ""); said != "" {
-					g.fresh = append(g.fresh, said)
+					g.fresh = append(g.fresh, tailOf(said))
+					g.whole = g.whole && s.alone
 				}
 			}
 		}
@@ -215,7 +242,7 @@ func NewGate(owner string, board TrackerBoard, refs ...string) *Gate {
 		case t.sure:
 			key := t.keys[0]
 			g.pointed[key] = g.pointed[key] || t.pointed || s.quotes(t.title)
-			g.named[key] = append(g.named[key], r.after(s, t.start, t.end, key))
+			g.named[key] = append(g.named[key], about(t.start, t.end, key))
 		case len(t.keys) > 1:
 			group := t.keys[:min(len(t.keys), maxChoices)]
 			for _, k := range group {
@@ -236,32 +263,37 @@ func (g *Gate) Points(names ...string) bool {
 	return slices.ContainsFunc(names, func(n string) bool { return n != "" && g.pointed[n] })
 }
 
-// Says reports that the text is what the author said after naming the task by one of these names.
-func (g *Gate) Says(text string, names ...string) bool {
-	return slices.ContainsFunc(names, func(n string) bool {
-		return n != "" && slices.ContainsFunc(g.named[n], func(said string) bool {
-			_, _, ok := quoteOf(said, text)
-			return ok
-		})
-	})
+// Says reports that the text is what the author said after naming the task by one of these names, and returns it in their
+// own spelling: that is what may be written.
+func (g *Gate) Says(text string, names ...string) (own string, ok bool) {
+	for _, n := range names {
+		for _, said := range g.named[n] {
+			if own, ok := said.whole(text); ok {
+				return own, true
+			}
+		}
+	}
+	return "", false
 }
 
 // existingKey is a title that is a task's key, typed or dictated.
 var existingKey = regexp.MustCompile(`^(?:\p{L}[\p{L}\p{N}_]{0,31}-\d+(?:[^\p{L}\p{N}]|$)|\p{L}{2,10} \d+$)`)
 
-// NewTitle finds the title of a new task in what the author said right after "task", in their own spelling. A title that is
-// the key of a task there is names no new one.
-func (g *Gate) NewTitle(title string) (string, bool) {
-	if existingKey.MatchString(title) {
-		return "", false
+// NewTitle finds the title of a new task in what the author said right after "task", in their own spelling; part tells that
+// the message says more than that. The key or the title of a task there is names no new one: "cancel the task fix the
+// sign-in".
+func (g *Gate) NewTitle(title string) (own string, part, ok bool) {
+	if existingKey.MatchString(title) || slices.ContainsFunc(g.board.Tasks, func(t TrackerTask) bool {
+		return slices.EqualFunc(words(t.Title), words(title), formOf)
+	}) {
+		return "", false, false
 	}
 	for _, said := range g.fresh {
-		own, at, ok := quoteOf(said, title)
-		if ok && len(significant(words(said[:at]))) == 0 && !strings.ContainsAny(said[:at], ",;.!?，；。！？") {
-			return own, true
+		if own, part, ok := said.title(title); ok && len(own) <= MaxTitleLen {
+			return own, part || !g.whole, true
 		}
 	}
-	return "", false
+	return "", false, false
 }
 
 // Expand turns an action on one of several tasks the words fit into one action for each, to choose from. Any other
@@ -333,8 +365,8 @@ func (g *Gate) closes(stage string) bool {
 		slices.ContainsFunc(g.board.Tasks, func(t TrackerTask) bool { return t.Resolved && strings.EqualFold(t.Stage, stage) })
 }
 
-// Allow reports whether a tracker action runs without a tap. It may rewrite a new task's description to what the owner
-// said.
+// Allow reports whether a tracker action runs without a tap. What it lets
+// write is put in the author's own words.
 func (g *Gate) Allow(a *Action) bool {
 	if a.Choice {
 		return false
@@ -345,13 +377,20 @@ func (g *Gate) Allow(a *Action) bool {
 	case ActionSetStage:
 		return g.Names(a.Key) && !g.closes(a.Stage) && g.take(a.Type, MaxTrackerPerRun)
 	case ActionCommentIssue:
-		return g.Says(a.Text, a.Key) && g.take(a.Type, MaxTrackerPerRun)
-	case ActionCreateIssue:
-		// As many as tasks are spoken of.
-		if _, ok := g.NewTitle(a.Title); !ok || !g.take(a.Type, min(len(g.fresh), MaxTrackerPerRun)) {
+		own, ok := g.Says(a.Text, a.Key)
+		if !ok || !g.take(a.Type, MaxTrackerPerRun) {
 			return false
 		}
-		if a.Text != "" && !slices.ContainsFunc(g.fresh, func(said string) bool { _, _, ok := quoteOf(said, a.Text); return ok }) {
+		a.Text = own
+		return true
+	case ActionCreateIssue:
+		// As many as tasks are spoken of.
+		own, part, ok := g.NewTitle(a.Title)
+		if !ok || !g.take(a.Type, min(len(g.fresh), MaxTrackerPerRun)) {
+			return false
+		}
+		a.Title = own
+		if a.Text != "" || part { // the message itself, whatever the model made of it
 			if a.Text = BodyFence(g.owner); len(a.Text) > MaxTextLen {
 				a.Text = ""
 			}

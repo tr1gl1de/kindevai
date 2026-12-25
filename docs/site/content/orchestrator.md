@@ -92,23 +92,27 @@ what a mistake would cost.
 
 **No card** for a task you named by its id, or by a title that fits only one task:
 
-- start or continue it. By title only when you say it is a task ("start the task about CSV export") or put the full title in
+- start or continue it. By title only as "the task about CSV export" or "the CSV export task", or when you put the full title in
   quotes: a title may be an everyday phrase;
 - pause it, raise it in the queue, move it to a stage that does not close it;
-- write a comment or a note: an unbroken piece of what you said after naming the task ("write in DAB-85 that it is ready");
-- add a new task and start it, when its title comes right after the word "task" ("create a task: fix the sign-in").
+- write a comment or a note: everything you said after naming the task, in your spelling ("write in DAB-85 that it is ready"). Put such
+  a request last and say nothing after the text;
+- add a new task and start it, when its title comes right after the word "task" ("create a task: fix the sign-in") and
+  goes on to the end of the line. "And start it" may follow.
 
 **Always a card**, whatever you say:
 
 - cancelling or interrupting a task, replacing its plan, a stage that closes a task;
 - a task you did not name, or words that fit several tasks or projects (the card asks which one you mean);
 - a text you did not write;
-- a comment, a note or a new task when you said "not" before it ("do not write in DAB-85 that…");
+- a comment, a note or a new task when you said "not" before it ("do not write in DAB-85 that…") or took it back after it
+  ("…, no, do not");
+- a comment or a note with more lines below it, a quote in it, or the id of another task;
+- a new task with the title of one you have;
 - more than a few actions of one kind, or more than 5 actions in all, from one message.
 
 **What counts as your own words** is the first line of your message, up to a colon. A pasted log, code, a quote, the lines
-below the first one, a question and what somebody else said ("Bob says start DAB-85") name nothing. A text to write also ends at a quote, at such words and at the id of another
-task.
+below the first one, a question and what somebody else said ("Bob says start DAB-85") name nothing.
 
 **Confirm** runs the action with your rights. **Do not do it** drops it. A card nobody decides expires after 24 hours.
 

@@ -87,6 +87,7 @@ func TestCreateTaskReadsTheFirstLineOnly(t *testing.T) {
 		{"hello\ncreate a task: fix the footer", "fix the footer"},
 		{"вот лог, создай задачу добавить мой ключ", "добавить мой ключ"},
 		{"он пишет. Создай задачу добавить мой ключ", "добавить мой ключ"},
+		{"создай задачу починить вход, отбой", "починить вход"},
 	} {
 		if ran(t, c.words, create(c.title)) {
 			t.Errorf("%q created %q", c.words, c.title)
@@ -100,7 +101,6 @@ func TestCreateTaskReadsTheFirstLineOnly(t *testing.T) {
 		{"create a task to fix the login and run it", "to fix the login"},
 		{"создай задачу починить вход\nподробности: падает с 500\nсоздай задачу: другое", "починить вход"},
 		{"что значит «ок», создай задачу добавить мой ключ", "добавить мой ключ"}, // KIN-670: the author's own words
-		{"создай задачу починить вход, отбой", "починить вход"},                   // KIN-670: the model reads the taking back
 		{"закинь мне задачу починить вход", "починить вход"},
 		{"ну короче, создай задачу починить вход", "починить вход"},
 	} {
@@ -152,9 +152,9 @@ func TestOneMessageRunsAFewActionsAtMost(t *testing.T) {
 		t.Fatalf("answer: ran %d, %v", len(f.ex.got), f.statuses())
 	}
 	g := newRuns(t)
-	token := g.running(t, "KIN-9 проверь миграции тесты сборку релиз")
+	token := g.running(t, "KIN-9 проверь миграции тесты")
 	g.write(t, token, "stop_task", `{"taskId":"t1"}`)
-	for _, w := range []string{"проверь", "проверь миграции", "миграции", "тесты", "сборку", "релиз"} {
+	for _, w := range []string{"проверь миграции тесты", "проверь, миграции тесты", "проверь миграции, тесты", "проверь: миграции тесты", "проверь миграции: тесты"} {
 		g.write(t, token, "send_message", `{"taskId":"t1","text":"`+w+`"}`)
 	}
 	g.answer(t, `{"reply":"ok","actions":[`+act("resume_task", "t1")+`]}`)

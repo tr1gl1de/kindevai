@@ -540,7 +540,7 @@ func TestCreatesPerRunFollowTheExplicitRequests(t *testing.T) {
 func TestCapOnCreateActions(t *testing.T) {
 	t.Parallel()
 	f := newRuns(t)
-	f.say(t, "create a task: export report. create a task: export report. create a task: export report.")
+	f.say(t, "create a task: export report")
 	parts := slices.Repeat([]string{`{"type":"create_task","title":"export report"}`}, 5)
 	f.answer(t, `{"reply":"ok","actions":[`+strings.Join(parts, ",")+`]}`)
 	if len(f.ex.got) != app.MaxCreatesPerRun || f.statuses()[domain.StatusPending] != 5-app.MaxCreatesPerRun {

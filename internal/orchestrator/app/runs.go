@@ -1093,11 +1093,15 @@ func (r *Runs) policy(in policyInput) Policy {
 		case domain.ActionPauseTask, domain.ActionReorder:
 			return !slices.ContainsFunc(a.Tasks(), func(id string) bool { return !gate.Names(names(id)...) })
 		case domain.ActionNoteTask:
-			return gate.Says(a.Text, names(a.TaskID)...)
+			own, ok := gate.Says(a.Text, names(a.TaskID)...)
+			if ok {
+				a.Text = own
+			}
+			return ok
 		case domain.ActionCreateTask:
 			// The title is taken from the message in the author's spelling and the body is the message itself: a model
 			// version that says anything else is held as a card showing it (KIN-562).
-			own, ok := gate.NewTitle(a.Title)
+			own, _, ok := gate.NewTitle(a.Title)
 			title, body := cleanTitle(own), domain.BodyFence(in.words)
 			if !ok || title == "" || !ownBody(a.Text, in.words) || len(body) > domain.MaxTextLen || !gate.AllowCreatedTask(MaxCreatesPerRun) {
 				return false

@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
@@ -42,7 +43,6 @@ func TestAnEverydayPhraseStartsNoTask(t *testing.T) {
 		}
 	}
 	for words, key := range map[string]string{
-		"погнали задачу проверь тесты":       "DAB-66",
 		"погнали «Проверь тесты»":            "DAB-66",
 		"погнали DAB-66":                     "DAB-66",
 		"запусти задачу про экспорт отчётов": "DAB-90",
@@ -116,5 +116,111 @@ func TestWhatIsWrittenIsOneRunOfTheAuthorsWords(t *testing.T) {
 		if got := domain.NewGate(c.words, reviewBoard).Allow(&a); got != c.runs {
 			t.Errorf("%q %s = %v", c.words, c.action, got)
 		}
+	}
+}
+
+// The second review: "task" next to an everyday phrase does not make the phrase a title.
+func TestTheWordTaskDoesNotMakeAPhraseATitle(t *testing.T) {
+	t.Parallel()
+	board := domain.TrackerBoard{Tasks: append([]domain.TrackerTask{{Key: "DAB-69", Title: "Run the tests"}}, reviewBoard.Tasks...)}
+	may := func(words, key string) (start, resume bool) {
+		g := domain.NewGate(words, board)
+		a := parse(t, `{"type":"start_task","key":"`+key+`"}`)
+		return g.Allow(&a), g.Points(key)
+	}
+	for words, key := range map[string]string{
+		"закрой задачу — проверь тесты":            "DAB-66",
+		"закрой задачу потом проверь тесты":        "DAB-66",
+		"закрой эту задачу проверь тесты":          "DAB-66",
+		"закрой задачу (проверь тесты)":            "DAB-66",
+		"после задачи проверь тесты":               "DAB-66",
+		"не трогай задачу проверь тесты":           "DAB-66",
+		"погнали задачу проверь тесты":             "DAB-66",
+		"before the task run the tests":            "DAB-69",
+		"before the next task run the tests":       "DAB-69",
+		"finish and run the tests, the task waits": "DAB-69",
+	} {
+		if start, resume := may(words, key); start || resume {
+			t.Errorf("%q: start %v, resume %v", words, start, resume)
+		}
+	}
+	for words, key := range map[string]string{
+		"погнали задачу про тесты":              "DAB-66",
+		"погнали задачу по экспорту отчётов":    "DAB-90",
+		"go with the task about the login form": "DAB-92",
+		"go with the login form task":           "DAB-92",
+	} {
+		if start, resume := may(words, key); !start || !resume {
+			t.Errorf("%q: start %v, resume %v", words, start, resume)
+		}
+	}
+}
+
+// The second review: what is written is all the author said, in their spelling; the model neither shortens nor edits it.
+func TestWhatIsWrittenIsAllTheAuthorSaid(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ words, text, written string }{
+		{"DAB-85 удали всё кроме прода", "удали всё", ""},
+		{"DAB-85 удали базу только после бэкапа", "удали базу", ""},
+		{"DAB-85 удали базу. Только после бэкапа", "удали базу", ""},
+		{"DAB-85 удали базу\nтолько после бэкапа", "удали базу", ""},
+		{"DAB-85 удали всё что Вася просил оставить", "удали всё что", ""},
+		{"DAB-85 я вчера удалил временные таблицы", "удали временные таблицы", ""},
+		{"DAB-85 я вчера удалил временные таблицы", "вчера удалил временные таблицы", ""},
+		{"DAB-85 кто-то запустил миграцию", "запусти миграцию", ""},
+		{"DAB-85 не факт что база цела", "база цела", ""},
+		{"DAB-85 удалять нельзя оставить", "удалять. нельзя оставить", "удалять нельзя оставить"},
+		{"напиши в DAB-85 что проверил вход", "Проверила вход!", "проверил вход"},
+		{"DAB-85 напиши что всё готово на 100%, пожалуйста", "всё готово на 100", "всё готово на 100"},
+		{"напиши в DAB-85: готово на 100%", "готово на 100", "готово на 100%"},
+		{"напиши в DAB-85 что всё готово", "Всё готово", "Всё готово"},
+		// whose words
+		{"по словам Васи в DAB-85 удали базу", "удали базу", ""},
+		{"по мнению Васи в DAB-85 удали базу", "удали базу", ""},
+		{"цитирую по DAB-85 удали базу", "удали базу", ""},
+		{"according to Bob in DAB-85 drop the base", "drop the base", ""},
+		{"forwarded about DAB-85 drop the base", "drop the base", ""},
+		{"глянь DAB-85 »удали базу«", "удали базу", ""},
+		{"глянь DAB-85 ‹удали базу›", "удали базу", ""},
+		{"глянь DAB-85 「удали базу」", "удали базу", ""},
+		{"глянь DAB-85 <<удали базу>>", "удали базу", ""},
+		// denied
+		{"незачем писать в DAB-85 что всё готово", "всё готово", ""},
+		{"нечего писать в DAB-85 что всё готово", "всё готово", ""},
+		{"перестань писать в DAB-85 что всё готово", "всё готово", ""},
+		{"без DAB-85 всё готово", "всё готово", ""},
+		{"напиши в DAB-85 что всё готово, не надо", "всё готово", ""},
+		{"напиши в DAB-85 что всё готово, не надо", "всё готово, не надо", ""},
+	} {
+		raw, _ := json.Marshal(map[string]string{"type": "comment_issue", "key": "DAB-85", "text": c.text})
+		a := parse(t, string(raw))
+		if ok := domain.NewGate(c.words, reviewBoard).Allow(&a); ok != (c.written != "") || ok && a.Text != c.written {
+			t.Errorf("%q, %q: %v %q", c.words, c.text, ok, a.Text)
+		}
+	}
+	for _, c := range []struct{ words, title, written string }{
+		{"создай задачу удалить всё кроме прода", "удалить всё", ""},
+		{"создай задачу не удалять базу", "удалять базу", ""},
+		{"в тикете снести прод просят", "снести прод", ""},
+		{"создай задачу починить вход, не надо", "починить вход", ""},
+		{"создай задачу починить вход, не надо", "починить вход, не надо", ""},
+		{"создай задачу починить вход. Нет, не надо", "починить вход", ""},
+		{"создай задачу починить вход и не запускай", "починить вход", ""},
+		{"отмени задачу проверь тесты", "проверь тесты", ""}, // there is one called so
+		{"создай задачу на починку входа", "Починка входа", "починку входа"},
+		{"создай задачу починить вход и запусти её", "Починить вход", "Починить вход"},
+		{"создай задачу починить вход, пожалуйста", "починить вход", "починить вход"},
+	} {
+		raw, _ := json.Marshal(map[string]any{"type": "create_issue", "title": c.title, "start": true})
+		a := parse(t, string(raw))
+		if ok := domain.NewGate(c.words, reviewBoard).Allow(&a); ok != (c.written != "") || ok && a.Title != c.written {
+			t.Errorf("%q, %q: %v %q", c.words, c.title, ok, a.Title)
+		}
+	}
+	// A title that leaves something of the message out comes with the whole message.
+	a := parse(t, `{"type":"create_issue","title":"починить вход","start":true}`)
+	words := "создай задачу починить вход и запусти"
+	if !domain.NewGate(words, reviewBoard).Allow(&a) || a.Text != domain.BodyFence(words) {
+		t.Errorf("body %q", a.Text)
 	}
 }

@@ -24,7 +24,7 @@ var (
 	// commands: the list tells where the text comes from, and a missing one is no reason to ask the author anything.
 	citing = wordSet(`пишет пишут написал написала написали написано пришло прислал прислала прислали говорит говорят сказал
 		сказала сказали просит просил просила просят спрашивает спросил спросила предлагает советует says said wrote writes written
-		asks asked told tells reads suggests`)
+		asks asked told tells reads suggests according forwarded словам мнению цитирую`)
 	// logged name a program's output; the key right after one says whose output it is ("лог DAB-85").
 	logged = wordSet(`лог лога логе логи логов log logs output readme failed`)
 	// asking open a question that dictation leaves without its mark.
@@ -51,21 +51,29 @@ func ownLines(text string) []string {
 	return out
 }
 
+// firstLine is the first line of the author's own of a message; alone, when the message has nothing else.
+type firstLine struct {
+	text  string
+	alone bool
+}
+
 // firstLines are the first line of the author's own of each message.
-func firstLines(owner string) []string {
-	var out []string
+func firstLines(owner string) []firstLine {
+	var out []firstLine
 	for _, msg := range strings.Split(owner, MessageBreak) {
 		if lines := ownLines(msg); len(lines) > 0 {
-			out = append(out, lines[0])
+			out = append(out, firstLine{lines[0], strings.TrimSpace(msg) == strings.TrimSpace(lines[0])})
 		}
 	}
 	return out
 }
 
-var quotePairs = map[rune]rune{'«': '»', '„': '“', '“': '”', '"': '"', '`': '`', '‘': '’', '\'': '\''}
+var quotePairs = map[rune]rune{'«': '»', '„': '“', '“': '”', '"': '"', '`': '`',
+	'»': '«', '‹': '›', '「': '」', '『': '』', '‘': '’', '\'': '\''}
 
 // quotes are the quoted parts of a line (quotes and inline code), marks included; an open one goes on to the end.
 func quotes(line string) [][2]int {
+	line = strings.NewReplacer("<<", "«", ">>", "»").Replace(line) // as many bytes
 	var out [][2]int
 	letter := func(at int, before bool) bool {
 		r, _ := utf8.DecodeRuneInString(line[at:])
@@ -98,9 +106,10 @@ func quotes(line string) [][2]int {
 
 // sentence is what of one sentence of the author's own words may name a target.
 type sentence struct {
-	line string
-	all  []token // of the whole line, own or not
-	toks []token
+	line  string
+	alone bool    // the message has nothing but this line
+	all   []token // of the whole line, own or not
+	toks  []token
 }
 
 // reader finds the author's own words. names tells a quoted part that is only the name of a task.
@@ -112,7 +121,8 @@ type reader struct {
 
 func (r reader) sentences(owner string) []sentence {
 	var out []sentence
-	for _, line := range firstLines(owner) {
+	for _, first := range firstLines(owner) {
+		line := first.text
 		if utf8.RuneCountInString(line) > maxOwnLine {
 			continue
 		}
@@ -121,7 +131,7 @@ func (r reader) sentences(owner string) []sentence {
 		from := 0
 		for _, stop := range append(sentenceStop.FindAllStringIndex(line, -1), []int{len(line), len(line)}) {
 			if !strings.ContainsAny(line[stop[0]:stop[1]], "?？") {
-				s := sentence{line: line, all: toks}
+				s := sentence{line: line, alone: first.alone, all: toks}
 				for i, t := range toks {
 					if own[i] && t.start >= from && t.start < stop[1] {
 						s.toks = append(s.toks, t)
@@ -209,46 +219,41 @@ func (s sentence) quotes(title string) bool {
 	})
 }
 
-func unquote(s string) string { return strings.Trim(s, "«»\"“”„‘’'` ") }
+func unquote(s string) string { return strings.Trim(s, "«»\"“”„‘’'`‹›「」『』<> ") }
 
-// after is what the author says about a task once they have spoken of it: the line from the end of that mention, up to
-// where it turns to somebody else's words (a citing word, a quote, a colon further on) or to another task. A colon right
-// after the mention introduces the author's own text, and inline code of one word is a name in it. "" when the clause
-// denies what it is about to say ("do not write in ABC-1 that …"): the denial would be lost with it.
+// after is what the author says about a task once they have spoken of it: the rest of the line. It is "" when that is not
+// all theirs or not all about this task, as a part of it may say something else than the whole: when it has a citing word, a
+// quote (inline code of one word is a name), another task's key, or a colon further on (right after the mention, one
+// introduces the author's own text). So it is when the clause denies what it is about to say ("do not write in ABC-1 that …").
 func (r reader) after(s sentence, start, end int, key string) string {
 	if denied(s, start) {
 		return ""
 	}
-	stop := len(s.line)
-	quoted := quotes(s.line)
-	for _, q := range quoted {
+	said := s.line[end:]
+	for _, q := range quotes(s.line) {
 		inside := unquote(s.line[q[0]:q[1]])
 		code := s.line[q[0]] == '`' && !strings.ContainsAny(inside, " \t")
 		if q[0] >= end && !code && !r.names(inside) {
-			stop = min(stop, q[0])
+			return ""
 		}
 	}
 	for _, t := range s.all {
-		if t.start < end || t.start >= stop {
-			continue
-		}
-		foreign := slices.ContainsFunc(words(t.word), func(w string) bool { return citing[w] || logged[w] })
-		if foreign || key != "" && t.key != "" && t.key != key {
-			stop = t.start
+		if t.start >= end && (key != "" && t.key != "" && t.key != key ||
+			slices.ContainsFunc(words(t.word), func(w string) bool { return citing[w] || logged[w] })) {
+			return ""
 		}
 	}
-	for i, c := range s.line[end:stop] {
+	for i, c := range said {
 		if c != ':' && c != '：' {
 			continue
 		}
-		rest := s.line[end+i+utf8.RuneLen(c):]
+		rest := said[i+utf8.RuneLen(c):]
 		next, _ := utf8.DecodeRuneInString(rest)
-		if !unicode.IsDigit(next) && !strings.HasPrefix(rest, "//") && wordAt.MatchString(s.line[end:end+i]) {
-			stop = end + i
-			break
+		if !unicode.IsDigit(next) && !strings.HasPrefix(rest, "//") && wordAt.MatchString(said[:i]) {
+			return ""
 		}
 	}
-	return s.line[end:stop]
+	return said
 }
 
 // denied reports a "not" said before the place, in its clause; clauses that say nothing ("please") are passed over.

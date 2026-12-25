@@ -223,7 +223,7 @@ func TestMainChatRunToolsReachTheCoveredProjects(t *testing.T) {
 	c.runs.PanelTools = true
 	alpha, beta := c.tracker(t)
 	c.pool.set(map[string][]string{c.r1: {"p1"}})
-	c.say(t, "comment "+alpha+": I will check it tomorrow. And what is in "+beta+"?")
+	c.say(t, "what is in "+beta+"? Comment "+alpha+": I will check it tomorrow")
 	a := c.sent(t, c.r1, 1)
 	if !strings.Contains(a.Prompt, "## Panel tools") {
 		t.Fatal(a.Prompt)

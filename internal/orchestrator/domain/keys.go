@@ -17,8 +17,8 @@ var (
 )
 
 const (
-	leadPunct  = "([{«»\"“”„‘’'`—–-!*"
-	trailPunct = ")]}«»\"“”„‘’'`—–-!*.:?…"
+	leadPunct  = "([{«»‹›「」『』\"“”„‘’'`—–-!*"
+	trailPunct = ")]}«»‹›「」『』\"“”„‘’'`—–-!*.:?…"
 )
 
 // token is a word of a line, a task key ("" for any other word) or a comma (sep), with its place in the line.

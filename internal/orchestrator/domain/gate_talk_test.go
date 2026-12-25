@@ -12,6 +12,7 @@ func TestSpokenRequestsNeedNoCard(t *testing.T) {
 	start := func(k string) string { return `{"type":"start_task","key":"` + k + `"}` }
 	move := func(k, s string) string { return `{"type":"set_stage","key":"` + k + `","stage":"` + s + `"}` }
 	comment := func(k string) string { return `{"type":"comment_issue","key":"` + k + `","text":"проверил"}` }
+	all := `{"type":"comment_issue","key":"DAB-85","text":"всё проверил"}`
 	for words, action := range map[string]string{
 		"ну что, поехали, запусти DAB-85":           start("DAB-85"),
 		"ну что поехали запусти DAB-85":             start("DAB-85"),
@@ -21,7 +22,7 @@ func TestSpokenRequestsNeedNoCard(t *testing.T) {
 		"перезапусти DAB-85":                        start("DAB-85"),
 		"закинь DAB-85 в ревью":                     move("DAB-85", "Review"),
 		"кинь DAB-85 в бэклог":                      move("DAB-85", "Backlog"),
-		"напиши в комменты DAB-85 что всё проверил": comment("DAB-85"),
+		"напиши в комменты DAB-85 что всё проверил": all,
 		"оставь комментарий в DAB-85: проверил":     comment("DAB-85"),
 		"добавь комментарий в DAB-85 проверил":      comment("DAB-85"),
 		"черкани в DAB-85 что проверил":             comment("DAB-85"),

@@ -99,7 +99,7 @@ func TestProjectChatWorksWithTheBuiltInBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	stage := list.Stages[1]
-	_, acts = c.turn(t, "comment "+key+": I will check it tomorrow. Move "+key+" to "+stage,
+	_, acts = c.turn(t, "move "+key+" to "+stage+" and comment "+key+": I will check it tomorrow",
 		`{"reply":"ok","actions":[{"type":"comment_issue","key":"`+key+`","text":"I will check it tomorrow"},{"type":"set_stage","key":"`+key+`","stage":"`+stage+`"}]}`)
 	for _, a := range acts {
 		if a.Status != orchdomain.StatusApplied || a.Issue == nil || a.Issue.Title != "Fix the cart" {

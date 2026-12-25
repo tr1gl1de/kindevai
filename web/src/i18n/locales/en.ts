@@ -5093,6 +5093,7 @@ export const en = {
       nameInvalid: "The server refused this name. Use plain text of at most 64 characters.",
       limit: "You already have 20 tokens. Revoke one you no longer use.",
       submit: "Create token",
+      actsNote: "The agent will be able to create, stop and resume tasks. To let it only look, tick “Read only” under Customize.",
     },
     connect: {
       title: "Connect your agent",
@@ -5139,6 +5140,7 @@ export const en = {
       keep: "Keep",
       revoked: "Token “{{name}}” revoked.",
       alreadyGone: "This token was already revoked.",
+      sessionsNote: "Changing or removing your password and “end other sessions” delete your tokens too.",
     },
     limits: {
       title: "What an agent can do",

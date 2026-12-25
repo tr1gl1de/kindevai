@@ -123,6 +123,7 @@ export function CreateTokenForm({ onCreated, nameRef }: {
           </FieldGroup>
         )}
       </Disclosure>
+      {!readOnly && <p className="field-hint">{t("mcp.create.actsNote")}</p>}
       <div className="form-actions">
         <Button type="submit" variant="primary" loading={busy} loadingText={t("form.submitting")}>
           {t("mcp.create.submit")}

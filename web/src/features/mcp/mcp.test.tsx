@@ -123,6 +123,23 @@ describe("MCP access (KIN-645)", () => {
     expect(container).toHaveTextContent("Bearer YOUR_TOKEN");
   });
 
+  it("says what a new token may do until read only is chosen", async () => {
+    mcpServer();
+    const user = userEvent.setup();
+    await renderApp("/account/mcp", "en");
+    const note = /will be able to create, stop and resume tasks/;
+    expect(await screen.findByText(note)).toBeVisible();
+    await user.click(screen.getByText("Customize"));
+    await user.click(screen.getByRole("checkbox", { name: "Read only" }));
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
+  it("says that a password change or ending other sessions deletes the tokens", async () => {
+    mcpServer([laptop]);
+    await renderApp("/account/mcp", "en");
+    expect(await screen.findByText(/“end other sessions” delete your tokens too/)).toBeInTheDocument();
+  });
+
   it("sends the chosen settings", async () => {
     const { created } = mcpServer();
     const user = userEvent.setup();

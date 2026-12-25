@@ -1,6 +1,6 @@
 # Connect your agent through MCP
 
-[Русский](mcp-connect.ru.md)
+[Русский](mcp-connect.ru.md) · What an agent can and cannot do, and the limits: [MCP access](mcp.md)
 
 Claude Code, Codex and any other MCP client can work with your Kindevai tasks with a token of yours. The HTTP API
 behind the screen is described in [MCP tokens — HTTP API contract](mcp-api.md).
@@ -75,3 +75,5 @@ The commands are written for a POSIX shell (Linux, macOS, WSL). In PowerShell se
 ## 3. Revoke
 
 **MCP access** lists your tokens with their last characters and last use. **Revoke** cuts access at once.
+Changing or removing your password and "end other sessions" delete your tokens too. Requests of one token are
+limited in rate and in how many run at once: see [the limits](mcp.md#rules).

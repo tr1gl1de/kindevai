@@ -73,3 +73,5 @@ The commands are written for a POSIX shell (Linux, macOS, WSL). In PowerShell se
 ## 3. Revoke
 
 **MCP access** lists your tokens with their last characters and last use. **Revoke** cuts access at once.
+Changing or removing your password and "end other sessions" delete your tokens too. A token never gives more than
+you may do now, and its requests are limited in rate and in how many run at once.

@@ -196,6 +196,7 @@ function TokenList({ list, tokens, language, onRevoked }: {
           </ul>
         )}
       </FieldGroup>
+      {tokens.length > 0 && <p className="field-hint">{t("mcp.list.sessionsNote")}</p>}
       {target && (
         <ConfirmDialog
           title={t("mcp.list.revokeTitle", { name: target.name })}

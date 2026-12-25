@@ -1,9 +1,11 @@
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import { Button } from "../../ui/Button";
 import { errorMessage } from "../../ui/errors";
 import { Icon } from "../../ui/Icon";
 import { queuesIcon, stopIcon } from "../../ui/icons";
 import { Spinner } from "../../ui/Spinner";
+import { useMe } from "../identity/api";
 import { useStopRun, type RunStream } from "./api";
 import { own } from "./text";
 
@@ -37,6 +39,7 @@ export function RunLine({ projectId, run, onStopped }: {
   const { t } = useTranslation();
   const words = useRunWords();
   const stop = useStopRun(projectId);
+  const owner = useMe(false).data?.role === "owner";
   // The promise, not the callbacks of mutate(): those are dropped when this line goes as the stop lands.
   return (
     <div className="row run-line">
@@ -44,6 +47,9 @@ export function RunLine({ projectId, run, onStopped }: {
         {run.state === "waiting" ? <Icon of={queuesIcon} size={16} /> : <Spinner size="sm" />}
         <span>{words(run, projectId === null)}</span>
       </p>
+      {projectId === null && run.state === "waiting" && run.wait === "no_runner" && owner && (
+        <Link className="tap-link" to="/machines">{t("projectChat.main.machines")}</Link>
+      )}
       <Button variant="ghost" size="sm" icon={<Icon of={stopIcon} />} disabled={stop.isPending}
         onClick={() => void stop.mutateAsync(run.runId!).then((m) => onStopped(!m), () => undefined /* said below */)}>
         {t("chat.stop")}

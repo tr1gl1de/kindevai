@@ -18,3 +18,16 @@ export const safeUrl = (url: string | undefined): string | undefined => {
     return undefined;
   }
 };
+
+/**
+ * KIN-657: the two switches of an action that only its payload carries: the model's text, so nothing but the booleans is
+ * read from it, and a broken one says neither.
+ */
+export function flags(a: { payload?: string }): { start: boolean; choice: boolean } {
+  try {
+    const p = JSON.parse(a.payload || "null") as { start?: unknown; choice?: unknown } | null;
+    return { start: p?.start === true, choice: p?.choice === true };
+  } catch {
+    return { start: false, choice: false };
+  }
+}

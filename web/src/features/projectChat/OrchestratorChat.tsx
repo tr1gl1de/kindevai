@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { ProjectChatMessage, ProjectChatPage } from "../../api/types";
 import { Composer } from "../../ui/Composer";
@@ -8,7 +9,8 @@ import { Button } from "../../ui/Button";
 import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage, useShownData } from "../../ui/errors";
 import { ChatWelcome, MessageList, type ChatMessage } from "../../ui/MessageList";
-import { addIcon, stepsIcon, tasksIcon } from "../../ui/icons";
+import { Icon } from "../../ui/Icon";
+import { addIcon, backIcon, queuesIcon, stepsIcon, tasksIcon } from "../../ui/icons";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { useCappedWait } from "../../ui/useCappedWait";
@@ -18,6 +20,7 @@ import { keys, oldestFirst, readNewest, useAwaiting, useProjectActions, useProje
 import { useWaitingLines } from "./Waiting";
 import { useProjects } from "../projects/api";
 import { Notice, useNoticeHeadline } from "./Notice";
+import { canChat } from "./panel";
 import { ProjectStream } from "./ProjectStream";
 import { RunLine, useRunWords } from "./RunLine";
 import { short } from "../planDiscussion/plainText";
@@ -26,6 +29,7 @@ import { DraftNotice } from "../request/DraftNotice";
 import { noNews } from "../request/unsent";
 import { useDraft, type ChatDraft } from "../request/useDraft";
 import { useUnsent } from "../request/useUnsent";
+import { Uncovered } from "./Uncovered";
 import "./projectChat.css";
 
 /** The server's limit of one message: BYTES of the trimmed UTF-8 text (internal/orchestrator/domain MaxTextLen, `len(text)`). */
@@ -48,11 +52,13 @@ export interface ProjectChatSlots {
  * of their projects (`null`). One conversation each, the same on every device (it lives on the server). Words are text
  * only (the assistant's too); the list is the shared MessageList, the field the shared Composer.
  */
-export function OrchestratorChat({ projectId, userId, screen, decorate, tail = EMPTY }: {
+export function OrchestratorChat({ projectId, userId, screen, decorate, tail = EMPTY, onUnavailable }: {
   projectId: ChatScope;
   userId: string;
   /** A page of its own (phone, Mini App): the column is as tall as the view, so the composer stands still while it loads. */
   screen?: boolean;
+  /** KIN-657: the chat over all projects turned out not to be the person's (404): it shows nothing and says so here. */
+  onUnavailable?: () => void;
 } & ProjectChatSlots) {
   const { t } = useTranslation();
   const q = useProjectChat(projectId);
@@ -63,8 +69,13 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
   const asked = useAwaiting(stored);
   const everywhere = projectId === null;
   const listed = useProjects(everywhere).data;
-  const projects = everywhere ? new Map(listed?.map((p) => [p.id, p.name])) : undefined;
-  const waits = useWaitingLines(projectId, userId, !failed);
+  const managed = everywhere ? listed?.filter(canChat) : undefined;
+  const projects = everywhere ? new Map(managed?.map((p) => [p.id, p.name])) : undefined;
+  const waits = useWaitingLines(projectId, userId, !failed, projects);
+  const gone = everywhere && failed && isApiError(q.error, "not_found");
+  useEffect(() => {
+    if (gone) onUnavailable?.();
+  }, [gone, onUnavailable]);
   // KIN-539: the run's steps, live; KIN-582: its state is what says the orchestrator is busy.
   const live = useRunStream(projectId, !failed);
   const run = useShownData(live);
@@ -180,7 +191,13 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
   const draft = useDraft(place);
   const unsent = useUnsent(place, draft, box, (e) => errorMessage(t, e));
   if (unsent.line) all.push(unsent.line);
-  const suggestions = [
+  const first = managed?.[0]?.name;
+  const suggestions = everywhere ? [
+    { id: "waits", icon: queuesIcon, title: t("projectChat.main.suggest.waitsTitle"), text: t("projectChat.main.suggest.waitsText") },
+    { id: "status", icon: tasksIcon, title: t("projectChat.main.suggest.nowTitle"), text: t("projectChat.main.suggest.nowText") },
+    { id: "new", icon: addIcon, title: t("projectChat.main.suggest.newTitle"), text: `${first ? t("projectChat.main.suggest.newIn", { project: first }) : t("projectChat.main.suggest.newText")} ` },
+    { id: "task", icon: stepsIcon, title: t("projectChat.main.suggest.taskTitle"), text: `${t("projectChat.main.suggest.taskText")} ` },
+  ] : [
     { id: "status", icon: tasksIcon, title: t("projectChat.suggest.statusTitle"), text: t("projectChat.suggest.statusText") },
     { id: "new", icon: addIcon, title: t("projectChat.suggest.newTitle"), text: `${t("projectChat.suggest.newText")} ` },
     { id: "split", icon: stepsIcon, title: t("projectChat.suggest.splitTitle"), text: `${t("projectChat.suggest.splitText")} ` },
@@ -191,8 +208,17 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
   };
   const empty = !draft.text.trim(); // a suggestion never replaces typed or restored words
 
+  if (gone && onUnavailable) return null;
   return (
     <section className={screen ? "chat-column project-chat project-chat-screen" : "chat-column project-chat"} aria-label={title}>
+      {everywhere ? <h2 className="chat-scope">{t("projectChat.main.scope")}</h2> : (
+        <p className="chat-scope">
+          <Link className="tap-link chat-task-link line" to="/" state={{ view: "chat" }}>
+            <Icon of={backIcon} size={16} />
+            <span>{t("projectChat.allProjects")}</span>
+          </Link>
+        </p>
+      )}
       {q.isPending || reading ? (
         <Skeleton variant="card" />
       ) : failed ? (
@@ -213,6 +239,7 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
       {/* A chat that could not be read yet still shows what waits to go into it. */}
       {(!data || reading) && unsent.line && <MessageList label={history} messages={[unsent.line]} />}
       <output className="visually-hidden">{said.words && <span key={said.n}>{said.words}</span>}</output>
+      {everywhere && run?.uncovered?.length ? <Uncovered list={run.uncovered} /> : null}
       <Sender projectId={projectId} draft={draft} unsent={unsent} box={box} />
     </section>
   );

@@ -158,3 +158,4 @@ export { default as labelIcon } from "lucide/dist/esm/icons/tag.mjs";
 export { default as lightIcon } from "lucide/dist/esm/icons/sun.mjs";
 export { default as darkIcon } from "lucide/dist/esm/icons/moon.mjs";
 export { default as languageIcon } from "lucide/dist/esm/icons/languages.mjs";
+export { default as backIcon } from "lucide/dist/esm/icons/arrow-left.mjs";

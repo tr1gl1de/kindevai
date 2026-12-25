@@ -13,6 +13,7 @@ const CODE_KEY = {
   pr_opened: "projectChat.notice.pr_opened",
   run_failed: "projectChat.notice.run_failed",
   stopped: "projectChat.notice.stopped",
+  withheld: "projectChat.notice.withheld",
 } as const;
 type Code = keyof typeof CODE_KEY;
 const ICON: Partial<Record<Code, IconNode>> = { task_merged: successIcon, task_completed: successIcon, task_failed: errorIcon, run_failed: errorIcon };
@@ -21,6 +22,7 @@ const WHY_KEY = {
   timeout: "projectChat.notice.why_timeout",
   changed_files: "projectChat.notice.why_changed_files",
   agent_failed: "projectChat.notice.why_agent_failed",
+  no_agent: "projectChat.notice.why_no_agent",
 } as const;
 
 /** The headline of a platform message in the person's language: neutral words for a code this page does not know. */

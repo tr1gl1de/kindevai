@@ -1,0 +1,11 @@
+/* KIN-657: "/" with the chat beside the Overview. The switch stands over either; the chat takes what the view leaves, so
+   its field stands at the bottom and the page does not scroll. */
+.home-views {
+  margin: 0 0 var(--space-12);
+}
+.home-views .segments {
+  width: 100%;
+}
+.home-chat .chat-column.project-chat-screen {
+  min-block-size: calc(100dvh - var(--page-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - 8rem);
+}

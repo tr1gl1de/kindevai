@@ -66,7 +66,7 @@ describe("task cards (KIN-582)", () => {
       act("a2", { type: "create_task", cursor: 2, status: "pending_confirmation", payload: '{"title":"raw words","Title":"other"}', proposal: { title: "See KIN-12", text: "/tasks/KIN-12" } }),
     ] });
     await screen.findByText("See KIN-12");
-    expect(screen.queryByRole("link")).toBeNull();
+    expect(within(screen.getByRole("list", { name: "Actions of the orchestrator" })).queryByRole("link")).toBeNull();
     expect(screen.queryByText(/raw words|other/)).toBeNull();
   });
 

@@ -4,6 +4,30 @@ import type { Page, Route } from "@playwright/test";
 import type { Ids } from "./demo";
 
 // KIN-155: the key screens. Add a screen here and run `make test-visual-update` (see .claude/rules/testing.md).
+/** KIN-657: below 1024 px "/" opens with the chat; these screens are about the Overview beside it. */
+const overview = "/?view=overview";
+
+function mainChatAnswers(empty = false): Record<string, unknown> {
+  const at = "2026-12-01T08:00:00Z";
+  const projects = ["Online shop", "Payments platform for the marketplace team"].map((name, i) => (
+    { id: `mc${i}`, name, slug: `mc${i}`, myRole: "owner", createdAt: at }));
+  const action = (id: string, over: object) => ({ id, cursor: Number(id.slice(1)), type: "start_task", status: "pending_confirmation", payloadHash: id, payload: '{"choice":true}', messageId: "m2", createdAt: at, projectId: "mc0", tasks: [], ...over });
+  return {
+    "/api/projects": projects,
+    "/api/orchestrator/messages": { nextBefore: 0, messages: empty ? [] : [
+      { id: "m2", cursor: 2, role: "assistant", text: "Two tasks fit that. Pick one.", createdAt: at },
+      { id: "m1", cursor: 1, role: "user", authorId: "someone", text: "start 85", createdAt: at },
+    ] },
+    "/api/orchestrator/actions": { nextBefore: 0, actions: empty ? [] : [
+      action("a1", { issue: { key: "SHOP-85", title: "Sign-in fails after a password change on the second device", url: "https://tracker.example.com/issue/SHOP-85" } }),
+      action("a2", { projectId: "mc1", issue: { key: "PAY-85", title: "Retry_the_webhook_delivery_with_a_very_long_unbroken_title_without_any_space" } }),
+      action("a3", { type: "create_issue", status: "accepted", payload: '{"start":true}', proposal: { title: "Export settlements to CSV" }, issue: { key: "…" } }),
+      action("a4", { type: "set_stage", status: "failed", payload: "{}", reason: "execute_failed", result: "stage: closes_task", proposal: { stage: "Done" }, issue: { key: "SHOP-12" } }),
+    ] },
+    "/api/orchestrator/live": empty ? { running: false, toolsNext: 0 } : { runId: "r1", state: "answered", running: false, toolsNext: 0, uncovered: [{ projectId: "mc1", name: projects[1]!.name, reason: "no_runner" }] },
+  };
+}
+
 export interface Screen {
   name: string;
   path: (ids: Ids) => string;
@@ -599,20 +623,23 @@ function projectChat(run?: "running" | "waiting"): Screen["answer"] {
 export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
   { name: "setup-wizard", path: () => "/", signedOut: true, setupRequired: true, noMiniApp: true },
-  { name: "overview", path: () => "/" },
+  { name: "overview", path: () => overview },
+  // KIN-657: the chat over all projects: "/" on a phone, the right panel on a computer.
+  { name: "main-chat", path: () => "/", answers: mainChatAnswers() },
+  { name: "main-chat-empty", path: () => "/", answers: mainChatAnswers(true) },
   // KIN-584: the person was last here a month before the demo's "now".
-  { name: "overview-since", path: () => "/", open: lastVisit },
+  { name: "overview-since", path: () => overview, open: lastVisit },
   // KIN-575: who manages several projects picks the chat from a menu; with one project the heading links to it.
   {
     name: "overview-chat-menu",
-    path: () => "/",
+    path: () => overview,
     menu: true,
     open: async (page) => {
       await page.locator(".page-head .menu-wrap button").click();
       await page.getByRole("menu").waitFor();
     },
   },
-  { name: "overview-chat-one", path: () => "/", answers: { "/api/projects": [{ id: "shop", name: "Online shop", slug: "online-shop", myRole: "owner", createdAt: "2026-12-01T08:30:00Z" }] } },
+  { name: "overview-chat-one", path: () => overview, answers: { "/api/projects": [{ id: "shop", name: "Online shop", slug: "online-shop", myRole: "owner", createdAt: "2026-12-01T08:30:00Z" }] } },
   // KIN-271: "More" in the tab bar, and the settings hub
   {
     name: "menu-more",
@@ -1062,7 +1089,7 @@ export const screens: Screen[] = [
   // KIN-568: an agent's question among what waits: the page, the Owner's inbox and the panel's "Waiting for you".
   { name: "blockers-decision", path: () => "/blockers", answer: asks },
   { name: "inbox-decision", path: () => "/inbox", answer: asks },
-  { name: "overview-decision", path: () => "/", answer: asks },
+  { name: "overview-decision", path: () => overview, answer: asks },
   { name: "queues", path: () => "/queues" },
   { name: "queues-runners", path: () => "/queues?view=runners" },
   { name: "approvals", path: () => "/approvals" },
@@ -1351,7 +1378,7 @@ export const screens: Screen[] = [
   },
   // KIN-187: the shared error state of a detail page and of an Overview section, and the auth/system screens.
   { name: "state-error-runner", path: (ids) => `/machines/${ids.runner}`, fail: /^\/api\/runners\/[^/]+$/ },
-  { name: "state-error-overview", path: () => "/", fail: /^\/api\/overview$/ },
+  { name: "state-error-overview", path: () => overview, fail: /^\/api\/overview$/ },
   { name: "login-telegram-failed", path: () => "/login/telegram", signedOut: true, noMiniApp: true },
   { name: "recover-invalid", path: () => "/recover", signedOut: true, noMiniApp: true },
   { name: "not-found", path: () => "/no-such-page" },

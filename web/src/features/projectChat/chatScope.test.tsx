@@ -57,7 +57,7 @@ describe("the chat over all projects", () => {
     await show(null);
     const chat = screen.getByRole("region", { name: "Main chat" });
     const list = await within(chat).findByRole("list", { name: "Actions of the orchestrator" });
-    expect(await within(list).findByText("Project: Shop")).toBeInTheDocument();
+    expect(await within(list).findByRole("link", { name: "Shop" })).toHaveAttribute("href", "/projects/p1/chat");
     const user = userEvent.setup();
     await user.type(within(chat).getByRole("textbox"), "what now{Enter}");
     await waitFor(() => expect(posted).toMatchObject({ text: "what now" }));

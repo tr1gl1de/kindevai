@@ -209,7 +209,7 @@ test("a browser without the newer APIs changes pages at once", async ({ page, er
 test("a changed number comes from its side, and the page takes a click meanwhile", async ({ page, errors }, info) => {
   only(info.project.name, ["desktop-light-en", "mobile-dark-en"]);
   await recordLayoutShift(page);
-  const speed = await open(page, info.project.metadata as Variant, "/");
+  const speed = await open(page, info.project.metadata as Variant, "/?view=overview"); // KIN-657
   await page.locator(".kpi-section .section-toggle").click(); // KIN-643: the metrics are folded at first
   const figure = page.locator(".stat-value").first();
   const week = await figure.textContent();

@@ -220,6 +220,8 @@ func (s *Service) grouped(ctx context.Context, c Subject, a args, call *Call, gr
 	}{out, more}, nil
 }
 
+func (s Subject) offers(name string) bool { return s.Only == nil || s.Only(name) }
+
 // all is the catalogue with the extensions of this service.
 func (s *Service) all() []operation {
 	out := slices.Clone(builtin)
@@ -250,7 +252,7 @@ func (s *Service) all() []operation {
 func (s *Service) Operations(c Subject) []Operation {
 	out := []Operation{}
 	for _, o := range s.all() {
-		if !o.Action || c.CanAct {
+		if (!o.Action || c.CanAct) && c.offers(o.Name) {
 			out = append(out, o.Operation)
 		}
 	}
@@ -261,7 +263,7 @@ func (s *Service) Operations(c Subject) []Operation {
 // internal. Some operations wait for the tracker's outbox: never call Run inside a database transaction.
 func (s *Service) Run(ctx context.Context, c Subject, name string, raw json.RawMessage) (any, error) {
 	all := s.all()
-	i := slices.IndexFunc(all, func(o operation) bool { return o.Name == name && (!o.Action || c.CanAct) })
+	i := slices.IndexFunc(all, func(o operation) bool { return o.Name == name && (!o.Action || c.CanAct) && c.offers(o.Name) })
 	call := Call{Subject: c, Operation: name, Outcome: "refused"}
 	if i < 0 {
 		// The name is the caller's: recorded only when it is one of ours.
@@ -274,6 +276,9 @@ func (s *Service) Run(ctx context.Context, c Subject, name string, raw json.RawM
 	o := all[i]
 	var out any
 	a, err := parseArgs(o, raw)
+	if err == nil && c.Admit != nil {
+		err = c.Admit(ctx)
+	}
 	switch {
 	case err != nil:
 	case o.Action && s.Paused != nil && s.Paused():
@@ -289,6 +294,9 @@ func (s *Service) Run(ctx context.Context, c Subject, name string, raw json.RawM
 		out, err = s.perform(ctx, c, o, a, &call)
 	default:
 		out, err = s.perform(ctx, c, o, a, &call)
+	}
+	if err == nil && !o.Action && c.Shape != nil {
+		out, err = c.Shape(o.Operation, out)
 	}
 	var refused *Refusal
 	switch {
@@ -320,6 +328,10 @@ func (s *Service) perform(ctx context.Context, c Subject, o operation, a args, c
 	if o.Action && c.Gate != nil {
 		p := Pending{Operation: o.Operation, ProjectID: call.ProjectID, TaskID: call.TaskID, Args: a.raw}
 		if err := c.Gate(ctx, p); err != nil {
+			var done *Handled
+			if errors.As(err, &done) {
+				return done.Result, nil
+			}
 			return nil, err
 		}
 	}

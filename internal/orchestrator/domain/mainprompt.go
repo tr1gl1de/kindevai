@@ -72,6 +72,9 @@ func mainPrompt(in PromptInput) string {
 		tail += trackerRules
 	}
 	tail += mainRules
+	if in.Tools {
+		tail += ToolRules
+	}
 	var chat strings.Builder
 	// The newest of the history that leaves the projects their room; the new messages come first of all.
 	words := truncateBytes(transcript(in.Pending), MaxPromptBytes-len(tail)-minFactsBytes)

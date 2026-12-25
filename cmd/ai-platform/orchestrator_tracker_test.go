@@ -25,6 +25,9 @@ type keptRun struct {
 func (k *keptRun) Place(_ context.Context, r orchapp.PlaceRequest) (orchapp.Placement, bool, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	if r.Compose != nil { // the main chat: the fake runner may serve every project
+		r.Prompt, _, _ = r.Compose(orchapp.Target{RunnerID: "r1", Agent: "claude", Projects: r.Projects})
+	}
 	k.last = r
 	return orchapp.Placement{RunnerID: "r1", Agent: "claude", Timeout: time.Minute}, true, nil
 }

@@ -78,8 +78,10 @@ type Assignment struct {
 	ExecutionID string
 	TaskID      string
 	ProjectID   string
-	Repository  string
-	Scope       []string
+	// ChatOwner (KIN-653) is whose main chat a run without a task is: it names the pseudo-task instead of the project.
+	ChatOwner  string
+	Repository string
+	Scope      []string
 	// Agent is the AI CLI routing chose (AgentMock for mock plans, "" without routing), Model its model ("" = the
 	// CLI's default) and Role the step's platform role (KIN-33).
 	Agent string

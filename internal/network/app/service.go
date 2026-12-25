@@ -622,6 +622,28 @@ func (s *Service) StrictFor(ctx context.Context, projectID string) (func(runnerI
 	}, nil
 }
 
+// EgressGroups returns, for a run of projectID by the CLI role on runnerID, a name of its effective network profile when
+// that is strict and "" when it is not (KIN-653): runs that would be told of several projects never mix two strict
+// profiles. Internal, no principal.
+func (s *Service) EgressGroups(ctx context.Context) (func(runnerID, projectID, role string) string, error) {
+	st, err := s.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return func(runnerID, projectID, role string) string {
+		e := st.resolve(runnerID, projectID, role)
+		if e.Enforcement != domain.EnforcementStrict {
+			return ""
+		}
+		e.ID, e.Name, e.Sources, e.CreatedAt, e.UpdatedAt = "", "", nil, time.Time{}, time.Time{}
+		b, err := json.Marshal(e)
+		if err != nil {
+			return "project " + projectID // cannot be compared: shares a run with no other strict project
+		}
+		return string(b)
+	}, nil
+}
+
 // AlwaysStrict returns, for steps of projectID, whether a runner's effective profile is strict with every CLI role
 // (KIN-329): only then may the platform say that its AI CLIs run in the strict sandbox. Internal, no principal.
 func (s *Service) AlwaysStrict(ctx context.Context, projectID string) (func(runnerID string) bool, error) {

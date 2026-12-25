@@ -134,6 +134,33 @@ func (s *Service) refuseOutside(ctx context.Context, p auth.Principal, rec domai
 	return rec, err
 }
 
+// refuseUncovered records an action for a project the run could not be told of (KIN-653): a card that names the project
+// and why, without the model's text, and nothing is executed.
+func (s *Service) refuseUncovered(ctx context.Context, p auth.Principal, chat, projectID, messageID string, payload []byte) (domain.ActionRecord, error) {
+	rec := domain.ActionRecord{ProjectID: projectID, ActorID: p.UserID, MessageID: messageID, Status: domain.StatusRejected,
+		Reason: domain.ReasonNotCovered, PayloadHash: domain.PayloadHash(payload), CreatedAt: s.Now()}
+	if owner, ok := domain.MainOwner(chat); ok {
+		rec.OwnerID = owner
+	}
+	if act, err := domain.ParseAction(payload); err == nil {
+		rec.Type = string(act.Type)
+	} else {
+		rec.Reason = domain.ReasonMalformed
+	}
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		sess, err := s.Repo.SessionOf(ctx, chat, s.NewID(), s.Now())
+		if err != nil {
+			return err
+		}
+		rec.SessionID, rec.ID = sess.ID, s.NewID()
+		if rec, err = s.Repo.AddAction(ctx, rec); err != nil {
+			return err
+		}
+		return s.Audit.Record(ctx, s.entry(p, rec, KindActionRejected, rec.Status, rec.Reason))
+	})
+	return rec, err
+}
+
 // refuseForbidden audits an action of a caller who may not use the chat or the project: nothing is stored in it.
 func (s *Service) refuseForbidden(ctx context.Context, p auth.Principal, rec domain.ActionRecord) (domain.ActionRecord, error) {
 	rec.Status, rec.Reason = domain.StatusRejected, domain.ReasonForbidden

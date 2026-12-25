@@ -57,6 +57,12 @@ without root:
   expected and direct connections, DNS and host sockets are blocked. Otherwise the CLI never starts — there is no
   direct fallback.
 - **Permission bypass** (`--dangerously-skip-permissions` and the like) is the Owner's switch and works with or without the optional sandbox; a strict profile you assigned must still verify (fail-closed). Without a sandbox the CLI has the runner user's rights on the host.
+- **Your own hooks and MCP servers** <span id="machine-extensions"></span> are off unless you start the runner with
+  `--agent-hooks` or `--agent-mcp`, and never run in read-only runs (reviews, chats). They are programs of their own: the
+  agent's permission rules do not limit what they do, and text in a task can steer the agent into using an MCP tool.
+  Without the sandbox they run with everything the runner's user can reach: files, network, keys. Inside the strict
+  sandbox they are confined like the AI program itself, so a script or server from your home folder may be missing there;
+  they can still read the copies of the CLI login and settings files. Turn them on only for what you would let any task use.
 - **Repository settings narrow only.** A repository's `.claude/settings.json` and `.codex/config.toml` are read from the
   base branch, never from the agent's working copy; only permission rules are taken, and hooks, env, MCP servers and
   bypass switches are ignored. The runner machine's own `~/.claude` and `~/.codex` belong to its operator and apply as is.
@@ -128,6 +134,35 @@ without root:
     On macOS, or with a profile that is not `strict`, the CLI runs on the host as the runner user and can read what
     that user can (SSH keys, other repositories). The permission bypass then stays off and the CLI asks before
     acting. Use strict egress for untrusted tasks.
+
+## Chats and the tracker { #chats }
+
+A chat and an agent read text that other people and programs wrote: titles, descriptions and comments of tasks, chat lines,
+repository files. All of it is untrusted data.
+
+- **What a chat sees** is what the person writing to it may see: the main chat only the projects they manage now, a project
+  chat its project, a task's agent and chat their task's project. Rights are checked again at every call. Text that only some
+  people see in YouTrack is not given to them, and the YouTrack token never leaves the panel.
+- **What a chat does** goes through one list of operations, under your rights, and is audited. It acts at once only on [your
+  own clear request](orchestrator.md#when-it-acts-alone-and-when-it-asks-you); everything else is a card you tap. The check
+  reads words, so treat it as a safeguard, not a guarantee. A chat cannot merge, approve, or change settings, rights,
+  members, secrets or machines.
+- **The token of an answer.** When the program on a machine asks the panel for tools, it gets a token made for that one
+  answer or attempt: it stops working when the run ends, is held in memory only and is masked in output. It reaches only the
+  projects of that run; a task agent's token only reads. An answer can make at most 40 calls.
+- **On the machine** a chat turn reads its copy of the repository and nothing else: the user settings of Claude Code that
+  would widen reading are not loaded, and Codex has its shell switched off, so it reads no files. This needs an up-to-date
+  [machine program](upgrading.md#update-agent).
+- Your words and the facts of a project go to the AI provider of the program that answers.
+
+## Your own agents (MCP) { #mcp }
+
+A personal [MCP token](mcp.md) lets your coding agent act as you, never with more. The panel keeps only its hash, shows the
+value once, and asks you to confirm it is you before making one. It can be read only, limited to chosen projects and given an
+expiry. It is revoked at once by **Revoke**, and by changing or removing your password, "end other sessions", a password reset
+or disabling your account. Requests are limited in rate. Each call is in the audit log with the token, the operation and the
+task, never the arguments. No operation merges, approves or touches settings. Treat the token like a password and keep it out
+of repositories.
 
 ## Reading a project's other repositories { #read-access }
 

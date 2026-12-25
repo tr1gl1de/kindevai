@@ -8,7 +8,7 @@ your tests run, a second agent reviews, GitHub runs its checks, and the change i
 
 ```mermaid
 flowchart TD
-  YT["YouTrack issue tagged <code>kindevai</code><br/>or a task created in the Dashboard"] --> PLAN
+  YT["YouTrack issue tagged <code>kindevai</code><br/>or a task created in the panel"] --> PLAN
   PLAN["AI planner (read-only)<br/>issue + up to 3 KB articles → plan JSON"] --> POL{"Policy Evaluator<br/>risk can only go up"}
   POL --> READY["READY"]
   POL -- "Ask me / member's task" --> APPR["AWAITING_APPROVAL<br/>Owner approves the plan"]
@@ -115,7 +115,7 @@ flowchart LR
 - **Agent outputs**: files an agent returns are stored as task artifacts and shown in the task's **Files** panel;
   they can be sent to Telegram or shared once by a short-lived link.
 
-## What you see in the Dashboard
+## What you see in the panel
 
 On a computer the panel is laid out like an editor: the sections on the left edge, the list of what needs you, what the
 agents do and what comes next beside it, the open tasks as tabs, the task's chat on the right. Panels change

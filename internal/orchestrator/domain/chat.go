@@ -35,6 +35,8 @@ const (
 type Session struct {
 	ID        string
 	ProjectID string
+	// OwnerID (KIN-652) is set instead of ProjectID for a person's main chat: their own, shown to nobody else.
+	OwnerID   string
 	CreatedAt time.Time
 }
 
@@ -44,10 +46,14 @@ type Message struct {
 	ID        string
 	SessionID string
 	ProjectID string
-	Role      Role
-	AuthorID  string // the user for RoleUser
-	Text      string
-	Key       string // idempotency key of a system post; empty for typed messages
+	OwnerID   string // the main chat's owner; ProjectID is then ""
+	// Projects (assistant replies of the main chat) are the ones whose data the answer was written from: it is shown only
+	// while the owner may manage all of them.
+	Projects []string
+	Role     Role
+	AuthorID string // the user for RoleUser
+	Text     string
+	Key      string // idempotency key of a system post; empty for typed messages
 	// RequestKey is the client's key of a typed message (KIN-580, platform/requestkey); "": none.
 	RequestKey string
 	// AnswersUpTo (assistant only): the reply answers the user messages up to this Seq.
@@ -63,7 +69,7 @@ func NewUserMessage(id string, s Session, authorID, text string, at time.Time) (
 	if text == "" || len(text) > MaxTextLen {
 		return Message{}, ErrInvalidMessage
 	}
-	return Message{ID: id, SessionID: s.ID, ProjectID: s.ProjectID, Role: RoleUser, AuthorID: authorID, Text: text, CreatedAt: at}, nil
+	return Message{ID: id, SessionID: s.ID, ProjectID: s.ProjectID, OwnerID: s.OwnerID, Role: RoleUser, AuthorID: authorID, Text: text, CreatedAt: at}, nil
 }
 
 // Status of a decided action.
@@ -90,7 +96,10 @@ const (
 	ReasonNotInterruptible = "not_interruptible"
 	// ReasonWrongState: the task is in no state for what was asked (KIN-582); the result names the state.
 	ReasonWrongState   = "wrong_state"
+	ReasonOtherProject = "other_project"
 	ReasonRateLimited  = "rate_limited"
+	// ReasonNotCovered (KIN-653): the run was not told of the project, as no machine could be.
+	ReasonNotCovered   = "not_covered"
 	ReasonNeedsConfirm = "needs_confirmation"
 	// ReasonInterrupted: the action was interrupted before its outcome was stored and is not run again by itself: whether it
 	// took effect is not known (KIN-592).
@@ -100,9 +109,12 @@ const (
 // ActionRecord is the stored decision on one action. Payload is kept (bounded) so the owner sees what was asked;
 // PayloadHash is what the audit entry carries.
 type ActionRecord struct {
-	Seq         int64
-	ID          string
-	ProjectID   string
+	Seq int64
+	ID  string
+	// ProjectID is the project the action acts in; "" for a refused action of a main chat that fits none.
+	ProjectID string
+	// OwnerID is set for an action of a person's main chat.
+	OwnerID     string
 	SessionID   string
 	MessageID   string // the chat message whose answer asked for it; may be empty
 	Type        string // the allowlisted type, or "unknown" for a rejected one outside it
@@ -126,6 +138,16 @@ type ActionRecord struct {
 	Tasks []TaskRef
 	// Proposal is what the payload asks to apply (KIN-582), made when the record is read; nil when it could not run.
 	Proposal *Proposal
+	// Issue is the tracker task a tracker action is about, as the server shows it to this reader (KIN-650); not stored.
+	Issue *IssueRef
+}
+
+// Chat is the key of the conversation the action was asked in.
+func (a ActionRecord) Chat() string {
+	if a.OwnerID != "" {
+		return MainChat(a.OwnerID)
+	}
+	return a.ProjectID
 }
 
 // Authority is the person on whose rights an accepted action runs: who confirmed it, or its author when nobody had to. false:
@@ -186,6 +208,9 @@ type TaskRef struct{ ID, Title, State, RequestKey string }
 
 // Outcome is what running an action reported: the platform's own text and the task it created.
 type Outcome struct{ Text, TaskID string }
+
+// ErrQueued: the tracker has not answered yet: the action stays accepted and is looked at again.
+var ErrQueued = errors.New("queued for the tracker")
 
 // ErrConflict: the action is not waiting for a decision (decided already, or never held).
 var ErrConflict = errors.New("conflict")

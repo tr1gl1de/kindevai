@@ -1,7 +1,10 @@
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
+import { useHasMainChat } from "../features/projectChat/useHasMainChat";
 import { BareButton } from "../ui/Button";
+import { Icon } from "../ui/Icon";
+import { chatIcon } from "../ui/icons";
 import { NavIcon } from "./NavIcon";
 import { InboxCount } from "./NavLinks";
 import { navPath, type NavPage } from "./navigation";
@@ -16,17 +19,19 @@ const TABS = ["overview", "inbox", "board", "tasks"] as const;
  * of the menu. A member has one page left, so it takes the fifth place itself. The bar steps aside for the on-screen
  * keyboard and for Telegram's Main button (styles/tab-bar.css).
  */
-export function TabBar({ owner, current }: { owner: boolean; current: NavPage | undefined }) {
+export function TabBar({ userId, owner, current }: { userId: string; owner: boolean; current: NavPage | undefined }) {
   const { t } = useTranslation();
   // Open for the page it was opened on: any navigation closes it.
   const { key } = useLocation();
   const [openOn, setOpenOn] = useState<string | null>(null);
   const open = openOn === key;
+  // KIN-658: below 1024 px "/" opens with the chat for who has one: the tab says so, and leads there from the Overview too.
+  const chat = useHasMainChat(userId, owner, false);
   const behindMore = owner && current !== undefined && !(TABS as readonly NavPage[]).includes(current);
-  const tab = (page: NavPage, name: string) => (
+  const tab = (page: NavPage, name: string, asChat = false) => (
     <li key={page}>
-      <Link className="tab-link" to={navPath[page]} aria-current={page === current ? "page" : undefined}>
-        <Face icon={<NavIcon page={page} />} name={name}>
+      <Link className="tab-link" to={navPath[page]} state={asChat ? { view: "chat" } : undefined} aria-current={page === current ? "page" : undefined}>
+        <Face icon={asChat ? <Icon of={chatIcon} className="nav-icon" /> : <NavIcon page={page} />} name={name}>
           {page === "inbox" && <InboxCount />}
         </Face>
       </Link>
@@ -35,7 +40,9 @@ export function TabBar({ owner, current }: { owner: boolean; current: NavPage | 
   return (
     <nav className="tab-bar" aria-label={t("nav.label")}>
       <ul>
-        {TABS.map((page) => tab(page, t(page === "inbox" ? "nav.inboxShort" : `nav.${page}`)))}
+        {TABS.map((page) => chat && page === "overview"
+          ? tab(page, t("nav.chat"), true)
+          : tab(page, t(page === "inbox" ? "nav.inboxShort" : `nav.${page}`)))}
         {owner ? (
           <li>
             <BareButton

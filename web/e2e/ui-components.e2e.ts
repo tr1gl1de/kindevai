@@ -100,12 +100,31 @@ test("the header keeps to one line and no metric is cut on a 320 px phone", asyn
   only(info.project.name, ["mobile-light-ru", "mobile-dark-en"]);
   await prepare(page, info.project.metadata as Variant, screen("overview"));
   await page.setViewportSize({ width: 320, height: 640 });
-  await page.goto("/");
+  await page.goto("/?view=overview"); // KIN-657: a phone opens "/" with the chat
   await settle(page);
   const middles = await page.locator(".topbar :is(a, button):visible").evaluateAll((xs) => xs.map((x) => { const b = x.getBoundingClientRect(); return Math.round(b.top + b.height / 2); }));
   expect(Math.max(...middles) - Math.min(...middles), "header in one line (px)").toBeLessThanOrEqual(4);
+  await page.locator(".kpi-section .section-toggle").click(); // KIN-643: the metrics are folded at first
+  await expect(page.locator(".stat-value").first()).toBeVisible();
   expect(await page.locator(".stat-value").evaluateAll((xs) => xs.filter((x) => x.scrollWidth > x.clientWidth).map((x) => x.textContent))).toEqual([]);
   expect(await smallTouchTargets(page)).toEqual([]);
+});
+
+// KIN-634: on a phone (touch targets of 44 px) the set filters stand on one line under the button, whatever is set.
+test("the audit's set filters leave the bar two rows high on a phone", async ({ page }, info) => {
+  only(info.project.name, ["mobile-light-ru", "mobile-dark-en", "miniapp-light-en"]);
+  await prepare(page, info.project.metadata as Variant, screen("audit"));
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const query of [`actor=${"a-very-long-login-".repeat(6)}`, "actor=demo&from=2026-11-01&to=2026-11-30"]) {
+      await page.goto(`/audit?${query}`);
+      await settle(page);
+      const bar = page.locator(".filter-bar");
+      await expect(bar.locator(".filter-named")).toBeVisible();
+      expect.soft(await bar.evaluate((el) => Math.round(el.getBoundingClientRect().height)), `height of the bar at ${width} px with ${query.slice(0, 20)} (px)`).toBeLessThanOrEqual(76);
+      expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `horizontal scroll at ${width} px (px)`).toBeLessThanOrEqual(0);
+    }
+  }
 });
 
 test("filters keep to one line beside the context panel", async ({ page }, info) => {
@@ -129,9 +148,8 @@ test("filters keep to one line beside the context panel", async ({ page }, info)
     await set(/^Right panel/, true); // KIN-271: closed on these pages until the user opens it; the choice then stays
     await set(/^Left panel/, false);
     await settle(page);
-    // The audit log's bar (project, kind, actor and two dates) is wider than the centre even with the left panel folded:
-    // its last date goes to a second line (measured 2026-12-19: four fields on line one, the fifth below), nothing is cut.
-    // An accepted UX regression of the workbench, tracked in KIN-564.
+    // The audit log's bar (project, kind, actor and two dates) may take two rows. Where its fields would take more, as
+    // beside both panels, it is a button and the sheet holds them (KIN-634): widths.e2e.ts checks that state.
     expect.soft(await lines(".filter-bar > *"), `lines of filters beside the context panel on ${path}`).toBeLessThanOrEqual(path === "/audit" ? await twoRows() : 8);
     expect.soft(Math.max(...(await spill())), `fields wider than their place on ${path} (px)`).toBeLessThanOrEqual(0);
     await set(/^Left panel/, true);

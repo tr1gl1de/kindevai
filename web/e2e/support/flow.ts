@@ -12,7 +12,7 @@ let session: Cookies | undefined;
  */
 export async function signIn(page: Page) {
   if (session) await page.context().addCookies(session);
-  await page.goto("/");
+  await page.goto("/?view=overview"); // KIN-657: a phone opens "/" with the chat
   const overview = page.getByRole("heading", { level: 1, name: "Overview" });
   const byPassword = page.getByRole("button", { name: "Use login and password" });
   await expect(overview.or(byPassword)).toBeVisible();

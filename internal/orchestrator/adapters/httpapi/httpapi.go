@@ -1,5 +1,6 @@
-// Package httpapi exposes the project orchestrator's chat and action log (KIN-531) to the Owner and the project's
-// admin: GET|POST /api/projects/{id}/orchestrator/messages, GET .../actions and .../live, POST .../stop. Actions are
+// Package httpapi exposes the orchestrator's chats and action log (KIN-531) to the Owner and a project's admin:
+// GET|POST /api/projects/{id}/orchestrator/messages, GET .../actions and .../live, POST .../stop, and the same under
+// /api/orchestrator for the caller's own main chat (KIN-652). Actions are
 // never posted over HTTP: they come from the model's output and are decided by the app service.
 package httpapi
 
@@ -76,6 +77,17 @@ type ActionView struct {
 	// Proposal (KIN-582) is what would be applied, decoded and cleaned by the server: the only part of the model's words a
 	// card shows. Absent when the payload could not run.
 	Proposal *ProposalView `json:"proposal,omitempty"`
+	// Issue (KIN-650) is the tracker task a tracker action is about, as this reader may see it; its key alone when they
+	// may not. ProjectID is the project the action acts in.
+	Issue     *IssueView `json:"issue,omitempty"`
+	ProjectID string     `json:"projectId"`
+}
+
+// IssueView is a tracker task; the title is untrusted text.
+type IssueView struct {
+	Key   string `json:"key"`
+	Title string `json:"title,omitempty"`
+	URL   string `json:"url,omitempty"`
 }
 
 // ProposalView is domain.Proposal on the wire.
@@ -84,6 +96,7 @@ type ProposalView struct {
 	Text    string                `json:"text,omitempty"`
 	Steps   []domain.PlanStepView `json:"steps,omitempty"`
 	Removed []domain.Step         `json:"removed,omitempty"`
+	Stage   string                `json:"stage,omitempty"` // of set_stage
 	// PlanRevision is the revision the steps were compared with: send it back when confirming.
 	PlanRevision int `json:"planRevision,omitempty"`
 }
@@ -107,15 +120,32 @@ type ActionsView struct {
 	NextBefore int64        `json:"nextBefore"`
 }
 
-// Register mounts the routes.
+// Register mounts the routes: each under a project's chat and, the same without the project, under the caller's own main
+// chat over all of their projects (KIN-652).
 func (h *Handler) Register(mux httpx.Router) {
-	mux.HandleFunc("GET /api/projects/{id}/orchestrator/messages", h.messages)
-	mux.HandleFunc("POST /api/projects/{id}/orchestrator/messages", h.post)
-	mux.HandleFunc("GET /api/projects/{id}/orchestrator/actions", h.actions)
-	mux.HandleFunc("GET /api/projects/{id}/orchestrator/live", h.live)
-	mux.HandleFunc("POST /api/projects/{id}/orchestrator/stop", h.stop)
-	mux.HandleFunc("POST /api/projects/{id}/orchestrator/actions/{action}/confirm", h.confirm)
-	mux.HandleFunc("POST /api/projects/{id}/orchestrator/actions/{action}/dismiss", h.dismiss)
+	for _, base := range []string{"/api/projects/{id}/orchestrator", "/api/orchestrator"} {
+		mux.HandleFunc("GET "+base+"/messages", h.messages)
+		mux.HandleFunc("POST "+base+"/messages", h.post)
+		mux.HandleFunc("GET "+base+"/actions", h.actions)
+		mux.HandleFunc("GET "+base+"/live", h.live)
+		mux.HandleFunc("POST "+base+"/stop", h.stop)
+		mux.HandleFunc("POST "+base+"/actions/{action}/confirm", h.confirm)
+		mux.HandleFunc("POST "+base+"/actions/{action}/dismiss", h.dismiss)
+	}
+}
+
+// chat is the key of the conversation the request is about: the project in its path, else the caller's own main chat. No
+// path reaches another person's: the key is made from the session alone.
+func chat(w http.ResponseWriter, r *http.Request, p auth.Principal) (string, bool) {
+	id := r.PathValue("id")
+	if id == "" {
+		return domain.MainChat(p.UserID), true
+	}
+	if _, main := domain.MainOwner(id); main {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "project not found")
+		return "", false
+	}
+	return id, true
 }
 
 func (h *Handler) logger() *slog.Logger {
@@ -149,12 +179,16 @@ func (h *Handler) messages(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	id, ok := chat(w, r, p)
+	if !ok {
+		return
+	}
 	before, limit, ok := page(r)
 	if !ok {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_page", "before and limit must be non-negative numbers")
 		return
 	}
-	list, next, err := h.Service.Messages(r.Context(), p, r.PathValue("id"), before, limit)
+	list, next, err := h.Service.Messages(r.Context(), p, id, before, limit)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -179,7 +213,11 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	m, replayed, err := h.Service.PostMessageKeyed(r.Context(), p, r.PathValue("id"), req.Text, req.RequestKey)
+	id, ok := chat(w, r, p)
+	if !ok {
+		return
+	}
+	m, replayed, err := h.Service.PostMessageKeyed(r.Context(), p, id, req.Text, req.RequestKey)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -187,8 +225,8 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 	if h.Runs != nil {
 		// The run acts for the caller authenticated here, never for anything in the text. A failure to start does not
 		// lose the message: it stays in the chat and the next message starts the run again.
-		if err := h.Runs.Kick(r.Context(), p, r.PathValue("id")); err != nil {
-			h.logger().Warn("orchestrator run not started", "project", r.PathValue("id"), "err", err)
+		if err := h.Runs.Kick(r.Context(), p, id); err != nil {
+			h.logger().Warn("orchestrator run not started", "project", id, "err", err)
 		}
 	}
 	status := http.StatusCreated
@@ -198,6 +236,13 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, status, messageView(m))
 }
 
+// UncoveredView is a project a main chat's run left out; reason: no_runner | no_agent | other_machine.
+type UncoveredView struct {
+	ProjectID string `json:"projectId"`
+	Name      string `json:"name"`
+	Reason    string `json:"reason"`
+}
+
 // LiveView is GET .../orchestrator/live?toolsAfter= (KIN-539, KIN-540): the project's current (or latest) run and its tool
 // calls after the cursor. State is "" when the project has no run in memory, else waiting | running | answered | failed | stopped.
 // Wait (waiting only) is why: no_runner | runners_busy | no_agent, absent when not known.
@@ -205,13 +250,15 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 // ToolsCapped: more waits, ask at once. Calls may come again with their result: merge by id. The calls are the CLI's
 // untrusted text: render as text.
 type LiveView struct {
-	RunID       string `json:"runId,omitempty"`
-	State       string `json:"state,omitempty"`
-	Running     bool   `json:"running"`
-	Wait        string `json:"wait,omitempty"`
-	Tools       any    `json:"tools,omitempty"`
-	ToolsNext   int64  `json:"toolsNext"`
-	ToolsCapped bool   `json:"toolsCapped,omitempty"`
+	RunID   string `json:"runId,omitempty"`
+	State   string `json:"state,omitempty"`
+	Running bool   `json:"running"`
+	Wait    string `json:"wait,omitempty"`
+	// Uncovered (the main chat, KIN-653) are the projects the run was not told of. Name is text people wrote.
+	Uncovered   []UncoveredView `json:"uncovered,omitempty"`
+	Tools       any             `json:"tools,omitempty"`
+	ToolsNext   int64           `json:"toolsNext"`
+	ToolsCapped bool            `json:"toolsCapped,omitempty"`
 }
 
 func (h *Handler) live(w http.ResponseWriter, r *http.Request) {
@@ -232,13 +279,21 @@ func (h *Handler) live(w http.ResponseWriter, r *http.Request) {
 		}
 		after = n
 	}
-	l, err := h.Runs.Live(r.Context(), p, r.PathValue("id"), after)
+	id, ok := chat(w, r, p)
+	if !ok {
+		return
+	}
+	l, err := h.Runs.Live(r.Context(), p, id, after)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
+	var uncovered []UncoveredView
+	for _, u := range l.Uncovered {
+		uncovered = append(uncovered, UncoveredView{ProjectID: u.ProjectID, Name: domain.Line(u.Name), Reason: string(u.Reason)})
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	httpx.WriteJSON(w, http.StatusOK, LiveView{RunID: l.RunID, State: string(l.State), Running: l.Running, Wait: string(l.Wait), Tools: l.Tools.Calls,
+	httpx.WriteJSON(w, http.StatusOK, LiveView{Uncovered: uncovered, RunID: l.RunID, State: string(l.State), Running: l.Running, Wait: string(l.Wait), Tools: l.Tools.Calls,
 		ToolsNext: l.Tools.Next, ToolsCapped: l.Tools.Capped})
 }
 
@@ -262,7 +317,11 @@ func (h *Handler) stop(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, domain.ErrRunOver)
 		return
 	}
-	m, err := h.Runs.Stop(r.Context(), p, r.PathValue("id"), req.RunID)
+	id, ok := chat(w, r, p)
+	if !ok {
+		return
+	}
+	m, err := h.Runs.Stop(r.Context(), p, id, req.RunID)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -280,7 +339,11 @@ func (h *Handler) actions(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_page", "before and limit must be non-negative numbers")
 		return
 	}
-	list, next, err := h.Service.Actions(r.Context(), p, r.PathValue("id"), before, limit)
+	id, ok := chat(w, r, p)
+	if !ok {
+		return
+	}
+	list, next, err := h.Service.Actions(r.Context(), p, id, before, limit)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -299,9 +362,13 @@ func actionView(a domain.ActionRecord) ActionView {
 	}
 	var proposal *ProposalView
 	if q := a.Proposal; q != nil {
-		proposal = &ProposalView{Title: q.Title, Text: q.Text, Steps: q.Steps, Removed: q.Removed, PlanRevision: q.PlanRevision}
+		proposal = &ProposalView{Title: q.Title, Text: q.Text, Stage: q.Stage, Steps: q.Steps, Removed: q.Removed, PlanRevision: q.PlanRevision}
 	}
-	return ActionView{Proposal: proposal, ID: a.ID, Cursor: a.Seq, Type: a.Type, Status: string(a.Status), Reason: a.Reason,
+	var issue *IssueView
+	if i := a.Issue; i != nil {
+		issue = &IssueView{Key: i.Key, Title: domain.Line(i.Title), URL: i.URL}
+	}
+	return ActionView{Issue: issue, ProjectID: a.ProjectID, Proposal: proposal, ID: a.ID, Cursor: a.Seq, Type: a.Type, Status: string(a.Status), Reason: a.Reason,
 		PayloadHash: a.PayloadHash, Payload: a.Payload, Result: a.Result, MessageID: a.MessageID, CreatedAt: a.CreatedAt, Tasks: tasks}
 }
 
@@ -326,7 +393,11 @@ func (h *Handler) decide(w http.ResponseWriter, r *http.Request, f func(context.
 	if !ok {
 		return
 	}
-	rec, err := f(r.Context(), p, r.PathValue("id"), r.PathValue("action"))
+	id, ok := chat(w, r, p)
+	if !ok {
+		return
+	}
+	rec, err := f(r.Context(), p, id, r.PathValue("action"))
 	if err != nil {
 		h.fail(w, err)
 		return

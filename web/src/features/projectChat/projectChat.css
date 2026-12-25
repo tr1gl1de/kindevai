@@ -60,7 +60,18 @@
   color: var(--text);
   overflow-wrap: anywhere;
 }
-.action-quote {
+/* KIN-656: a tracker task: its key first, in figures that line up down a list. */
+.action-issue,
+.action-removed > p {
+  margin: 0;
+}
+.action-issue-key {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-label);
+  white-space: nowrap;
+}
+.action-quote,
+.chat-uncovered {
   padding: var(--space-8) var(--space-12);
   border-radius: var(--radius);
   background: var(--action-fill);
@@ -105,4 +116,133 @@
 }
 .run-line-error {
   flex-basis: 100%;
+}
+/* KIN-656: what waits for the person wears the decision shell; only the task above its questions is the chat's own. */
+.chat-waits > p {
+  margin: 0;
+}
+.chat-waits-actions {
+  padding-inline: var(--space-16);
+}
+
+/* KIN-657: what the chat is about stands quiet at its head: the scope over all projects, or the way back to it. */
+.chat-scope {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  font-weight: var(--weight-quiet);
+}
+.action-project {
+  margin: 0;
+}
+.chat-scope-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* One choice among several: the candidates one under another, each with its button at the end of its row. */
+.action-candidates {
+  margin: 0;
+}
+.action-candidate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-12);
+  padding-block: var(--space-8);
+}
+.action-candidate + .action-candidate {
+  border-top: 1px solid var(--border);
+}
+.action-candidate-what {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.action-candidate-what > p {
+  margin: 0;
+}
+.chat-uncovered > p {
+  margin: 0;
+}
+.action-choice {
+  padding: 0;
+  border: 0;
+}
+.action-choice > legend {
+  padding: 0;
+}
+
+/* KIN-658: what runs and what waits, over the chat. The row is always as tall as a target, so a new read moves nothing. */
+.work-status {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  border-block-end: 1px solid var(--border);
+}
+.work-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-12);
+  width: 100%;
+  min-block-size: var(--tap);
+  margin: 0;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  text-align: start;
+}
+.work-status-count {
+  white-space: nowrap;
+  color: var(--muted);
+}
+.work-status-count > b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-label);
+}
+/* The one thing that asks for the person. */
+.work-status-count[data-attention] {
+  padding-inline: var(--space-8);
+  border-radius: var(--radius);
+  background: var(--action-fill);
+  color: var(--text);
+}
+.work-status-chevron {
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+.work-status-toggle[aria-expanded="true"] > .work-status-chevron {
+  transform: rotate(90deg);
+}
+.work-status-list {
+  max-block-size: min(16rem, 40dvh);
+  overflow-y: auto;
+  padding-block-end: var(--space-8);
+}
+.work-status-title {
+  margin: var(--space-8) 0 var(--space-4);
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  font-weight: var(--weight-label);
+}
+.work-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-8);
+  padding-block: var(--space-4);
+}
+.work-status-what {
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  overflow-wrap: anywhere;
+}
+.work-status-more {
+  margin: 0;
+}
+.run-todo {
+  margin: 0;
 }

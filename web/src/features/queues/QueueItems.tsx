@@ -1,4 +1,3 @@
-import type { TFunction } from "i18next";
 import { lazy, Suspense, useEffect, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -13,14 +12,12 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { coarse, isHeld, waitDetail } from "./model";
 import { PriorityBadge } from "./PriorityBadge";
+import { waitLabel } from "./waitLabel";
 import "./queues.css";
 
 // The row actions load with the first row that has any (they bring the order, pause and interrupt code with them).
 const loadActions = () => import("./QueueActions").then((m) => ({ default: m.QueueActions }));
 const QueueActions = lazy(loadActions);
-
-/** A wait reason in words; a reason from a newer server than this page reads as a plain "Waiting", never as a key. */
-export const waitLabel = (t: TFunction, reason: string) => t(`queues.wait_${reason}`, { defaultValue: t("queues.wait_other") });
 
 /** What the rows need beyond the item: names of projects and runners (a member gets no host names). */
 export interface QueueNames {

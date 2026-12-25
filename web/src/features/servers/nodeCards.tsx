@@ -5,7 +5,8 @@ import type { NodeBudget, NodeMetrics, NodePolicy, Runner } from "../../api/type
 import { pauses } from "../ghRunners/policy";
 import { Badge } from "../../ui/Badge";
 import { buttonClass } from "../../ui/Button";
-import { Card } from "../../ui/Card";
+import { Card, Section } from "../../ui/Card";
+import { useMe } from "../identity/api";
 import { Name } from "../../ui/CliText";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { DescriptionList } from "../../ui/DescriptionList";
@@ -230,8 +231,12 @@ export function InventoryCard({ runner: r, metrics }: { runner: Runner; metrics:
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const docker = dockerVersion(r);
+  const me = useMe(false).data;
+  const failed = metrics.isError && !metrics.data;
+  const summary = failed ? <Badge tone="danger">{t("overview.integration_unknown")}</Badge> : `${r.os}/${r.arch}`;
   return (
-    <Card title={t("servers.inventoryTitle")} className="server-inventory">
+    <Section block title={t("servers.inventoryTitle")} className="server-inventory"
+      fold={{ rememberAs: me ? `machine.inventory.${me.id}` : undefined, summary, defaultOpen: failed, problem: failed }}>
       <MetricsGate q={metrics}>
         {(d) => {
           const hw = d.hardware;
@@ -278,7 +283,7 @@ export function InventoryCard({ runner: r, metrics }: { runner: Runner; metrics:
           );
         }}
       </MetricsGate>
-    </Card>
+    </Section>
   );
 }
 
@@ -468,8 +473,11 @@ export function DecisionsCard({ id }: { id: string }) {
     { key: "reason", inList: "facts", header: t("servers.decisionReason"), render: (d) => (d.reason === "recovered" ? t("ghRunners.reason_recovered") : <ReasonLabel reason={d.reason} />) },
     { key: "detail", header: t("servers.decisionDetail"), render: (d) => d.detail || "—", hideBelow: 880 },
   ];
+  const me = useMe(false).data;
+  const summary = failed ? <Badge tone="danger">{t("overview.integration_unknown")}</Badge> : data && t("overview.summaryEvents", { count: data.length });
   return (
-    <Card title={t("servers.decisionsTitle")} className="server-decisions">
+    <Section block title={t("servers.decisionsTitle")} className="server-decisions"
+      fold={{ rememberAs: me ? `machine.decisions.${me.id}` : undefined, summary, defaultOpen: failed, problem: failed }}>
       <DataTable
         caption={t("servers.decisionsTitle")}
         columns={columns}
@@ -478,6 +486,6 @@ export function DecisionsCard({ id }: { id: string }) {
         error={failed && <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />}
         empty={<p className="muted">{t("servers.decisionsEmpty")}</p>}
       />
-    </Card>
+    </Section>
   );
 }

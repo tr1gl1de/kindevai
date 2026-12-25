@@ -208,7 +208,7 @@ describe("the tab bar on phones and in the Mini App", () => {
     await screen.findByRole("heading", { level: 1, name: "Tasks" });
     const bar = menu();
     expect([...bar.querySelectorAll("a, button")].map((el) => el.querySelector(".tab-text")?.textContent)).toEqual([
-      "Overview", "Waiting", "Board", "Tasks", "More",
+      "Chat", "Waiting", "Board", "Tasks", "More",
     ]);
     expect(await within(bar).findByRole("link", { name: "Waiting 3 items" })).toHaveAttribute("href", "/inbox");
     expect(within(bar).getByRole("link", { name: "Tasks" })).toHaveAttribute("aria-current", "page");

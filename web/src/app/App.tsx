@@ -9,6 +9,7 @@ import { PageMotion } from "../ui/motion/PageMotion";
 import { Skeleton } from "../ui/Skeleton";
 import { AppShell } from "./AppShell";
 import { DocumentTitle } from "./documentTitle";
+import { HomePage } from "../features/dashboard/HomePage";
 import { navPageOf, navPath } from "./navigation";
 import { page } from "./page";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
@@ -36,11 +37,10 @@ const boundaryKey = (path: string) => {
   return path.replace(/^(\/projects\/[^/]+)\/[^/]+$/, "$1");
 };
 
-// The start page: its strings are in the core catalogue (src/i18n/core.ts), so it does not wait for the rest.
-const OverviewPage = page(() => import("../features/dashboard/OverviewPage"), "OverviewPage", { core: true });
 const ProjectPage = page(() => import("../features/projects/ProjectPage"), "ProjectPage");
 const ProjectsPage = page(() => import("../features/projects/ProjectsPage"), "ProjectsPage");
 const AccountPage = page(() => import("../features/identity/AccountPage"), "AccountPage");
+const McpPage = page(() => import("../features/mcp/McpPage"), "McpPage"); // KIN-645
 const SecurityPage = page(() => import("../features/identity/SecurityPage"), "SecurityPage");
 const UsersPage = page(() => import("../features/identity/UsersPage"), "UsersPage");
 const AuditPage = page(() => import("../features/audit/AuditPage"), "AuditPage");
@@ -172,7 +172,7 @@ function Gate() {
         <ChunkErrorBoundary key={pageId}>
           <Suspense fallback={<Skeleton variant="page" />}>
             <Routes>
-              <Route path="/" element={<OverviewPage />} />
+              <Route path="/" element={<HomePage me={me.data} />} />
               <Route path="/projects" element={<ProjectsPage me={me.data} />} />
               <Route path="/projects/:id" element={<ProjectPage me={me.data} />} />
               <Route path="/projects/:id/:tab" element={<ProjectPage me={me.data} />} />
@@ -196,6 +196,7 @@ function Gate() {
               <Route path="/approvals/:id" element={<ApprovalPage />} />
               <Route path="/account/security" element={<SecurityPage />} />
               <Route path="/account/notifications" element={<AccountPage />} />
+              <Route path="/account/mcp" element={<McpPage />} />
               <Route path="/account/password" element={<Navigate to="/account/security" replace />} />
               {me.data.role === "owner" && (
                 <>

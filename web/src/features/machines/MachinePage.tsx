@@ -4,7 +4,8 @@ import { Link, useParams } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Runner } from "../../api/types";
 import { Button } from "../../ui/Button";
-import { Card } from "../../ui/Card";
+import { Card, Section } from "../../ui/Card";
+import { useMe } from "../identity/api";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { errorMessage } from "../../ui/errors";
@@ -15,6 +16,7 @@ import { accessIcon, activityIcon, ghRunnersIcon, limitsIcon, overviewIcon, stor
 import { useNotify } from "../../ui/notify";
 import { PageHeader } from "../../ui/PageHeader";
 import { Segmented } from "../../ui/Segmented";
+import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { Tabs } from "../../ui/Tabs";
 import { useFirstLoad } from "../../ui/useFirstLoad";
@@ -231,6 +233,7 @@ function Storage({ runner: r }: { runner: Runner }) {
 /** Who and what may use the machine, what it is, and the way to take it out of service. */
 function Access({ runner: r, metrics, atTerminal }: { runner: Runner; metrics: Metrics; atTerminal: boolean }) {
   const { t, i18n } = useTranslation();
+  const me = useMe(false).data;
   const date = (iso: string | null, empty: string) => (iso ? formatDateTime(iso, i18n.language) : empty);
   const works = r.status === "approved" || r.status === "disabled";
   const loading = useFirstLoad(metrics, useProjects(), useRunnerChecks(5_000), useTerminalSessions(r.id), useTerminalRecordings(r.id));
@@ -255,7 +258,13 @@ function Access({ runner: r, metrics, atTerminal }: { runner: Runner; metrics: M
           {r.status !== "revoked" && <Lifecycle runner={r} />}
         </div>
         <div className="stack machine-stack">
-          <Card title={t("runners.details")}>
+          {/* KIN-643: folded, but open while the machine waits for approval: the fingerprint is what one checks then. */}
+          <Section block title={t("runners.details")} fold={{
+            rememberAs: me ? `machine.details.${me.id}` : undefined,
+            defaultOpen: r.status === "pending",
+            problem: r.status === "pending",
+            summary: <>{t("runners.lastSeen")}: {r.lastSeenAt ? <RelativeTime iso={r.lastSeenAt} /> : t("runners.never")}</>,
+          }}>
             <DescriptionList
               items={[
                 { label: t("runners.fingerprint"), value: r.fingerprint, mono: true },
@@ -266,7 +275,7 @@ function Access({ runner: r, metrics, atTerminal }: { runner: Runner; metrics: M
                 { label: t("runners.lastHeartbeat"), value: date(r.lastHeartbeatAt, t("runners.never")) },
               ]}
             />
-          </Card>
+          </Section>
           {r.status !== "pending" && <CapabilitiesSection runner={r} />}
         </div>
       </Columns>

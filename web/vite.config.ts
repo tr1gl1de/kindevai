@@ -18,7 +18,8 @@ export default defineConfig({
       // OverviewPage loads one notice as a page as well (KIN-297), the shell the context panel's card (KIN-271).
       // and the Overview's waiting card the alert texts (KIN-273), the header's Search the palette (KIN-283).
       // KIN-282: the setup reminder in the menu and the checklist on the Overview. KIN-442: the step-up prompt.
-      gatedBy: ["src/app/App.tsx", "src/app/StepUpHost.tsx", "src/app/AppShell.tsx", "src/app/Search.tsx", "src/app/SetupReminder.tsx", "src/features/setup/SetupBanner.tsx", "src/features/dashboard/OverviewPage.tsx", "src/features/dashboard/WaitingCard.tsx"] }),
+      // KIN-657: "/" loads the main chat as a page.
+      gatedBy: ["src/app/App.tsx", "src/features/dashboard/HomePage.tsx", "src/app/StepUpHost.tsx", "src/app/AppShell.tsx", "src/app/Search.tsx", "src/app/SetupReminder.tsx", "src/features/setup/SetupBanner.tsx", "src/features/dashboard/OverviewPage.tsx", "src/features/dashboard/WaitingCard.tsx"] }),
     // KIN-161: the JS of a first visit (shell, sign-in, Overview, English catalogue), uncompressed. Measured 538 kB with
     // the KIN-158 dashboard (was one 882 kB chunk); React 19 + router + query + i18next alone are ~320 kB, so the
     // issue's 300 kB target needs a lighter framework (KIN-174). Raise only with a reason in the PR.
@@ -48,6 +49,11 @@ export default defineConfig({
     // KIN-605: -6.2 kB (measured 479821 B, was 486016 B): the sign-in screens are a chunk of their own (features/identity/signedOutGate.tsx).
     // The Owner raised the ceiling of the first visit from 490 kB to 500 kB (22.12.2026). The limit is 2.5 kB under it and
     // holds a reserve for the UI tasks of epic KIN-566: lower it to the measured size when the epic ends (KIN-601).
+    // KIN-643: +2.2 kB (measured 499609 B, was 497413 B): the Overview's blocks fold (ui/Card `Section`, the remembered
+    // choice, the summaries in the headings). All of it is first-visit content; at the owner's ceiling of 500 kB.
+    // KIN-643: -23.1 kB (measured 476467 B, was 499602 B): the Overview's folded blocks and first merge card are in its
+    // second chunk (features/dashboard/details.ts, fetched at once under the skeleton), the classic frame's project tree
+    // loads with the desktop column only. The limit is back where it was; the ceiling stays 500 kB.
     bundleBudget({ limit: 497_500, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
   ],
   build: {
@@ -75,7 +81,7 @@ export default defineConfig({
               // glue between them (484.1 -> 479.4 kB). Add only what the sign-in page, the shell or the Overview uses.
               name: "ui",
               // KIN-375: with the menu, its icons and those of the states: 1.4 kB less than a file for each (482.5 -> 481.1 kB).
-              test: /(\/src\/ui\/(AuthHero|Avatar|Badge|BrandLogo|Button|Card|ContextPanelSlot|ExternalLink|Field|Icon|Input|Kibi|Meter|Progress|RelativeTime|Segmented|Skeleton|Spinner|StatTile|coreErrors|feedback|form|format|intl|labels|notify|useFirstLoad|useHighlightNew|useMediaQuery|stale|motion\/(PageMotion|motion|useEnterMotion))\.tsx?|\/src\/app\/(NavIcon|NavLinks|navigation)\.tsx?|\/lucide\/dist\/esm\/icons\/(layout-dashboard|inbox|square-kanban|list-checks|folder|server|workflow|bot|settings|bell|shield-check|ellipsis|search|log-out|chevron-down|chevron-right|panel-right|external-link|check|info|circle-check|triangle-exclamation-point|circle-x)\.mjs)$/,
+              test: /(\/src\/ui\/(AuthHero|Avatar|Badge|BrandLogo|Button|Card|ContextPanelSlot|ExternalLink|Field|Icon|Input|Kibi|Progress|RelativeTime|Segmented|Skeleton|Spinner|coreErrors|feedback|form|format|intl|labels|notify|useFirstLoad|useHighlightNew|useMediaQuery|stale|motion\/(PageMotion|motion|useEnterMotion))\.tsx?|\/src\/app\/(NavIcon|NavLinks|navigation)\.tsx?|\/lucide\/dist\/esm\/icons\/(layout-dashboard|inbox|square-kanban|list-checks|folder|server|workflow|bot|settings|bell|shield-check|ellipsis|search|log-out|chevron-down|chevron-right|panel-right|external-link|check|info|circle-check|triangle-exclamation-point|circle-x)\.mjs)$/,
             },
             {
               // KIN-375: the icons of the sections and tabs, 5 kB for the pages that name them: a file for each would cost the

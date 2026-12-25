@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Overview, OverviewActivity } from "../../api/types";
 import { Button } from "../../ui/Button";
-import { Section } from "../../ui/Card";
+import { Badge } from "../../ui/Badge";
+import { Section, type SectionFold } from "../../ui/Card";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { ColumnChart } from "../../ui/chart/ColumnChart";
 import { Skeleton } from "../../ui/Skeleton";
@@ -16,13 +17,13 @@ import { useMediaQuery } from "../../ui/useMediaQuery";
 import { dateFormat, numberFormat } from "../../ui/intl";
 
 /** `quiet`: the figures are of a period that is no longer chosen, so nothing is said about an empty one (KIN-600). */
-type Props = { o: Overview; quiet?: boolean };
+type Props = { o: Overview; quiet?: boolean; fold?: SectionFold };
 
 /**
  * Tasks by state as a bar list (dataviz: magnitude, one hue): every bar has its name and count in text, so the bar
  * only repeats what the row says; bars share one scale (the largest state).
  */
-export function TasksByState({ o, quiet }: Props) {
+export function TasksByState({ o, quiet, fold }: Props) {
   const { t, i18n } = useTranslation();
   const { blockers, loading, known } = useHolds();
   const owner = useMe(false).data?.role === "owner";
@@ -30,8 +31,16 @@ export function TasksByState({ o, quiet }: Props) {
   const rows = groups.map((s) => ({ key: s.state as string, name: groupWord(t, s.state, owner), count: s.count }));
   if (unknown > 0) rows.push({ key: "unknown", name: t("overview.stateUnknown"), count: unknown });
   const max = Math.max(1, ...rows.map((s) => s.count));
+  const total = o.tasksByState.reduce((n, s) => n + s.count, 0);
+  const failed = o.tasksByState.find((s) => s.state === "FAILED")?.count ?? 0;
+  const summary = !quiet && (
+    <>
+      <span>{t("overview.summaryTasks", { count: total })}</span>{" "}
+      {failed > 0 && <Badge tone="danger">{t("overview.summaryFailed", { count: failed })}</Badge>}
+    </>
+  );
   return (
-    <Section title={t("overview.tasksByState")} actions={<Link to="/tasks?state=all">{t("overview.openTasks")}</Link>}>
+    <Section title={t("overview.tasksByState")} fold={fold && { ...fold, summary }} actions={<Link to="/tasks?state=all">{t("overview.openTasks")}</Link>}>
       {loading ? <Skeleton lines={4} /> : rows.length === 0 ? (
         !quiet && <p className="muted">{t("overview.noTasks")}</p>
       ) : (
@@ -55,7 +64,7 @@ export function TasksByState({ o, quiet }: Props) {
 const dayFormat = (lng: string) => dateFormat(lng, { day: "numeric", month: "short", timeZone: "UTC" });
 
 /** Agent hours per UTC day of the period. */
-export function AgentHoursChart({ o, quiet }: Props) {
+export function AgentHoursChart({ o, quiet, fold }: Props) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const fmtDay = dayFormat(lng);
@@ -68,7 +77,7 @@ export function AgentHoursChart({ o, quiet }: Props) {
   const days = columns.length;
   const peak = columns.reduce<(typeof columns)[number] | undefined>((a, c) => (a && a.value >= c.value ? a : c), undefined);
   return (
-    <Section title={t("overview.agentHoursTitle")} className="agent-hours">
+    <Section title={t("overview.agentHoursTitle")} className="agent-hours" fold={fold && { ...fold, summary: !quiet && formatHours(o.agentSeconds.current, lng) }}>
       {!peak?.value ? (
         !quiet && <p className="muted">{t("overview.noAgentTime", { days })}</p>
       ) : (
@@ -119,7 +128,7 @@ const PREVIEW = 5;
 const PREVIEW_PHONE = 3;
 
 /** The newest merges, approval requests and decisions, and failures of the period, with links. */
-export function ActivityFeed({ o, quiet }: Props) {
+export function ActivityFeed({ o, quiet, fold }: Props) {
   const { t } = useTranslation();
   const [all, setAll] = useState(false);
   const listId = useId();
@@ -130,6 +139,7 @@ export function ActivityFeed({ o, quiet }: Props) {
     <Section
       title={t("overview.activityTitle")}
       className="activity-card"
+      fold={fold && { ...fold, summary: !quiet && t("overview.summaryEvents", { count: o.activity.length }) }}
       actions={
         more && (
           <Button variant="ghost" size="sm" aria-expanded={all} aria-controls={listId} onClick={() => setAll(!all)}>

@@ -21,7 +21,7 @@ import (
 // line, never from the repository's .mcp.json or an agent's frontmatter. The repository's settings reach every mode only
 // as effective rules in the --settings JSON (KIN-424, safeSettings). The repository's CLAUDE.md, .claude/rules and
 // skills, which `--setting-sources user` leaves out, and the operator's own hooks and MCP servers (an opt-in) come
-// back explicitly (KIN-437, extensions.go).
+// back explicitly (KIN-437, extensions.go). The panel's tools of a run are one more server there (KIN-648, tools.go).
 // Read-only (a reviewer, KIN-35) is
 // `--permission-mode default --disallowedTools Edit,MultiEdit,Write,NotebookEdit,Bash,WebFetch,WebSearch,Task` with the
 // safe mode's settings: no writes, no shell, no network tools (a user-level allow of the operator cannot re-enable them
@@ -98,16 +98,37 @@ func (Claude) Args(r domain.AgentRequest, p domain.Permissions) []string {
 		args = append(args, "--dangerously-skip-permissions", "--setting-sources", "user", "--settings", safeSettings(r, p))
 	case domain.PermissionsReadOnly:
 		// Default mode in print mode denies whatever would prompt; the write and shell tools are also disallowed.
-		args = append(args, "--permission-mode", "default", "--disallowedTools", readOnlyDenied, "--setting-sources", "user",
-			"--settings", safeSettings(r, p))
+		denied := readOnlyDenied
+		if r.Chat { // KIN-654, chat.go
+			denied += "," + chatDeniedMCP
+		}
+		sources := "user"
+		if r.UserSettings != nil { // KIN-655, chatsettings.go: the operator's settings would widen what a chat reads
+			sources = ""
+		}
+		args = append(args, "--permission-mode", "default", "--disallowedTools", denied, "--setting-sources", sources,
+			"--settings", withKept(safeSettings(r, p), r.UserSettings))
+		if r.Chat {
+			args = append(args, "--tools", chatTools, "--disable-slash-commands", "--no-chrome")
+		}
 	default:
 		args = append(args, "--permission-mode", "acceptEdits", "--setting-sources", "user", "--settings", safeSettings(r, p))
 	}
 	// MCP servers only from the command line (KIN-437): the operator's file when they opted in, never the
 	// repository's .mcp.json or an agent's frontmatter.
 	args = append(args, "--strict-mcp-config")
+	var configs []string
 	if r.MCPConfig != "" {
-		args = append(args, "--mcp-config", r.MCPConfig)
+		configs = append(configs, r.MCPConfig)
+	}
+	if r.Tools != nil { // KIN-648, tools.go
+		configs = append(configs, claudePanelConfig(r.Tools))
+	}
+	if len(configs) > 0 {
+		args = append(append(args, "--mcp-config"), configs...)
+	}
+	if r.Tools != nil {
+		args = append(args, "--allowedTools", claudePanelAllowed(r.Tools))
 	}
 	if r.MemoryDir != "" { // a copy of the repository's CLAUDE.md and .claude/rules (with ClaudeMemoryEnv), nothing else
 		args = append(args, "--add-dir", r.MemoryDir)

@@ -56,6 +56,7 @@ func wireOrchestratorRuns(d *sql.DB, users identityapp.UserRepository, svc *orch
 	}
 	return func(ctx context.Context) func() {
 		ctx, cancel := context.WithCancel(ctx)
+		svc.Shutdown = ctx // cancel() also cuts off what Wait below waits for
 		done := make(chan struct{})
 		retention := &orchapp.Retention{Repo: orchdb.NewLogging(d, logger), Audit: svc.Audit, Tx: svc.Tx, Now: time.Now, Logger: logger, Pause: orchestratorRetentionPause} // KIN-553
 		retentionDone := make(chan struct{})
@@ -77,7 +78,7 @@ func wireOrchestratorRuns(d *sql.DB, users identityapp.UserRepository, svc *orch
 				}
 			}
 		}()
-		return func() { cancel(); <-done; <-retentionDone }
+		return func() { cancel(); <-done; <-retentionDone; runs.Wait() }
 	}
 }
 
@@ -88,12 +89,34 @@ const orchestratorRetentionPause = 10 * time.Millisecond
 type orchestratorPlacer struct{ wf *workflowapp.Service }
 
 func (p orchestratorPlacer) Place(ctx context.Context, r orchapp.PlaceRequest) (orchapp.Placement, bool, error) {
+	if r.ProjectID == "" {
+		return p.placeMain(ctx, r)
+	}
 	pl, ok, err := p.wf.PlaceOneOff(ctx, workflowapp.OneOffRun{ProjectID: r.ProjectID, StepID: r.StepID, Fence: r.Fence,
 		Prompt: r.Prompt, Resume: r.Session.ID, ResumeRunner: r.Session.RunnerID, ResumeAgent: r.Session.Agent})
 	if err != nil || !ok {
 		return orchapp.Placement{Wait: orchestratorWait(pl.Waiting)}, false, err
 	}
 	return orchapp.Placement{RunnerID: pl.RunnerID, Agent: pl.Agent, Timeout: time.Duration(pl.Timeout) * time.Second}, true, nil
+}
+
+// placeMain sends a main chat's run to the runner that may serve the most of its projects (KIN-653).
+func (p orchestratorPlacer) placeMain(ctx context.Context, r orchapp.PlaceRequest) (orchapp.Placement, bool, error) {
+	pl, ok, err := p.wf.PlaceScoped(ctx, workflowapp.ScopedRun{OwnerID: r.OwnerID, Projects: r.Projects, StepID: r.StepID,
+		Fence: r.Fence, PrevRunner: r.Session.RunnerID, PrevAgent: r.Session.Agent,
+		Compose: func(t workflowapp.ScopedTarget) (string, string, bool) {
+			return r.Compose(orchapp.Target{RunnerID: t.RunnerID, Agent: t.Agent, Projects: t.Projects})
+		}})
+	if err != nil || !ok {
+		return orchapp.Placement{Wait: orchestratorWait(pl.Waiting)}, false, err
+	}
+	out := orchapp.Placement{RunnerID: pl.RunnerID, Agent: pl.Agent, Timeout: time.Duration(pl.Timeout) * time.Second}
+	for _, id := range r.Projects { // in the chat's order
+		if why, left := pl.Uncovered[id]; left {
+			out.Uncovered = append(out.Uncovered, orchdomain.Uncovered{ProjectID: id, Reason: orchdomain.UncoveredReason(why)})
+		}
+	}
+	return out, true, nil
 }
 
 // orchestratorWait maps the workflow's wait code onto the chat's (KIN-576). A CLI at its usage limit or logged out is a

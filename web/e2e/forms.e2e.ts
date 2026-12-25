@@ -70,12 +70,16 @@ test("a radio group is one Tab stop and the arrows move and choose", async ({ pa
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Tab");
   await expect(always).toBeFocused();
-  await page.keyboard.press("ArrowDown");
+  // Radix moves the focus one task after the keydown and chooses only while the arrow is still held, so the key goes up
+  // once the choice is made, as a finger does; `press` releases it at once and loses the choice on a busy machine (KIN-661).
+  await page.keyboard.down("ArrowDown");
   await expect(schedule).toBeFocused();
   await expect(schedule).toBeChecked();
+  await page.keyboard.up("ArrowDown");
   await expect(always).not.toBeChecked();
-  await page.keyboard.press("ArrowUp");
+  await page.keyboard.down("ArrowUp");
   await expect(always).toBeChecked();
+  await page.keyboard.up("ArrowUp");
   // Tab leaves the group at once.
   await page.keyboard.press("Tab");
   expect(await group.evaluate((g) => g.contains(document.activeElement))).toBe(false);

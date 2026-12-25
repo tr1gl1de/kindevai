@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { OverviewPeriod } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
-import { Disclosure } from "../../ui/Disclosure";
 import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
 import { coreErrorMessage } from "../../ui/coreErrors";
 import { Skeleton } from "../../ui/Skeleton";
@@ -12,10 +11,7 @@ import { loadFullCatalogue } from "../../i18n";
 import { useMe } from "../identity/api";
 import { useAgentQueues } from "../queues/api";
 import { SetupBanner } from "../setup/SetupBanner";
-import { FirstMergeCard } from "./FirstMergeCard";
 import { useKeptFiles, useOverview, useWaitingItems } from "./api";
-import { CapacityCard } from "./CapacityCard";
-import { KpiCard, KpiRow } from "./KpiRow";
 import { SHOWN, useAlertTexts, WaitingCard } from "./WaitingCard";
 import { useOnDemand } from "./useOnDemand";
 import { WORKING_POLL_MS, WorkingCard } from "./WorkingCard";
@@ -25,10 +21,11 @@ const PATIENCE_MS = 3000;
 const loadDetails = () => import("./details");
 
 /**
- * Home (KIN-158, KIN-273), in the order of the questions it answers: what needs me, what runs now and whether it has
- * where to run (the Owner's capacity), what the AI delivered in the period, then the details: agent hours, tasks by
- * state, the integrations' real state (Owner) and recent activity. An installation without projects shows the setup
- * checklist instead of a grid of zeros.
+ * Home (KIN-158, KIN-273), in blocks told apart by surface (KIN-643). Open, what is needed at once: what waits for me,
+ * what failed or finished since my last visit, the notices and what runs now. Folded into one stack, each with its
+ * summary in the heading: the Owner's capacity (open by itself while something is wrong), the period's metrics, agent
+ * hours, tasks by state, the integrations that are fine (Owner) and recent activity. The choice is remembered per
+ * person. An installation without projects shows the setup checklist instead of a grid of zeros.
  */
 export function OverviewPage() {
   const { t, i18n } = useTranslation();
@@ -68,7 +65,7 @@ export function OverviewPage() {
   const details = useOnDemand(loadDetails);
   const missing = details.got === null && <ErrorState message={t("errors.network")} onRetry={details.retry} />;
   const settled =
-    firstMergeSettled && setupSettled && capacitySettled && ((integrationsSettled && startsSettled) || details.got === null) && keptSettled && !listsLoading && (newsSettled || firstRun || details.got === null) &&
+    setupSettled && ((firstMergeSettled && capacitySettled && integrationsSettled && startsSettled) || details.got === null) && keptSettled && !listsLoading && (newsSettled || firstRun || details.got === null) &&
     details.got !== undefined && (!hasAlert || alertText !== undefined);
   // A failed metrics read shows its error at once; once shown, the content never goes back under the skeleton.
   const [ready, setReady] = useState(false);
@@ -78,6 +75,9 @@ export function OverviewPage() {
     const id = setTimeout(() => setReady(true), PATIENCE_MS);
     return () => clearTimeout(id);
   }, []);
+
+  /** A block of the stack: folded, the person's choice remembered. */
+  const fold = (name: string) => ({ rememberAs: me ? `overview.${name}.${me.id}` : undefined });
 
   const setup = (
     <SetupBanner
@@ -103,41 +103,39 @@ export function OverviewPage() {
         {/* The checklist and the notices come after what waits for the user, on every screen. */}
         {!firstRun && owner && setup}
         {!firstRun && owner && details.got && <details.got.IntegrationsCard part="attention" onSettled={onIntegrations} />}
-        {me && <FirstMergeCard userId={me.id} onSettled={onFirstMerge} />}
+        {me && details.got && <details.got.FirstMergeCard userId={me.id} onSettled={onFirstMerge} />}
         {owner && details.got && <details.got.MemberStartsNotice onSettled={onStarts} />}
         {kept.data && notice && <notice.KeptFilesNotice kept={kept.data} />}
         {firstRun ? (
           owner && (
             <>
-              <CapacityCard onSettled={onCapacity} optional />
+              {details.got && <details.got.CapacityCard onSettled={onCapacity} optional />}
               {details.got ? <details.got.IntegrationsCard onSettled={onIntegrations} /> : missing}
             </>
           )
         ) : (
           <>
-            <div className="overview-now">
-              <WorkingCard />
-              {owner && <CapacityCard onSettled={onCapacity} />}
-            </div>
-            <KpiCard period={period} onPeriod={setPeriod} busy={q.isFetching && q.isPlaceholderData}>
-              {q.isError && !q.data && <ErrorState message={coreErrorMessage(t, q.error)} onRetry={() => void q.refetch()} />}
-              {q.isError && q.data && (
-                <div className="warning overview-stale">
-                  <p role="alert">{t(q.notApplied ? "app.notApplied" : "overview.stale", { error: coreErrorMessage(t, q.error) })}</p>
-                  <Button size="sm" onClick={() => void q.refetch()}>{t("app.retry")}</Button>
-                </div>
+            <WorkingCard />
+            {/* KIN-643: what is read now and then; each block says in its heading whether it is worth opening. */}
+            <div className="section-stack">
+              {owner && details.got && <details.got.CapacityCard onSettled={onCapacity} fold={fold("capacity")} />}
+              {details.got && (
+                <details.got.KpiCard period={period} onPeriod={setPeriod} busy={q.isFetching && q.isPlaceholderData} o={q.data} failed={q.isError} fold={fold("metrics")}>
+                  {q.isError && !q.data && <ErrorState message={coreErrorMessage(t, q.error)} onRetry={() => void q.refetch()} />}
+                  {q.isError && q.data && (
+                    <div className="warning overview-stale">
+                      <p role="alert">{t(q.notApplied ? "app.notApplied" : "overview.stale", { error: coreErrorMessage(t, q.error) })}</p>
+                      <Button size="sm" onClick={() => void q.refetch()}>{t("app.retry")}</Button>
+                    </div>
+                  )}
+                  {q.data && <details.got.KpiRow o={q.data} />}
+                </details.got.KpiCard>
               )}
-              {q.data && <KpiRow o={q.data} />}
-            </KpiCard>
-            {/* KIN-486: first what waits and what runs; the rest is read when wanted. */}
-            <Disclosure variant="section" title={t("overview.moreTitle")}>
-              <div className="overview-grid">
-                {q.data && details.got && <details.got.AgentHoursChart o={q.data} quiet={q.notApplied} />}
-                {q.data && details.got && <details.got.TasksByState o={q.data} quiet={q.notApplied} />}
-                {owner && details.got && <details.got.IntegrationsCard part="healthy" />}
-                {q.data && details.got && <details.got.ActivityFeed o={q.data} quiet={q.notApplied} />}
-              </div>
-            </Disclosure>
+              {q.data && details.got && <details.got.AgentHoursChart o={q.data} quiet={q.notApplied} fold={fold("hours")} />}
+              {q.data && details.got && <details.got.TasksByState o={q.data} quiet={q.notApplied} fold={fold("states")} />}
+              {owner && details.got && <details.got.IntegrationsCard part="healthy" fold={fold("integrations")} />}
+              {q.data && details.got && <details.got.ActivityFeed o={q.data} quiet={q.notApplied} fold={fold("activity")} />}
+            </div>
             {missing}
           </>
         )}
@@ -157,17 +155,15 @@ function NoProjects({ owner }: { owner?: boolean }) {
   );
 }
 
-/** The blocks in their places: waiting, the pair under it, the metrics and the folded details. */
+/** The blocks in their places: waiting, working and the stack of folded ones. */
 function OverviewSkeleton({ owner }: { owner: boolean }) {
   const { t } = useTranslation();
-  const blocks = (n: number, lines: number) => Array.from({ length: n }, (_, i) => <Skeleton key={i} variant="card" lines={lines} />);
   return (
     <div className="overview" aria-busy="true">
       <p className="visually-hidden">{t("overview.loadingMetrics")}</p>
-      {blocks(1, 6)}
-      <div className="overview-now">{blocks(owner ? 2 : 1, 5)}</div>
-      {blocks(1, 2)}
-      <Skeleton lines={1} />
+      <Skeleton variant="card" lines={6} />
+      <Skeleton variant="card" lines={5} />
+      <Skeleton variant="card" lines={owner ? 6 : 4} />
     </div>
   );
 }

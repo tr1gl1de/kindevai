@@ -351,6 +351,9 @@ func AssignmentOf(a protocol.Assign) domain.Assignment {
 		Model: a.Model, Role: a.Role, Prompt: a.Prompt, Resume: a.Resume, BypassPermissions: a.BypassPermissions,
 		TokenBudget: a.MaxTokens, TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, BranchHead: a.BranchHead, Merge: a.Merge,
 		CommitMessage: a.CommitMessage}
+	if t := a.Tools; t != nil { // KIN-648
+		as.Tools = &domain.PanelTools{URL: t.URL, Token: domain.NewSecret(t.Token), Names: t.Names}
+	}
 	if a.BotIdentity != nil {
 		as.BotIdentity = domain.GitIdentity{Name: a.BotIdentity.Name, Email: a.BotIdentity.Email}
 	}
@@ -513,6 +516,9 @@ func (x *Executor) Assign(ctx context.Context, a domain.Assignment) error {
 	if t := a.OutputsToken.Reveal(); t != "" { // the upload token (KIN-132) too
 		r.known = append(r.known, t)
 	}
+	if a.Tools != nil { // KIN-648: the run's panel token is masked too
+		r.known = append(r.known, a.Tools.Token.Reveal())
+	}
 	if x.KnownSecrets != nil {
 		r.known = append(r.known, x.KnownSecrets()...)
 	}
@@ -657,7 +663,7 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 	req := domain.AgentRequest{Agent: a.Adapter, Workdir: workdir, Resume: a.Resume, Project: a.Project, Task: a.Task, Model: a.Model,
 		BypassPermissions: a.BypassPermissions, Timeout: a.AgentTimeout(), Confined: sandbox != nil,
 		ShowThinking: x.Thoughts.Wanted(), StreamAnswer: a.Chat() && x.Thoughts.AnswersWanted(), Repo: a.RepoRules,
-		Identity: x.identity(a), GitDir: a.GitDir, GitRepositories: a.GitRepositories()}
+		Identity: x.identity(a), GitDir: a.GitDir, GitRepositories: a.GitRepositories(), Tools: a.Tools, Chat: a.Chat()}
 	missed := false
 	if a.Chat() && a.Resume != "" && (x.Resumable == nil || !x.Resumable.Resumable(SessionQuery{Project: a.Project, Task: a.Task,
 		Agent: a.Adapter, Session: a.Resume, Dir: dir, Workdir: workdir, Confined: sandbox != nil})) {

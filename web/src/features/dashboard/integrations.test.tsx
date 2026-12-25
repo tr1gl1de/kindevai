@@ -1,8 +1,9 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { http } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectionCheck, GitHubApp, Overview, TelegramSettings, YouTrackConnection } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
+import { openOverviewBlocks } from "../../test/overviewBlocks";
 import { expectAccessible, renderApp } from "../../test/render";
 
 // KIN-273: the owner once added integrations and did not find them on the main screen. Each one's real state is here.
@@ -44,6 +45,8 @@ const card = async (name = "Integrations") => {
 };
 const ATTENTION = "Integrations need attention";
 const row = (c: HTMLElement, name: string) => within(c).getByText(name).closest("li")!;
+
+beforeEach(() => openOverviewBlocks(owner.id)); // KIN-643: the healthy ones stand in a folded block
 
 describe("integrations on the overview", () => {
   it("shows every connected integration with what it is connected to", async () => {
@@ -147,9 +150,9 @@ describe("integrations on the overview", () => {
 
   // KIN-268: YouTrack is optional while every project uses the built-in board.
   it.each([
-    ["en", false, "Not used", "neutral", "Manage integrations", "page-section integrations-card"],
-    ["ru", false, "Не используется", "neutral", "Управлять интеграциями", "page-section integrations-card"],
-    ["en", true, "Not set up", "warning", "Manage integrations", "page-section integrations-card"],
+    ["en", false, "Not used", "neutral", "Manage integrations", "page-section section-fold integrations-card"],
+    ["ru", false, "Не используется", "neutral", "Управлять интеграциями", "page-section section-fold integrations-card"],
+    ["en", true, "Not set up", "warning", "Manage integrations", "page-section section-fold integrations-card"],
   ] as const)("shows a missing YouTrack (%s, a project on YouTrack: %s) as %s", async (lng, usesYouTrack, text, tone, link, classes) => {
     installation({ gh: github(), tg: bot, usesYouTrack });
     await renderApp("/", lng);
@@ -176,7 +179,7 @@ describe("integrations on the overview", () => {
 
 // KIN-486: the fold holds only what is healthy; what needs the Owner stands outside it, with its action.
 describe("integrations that need attention", () => {
-  const folded = (el: HTMLElement) => el.closest("details") !== null;
+  const folded = (el: HTMLElement) => el.closest(".section-fold") !== null;
   const attention = (name = "Integrations need attention") => screen.findByRole("region", { name });
 
   it.each([

@@ -74,6 +74,9 @@ var (
 // extensions sets what the CLI loads besides its user settings (see above) on req for permission mode p.
 func (a *Adapter) extensions(req *domain.AgentRequest, p domain.Permissions, home string, machine domain.MachineRules) error {
 	req.Ext = a.Config.Extensions.For(p)
+	if req.Chat { // KIN-654: what a chat turn may call is fixed, the operator's own MCP servers are not part of it
+		req.Ext.MCP = false
+	}
 	req.MCPConfig, req.CodexMCPServers = "", nil
 	switch a.Dialect.Name() {
 	case domain.AgentClaude:

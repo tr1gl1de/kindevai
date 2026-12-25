@@ -1,4 +1,5 @@
 import { Suspense, useId, useState } from "react";
+import { canChat } from "../projectChat/panel";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useTalkScreen } from "./useTalkScreen";
@@ -10,7 +11,7 @@ import { taskChatHash } from "../telegram/webapp";
 import { isApiError } from "../../api/client";
 import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { page } from "../../app/page";
-import type { Approval, TaskDetail } from "../../api/types";
+import type { Approval, TaskDetail, Project } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { plainText } from "../planDiscussion/plainText";
 import { ErrorState, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
@@ -150,6 +151,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
                 <Link to={talkPath(task.id, true)} className={buttonClass("secondary")}>{t("taskFeed.title")}</Link>
               </p>
             )}
+            <ChatWays project={projects.data?.find((p) => p.id === task.projectId)} any={!!projects.data?.some(canChat)} />
             <DeskPullRequests d={d} prs={prs} carded={carded} refused={refused} />
           </>
         } />
@@ -183,6 +185,20 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
       <TaskTrackerActionsPanel taskId={task.id} state={task.state} />
       <TaskArtifactsPanel flat taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />
     </div>
+  );
+}
+
+/** KIN-658: from a task back to the chats above it, for who has them. */
+function ChatWays({ project, any }: { project?: Project; any: boolean }) {
+  const { t } = useTranslation();
+  if (!any) return null;
+  return (
+    <nav className="row small" aria-label={t("projectChat.level.label")}>
+      {project && canChat(project) && (
+        <Link className="tap-link" to={`/projects/${encodeURIComponent(project.id)}/chat`}>{t("projectChat.level.project")}</Link>
+      )}
+      <Link className="tap-link" to="/" state={{ view: "chat" }}>{t("projectChat.level.main")}</Link>
+    </nav>
   );
 }
 

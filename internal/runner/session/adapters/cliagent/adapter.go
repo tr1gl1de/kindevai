@@ -125,6 +125,9 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 	if req.MemoryDir != "" {
 		env = append(env, ClaudeMemoryEnv)
 	}
+	if req.Tools != nil { // KIN-648: the run's token, in the environment only
+		env = append(env, panelTokenEnv+"="+req.Tools.Token.Reveal())
+	}
 	if a.Dialect.Name() == domain.AgentClaude && p != domain.PermissionsBypass { // KIN-476: git runs no configured program
 		if req.GitDir != "" { // the pinned git isolates the agent's own git (KIN-494, gitreadonly.go)
 			env = append(env, safeGitEnv()...)
@@ -144,6 +147,16 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 		// the strict egress sandbox confines the run instead (KIN-426).
 		a.Logger.Warn("the repository's Codex sandbox settings do not apply in the permission bypass (the strict egress sandbox confines it)",
 			"sandboxMode", req.Rules.Codex.SandboxMode, "networkOff", req.Rules.Codex.NetworkAccess != nil)
+	}
+	if req.Chat && a.Dialect.Name() == domain.AgentClaude { // KIN-655, chatsettings.go
+		if req.UserSettings = readChatSettings(home, env); req.UserSettings != nil {
+			env = append(req.UserSettings.Env, env...) // the runner's own variables win: exec takes the last
+		}
+	}
+	if req.Chat && a.Dialect.Name() == domain.AgentCodex {
+		if req.CodexFeatures, err = codexFeatures(a.Config.Binary, env, a.Config.Home); err != nil {
+			return Command{}, err
+		}
 	}
 	args := a.Dialect.Args(req, p)
 	for _, x := range args { // never truncated: a deny line that does not fit fails the attempt

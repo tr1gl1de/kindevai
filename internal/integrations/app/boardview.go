@@ -65,6 +65,7 @@ type BoardFacets struct {
 	Priorities []string
 	Tags       []string
 	States     []string
+	Closing    []string // the states of the columns that resolve an issue
 }
 
 // BoardPerson is a YouTrack user.
@@ -445,6 +446,9 @@ func (b *Boards) facets(ctx context.Context, o opened) (BoardFacets, error) {
 	var order []string
 	for _, c := range o.sync.Schema.Columns {
 		order = append(order, c.States...)
+		if c.Resolved {
+			f.Closing = append(f.Closing, c.States...)
+		}
 	}
 	place := func(s string) int {
 		if i := slices.Index(order, s); i >= 0 {

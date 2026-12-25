@@ -36,6 +36,7 @@ export function WorkingCard() {
     <Section
       title={<Counted n={running.length}>{t("overview.workingTitle")}</Counted>}
       className="working-card"
+      block
       actions={<Link to="/queues">{t("overview.workingQueue")}</Link>}
     >
       {q.isError && !q.data ? (

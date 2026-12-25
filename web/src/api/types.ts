@@ -1890,6 +1890,7 @@ export type DiscussionNotice =
   | "plan_rejected"
   | "plan_outdated"
   | "plan_not_applied"
+  | "tracker_tools_off"
   | "options_rejected"
   | "conflict_resolved"
   | "conflict_stopped"
@@ -3615,11 +3616,20 @@ export interface OrchestratorLive {
   running: boolean;
   /** Only while waiting: why, absent when not known (KIN-576). */
   wait?: "no_runner" | "runners_busy" | "no_agent";
+  /** KIN-653, the main chat: projects the run was not told of; `name` is text people wrote. */
+  uncovered?: UncoveredProject[];
   tools?: ToolCalls;
   /** What to send as `toolsAfter` next: a log place, not a count. */
   toolsNext: number;
   /** More calls wait (cut by the size cap): read again at once. */
   toolsCapped?: boolean;
+}
+
+export interface UncoveredProject {
+  projectId: string;
+  name: string;
+  /** no_runner | no_agent | other_machine */
+  reason: string;
 }
 
 /** A page of the chat, newest first; `nextBefore` is the cursor of the following (older) page, 0 when there is none. */
@@ -3648,6 +3658,17 @@ export interface OrchestratorAction {
   tasks: OrchestratorTaskRef[];
   /** KIN-582: what would be applied, decoded and cleaned by the server: the only words of the model a card shows. */
   proposal?: OrchestratorProposal;
+  /** KIN-656: the tracker task a tracker action is about, as the server knows it (KIN-650). */
+  issue?: OrchestratorIssueRef;
+  /** KIN-656: the project the action acts in; the chat over all projects names it (KIN-652). */
+  projectId?: string;
+}
+
+/** A tracker task: the title is untrusted text, the address is linked only when it is http(s). */
+export interface OrchestratorIssueRef {
+  key: string;
+  title?: string;
+  url?: string;
 }
 
 /** One step of a proposed plan; `change` compares it with the current plan (held actions only). Text only. */
@@ -3670,6 +3691,8 @@ export interface OrchestratorProposal {
   steps?: OrchestratorStep[];
   /** Steps of the current plan the new one drops. */
   removed?: OrchestratorStep[];
+  /** KIN-656: the stage a tracker task is moved to. */
+  stage?: string;
   /** The revision the steps were compared with; sent back with the confirmation. */
   planRevision?: number;
 }

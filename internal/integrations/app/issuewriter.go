@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -58,6 +59,7 @@ type IssueWriter struct {
 	Outbox     Outbox
 	OnCreated  func(ctx context.Context, key, issueID, issueURL string) error
 	OnFailed   func(ctx context.Context, key, code string) error
+	Topic      string // "": TopicYouTrackCreateIssue; another requester has its own topic and callbacks (KIN-649)
 }
 
 type createIssuePayload struct {
@@ -101,7 +103,7 @@ func (w *IssueWriter) RequestIssue(ctx context.Context, r IssueRequest) error {
 	if err != nil {
 		return err
 	}
-	return w.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterYouTrack, Topic: TopicYouTrackCreateIssue,
+	return w.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterYouTrack, Topic: cmp.Or(w.Topic, TopicYouTrackCreateIssue),
 		Key: "create_issue/" + r.Key, Payload: b})
 }
 

@@ -77,3 +77,132 @@
 .narrow-form {
   max-width: var(--width-form);
 }
+
+/* KIN-643: blocks that are told apart by surface. A block has one of its own; folded blocks are rows of one surface
+   (`section-stack`), parted by a rule. The surface is a card's: parts inside it stay flat. */
+.section-block,
+.section-stack {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+}
+.section-block {
+  margin-block: 0; /* its container's gap parts the blocks */
+  padding: var(--card-pad);
+}
+.section-block > .section-head,
+.section-stack > .page-section > .section-head {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.section-block > :last-child {
+  margin-bottom: 0;
+}
+.section-stack {
+  padding: var(--space-4) var(--card-pad);
+}
+.section-stack > .page-section {
+  margin-block: 0;
+  min-width: 0;
+}
+.section-stack > .page-section + .page-section {
+  border-top: 1px solid var(--border);
+}
+/* The row of a folded block is one target: the button's ::after covers it; actions and links stand above it. */
+.section-fold > .section-head {
+  position: relative;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  min-height: var(--tap);
+  margin-bottom: 0;
+}
+/* A summary that wraps keeps its room from the rules above and below. */
+.section-stack > .section-fold > .section-head {
+  padding-block: var(--space-4);
+  align-content: center;
+}
+/* On a phone the summary always has a line of its own, under the title. */
+@media (max-width: 767.98px) {
+  .section-fold > .section-head > .section-summary {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    margin-inline-start: 0;
+    padding-inline-start: var(--space-24);
+    text-align: start;
+  }
+}
+.section-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: 0;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.section-toggle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-sm);
+}
+.section-toggle:hover::after {
+  background: var(--state-hover);
+}
+.section-toggle:focus-visible {
+  outline: none;
+}
+.section-toggle:focus-visible::after {
+  outline: var(--focus-ring) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-ring));
+}
+.section-chevron {
+  flex: none;
+  color: var(--muted);
+  transition: transform var(--motion-fast) var(--ease-move);
+}
+.section-toggle[aria-expanded="true"] > .section-chevron {
+  transform: rotate(90deg);
+}
+.section-summary {
+  margin-inline-start: auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere; /* a value of a summary may be one long word (an image's name) */
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4) var(--space-8);
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  text-align: end;
+}
+.section-fold > .section-head > .card-actions {
+  position: relative;
+  margin-inline-start: auto;
+}
+.section-body {
+  padding: var(--space-8) 0 var(--space-12);
+}
+.section-body > :first-child {
+  margin-top: 0;
+}
+.section-body > :last-child {
+  margin-bottom: 0;
+}
+/* A calm opening, as ui/Disclosure's: opacity only (motion.css stops it with reduced motion). */
+.section-body:not([hidden]) {
+  animation: disclosure-in var(--motion-base) var(--ease-move);
+}
+@media print {
+  .section-body[hidden] {
+    display: block;
+  }
+}

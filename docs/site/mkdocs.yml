@@ -83,10 +83,11 @@ plugins:
             Connect GitHub: Подключить GitHub
             Add a machine: Добавить машину
             Claude Code and Codex: Claude Code и Codex
+            Connect your agent (MCP): Подключить своего агента (MCP)
             First project: Первый проект
             Board or YouTrack: Доска или YouTrack
             What the agent may do alone: Что агент делает сам
-            Project chat: Чат проекта
+            Chats: Чаты
             Proxy, VPN and IP address: Прокси, VPN и IP-адрес
             Telegram: Telegram
             Work with tasks: Работа с задачами
@@ -119,9 +120,10 @@ nav:
       - First project: first-project.md
       - Add a machine: runners.md
       - Claude Code and Codex: cli-login.md
+      - Connect your agent (MCP): mcp.md
       - Board or YouTrack: tracker.md
       - What the agent may do alone: autonomy.md
-      - Project chat: orchestrator.md
+      - Chats: orchestrator.md
       - Proxy, VPN and IP address: network.md
       - Telegram: telegram.md
   - Work with tasks:
@@ -173,6 +175,9 @@ markdown_extensions:
       emoji_generator: !!python/name:material.extensions.emoji.to_svg
 
 extra:
+  # The banner and every {{version}} on a page show the latest release tag, found at build time (KIN-642,
+  # version_check.py). This value only stands in for a checkout without tags, so it needs no edit after a release.
+  version: "0.6.5"
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/tr1gl1de/kindevai

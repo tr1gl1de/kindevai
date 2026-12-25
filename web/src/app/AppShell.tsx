@@ -19,7 +19,6 @@ import { navPageOf, navSections } from "./navigation";
 import { NavGroup, NavItem } from "./NavLinks";
 import { placeIcon } from "./NavIcon";
 import { page } from "./page";
-import { ProjectTree } from "./ProjectTree";
 import { Search } from "./Search";
 import { SetupReminder } from "./SetupReminder";
 import { TabBar } from "./TabBar";
@@ -27,6 +26,8 @@ import { NoticeLine } from "../ui/notify";
 import { UserMenu } from "./UserMenu";
 
 // Only inside Telegram, so not in the first visit's JS (KIN-249). The page works without it if its chunk fails to load.
+// KIN-643: only the desktop column shows it, which a phone never has: its code is not in the first load.
+const ProjectTree = lazy(() => import("./ProjectTree").then((m) => ({ default: m.ProjectTree })));
 const TelegramBackButton = lazy(() =>
   import("../features/telegram/buttons").then(
     (m) => ({ default: m.TelegramBackButton }),
@@ -98,7 +99,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
             </NavGroup>
           ))}
           {owner && <SetupReminder />}
-          {column && <ProjectTree currentTaskId={taskId} currentProjectId={task.data?.task.projectId ?? null} />}
+          {column && <Suspense fallback={null}><ProjectTree currentTaskId={taskId} currentProjectId={task.data?.task.projectId ?? null} /></Suspense>}
         </nav>
       )}
       <main id="main" className="content" tabIndex={-1} inert={panel.drawer || undefined}>
@@ -118,7 +119,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
           </ChunkErrorBoundary>
         </aside>
       )}
-      {!desktop && <TabBar owner={owner} current={current} />}
+      {!desktop && <TabBar userId={me.id} owner={owner} current={current} />}
     </div>
   );
 }

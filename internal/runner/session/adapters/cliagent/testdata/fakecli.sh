@@ -5,10 +5,16 @@
 #   leftover - leave a grandchild holding stdout open after exiting
 #   stderr   - print $FAKE_STDERR to stderr
 #   outputs  - leave a report and a symlink to /etc/passwd in $KINDEV_OUTPUTS
+# `features list` prints $FAKE_FEATURES (Codex), or fails with FAKE_FEATURES_FAIL.
 # `--version` alone prints $FAKE_VERSION (default 2.1.337) the way Claude Code does.
 printf '%s\n' "$@" > "$FAKE_OUT/argv"
 env > "$FAKE_OUT/env"
 pwd -P > "$FAKE_OUT/pwd"
+if [ "$1" = "features" ]; then
+	[ -n "${FAKE_FEATURES_FAIL:-}" ] && exit 2
+	printf '%s\n' "${FAKE_FEATURES:-}"
+	exit 0
+fi
 if [ "$1" = "--version" ]; then echo "${FAKE_VERSION:-2.1.337} (Claude Code)"; exit 0; fi
 cat > "$FAKE_OUT/stdin"
 if [ -n "$FAKE_STREAM" ]; then cat "$FAKE_STREAM"; fi

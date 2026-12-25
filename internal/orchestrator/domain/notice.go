@@ -9,6 +9,10 @@ import (
 // closed: free text never becomes a code.
 type NoticeCode string
 
+// NoticeWithheld (KIN-652) stands for an answer of the main chat that was written from a project its owner may no longer
+// manage. It is made when the chat is read, never stored.
+const NoticeWithheld NoticeCode = "withheld"
+
 // Codes of platform messages.
 const (
 	NoticeTaskMerged    NoticeCode = "task_merged"
@@ -33,6 +37,7 @@ type RunFailure string
 // Reasons of a failed run.
 const (
 	FailNoRunner     RunFailure = "no_runner"
+	FailNoAgent      RunFailure = "no_agent" // no AI CLI can answer (KIN-653, a main chat's waiting run)
 	FailTimeout      RunFailure = "timeout"
 	FailChangedFiles RunFailure = "changed_files"
 	FailAgent        RunFailure = "agent_failed" // the runner or its CLI reported a failure: Untrusted.Detail has its words

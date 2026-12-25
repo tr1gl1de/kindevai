@@ -2,7 +2,8 @@ import { useTranslation } from "react-i18next";
 import type { ProjectChatMessage } from "../../api/types";
 import { Disclosure } from "../../ui/Disclosure";
 import { Icon, type IconNode } from "../../ui/Icon";
-import { errorIcon, infoIcon, successIcon } from "../../ui/icons";
+import { errorIcon, infoIcon, queuesIcon, successIcon } from "../../ui/icons";
+import { MachinesWay } from "./RunLine";
 import { TaskLink } from "./TaskLink";
 import { clip, EXCERPT, own } from "./text";
 
@@ -13,6 +14,7 @@ const CODE_KEY = {
   pr_opened: "projectChat.notice.pr_opened",
   run_failed: "projectChat.notice.run_failed",
   stopped: "projectChat.notice.stopped",
+  withheld: "projectChat.notice.withheld",
 } as const;
 type Code = keyof typeof CODE_KEY;
 const ICON: Partial<Record<Code, IconNode>> = { task_merged: successIcon, task_completed: successIcon, task_failed: errorIcon, run_failed: errorIcon };
@@ -21,12 +23,22 @@ const WHY_KEY = {
   timeout: "projectChat.notice.why_timeout",
   changed_files: "projectChat.notice.why_changed_files",
   agent_failed: "projectChat.notice.why_agent_failed",
+  no_agent: "projectChat.notice.why_no_agent",
 } as const;
+
+const WAIT_HEAD = { no_runner: "projectChat.notice.waits_machine", no_agent: "projectChat.notice.waits_agent" } as const;
+const WAIT_TODO = { no_runner: "projectChat.notice.waits_machine_todo", no_agent: "projectChat.notice.waits_agent_todo" } as const;
+/** KIN-657/653: a run that only waits for a machine (or its AI program) is no failure: it is answered by itself later. */
+function waitsFor(m: ProjectChatMessage): keyof typeof WAIT_HEAD | undefined {
+  return m.code === "run_failed" && m.params?.retrying ? own(WAIT_HEAD, m.params.reason) : undefined;
+}
 
 /** The headline of a platform message in the person's language: neutral words for a code this page does not know. */
 export function useNoticeHeadline() {
   const { t } = useTranslation();
   return (m: ProjectChatMessage) => {
+    const wait = waitsFor(m);
+    if (wait) return t(WAIT_HEAD[wait]);
     const code = own(CODE_KEY, m.code);
     return code ? t(CODE_KEY[code]) : t("projectChat.notice.unknown");
   };
@@ -39,8 +51,21 @@ export function useNoticeHeadline() {
 export function Notice({ message: m }: { message: ProjectChatMessage }) {
   const { t } = useTranslation();
   const headline = useNoticeHeadline();
-  const code = own(CODE_KEY, m.code);
+  const wait = waitsFor(m);
+  const code = wait ? undefined : own(CODE_KEY, m.code);
   const p = m.params ?? {};
+  if (wait) {
+    return (
+      <div className="chat-notice">
+        <Icon of={queuesIcon} size={20} className="chat-notice-icon" />
+        <div className="stack chat-notice-body">
+          <p className="row chat-notice-head">{t(WAIT_HEAD[wait])}</p>
+          <p className="chat-plain-text small">{t(WAIT_TODO[wait])}</p>
+          <p className="small run-todo"><MachinesWay /></p>
+        </div>
+      </div>
+    );
+  }
   const u = p.untrusted ?? {};
   const why = own(WHY_KEY, p.reason);
   const failed = code === "task_failed";

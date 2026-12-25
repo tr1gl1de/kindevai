@@ -1,9 +1,11 @@
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import { Button } from "../../ui/Button";
 import { errorMessage } from "../../ui/errors";
 import { Icon } from "../../ui/Icon";
 import { queuesIcon, stopIcon } from "../../ui/icons";
 import { Spinner } from "../../ui/Spinner";
+import { useMe } from "../identity/api";
 import { useStopRun, type RunStream } from "./api";
 import { own } from "./text";
 
@@ -16,11 +18,37 @@ const WAIT_KEY = {
 /** What the current run is doing, in words. */
 export function useRunWords() {
   const { t } = useTranslation();
-  return (run: RunStream) => {
+  return (run: RunStream, everywhere = false) => {
     if (run.state !== "waiting") return t("projectChat.run.working");
     const why = own(WAIT_KEY, run.wait);
+    if (everywhere && why === "no_runner") return t("projectChat.main.wait_no_runner");
     return why ? t(WAIT_KEY[why]) : t("projectChat.run.waiting");
   };
+}
+
+const TODO_KEY = { no_runner: "projectChat.notice.waits_machine_todo", no_agent: "projectChat.notice.waits_agent_todo" } as const;
+
+/** The way to the machines, for who manages them; others are told who does. */
+export function MachinesWay() {
+  const { t } = useTranslation();
+  const role = useMe(false).data?.role;
+  if (!role) return null;
+  return role === "owner"
+    ? <Link className="tap-link chat-task-link" to="/machines">{t("projectChat.main.machines")}</Link>
+    : <span>{t("projectChat.run.askOwner")}</span>;
+}
+
+/** KIN-658: a run that waits for a machine or its AI program: the words are kept, what to do, and where. */
+export function RunTodo({ run }: { run: RunStream }) {
+  const { t } = useTranslation();
+  const why = own(TODO_KEY, run.wait);
+  if (run.state !== "waiting" || !why) return null;
+  return (
+    <div className="stack chat-uncovered">
+      <p className="chat-plain-text small run-todo">{t("projectChat.run.saved")} {t(TODO_KEY[why])}</p>
+      <p className="small run-todo"><MachinesWay /></p>
+    </div>
+  );
 }
 
 /**
@@ -28,7 +56,7 @@ export function useRunWords() {
  * stays usable the whole time: what is written meanwhile is answered next.
  */
 export function RunLine({ projectId, run, onStopped }: {
-  projectId: string;
+  projectId: string | null;
   run: RunStream;
   /** `over`: the answer had ended by itself before the tap arrived. */
   onStopped: (over: boolean) => void;
@@ -41,7 +69,7 @@ export function RunLine({ projectId, run, onStopped }: {
     <div className="row run-line">
       <p className="line run-line-words muted">
         {run.state === "waiting" ? <Icon of={queuesIcon} size={16} /> : <Spinner size="sm" />}
-        <span>{words(run)}</span>
+        <span>{words(run, projectId === null)}</span>
       </p>
       <Button variant="ghost" size="sm" icon={<Icon of={stopIcon} />} disabled={stop.isPending}
         onClick={() => void stop.mutateAsync(run.runId!).then((m) => onStopped(!m), () => undefined /* said below */)}>

@@ -99,7 +99,7 @@ func TestProjectChatWorksWithTheBuiltInBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	stage := list.Stages[1]
-	_, acts = c.turn(t, "comment "+key+": I will check it tomorrow. Move "+key+" to "+stage,
+	_, acts = c.turn(t, "move "+key+" to "+stage+" and comment "+key+": I will check it tomorrow",
 		`{"reply":"ok","actions":[{"type":"comment_issue","key":"`+key+`","text":"I will check it tomorrow"},{"type":"set_stage","key":"`+key+`","stage":"`+stage+`"}]}`)
 	for _, a := range acts {
 		if a.Status != orchdomain.StatusApplied || a.Issue == nil || a.Issue.Title != "Fix the cart" {
@@ -109,6 +109,13 @@ func TestProjectChatWorksWithTheBuiltInBoard(t *testing.T) {
 	v, err := c.e.trk.TaskReads.Task(t.Context(), ownerP, "p1", key)
 	if err != nil || len(acts) != 2 || len(v.Comments) != 1 || v.Stage != stage {
 		t.Fatalf("%+v %v %v", v, err, acts)
+	}
+
+	// KIN-670: a stage that closes the task is a card, whatever was said.
+	closing := list.Stages[len(list.Stages)-1]
+	_, acts = c.turn(t, "move "+key+" to "+closing, `{"reply":"ok","actions":[{"type":"set_stage","key":"`+key+`","stage":"`+closing+`"}]}`)
+	if len(acts) != 1 || acts[0].Status != orchdomain.StatusPending {
+		t.Fatalf("%s: %+v", closing, acts)
 	}
 
 	_, acts = c.turn(t, "create a task add refunds and start it",
@@ -142,5 +149,10 @@ func TestProjectChatWorksWithAYouTrackProject(t *testing.T) {
 	}
 	if len(acts[0].Tasks) != 1 || yt.Issue("SHOP-1").State != "In Progress" {
 		t.Fatalf("%+v %s", acts[0], yt.Issue("SHOP-1").State)
+	}
+	// KIN-670: a stage that closes the issue is a card.
+	_, acts = c.turn(t, "move SHOP-1 to done", `{"reply":"ok","actions":[{"type":"set_stage","key":"SHOP-1","stage":"Done"}]}`)
+	if len(acts) != 1 || acts[0].Status != orchdomain.StatusPending {
+		t.Fatalf("%+v", acts)
 	}
 }

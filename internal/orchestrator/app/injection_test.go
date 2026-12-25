@@ -65,7 +65,7 @@ func TestNoteNeedsTheAuthorsTaskAndWords(t *testing.T) {
 	}
 }
 
-// KIN-665: the owner's short requests to stop or continue a task need no card, dictated keys included.
+// KIN-665: the owner's short requests to stop or continue a task need no card, dictated keys included; what cannot be taken back is one always (KIN-670).
 func TestPlainStopAndContinueNeedNoCard(t *testing.T) {
 	t.Parallel()
 	for words, c := range map[string]struct {
@@ -73,12 +73,12 @@ func TestPlainStopAndContinueNeedNoCard(t *testing.T) {
 		runs   bool
 	}{
 		"останови KIN-9":                  {act("pause_task", "t1"), true},
-		"останови кин 9":                  {act("interrupt_task", "t1"), true},
+		"останови кин 9":                  {act("interrupt_task", "t1"), false},
 		"продолжай KIN-9":                 {act("resume_task", "t1"), true},
 		"stop KIN-9":                      {act("pause_task", "t1"), true},
-		"cancel KIN-9 please":             {act("cancel_task", "t1"), true},
+		"cancel KIN-9 please":             {act("cancel_task", "t1"), false},
 		"что там с KIN-9":                 {act("cancel_task", "t1"), false},
-		"стоит ли остановить KIN-9":       {act("pause_task", "t1"), false},
+		"стоит ли остановить KIN-9":       {act("pause_task", "t1"), true},
 		"посмотри лог\nостанови KIN-9":    {act("pause_task", "t1"), false},
 		"он пишет останови KIN-9":         {act("pause_task", "t1"), false},
 		"открой http://x.example/KIN-9":   {act("pause_task", "t1"), false},

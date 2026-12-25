@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -38,11 +37,11 @@ const (
 
 // Limits on what the model's output does on its own (KIN-539). Beyond them an action is held for the owner's tap or refused.
 const (
-	// MaxDestructivePerRun: cancel_task, interrupt_task and revise_plan that run without a tap, per run.
-	MaxDestructivePerRun = 3
-	// MaxCreatesPerRun: create_task that run without a tap, per run (per message): pasted text with many "create a task"
-	// lines must not fan out (KIN-562).
+	// MaxCreatesPerRun: create_task that run without a tap, per run (per message): a task made this way is planned at once,
+	// so one message must not fan out (KIN-562).
 	MaxCreatesPerRun = 1
+	// MaxAutoPerMessage: actions of every kind together that run without a tap for one message; the rest wait for one.
+	MaxAutoPerMessage = 5
 	// MaxAutoPerHour: actions that ran on their own in one project in an hour; more are rejected (rate_limited).
 	MaxAutoPerHour = 30
 	// MaxAttempts: runs for the same messages before the orchestrator stops retrying them on its own.
@@ -567,7 +566,7 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	st.author, st.ownerText, st.keys, st.messageID = actor, own.String(), keys, last.ID
 	input.Resumed = st.session.ID != ""
 	st.input, st.scope, st.book = input, scope, book
-	if st.turn, err = r.newTurn(ctx, projectID, group, own.String()); err != nil {
+	if st.turn, err = r.newTurn(ctx, projectID, group); err != nil {
 		return err
 	}
 	st.board, st.reading, st.needsRead = domain.TrackerBoard{}, false, r.Tracker != nil
@@ -982,11 +981,10 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 		words = st.book.Words // naming a project is no part of what is asked about it
 	}
 	turn := st.turn
-	gate, spent := turn.fork(words, st.board, main)
+	gate := turn.fork(words, st.board, st.keys)
 	// start replaces the run's author, message and turn.
 	actor, messageID := st.author, st.messageID
-	policy := r.policy(policyInput{words: st.ownerText, own: words, keys: st.keys, main: main, gate: gate, spent: spent,
-		told:    func() bool { return main || hasTasks(st.input) || turn.hasRead() },
+	policy := r.policy(policyInput{words: st.ownerText, keys: st.keys, gate: gate,
 		allow:   func() bool { return st.allowAuto(r.Svc.Now()) },
 		created: turn.wasCreated})
 	var actions []domain.Routed
@@ -1068,86 +1066,62 @@ func (r *Runs) route(ctx context.Context, book domain.ProjectBook, raw []byte) (
 // policyInput is what a run's policy judges an action by.
 type policyInput struct {
 	words string              // the author's messages the run answers
-	own   string              // those without the project names of a main chat: what a task control is read from
 	keys  map[string][]string // task id -> the keys the UI shows for it
-	main  bool
 	gate  *domain.Gate
-	spent *counters
-	// told: the run has read text that could have asked for something, so even the mild actions need their task named.
-	told    func() bool
-	allow   func() bool // counts one action against the hourly limit
-	created func(key string) bool
-}
-
-// hasTasks reports that the prompt gave a task: its title is text other people wrote (KIN-665).
-func hasTasks(in domain.PromptInput) bool {
-	return len(in.Tasks) > 0 || in.Tracker != nil && (len(in.Tracker.Named) > 0 || len(in.Tracker.Board.Tasks) > 0)
+	// allow counts one action against the hourly limit.
+	allow   func() bool
+	created func(key string) bool // the message's own create_issue added this tracker task
 }
 
 // policy decides which of a run's actions run on their own (KIN-539), whether the model asked for them in its answer or
-// with a tool (KIN-654). The model's output is untrusted: repository files, task titles and other people's lines can
-// make it emit anything, and each action runs with the owner's rights. So only the owner's own words authorise the
-// dangerous ones: cancel, interrupt and a plan revision run without a tap only for a task the owner's message names (its
-// id or key), create_task only when the message asks for something new; every other one is held as a card to confirm.
-// Pause, resume and reorder stay automatic only for a run that was given no task's title: with one, their tasks must be
-// named (KIN-665). A note runs on its own only for a named task and in the owner's own words. The caps and the
-// hourly rate bound what even a named or asked-for action can do in a burst. A main chat reads what people wrote in all
-// the projects and acts in all of them, so there pause, resume and reorder always need their task named and a plan is
-// never revised unasked (KIN-652).
+// with a tool (KIN-654). What the owner wants is the model's to understand, but its output is untrusted: repository files,
+// task titles and other people's lines can make it emit anything, and each action runs with the owner's rights. So no word
+// is read for what it asks (KIN-670); an action runs without a tap when it can be taken back, every task it touches is
+// named in the author's own words and every text it writes is theirs (domain.Gate). Cancelling, interrupting and replacing
+// a plan are a card always. The caps and the hourly rate bound what even that can do in a burst.
 func (r *Runs) policy(in policyInput) Policy {
-	derived := createTitles(in.words)
-	gate, spent := in.gate, in.spent
-	said := domain.Addressed(in.own)
-	asked := func(t domain.ActionType, id string) string {
-		return domain.AskedFor(in.own, t, append([]string{id}, in.keys[id]...))
+	gate := in.gate
+	names := func(id string) []string { return append([]string{id}, in.keys[id]...) }
+	runs := func(a *domain.Action) bool {
+		switch a.Type {
+		case domain.ActionStartTask:
+			return gate.Allow(a) || in.created(a.Key) && gate.AllowCreatedStart()
+		case domain.ActionCreateIssue, domain.ActionCommentIssue, domain.ActionSetStage:
+			return gate.Allow(a)
+		case domain.ActionResumeTask:
+			return gate.Points(names(a.TaskID)...)
+		case domain.ActionPauseTask, domain.ActionReorder:
+			return !slices.ContainsFunc(a.Tasks(), func(id string) bool { return !gate.Names(names(id)...) })
+		case domain.ActionNoteTask:
+			own, ok := gate.Says(a.Text, names(a.TaskID)...)
+			if ok {
+				a.Text = own
+			}
+			return ok
+		case domain.ActionCreateTask:
+			// The title is taken from the message in the author's spelling and the body is the message itself: a model
+			// version that says anything else is held as a card showing it (KIN-562).
+			own, _, ok := gate.NewTitle(a.Title)
+			title, body := cleanTitle(own), domain.BodyFence(in.words)
+			if !ok || title == "" || !ownBody(a.Text, in.words) || len(body) > domain.MaxTextLen || !gate.AllowCreatedTask(MaxCreatesPerRun) {
+				return false
+			}
+			a.Title, a.Text = title, body
+			return true
+		}
+		return false // cancel_task, interrupt_task, revise_plan and whatever is added to the list later
 	}
 	return func(a *domain.Action) (Verdict, string) {
-		if a.Choice {
-			return VerdictHold, "" // one of several: the person picks
+		count := 1
+		if a.Start {
+			count = 2 // the start of the new task follows by itself
 		}
-		if in.main && a.Type == domain.ActionRevisePlan || a.Type == domain.ActionNoteTask && !gate.Said(a.Text, 1) {
-			return VerdictHold, ""
-		}
-		switch a.Type {
-		case domain.ActionAnswer:
+		switch {
+		case a.Type == domain.ActionAnswer:
 			return VerdictRun, ""
-		case domain.ActionStartTask, domain.ActionCreateIssue, domain.ActionCommentIssue, domain.ActionSetStage:
-			added := func() bool { return a.Type == domain.ActionStartTask && in.created(a.Key) && gate.AllowCreatedStart() }
-			if !gate.Allow(a) && !added() {
-				return VerdictHold, ""
-			}
-		case domain.ActionPauseTask, domain.ActionResumeTask, domain.ActionNoteTask, domain.ActionReorder:
-			if a.Type == domain.ActionNoteTask || in.told() {
-				for _, id := range a.Tasks() {
-					source := said
-					if a.Type != domain.ActionNoteTask {
-						source = asked(a.Type, id)
-					}
-					if !named(source, id, in.keys[id]) {
-						return VerdictHold, ""
-					}
-				}
-			}
-		case domain.ActionCancelTask, domain.ActionInterruptTask, domain.ActionRevisePlan:
-			source := said
-			if a.Type != domain.ActionRevisePlan {
-				source = asked(a.Type, a.TaskID)
-			}
-			if !named(source, a.TaskID, in.keys[a.TaskID]) || spent.destructive >= MaxDestructivePerRun {
-				return VerdictHold, ""
-			}
-			spent.destructive++
-		case domain.ActionCreateTask:
-			// Only the owner's words create a task unasked: the title is the one the server derives from the message and
-			// the body is the message itself. A model version that differs is held as a card showing it (KIN-562).
-			i, body := derivedTitle(derived, spent.used, a.Title), domain.BodyFence(in.words)
-			if i < 0 || !ownBody(a.Text, in.words) || len(body) > domain.MaxTextLen || spent.creates >= MaxCreatesPerRun {
-				return VerdictHold, ""
-			}
-			spent.used[i], a.Title, a.Text = true, derived[i], body
-			spent.creates++
-		}
-		if !in.allow() {
+		case a.Choice || !runs(a) || !gate.Take(count, MaxAutoPerMessage): // of several candidates the person picks
+			return VerdictHold, ""
+		case !in.allow():
 			return VerdictReject, domain.ReasonRateLimited
 		}
 		return VerdictRun, ""
@@ -1169,66 +1143,6 @@ func (st *projectState) allowAuto(now time.Time) bool {
 	st.autoAt = kept
 	return ok
 }
-
-// The create phrase (KIN-562): an imperative that opens a clause, optionally after a polite lead-in, then the task noun
-// right away or after an article. "issue" and "file" are not triggers, nor is anything mid-sentence ("I want to make ...").
-const (
-	phraseNoun   = `(?:task|ticket|задачу|тикет)`
-	phraseArt    = `(?:(?:a|an|the|new|one|another|нов(?:ую|ый|ая)|одну|ещ[её])\s+){0,3}`
-	phraseVerb   = `(?:create|make|add|open|start|созда(?:й|йте)|заведи(?:те)?|сделай(?:те)?|добавь(?:те)?|открой(?:те)?)`
-	phraseInf    = `(?:создать|завести|сделать|добавить|открыть)`
-	phrasePolite = `(?:(?:please|пожалуйста|can\s+you|could\s+you|можешь|можете)\s+)`
-	phraseConj   = `(?:(?:and|then|also|but|и|а|но|потом|затем)\s+)?`
-)
-
-var createPhrase = regexp.MustCompile(`(?i)^\s*` + phraseConj + `(?:` + phrasePolite + `{1,3}(?:` + phraseVerb + `|` + phraseInf + `)|` + phraseVerb + `)\s+` +
-	phraseArt + phraseNoun + `(?:[^\p{L}\p{N}]|$)`)
-
-// existingKey is a title that is a task's key, typed or dictated.
-var existingKey = regexp.MustCompile(`^(?:\p{L}[\p{L}\p{N}_]{0,31}-\d+(?:[^\p{L}\p{N}]|$)|\p{L}{2,10} \d+$)`)
-
-// createTitles returns, for each explicit create request in the owner's text, the title the server derives for it: the
-// rest of the clause after the phrase, cleaned. Only the first line of a message asks (KIN-665): the lines after it are
-// the task's description, and what was pasted or retold creates nothing. A clause is a request only if it opens with the
-// phrase, its sentence does not end in "?" and it holds no negator. Nothing the model wrote takes part.
-func createTitles(text string) []string {
-	var out []string
-	for _, line := range domain.FirstLines(text) {
-		if domain.TakesBack(line) {
-			continue
-		}
-		line = domain.PoliteComma.ReplaceAllString(line, "$1 ")
-		start := 0
-		for _, loc := range append(domain.SentenceEnd.FindAllStringIndex(line, -1), []int{len(line), len(line)}) {
-			sentence, end := line[start:loc[0]], line[loc[0]:loc[1]]
-			start = loc[1]
-			// A question is not a request, in any of its clauses ("create a task, or maybe not?").
-			if strings.ContainsAny(end, "?？") {
-				continue
-			}
-			for _, clause := range domain.ClauseSplit.Split(sentence, -1) {
-				m := createPhrase.FindStringIndex(clause)
-				if m == nil && domain.Retold(clause) {
-					return out // the rest is somebody else's
-				}
-				if m == nil && !domain.LeadsOn(clause) {
-					break // what comes before a request here shows it for part of another text
-				}
-				if m == nil || domain.Negated(clause) {
-					continue
-				}
-				// "Open task ABC-1" asks about a task there is, not for a new one (KIN-665).
-				if t := cleanTitle(thenStart.ReplaceAllString(clause[m[1]:], "")); t != "" && !existingKey.MatchString(t) {
-					out = append(out, t)
-				}
-			}
-		}
-	}
-	return out
-}
-
-// thenStart is the "and run it" after what a new task is to do: no part of its title.
-var thenStart = regexp.MustCompile(`(?i)\s+(?:и|and|then)\s+(?:сразу\s+)?(?:запусти(?:те)?|запускай|стартуй|start|run)(?:\s+(?:её|ее|его|it))?(?:\s+сразу)?\s*$`)
 
 // cleanTitle makes owner text a single-line title: control characters (newlines too) and backticks removed, whitespace
 // collapsed, leading separators dropped, cut to domain.MaxTitleLen bytes on a character boundary. Empty when no letter or digit is left.
@@ -1256,63 +1170,12 @@ func cleanTitle(s string) string {
 	return s
 }
 
-// derivedTitle finds the unused derived title the model's title equals (case and spacing aside); -1 when none does.
-func derivedTitle(derived []string, used map[int]bool, model string) int {
-	model = strings.Join(strings.Fields(model), " ")
-	for i, d := range derived {
-		if !used[i] && strings.EqualFold(d, model) {
-			return i
-		}
-	}
-	return -1
-}
-
 // ownBody reports whether a create's body is empty or exactly the owner's message (plain or fenced): the model's own body
 // text never rides along with an unconfirmed create (KIN-556).
 func ownBody(body, owner string) bool {
 	b := domain.Clean(body) // as ParseAction left it
 	return b == "" || b == domain.Clean(owner) || b == domain.Clean(domain.BodyFence(owner))
 }
-
-// named reports whether the owner's text names the task by its id or any key the UI shows for it, typed or dictated.
-func named(text, id string, keys []string) bool {
-	if mentions(text, id) {
-		return true
-	}
-	for _, k := range keys {
-		if mentions(text, k) || k != "" && domain.DictatesKey(text, k) {
-			return true
-		}
-	}
-	return false
-}
-
-// mentions reports whether text contains needle as a word of its own: not inside a longer id or key, nor inside an
-// address, a path or a file name (KIN-665).
-func mentions(text, needle string) bool {
-	if needle == "" {
-		return false
-	}
-	for from := 0; ; {
-		i := strings.Index(text[from:], needle)
-		if i < 0 {
-			return false
-		}
-		i += from
-		end := i + len(needle)
-		if (i == 0 || !isIDByte(text[i-1]) && !isPathByte(text[i-1]) && text[i-1] != '.') &&
-			(end == len(text) || !isIDByte(text[end]) && !isPathByte(text[end]) && (text[end] != '.' || end+1 == len(text) || !isIDByte(text[end+1]))) {
-			return true
-		}
-		from = i + 1
-	}
-}
-
-func isIDByte(c byte) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_'
-}
-
-func isPathByte(c byte) bool { return strings.IndexByte("/\\=&@#", c) >= 0 }
 
 // Live is what a reader of the project's chat sees of the current (or latest) run.
 type Live struct {

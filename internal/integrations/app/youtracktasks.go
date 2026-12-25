@@ -153,7 +153,7 @@ func (y *YouTrackTasks) List(ctx context.Context, actor auth.Principal, projectI
 			return TaskList{}, err
 		}
 	}
-	out := TaskList{Total: l.Total, Offset: q.Offset, Stages: l.Facets.States, Reading: l.Status.Reading, Problem: l.Status.Problem,
+	out := TaskList{Total: l.Total, Offset: q.Offset, Stages: l.Facets.States, Closing: l.Facets.Closing, Reading: l.Status.Reading, Problem: l.Status.Problem,
 		SyncedAt: l.Status.SyncedAt, Truncated: l.Status.Truncated}
 	for _, c := range l.Issues {
 		out.Tasks = append(out.Tasks, briefOf(c))

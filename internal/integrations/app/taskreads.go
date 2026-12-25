@@ -107,6 +107,7 @@ type TaskList struct {
 	Total     int                 `json:"total"`
 	Offset    int                 `json:"offset,omitempty"`
 	Stages    []string            `json:"stages"`
+	Closing   []string            `json:"-"`                 // the stages that close a task, as far as the board says
 	Reading   bool                `json:"reading,omitempty"` // the first reading of the project is not over
 	Problem   domain.BoardProblem `json:"problem,omitempty"`
 	SyncedAt  *time.Time          `json:"syncedAt,omitempty"`
@@ -225,6 +226,7 @@ func (r *TaskReads) List(ctx context.Context, actor auth.Principal, projectID st
 		v.Tasks[i].clean()
 	}
 	cleanNames(v.Stages)
+	cleanNames(v.Closing)
 	if v.Tasks == nil {
 		v.Tasks = []TaskBrief{}
 	}

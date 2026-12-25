@@ -114,10 +114,7 @@ func orchestratorToolSubject(runs *orchapp.Runs) func(ctx context.Context, token
 				}
 				return toolDecision(recs)
 			},
-			Shape: func(o operations.Operation, result any) (any, error) {
-				if o.Name != "list_projects" {
-					runs.NoteToolRead(token)
-				}
+			Shape: func(_ operations.Operation, result any) (any, error) {
 				return toolAnswer(masked(result))
 			},
 		}, nil

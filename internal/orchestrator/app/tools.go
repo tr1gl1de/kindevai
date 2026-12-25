@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -41,18 +40,6 @@ var (
 	ErrToolRefused = errors.New("refused")
 )
 
-// counters are what a message's actions have used of the limits.
-type counters struct {
-	destructive, creates int
-	used                 map[int]bool // the create titles of the owner's words that were taken
-}
-
-func (c *counters) clone() *counters {
-	out := *c
-	out.used = maps.Clone(c.used)
-	return &out
-}
-
 // runToken is what one token is good for: a run as one runner holds it, under one fence.
 type runToken struct {
 	hash     [sha256.Size]byte
@@ -69,8 +56,6 @@ type turn struct {
 	mu     sync.Mutex // a short lock: no I/O under it
 	calls  int
 	writes int
-	read   bool // other people's text was read with a tool
-	spent  counters
 	gate   *domain.Gate // made at the first use: the tracker is read after the run starts
 	seeds  []domain.ActionType
 	done   map[string]string // action fingerprint -> the record's id
@@ -79,13 +64,12 @@ type turn struct {
 
 // newTurn starts from what earlier tries at these messages already did, so that a retry (or a restart) does none of it
 // twice and does not get the limits anew.
-func (r *Runs) newTurn(ctx context.Context, chat string, group []domain.Message, words string) (*turn, error) {
-	t := &turn{spent: counters{used: map[int]bool{}}, done: map[string]string{}, keys: map[string]bool{}}
+func (r *Runs) newTurn(ctx context.Context, chat string, group []domain.Message) (*turn, error) {
+	t := &turn{done: map[string]string{}, keys: map[string]bool{}}
 	recs, err := r.Svc.Repo.Actions(ctx, chat, 0, DefaultPage)
 	if err != nil {
 		return nil, fmt.Errorf("reading the actions of the messages: %w", err)
 	}
-	derived := createTitles(words)
 	for _, rec := range recs {
 		if rec.Status == domain.StatusRejected || !slices.ContainsFunc(group, func(m domain.Message) bool { return m.ID == rec.MessageID }) {
 			continue
@@ -101,19 +85,11 @@ func (r *Runs) newTurn(ctx context.Context, chat string, group []domain.Message,
 		if err != nil || rec.Status == domain.StatusPending || rec.Status == domain.StatusDismissed {
 			continue // a card used none of the limits
 		}
-		t.seeds = append(t.seeds, a.Type)
-		switch a.Type {
-		case domain.ActionCreateTask:
-			t.spent.creates++
-			if i := derivedTitle(derived, t.spent.used, a.Title); i >= 0 {
-				t.spent.used[i] = true
-			}
-		case domain.ActionCreateIssue:
-			if rec.Result != "" {
-				t.keys[rec.Result] = true
-			}
-		case domain.ActionCancelTask, domain.ActionInterruptTask, domain.ActionRevisePlan:
-			t.spent.destructive++
+		if a.Type != domain.ActionAnswer {
+			t.seeds = append(t.seeds, a.Type)
+		}
+		if a.Type == domain.ActionCreateIssue && rec.Result != "" {
+			t.keys[rec.Result] = true
 		}
 	}
 	return t, nil
@@ -124,12 +100,13 @@ func fingerprint(projectID string, a domain.Action) string {
 }
 
 // gateOf is the turn's gate; the caller holds t.mu.
-func (t *turn) gateOf(words string, board domain.TrackerBoard, main bool) *domain.Gate {
+func (t *turn) gateOf(words string, board domain.TrackerBoard, keys map[string][]string) *domain.Gate {
 	if t.gate == nil {
-		t.gate = domain.NewGate(words, board)
-		if main {
-			t.gate.Strict()
+		var refs []string
+		for id, shown := range keys {
+			refs = append(append(refs, id), shown...)
 		}
+		t.gate = domain.NewGate(words, board, refs...)
 		for _, typ := range t.seeds {
 			t.gate.Spend(typ)
 		}
@@ -137,17 +114,11 @@ func (t *turn) gateOf(words string, board domain.TrackerBoard, main bool) *domai
 	return t.gate
 }
 
-// fork is the turn's gate and counters as a copy: the answer's transaction may still fail.
-func (t *turn) fork(words string, board domain.TrackerBoard, main bool) (*domain.Gate, *counters) {
+// fork is the turn's gate as a copy: the answer's transaction may still fail.
+func (t *turn) fork(words string, board domain.TrackerBoard, keys map[string][]string) *domain.Gate {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.gateOf(words, board, main).Clone(), t.spent.clone()
-}
-
-func (t *turn) hasRead() bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.read
+	return t.gateOf(words, board, keys).Clone()
 }
 
 func (t *turn) wasCreated(key string) bool {
@@ -191,7 +162,6 @@ type toolRun struct {
 	keys                          map[string][]string
 	book                          domain.ProjectBook
 	board                         domain.TrackerBoard
-	named                         bool
 	scope                         []domain.ProjectRef
 	turn                          *turn
 	uncovered                     []string // projects of the chat the run was not told of
@@ -225,7 +195,7 @@ func (r *Runs) lookup(token string) (toolRun, error) {
 			}
 		}
 		return toolRun{uncovered: left, chat: chat, runID: run.ID, messageID: st.messageID, words: st.ownerText, author: st.author, keys: st.keys,
-			book: st.book.Clone(), board: st.board, named: hasTasks(st.input), scope: scope, turn: st.turn}, nil
+			book: st.book.Clone(), board: st.board, scope: scope, turn: st.turn}, nil
 	}
 	return toolRun{}, domain.ErrStaleRun
 }
@@ -292,16 +262,6 @@ func (r *Runs) AdmitToolCall(token string) error {
 	return nil
 }
 
-// NoteToolRead records that the run was given text other people wrote: from here on even the mild actions need their
-// task named by the owner.
-func (r *Runs) NoteToolRead(token string) {
-	if run, err := r.lookup(token); err == nil {
-		run.turn.mu.Lock()
-		defer run.turn.mu.Unlock()
-		run.turn.read = true
-	}
-}
-
 // ToolWrite decides and, when the policy lets it, runs what a write tool asks for in projectID, which the caller has
 // admitted to the token's scope. It returns the decisions: one, or a card for each candidate the owner's words leave
 // open. Errors wrapping ErrToolRefused are for the model. Never call it in a transaction.
@@ -337,7 +297,7 @@ func (r *Runs) ToolWrite(ctx context.Context, token, tool, projectID string, arg
 		return nil, ErrToolLimit
 	}
 	turn.writes++
-	expanded := turn.gateOf(words, run.board, main).Expand(payload)
+	expanded := turn.gateOf(words, run.board, run.keys).Expand(payload)
 	turn.mu.Unlock()
 	var actions []domain.Routed
 	for _, a := range expanded {
@@ -361,8 +321,7 @@ func (r *Runs) ToolWrite(ctx context.Context, token, tool, projectID string, arg
 	if len(actions) == 0 {
 		return nil, fmt.Errorf("%w: %s", ErrToolRefused, NotCovered)
 	}
-	policy := r.policy(policyInput{words: run.words, own: words, keys: run.keys, main: main, gate: turn.gate, spent: &turn.spent,
-		told: func() bool { return main || run.named || turn.read },
+	policy := r.policy(policyInput{words: run.words, keys: run.keys, gate: turn.gate,
 		allow: func() bool {
 			r.mu.Lock()
 			defer r.mu.Unlock()

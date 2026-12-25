@@ -60,6 +60,9 @@ func (Codex) Args(r domain.AgentRequest, p domain.Permissions) []string {
 	for _, s := range r.CodexMCPServers { // a bare TOML key (cliagent checks the name)
 		args = append(args, "-c", "mcp_servers."+s+".enabled=false")
 	}
+	if r.Chat { // KIN-654, chat.go
+		args = append(args, codexChatArgs(r.CodexFeatures)...)
+	}
 	if r.Tools != nil { // KIN-648, tools.go
 		args = append(args, codexPanelArgs(r.Tools)...)
 	}

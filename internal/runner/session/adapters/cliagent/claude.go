@@ -98,8 +98,15 @@ func (Claude) Args(r domain.AgentRequest, p domain.Permissions) []string {
 		args = append(args, "--dangerously-skip-permissions", "--setting-sources", "user", "--settings", safeSettings(r, p))
 	case domain.PermissionsReadOnly:
 		// Default mode in print mode denies whatever would prompt; the write and shell tools are also disallowed.
-		args = append(args, "--permission-mode", "default", "--disallowedTools", readOnlyDenied, "--setting-sources", "user",
+		denied := readOnlyDenied
+		if r.Chat { // KIN-654, chat.go
+			denied += "," + chatDeniedMCP
+		}
+		args = append(args, "--permission-mode", "default", "--disallowedTools", denied, "--setting-sources", "user",
 			"--settings", safeSettings(r, p))
+		if r.Chat {
+			args = append(args, "--tools", chatTools, "--disable-slash-commands", "--no-chrome")
+		}
 	default:
 		args = append(args, "--permission-mode", "acceptEdits", "--setting-sources", "user", "--settings", safeSettings(r, p))
 	}

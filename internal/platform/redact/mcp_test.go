@@ -15,3 +15,12 @@ func TestOutboundMasksMCPTokens(t *testing.T) {
 		t.Fatalf("not masked: %s", got)
 	}
 }
+
+// KIN-654: a run's own token is masked like a person's.
+func TestOutboundMasksRunTokens(t *testing.T) {
+	t.Parallel()
+	value := "kmcp_run_" + strings.Repeat("A2B3C4D5E6", 5)
+	if got := redact.Outbound("token " + value + " end"); strings.Contains(got, value[9:]) {
+		t.Fatal(got)
+	}
+}

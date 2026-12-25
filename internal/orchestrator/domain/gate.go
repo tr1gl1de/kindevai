@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -392,6 +393,32 @@ func (g *Gate) fromOwner(text string, share float64) bool {
 		return strings.Contains(strings.Join(g.said, " "), strings.Join(words(text), " "))
 	}
 	return float64(hit) >= share*float64(len(all))
+}
+
+// Clone is the gate with what it has let through so far, for a judgement that may still be given up.
+func (g *Gate) Clone() *Gate {
+	c := *g
+	c.choice, c.done = maps.Clone(g.choice), maps.Clone(g.done)
+	return &c
+}
+
+// Spend counts an action an earlier try of the same message already let through.
+func (g *Gate) Spend(t ActionType) {
+	if t == ActionCreateIssue {
+		g.creates++
+	} else if v := actionVerb[t]; v != "" {
+		g.done[v]++
+	}
+}
+
+// AllowCreatedStart reports whether the task this message has just added may be started without a tap: the owner asked
+// to start, and its key, which they could not have known, is new.
+func (g *Gate) AllowCreatedStart() bool {
+	if g.asked[verbStart] == 0 || g.done[verbStart] >= MaxTrackerPerRun {
+		return false
+	}
+	g.done[verbStart]++
+	return true
 }
 
 // Said reports that the text is mostly the owner's own words: at least share of them, and every number.

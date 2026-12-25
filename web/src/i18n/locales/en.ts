@@ -5069,7 +5069,7 @@ export const en = {
   // KIN-645: Account → MCP access.
   mcp: {
     title: "MCP access",
-    intro: "Connect your own coding agent to Kindevai: it reads your tasks and creates new ones through MCP, with a token of yours.",
+    intro: "Connect your own coding agent to Kindevai: it sees your tasks and, if you allow it, works with them through MCP, with a token of yours.",
     clients: "Client",
     create: {
       title: "New token",
@@ -5149,10 +5149,26 @@ export const en = {
     },
     limits: {
       title: "What an agent can do",
-      can: "It can",
-      canText: "Read your projects, tasks and task chats. Unless the token is read only: create tasks, write in a task chat, answer simple questions of an agent, stop and resume a task.",
+      can: "With any token, also read only",
+      read: {
+        tasks: "Read projects, tasks and task chats",
+        running: "See what is running and what waits for your decision",
+        tracker: "Read and search tracker tasks, and read Knowledge Base articles",
+      },
+      canAct: "With actions, it can also",
+      act: {
+        tasks: "Create tasks, write in a task chat and answer simple questions of an agent",
+        run: "Start tasks, stop and resume them",
+        queue: "Raise or pin a task in the queue, if you are the Owner or a project administrator",
+        tracker: "Create tasks in the tracker, comment and change their stage, except to a stage that closes a task",
+      },
       cannot: "It cannot",
-      cannotText: "Merge or approve a merge, approve plans, change settings, members, secrets or permissions, or create tokens. It never sees more than you do.",
+      no: {
+        merge: "Merge into main or dev, or approve a merge",
+        plans: "Approve plans or answer confirmations",
+        settings: "Change settings, permissions, members, secrets, machines or integrations",
+        tokens: "Create tokens, or see more than you do",
+      },
       docs: "Connect your agent: guide",
     },
   },
@@ -5760,6 +5776,7 @@ export const en = {
       signOutOthersText_few: "{{count}} other sessions will have to sign in again. This one stays signed in.",
       signOutOthersText_many: "{{count}} other sessions will have to sign in again. This one stays signed in.",
       signOutOthersText_other: "{{count}} other sessions will have to sign in again. This one stays signed in.",
+      signOutOthersTokens: "Your MCP tokens are deleted too.",
       signedOutOthers_one: "Signed out {{count}} other session.",
       signedOutOthers_few: "Signed out {{count}} other sessions.",
       signedOutOthers_many: "Signed out {{count}} other sessions.",

@@ -140,6 +140,17 @@ describe("MCP access (KIN-645)", () => {
     expect(await screen.findByText(/“end other sessions” delete your tokens too/)).toBeInTheDocument();
   });
 
+  it.each([
+    ["en", "What an agent can do", ["Read projects, tasks and task chats", "Knowledge Base", "Create tasks in the tracker, comment", "Start tasks"], "Merge into main or dev, or approve a merge"],
+    ["ru", "Что может агент", ["Видеть проекты, задачи и чаты задач", "статьи базы знаний", "Создавать задачи в трекере, комментировать", "Запускать задачи"], "Сливать в main и dev и подтверждать слияние"],
+  ] as const)("lists what an agent can and cannot do (%s)", async (locale, title, can, cannot) => {
+    mcpServer();
+    await renderApp("/account/mcp", locale);
+    const card = await screen.findByRole("region", { name: title });
+    for (const text of can) expect(within(card).getByText(new RegExp(text))).toBeInTheDocument();
+    expect(within(card).getByText(new RegExp(cannot))).toBeInTheDocument();
+  });
+
   it("sends the chosen settings", async () => {
     const { created } = mcpServer();
     const user = userEvent.setup();

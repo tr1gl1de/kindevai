@@ -60,6 +60,38 @@ func (a *Panel) Tasks(ctx context.Context, p auth.Principal, projectID string, s
 	return out, next, nil
 }
 
+// Grouped implements app.Panel by the task list's own groups.
+func (a *Panel) Grouped(ctx context.Context, p auth.Principal, projectID, group string, limit int) ([]app.Task, bool, error) {
+	l, err := a.Workflow.ListTasks(ctx, p, workflowapp.TaskQuery{ProjectID: projectID, Group: domain.OwnerState(group)})
+	if err != nil {
+		return nil, false, refusal(err)
+	}
+	more := l.Truncated || len(l.Tasks) > limit
+	out := []app.Task{}
+	for _, it := range l.Tasks[:min(len(l.Tasks), limit)] {
+		out = append(out, task(it.Task))
+	}
+	return out, more, nil
+}
+
+// Raise implements app.Panel.
+func (a *Panel) Raise(ctx context.Context, p auth.Principal, taskID string) error {
+	_, err := a.Workflow.RaiseTaskAs(ctx, p, taskID)
+	return refusal(err)
+}
+
+// Pin implements app.Panel.
+func (a *Panel) Pin(ctx context.Context, p auth.Principal, taskID string) error {
+	_, err := a.Workflow.PinTaskAs(ctx, p, taskID)
+	return refusal(err)
+}
+
+// Unpin implements app.Panel.
+func (a *Panel) Unpin(ctx context.Context, p auth.Principal, taskID string) error {
+	_, err := a.Workflow.UnpinTaskAs(ctx, p, taskID)
+	return refusal(err)
+}
+
 // ProjectOf implements app.Panel.
 func (a *Panel) ProjectOf(ctx context.Context, taskID string) (string, error) {
 	t, err := a.Workflow.Task(ctx, taskID)
@@ -259,6 +291,9 @@ func task(t domain.Task) app.Task {
 	return app.Task{ID: t.ID, ProjectID: t.ProjectID, Title: t.Title, State: string(t.State), Reason: t.Reason.Detail,
 		Paused: t.Paused, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt}
 }
+
+// Refusal words a workflow error as the operations do, for those defined outside this package.
+func Refusal(err error) error { return refusal(err) }
 
 // refusal words the errors a client may be told about; anything else stays internal.
 func refusal(err error) error {

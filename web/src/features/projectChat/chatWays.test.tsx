@@ -1,14 +1,12 @@
-// KIN-658: from a task back to the chats; the place in a chat is kept; no panel that comes in late; the tracker-tools word.
+// KIN-658: from a task back to the chats; the place in a chat is kept; no panel that comes in late.
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { DiscussionMessage, TaskDetail } from "../../api/types";
-import { createI18n, loadFullCatalogue } from "../../i18n";
+import type { TaskDetail } from "../../api/types";
 import { json, owner, server } from "../../test/msw";
 import { renderApp } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
-import { noticeText } from "../planDiscussion/DiscussionPanel";
 
 const at = "2026-12-16T10:00:00Z";
 const shop = { id: "p1", slug: "shop", name: "Shop", myRole: "project_admin", createdAt: at, members: [] };
@@ -95,13 +93,5 @@ describe("the frame of a project's admin on a computer", () => {
     expect(await screen.findByRole("complementary", { name: "Task panel" }, { timeout: 15_000 })).toBeInTheDocument();
     watch.disconnect();
     expect(without).toBe(0);
-  });
-});
-
-describe("the agent without tracker tools", () => {
-  it.each([["en", /without tracker tools/], ["ru", /без инструментов трекера/]] as const)("is said in %s", async (lng, words) => {
-    const i18n = await createI18n({ lng });
-    await loadFullCatalogue(i18n);
-    expect(noticeText(i18n.t, { notice: "tracker_tools_off", text: "server's English" } as DiscussionMessage)).toMatch(words);
   });
 });

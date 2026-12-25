@@ -209,6 +209,11 @@
   color: var(--text);
   font-weight: var(--weight-label);
 }
+/* The columns' gap is the room between the parts (KIN-643: one of them is a folding section). */
+.gh-columns > .page-section {
+  margin: 0;
+  min-width: 0;
+}
 .gh-columns {
   display: grid;
   gap: var(--gap-section) var(--space-32);

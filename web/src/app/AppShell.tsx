@@ -119,7 +119,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
           </ChunkErrorBoundary>
         </aside>
       )}
-      {!desktop && <TabBar owner={owner} current={current} />}
+      {!desktop && <TabBar userId={me.id} owner={owner} current={current} />}
     </div>
   );
 }

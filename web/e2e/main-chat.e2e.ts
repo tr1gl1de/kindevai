@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import { axeViolations, unknownViolations } from "./support/axe";
 import { layoutShift, recordLayoutShift } from "./support/layoutShift";
 import type { Variant } from "./support/matrix";
 import { ids, miniAppFragment, prepare, settle, test } from "./support/page";
@@ -9,7 +10,7 @@ import { screens } from "./support/screens";
 // no pictures.
 test.use({ storageState: JSON.parse(process.env.VISUAL_STATE ?? "{}") });
 
-for (const name of ["main-chat", "main-chat-empty"]) {
+for (const name of ["main-chat", "main-chat-empty", "orchestrator-chat-cards"]) {
   const chat = screens.find((s) => s.name === name)!;
   test(`${name}: still while it loads, the field in view, the Overview one tap away`, async ({ page }, info) => {
     const v = info.project.metadata as Variant;
@@ -24,7 +25,21 @@ for (const name of ["main-chat", "main-chat-empty"]) {
     expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), "horizontal scroll (px)").toBeLessThanOrEqual(0);
     const box = (await field.boundingBox())!;
     expect.soft(box.y + box.height, "the field's end under the window's end").toBeLessThanOrEqual(page.viewportSize()!.height);
-    if (v.viewport.width >= 1024 && !v.miniApp) return;
+    // KIN-658: the line over the chat opens by the keyboard, fits, passes axe and shuts by Escape.
+    if (name === "main-chat") {
+      const bar = page.locator(".work-status-toggle");
+      await bar.focus();
+      await page.keyboard.press("Enter");
+      await expect(bar).toHaveAttribute("aria-expanded", "true");
+      expect.soft(unknownViolations(await axeViolations(page), name, v), "axe, list open").toEqual([]);
+      expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), "horizontal scroll, list open (px)").toBeLessThanOrEqual(0);
+      await page.keyboard.press("Escape");
+      await expect(bar).toHaveAttribute("aria-expanded", "false");
+      await expect(bar).toBeFocused();
+    } else {
+      await expect(page.locator(".work-status")).toContainText(/\S/);
+    }
+    if ((v.viewport.width >= 1024 && !v.miniApp) || !name.startsWith("main-chat")) return;
     if (name === "main-chat-empty") {
       const tall = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
       expect.soft(tall, "the page scrolls under an empty chat (px)").toBeLessThanOrEqual(1);

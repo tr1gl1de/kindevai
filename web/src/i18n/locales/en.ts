@@ -96,6 +96,7 @@ export const en = {
     reload: "Reload",
   },
   nav: {
+    chat: "Chat",
     label: "Main",
     groupWork: "Work",
     groupInfrastructure: "Infrastructure",
@@ -5970,6 +5971,17 @@ export const en = {
       empty: "Write in your own words what you want done in any of your projects. The orchestrator creates tasks and hands them to agents.",
       wait_no_runner: "Waiting for a machine: none can answer now",
     },
+    status: {
+      running: "Running",
+      waiting: "Waiting for you",
+      queued: "Queued",
+      summary: "Running: {{running}}, waiting for you: {{waiting}}, queued: {{queued}}",
+      idle: "Nothing is running or waiting for you",
+      unknown: "Could not check what is running.",
+      all: "Show all: {{count}}",
+    },
+    level: { label: "Chats", project: "Project chat", main: "Main chat" },
+    scopeProject: "Project: {{name}}",
     waits: {
       question: "An agent asks you: {{title}}",
       merge: "Merge into dev waits for you",
@@ -5988,6 +6000,8 @@ export const en = {
       splitText: "Split this into independent tasks:",
     },
     run: {
+      saved: "Your message is saved.",
+      askOwner: "The panel's owner manages the machines: ask them.",
       over: "This answer had already ended.",
       working: "The orchestrator is working",
       waiting: "Waiting to start",

@@ -23,7 +23,8 @@ import { useMediaQuery } from "../../ui/useMediaQuery";
 import { DemoBadge } from "../demo/DemoBadge";
 import { MaintenanceBanner } from "../maintenance/MaintenanceBanner";
 import { useTask } from "../tasks/queries";
-import { ChatInPanelContext, MainChatInPanelContext, canChat } from "../projectChat/panel";
+import { ChatInPanelContext, MainChatInPanelContext } from "../projectChat/panel";
+import { mainChatUnknown, useHasMainChat } from "../projectChat/useHasMainChat";
 import { useProjects } from "../projects/api";
 import { PausedContext } from "../thinking/paused";
 import { useShellKeys } from "./keys";
@@ -59,7 +60,18 @@ const RIGHT = { first: 360, min: 300, max: 640 };
  * both are remembered per person. Below 1280 px only one side panel shows at a time. Its content grows in KIN-392…394;
  * phones and the Mini App keep the classic shell (KIN-395).
  */
-export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
+export function Workbench(props: { me: Me; children: ReactNode }) {
+  const { me } = props;
+  const projects = useProjects();
+  const { pathname } = useLocation();
+  // KIN-658: on the first visit of a project's admin only the list of projects says whether the right panel holds the
+  // chat: the frame is drawn once it is known, so the panel does not push the page aside. Latched: never taken down again.
+  const [drawn, setDrawn] = useState(() => me.role === "owner" || !mainChatUnknown(me.id));
+  if (!drawn && (!projects.isPending || /^\/(tasks|projects)\/./.test(pathname))) setDrawn(true);
+  return drawn ? <Frame {...props} /> : <Skeleton variant="page" />;
+}
+
+function Frame({ me, children }: { me: Me; children: ReactNode }) {
   const { t } = useTranslation();
   const owner = me.role === "owner";
   const { pathname } = useLocation();
@@ -81,12 +93,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   const [rightOnProject, setRightOnProject] = useKept("rightOpenOnProject", me.id, true, isBoolean);
   // KIN-657: who manages a project has the chat over all of them in the panel elsewhere, open on "/". Until the projects
   // are read, what was so last time holds, so the panel does not come or go under the reader.
-  const listed = useProjects().data;
-  const [had, setHad] = useKept("mainChat", me.id, owner, isBoolean);
-  const manages = listed ? listed.some(canChat) : had;
-  useEffect(() => {
-    if (listed && manages !== had) setHad(manages);
-  }, [listed, manages, had, setHad]);
+  const manages = useHasMainChat(me.id, owner);
   const [gone, setGone] = useState(false);
   const onUnavailable = useCallback(() => setGone(true), []);
   const mainSide = taskId === null && projectId === null && manages && !gone;

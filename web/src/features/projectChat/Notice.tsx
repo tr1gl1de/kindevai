@@ -3,6 +3,7 @@ import type { ProjectChatMessage } from "../../api/types";
 import { Disclosure } from "../../ui/Disclosure";
 import { Icon, type IconNode } from "../../ui/Icon";
 import { errorIcon, infoIcon, queuesIcon, successIcon } from "../../ui/icons";
+import { MachinesWay } from "./RunLine";
 import { TaskLink } from "./TaskLink";
 import { clip, EXCERPT, own } from "./text";
 
@@ -60,6 +61,7 @@ export function Notice({ message: m }: { message: ProjectChatMessage }) {
         <div className="stack chat-notice-body">
           <p className="row chat-notice-head">{t(WAIT_HEAD[wait])}</p>
           <p className="chat-plain-text small">{t(WAIT_TODO[wait])}</p>
+          <p className="small run-todo"><MachinesWay /></p>
         </div>
       </div>
     );

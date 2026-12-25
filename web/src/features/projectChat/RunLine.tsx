@@ -26,6 +26,31 @@ export function useRunWords() {
   };
 }
 
+const TODO_KEY = { no_runner: "projectChat.notice.waits_machine_todo", no_agent: "projectChat.notice.waits_agent_todo" } as const;
+
+/** The way to the machines, for who manages them; others are told who does. */
+export function MachinesWay() {
+  const { t } = useTranslation();
+  const role = useMe(false).data?.role;
+  if (!role) return null;
+  return role === "owner"
+    ? <Link className="tap-link chat-task-link" to="/machines">{t("projectChat.main.machines")}</Link>
+    : <span>{t("projectChat.run.askOwner")}</span>;
+}
+
+/** KIN-658: a run that waits for a machine or its AI program: the words are kept, what to do, and where. */
+export function RunTodo({ run }: { run: RunStream }) {
+  const { t } = useTranslation();
+  const why = own(TODO_KEY, run.wait);
+  if (run.state !== "waiting" || !why) return null;
+  return (
+    <div className="stack chat-uncovered">
+      <p className="chat-plain-text small run-todo">{t("projectChat.run.saved")} {t(TODO_KEY[why])}</p>
+      <p className="small run-todo"><MachinesWay /></p>
+    </div>
+  );
+}
+
 /**
  * The orchestrator is busy: the reason it waits, or that it works, and the way to stop it (KIN-576). The composer below
  * stays usable the whole time: what is written meanwhile is answered next.
@@ -39,7 +64,6 @@ export function RunLine({ projectId, run, onStopped }: {
   const { t } = useTranslation();
   const words = useRunWords();
   const stop = useStopRun(projectId);
-  const owner = useMe(false).data?.role === "owner";
   // The promise, not the callbacks of mutate(): those are dropped when this line goes as the stop lands.
   return (
     <div className="row run-line">
@@ -47,9 +71,6 @@ export function RunLine({ projectId, run, onStopped }: {
         {run.state === "waiting" ? <Icon of={queuesIcon} size={16} /> : <Spinner size="sm" />}
         <span>{words(run, projectId === null)}</span>
       </p>
-      {projectId === null && run.state === "waiting" && run.wait === "no_runner" && owner && (
-        <Link className="tap-link" to="/machines">{t("projectChat.main.machines")}</Link>
-      )}
       <Button variant="ghost" size="sm" icon={<Icon of={stopIcon} />} disabled={stop.isPending}
         onClick={() => void stop.mutateAsync(run.runId!).then((m) => onStopped(!m), () => undefined /* said below */)}>
         {t("chat.stop")}

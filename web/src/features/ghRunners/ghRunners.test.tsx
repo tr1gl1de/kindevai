@@ -485,6 +485,8 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     const { container } = await renderApp("/github-runners/g9");
     expect(await screen.findByText(/Jobs use the machine's own Docker: they are root on the machine/)).toBeInTheDocument();
     expect(screen.getByText(/Limits are not guaranteed/)).toBeInTheDocument();
+    // KIN-643: the details are folded; the risk above them is not.
+    expect(screen.getByRole("button", { name: "Details" })).toHaveAttribute("aria-expanded", "false");
     await expectAccessible(container);
   });
 

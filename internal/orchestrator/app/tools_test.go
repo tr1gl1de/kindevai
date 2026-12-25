@@ -103,13 +103,12 @@ func TestToolTokenScopeAndRights(t *testing.T) {
 	}
 }
 
-// KIN-654 AC: a write by a tool passes the same gate: it runs when the owner asked for it and named it, otherwise it is
-// a card; after the run read other people's text an unnamed target never runs on its own.
+// KIN-654 AC: a write by a tool passes the same gate: it runs when the owner named its target, otherwise it is
+// a card.
 func TestToolWritesPassTheGate(t *testing.T) {
 	t.Parallel()
 	f := newRuns(t)
 	token := f.running(t, "stop KIN-9")
-	f.runs.NoteToolRead(token)
 	named := f.write(t, token, "stop_task", `{"taskId":"t1"}`)
 	if len(named) != 1 || named[0].Status != domain.StatusApplied || len(f.ex.got) != 1 {
 		t.Fatalf("%+v, executed %v", named, f.ex.got)
@@ -171,20 +170,18 @@ func TestRetriedRunRepeatsNoToolAction(t *testing.T) {
 	}
 }
 
-// KIN-654: a task the message's create_issue added may be started by its new key when the owner asked to start it.
+// KIN-654: a task the message's create_issue added may be started by its new key: whether that was asked is the model's to
+// understand (KIN-670), and the task is the owner's own words. No other task may.
 func TestStartOfTheTaskJustAdded(t *testing.T) {
 	t.Parallel()
-	for words, want := range map[string]domain.Status{
-		"создай задачу починить логин и запусти": domain.StatusApplied,
-		"создай задачу починить логин":           domain.StatusPending,
-	} {
+	for _, words := range []string{"создай задачу починить логин и запусти", "создай задачу починить логин"} {
 		f := newRuns(t)
 		f.ex.result = domain.Outcome{Text: "SHOP-7"}
 		token := f.running(t, words)
 		if recs := f.write(t, token, "tracker_create", `{"projectId":"p1","title":"починить логин"}`); recs[0].Status != domain.StatusApplied {
 			t.Fatalf("%+v", recs)
 		}
-		if recs := f.write(t, token, "start_task", `{"projectId":"p1","key":"SHOP-7"}`); recs[0].Status != want {
+		if recs := f.write(t, token, "start_task", `{"projectId":"p1","key":"SHOP-7"}`); recs[0].Status != domain.StatusApplied {
 			t.Fatalf("%q: %+v", words, recs)
 		}
 		if recs := f.write(t, token, "start_task", `{"projectId":"p1","key":"SHOP-8"}`); recs[0].Status != domain.StatusPending {

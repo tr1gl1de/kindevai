@@ -253,6 +253,7 @@ func (r *Runs) readAll(ctx context.Context, actor auth.Principal, scope []domain
 				all.Stages = append(all.Stages, s)
 			}
 		}
+		all.Closing = append(all.Closing, board.Closing...)
 		other := len(book.Named) == 1 && book.Named[0] != p.ID
 		for _, t := range board.Tasks {
 			book.Know(p.ID, t.Key)

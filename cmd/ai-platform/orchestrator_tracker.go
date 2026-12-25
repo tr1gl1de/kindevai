@@ -98,7 +98,7 @@ func (t orchestratorTracker) board(ctx context.Context, actor auth.Principal, pr
 		if err != nil {
 			return out, err
 		}
-		out.Stages, out.Total, out.Truncated = list.Stages, list.Total, list.Truncated
+		out.Stages, out.Closing, out.Total, out.Truncated = list.Stages, list.Closing, list.Total, list.Truncated
 		for _, b := range list.Tasks {
 			out.Tasks = append(out.Tasks, trackerTask(b))
 		}

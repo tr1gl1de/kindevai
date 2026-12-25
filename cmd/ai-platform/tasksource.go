@@ -158,6 +158,9 @@ func (b builtInTasks) List(ctx context.Context, p auth.Principal, projectID stri
 	out := integrationsapp.TaskList{Offset: q.Offset, Truncated: board.DoneTruncated}
 	for _, c := range board.Columns {
 		out.Stages = append(out.Stages, c.Name)
+		if c.Category == tracker.CategoryDone {
+			out.Closing = append(out.Closing, c.Name)
+		}
 	}
 	cards := slices.DeleteFunc(board.Issues, func(i tracker.Issue) bool {
 		stage, _ := stageName(board.Columns, i.ColumnID)

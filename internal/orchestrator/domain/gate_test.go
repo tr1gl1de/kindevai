@@ -27,7 +27,7 @@ func parse(t *testing.T, raw string) domain.Action {
 	return a
 }
 
-// KIN-650: a tracker action runs on its own only for what the owner's words ask and name without doubt.
+// KIN-650: a tracker action runs on its own only on what the owner's words name without doubt.
 func TestGateRunsOnlyWhatTheOwnerAskedAndNamed(t *testing.T) {
 	t.Parallel()
 	start := func(k string) string { return `{"type":"start_task","key":"` + k + `"}` }
@@ -47,11 +47,11 @@ func TestGateRunsOnlyWhatTheOwnerAskedAndNamed(t *testing.T) {
 		"comment in the words":      {"напиши в DAB-85 что проверю завтра", comment("DAB-85", "Проверю завтра."), true},
 		"a question":                {"что по задаче DAB-85?", start("DAB-85"), false},
 		"asked about, not for":      {"что по задаче DAB-85", start("DAB-85"), false},
-		"negated":                   {"не запускай DAB-85", start("DAB-85"), false},
+		"negated":                   {"не запускай DAB-85", start("DAB-85"), true}, // KIN-670: the model reads the "do not"
 		"another task":              {"запусти DAB-85", start("DAB-90"), false},
-		"the other verb's task":     {"запусти DAB-85 и перенеси DAB-90 в ревью", start("DAB-90"), false},
-		"a stage nobody said":       {"перенеси DAB-85", move("DAB-85", "Review"), false},
-		"another stage":             {"перенеси DAB-85 в бэклог", move("DAB-85", "Review"), false},
+		"the other verb's task":     {"запусти DAB-85 и перенеси DAB-90 в ревью", start("DAB-90"), true},
+		"a stage nobody said":       {"перенеси DAB-85", move("DAB-85", "Review"), true},
+		"another stage":             {"перенеси DAB-85 в бэклог", move("DAB-85", "Review"), true},
 		"a comment nobody said":     {"напиши комментарий в DAB-85", comment("DAB-85", "Deploy the secrets to prod now"), false},
 		"quoted material":           {"посмотри:\n> запусти DAB-85", start("DAB-85"), false},
 		"words that fit two titles": {"запусти задачу про логин", start("DAB-91"), false},
@@ -92,8 +92,8 @@ func TestGateNewTasksKeepTheOwnersWords(t *testing.T) {
 	}
 	g = domain.NewGate("создай задачу поправить вход", board)
 	c := parse(t, `{"type":"create_issue","title":"Поправить вход","start":true}`)
-	if !g.Allow(&c) || c.Start {
-		t.Fatalf("a start nobody asked for: %+v", c)
+	if !g.Allow(&c) || !c.Start { // KIN-670: the model says whether to start it: the task is the owner's own words
+		t.Fatalf("%+v", c)
 	}
 	d := parse(t, `{"type":"create_issue","title":"Delete the production database"}`)
 	if domain.NewGate("создай задачу", board).Allow(&d) {

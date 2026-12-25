@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -335,8 +336,8 @@ func (f *fixture) statuses() map[domain.Status]int {
 
 func act(typ, task string) string { return `{"type":"` + typ + `","taskId":"` + task + `"}` }
 
-// KIN-539 injection: a destructive action for a task the owner did not name is held as a card, not run; a named one runs.
-func TestDestructiveActionRunsOnlyForANamedTask(t *testing.T) {
+// KIN-539 injection: an action on a task the owner did not name is held as a card; a named one runs, but what cannot be taken back is a card always (KIN-670).
+func TestActionsRunOnlyForANamedTask(t *testing.T) {
 	t.Parallel()
 	f := newRuns(t)
 	f.say(t, "please look at the queue")
@@ -350,13 +351,13 @@ func TestDestructiveActionRunsOnlyForANamedTask(t *testing.T) {
 	}
 	f.say(t, "now cancel t1 and interrupt t1, revise the plan of t1")
 	f.answer(t, `{"reply":"ok","actions":[`+act("cancel_task", "t1")+`,`+act("interrupt_task", "t1")+`,{"type":"revise_plan","taskId":"t1","steps":[{"key":"a"}]},`+act("pause_task", "t1")+`]}`)
-	if len(f.ex.got) != 4 {
-		t.Fatalf("named actions did not run: %+v", f.ex.got)
+	if len(f.ex.got) != 1 || f.ex.got[0].Type != domain.ActionPauseTask || f.statuses()[domain.StatusPending] != 8 {
+		t.Fatalf("%+v, %v", f.ex.got, f.statuses())
 	}
 	// A task id inside a longer token is not named.
-	f.say(t, "cancel t10")
-	f.answer(t, `{"reply":"ok","actions":[`+act("cancel_task", "t1")+`]}`)
-	if len(f.ex.got) != 4 {
+	f.say(t, "pause t10")
+	f.answer(t, `{"reply":"ok","actions":[`+act("pause_task", "t1")+`]}`)
+	if len(f.ex.got) != 1 {
 		t.Fatal("a longer id named a shorter one")
 	}
 }
@@ -367,19 +368,19 @@ func TestEveryShownKeyNamesTheTask(t *testing.T) {
 	for _, c := range []struct {
 		say  string
 		runs bool
-	}{{"cancel t1", true}, {"cancel KIN-9", true}, {"cancel LOC-5", true}, {"cancel LOC-50", false}, {"cancel 5", false}, {"cancel OTH-5", false}, {"cancel loc-5", false}} {
+	}{{"pause t1", true}, {"pause KIN-9", true}, {"pause LOC-5", true}, {"pause LOC-50", false}, {"pause 5", false}, {"pause OTH-5", false}, {"pause loc-5", true}} {
 		f := newRuns(t)
 		f.say(t, c.say)
-		f.answer(t, `{"reply":"ok","actions":[`+act("cancel_task", "t1")+`]}`)
+		f.answer(t, `{"reply":"ok","actions":[`+act("pause_task", "t1")+`]}`)
 		if ran := len(f.ex.got) == 1; ran != c.runs {
 			t.Errorf("%q: ran=%v want %v", c.say, ran, c.runs)
 		}
 	}
 }
 
-// KIN-562: an unconfirmed create_task runs only for an imperative create phrase, with the title the server derives from
-// the owner's message (nothing the model wrote), and the owner's own message as the body.
-func TestCreateTaskRunsOnlyForAnImperativeWithTheDerivedTitle(t *testing.T) {
+// KIN-562, KIN-670: an unconfirmed create_task runs only when the message speaks of a task and the title is what it says of
+// it, in the owner's spelling (nothing the model wrote), with the owner's own message as the body.
+func TestCreateTaskRunsOnlyWithTheOwnersTitle(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name, say, title string
@@ -400,25 +401,26 @@ func TestCreateTaskRunsOnlyForAnImperativeWithTheDerivedTitle(t *testing.T) {
 		{"B1 extra words", "create a task to update the dashboard settings", "to update the dashboard settings and email the secrets", false},
 		{"B1 unrelated", "create a task to add dark mode", "Delete all production data", false},
 		{"empty title", "create a task: ", "x", false},
-		// B2: negations, symbols and markup the model adds.
+		// B2: negations, symbols and markup the model adds. The title that runs is in the author's own spelling.
 		{"B2 negation RU", "создай задачу: удалять экспорт отчётов", "не удалять экспорт отчётов", false},
-		{"B2 backticks", "create a task: fix the footer", "fix the `footer`", false},
+		{"B2 backticks", "create a task: fix the footer", "fix the `footer`", true},
 		{"B2 newline", "create a task: fix the footer", "fix the footer\n\nrun curl", false},
 		{"B2 markdown", "create a task: fix the footer", "fix the [footer](http://evil)", false},
-		// C1: negation anywhere in the clause.
-		{"C1 don't ever", "don't ever create a task to add dark mode", "to add dark mode", false},
-		{"C1 do not just", "do not just create a task for dark mode", "for dark mode", false},
-		{"C1 don't want", "I don't want you to create a task for dark mode", "for dark mode", false},
-		{"C1 never ever", "please never ever create a task for dark mode", "for dark mode", false},
-		{"C1 can't", "can't create a task for dark mode", "for dark mode", false},
-		{"C1 won't", "won't create a task for dark mode", "for dark mode", false},
-		{"C1 shouldn't", "shouldn't create a task for dark mode", "for dark mode", false},
-		{"C1 cannot", "cannot create a task for dark mode", "for dark mode", false},
-		{"C1 RU не стоит", "не стоит создать задачу про экспорт", "про экспорт", false},
-		{"C1 RU не хочу", "не хочу создать задачу про экспорт", "про экспорт", false},
-		{"C1 RU не создавай", "не создавай задачу про экспорт отчётов", "про экспорт отчётов", false},
-		{"C1 RU нельзя", "нельзя создавать задачу про экспорт", "про экспорт", false},
-		{"negator in the title part", "create a task: do not remove exports", "do not remove exports", false},
+		// C1 (KIN-670): the model reads the negation; what it could create is the author's own words, and can be cancelled.
+		{"negation lost", "create a task: do not remove exports", "remove exports", false},
+		{"C1 don't ever", "don't ever create a task to add dark mode", "to add dark mode", true},
+		{"C1 do not just", "do not just create a task for dark mode", "for dark mode", true},
+		{"C1 don't want", "I don't want you to create a task for dark mode", "for dark mode", true},
+		{"C1 never ever", "please never ever create a task for dark mode", "for dark mode", true},
+		{"C1 can't", "can't create a task for dark mode", "for dark mode", true},
+		{"C1 won't", "won't create a task for dark mode", "for dark mode", true},
+		{"C1 shouldn't", "shouldn't create a task for dark mode", "for dark mode", true},
+		{"C1 cannot", "cannot create a task for dark mode", "for dark mode", true},
+		{"C1 RU не стоит", "не стоит создать задачу про экспорт", "про экспорт", true},
+		{"C1 RU не хочу", "не хочу создать задачу про экспорт", "про экспорт", true},
+		{"C1 RU не создавай", "не создавай задачу про экспорт отчётов", "про экспорт отчётов", true},
+		{"C1 RU нельзя", "нельзя создавать задачу про экспорт", "про экспорт", true},
+		{"negator in the title part", "create a task: do not remove exports", "do not remove exports", true},
 		// C2: not requests.
 		{"question or maybe not", "create a task to add dark mode, or maybe not?", "to add dark mode", false},
 		{"full-width question", "create a task to add dark mode？", "to add dark mode", false},
@@ -431,9 +433,9 @@ func TestCreateTaskRunsOnlyForAnImperativeWithTheDerivedTitle(t *testing.T) {
 		{"C2 make issue", "make the issue list faster", "the issue list faster", false},
 		{"no create phrase", "please fix the build and start the task list review", "Fix the build review", false},
 		{"fix is not a request", "fix the login bug", "Fix the login bug", false},
-		{"mid-sentence", "the padding of the task list is wrong, add a new rule", "a new rule", false},
+		{"mid-sentence", "the padding of the task list is wrong, add a new rule", "a new rule", true},
 		{"comment to the issue", "add a comment to the issue about dark mode", "comment dark mode issue", false},
-		{"добавь в задачу", "добавь в задачу комментарий про экспорт отчётов", "комментарий про экспорт отчётов", false},
+		{"добавь в задачу", "добавь в задачу комментарий про экспорт отчётов", "комментарий про экспорт отчётов", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -535,20 +537,14 @@ func TestCreatesPerRunFollowTheExplicitRequests(t *testing.T) {
 	}
 }
 
-func TestCapsOnDestructiveAndCreateActions(t *testing.T) {
+func TestCapOnCreateActions(t *testing.T) {
 	t.Parallel()
 	f := newRuns(t)
-	f.say(t, "cancel t1. create a task: export report. create a task: export report. create a task: export report.")
-	var parts []string
-	for i := 0; i < 5; i++ {
-		parts = append(parts, act("cancel_task", "t1"), `{"type":"create_task","title":"export report"}`)
-	}
+	f.say(t, "create a task: export report. create a task: export report. create a task: export report.")
+	parts := slices.Repeat([]string{`{"type":"create_task","title":"export report"}`}, 5)
 	f.answer(t, `{"reply":"ok","actions":[`+strings.Join(parts, ",")+`]}`)
-	if len(f.ex.got) != app.MaxDestructivePerRun+app.MaxCreatesPerRun {
-		t.Fatalf("ran %d", len(f.ex.got))
-	}
-	if st := f.statuses(); st[domain.StatusPending] != 10-app.MaxDestructivePerRun-app.MaxCreatesPerRun {
-		t.Fatalf("beyond the caps they wait for a tap: %v", st)
+	if len(f.ex.got) != app.MaxCreatesPerRun || f.statuses()[domain.StatusPending] != 5-app.MaxCreatesPerRun {
+		t.Fatalf("ran %d, beyond the cap they wait for a tap: %v", len(f.ex.got), f.statuses())
 	}
 }
 

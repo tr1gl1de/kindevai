@@ -83,21 +83,34 @@ but only read it.
 
 ## When it acts alone and when it asks you { #when-it-acts-alone-and-when-it-asks-you }
 
-The rule in one sentence: **it acts at once only when your own message clearly asks for it and names the target without
-doubt.** Otherwise you get a **card** that says what it wants to do, and nothing happens until you tap.
+The rule in one sentence: **it acts at once when the step can be undone and you named the task yourself.** Otherwise you
+get a **card** that says what it wants to do, and nothing happens until you tap.
 
-You get a card, for example, when:
+What you want is understood by the AI program, in whatever words you say it: "start DAB-85", "let's go with DAB-85", "take
+DAB-85 off pause". The panel does not check your verbs. It checks two things: where the target and the text come from, and
+what a mistake would cost.
 
-- the words fit several tasks or projects (the card asks which one you mean);
-- what asks for the action is not your own request: a pasted log, a quote, code, a line someone else wrote, or a question;
-- it wants to change many things at once, or cancel or interrupt a task you did not name;
-- it wants to write something you did not say.
+**No card** for a task you named by its id, or by a title that fits only one task:
+
+- start, pause, continue or raise it in the queue, move it to a stage that does not close it;
+- write a comment or a note in your own words;
+- add a new task whose title is in your own words, and start it.
+
+**Always a card**, whatever you say:
+
+- cancelling or interrupting a task, replacing its plan, a stage that closes a task;
+- a task you did not name, or words that fit several tasks or projects (the card asks which one you mean);
+- a text you did not write;
+- more than a few actions of one kind from one message.
+
+**What counts as your own words** is the first line of your message, up to a colon. A pasted log, code, a quote, the lines
+below the first one, a question and what somebody else said ("Bob says start DAB-85") name nothing.
 
 **Confirm** runs the action with your rights. **Do not do it** drops it. A card nobody decides expires after 24 hours.
 
-!!! tip "Short requests work best"
-    "Start DAB-85" acts at once, dictated as "start dab 85" too. Put the request first and keep it plain. A long message with
-    a pasted error and a task id in it asks you first. That is on purpose:
+!!! tip "Put the request in the first line"
+    "Start DAB-85" acts at once, dictated as "start dab 85" too. Paste a log or a message below it, not before it: a
+    message that begins with a pasted error asks you first. That is on purpose:
     task titles, comments and repository files are written by other people and must not be able to order anything. The
     check is a safeguard, not a guarantee; see [Limits](#limits).
 
@@ -149,6 +162,7 @@ early.
 
 - A chat's AI program in a project chat can read the repository checkout and may repeat some of it in a reply. Replies get
   only line-level redaction of secrets.
-- The assistant judges "your own request" by the words, not by understanding: it may ask you to confirm something you
-  meant plainly. Say it again in a short sentence with the task id.
+- The AI program can misread you: take a "do not start DAB-85" or "maybe start DAB-85" for a request, or be misled by a text
+  in the very task you named. Then a step that can be undone may happen on that task without a card. Undo it with a word
+  ("pause DAB-85"); nothing is cancelled, closed or done to another task this way.
 - A project you no longer manage disappears from the main chat, together with the answers that carried its data.

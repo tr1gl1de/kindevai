@@ -2,49 +2,110 @@ package domain
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
 
-// How the owner's words are read (KIN-539, KIN-562), shared by the run's policy and the tracker's gate.
+// Words, as the gate and the search of a task by its title compare them. Nothing here says what a word asks for: that is
+// the model's to understand (KIN-670).
 
 var (
-	// SentenceEnd and ClauseSplit cut a text into what one request can be said in.
-	SentenceEnd = regexp.MustCompile(`[.!?？！。\n]+`)
-	ClauseSplit = regexp.MustCompile(`[;,；，]+`)
-	// PoliteComma keeps "please," with what it asks for.
-	PoliteComma = regexp.MustCompile(`(?i)(please|пожалуйста)\s*,`)
-	negators    = map[string]bool{"not": true, "no": true, "never": true, "cannot": true, "cant": true, "dont": true, "wont": true,
-		"не": true, "ни": true, "нет": true, "нельзя": true, "никогда": true}
+	wordAt    = regexp.MustCompile(`[\p{L}\p{N}'’]+`)
+	taskNoun  = regexp.MustCompile(`^(?:задач[ауи]?|тикет\p{L}*|карточк\p{L}*|баг[ау]?|task|ticket|issue|card|bug)$`)
+	stopWords = wordSet(`задача задачу задачи задаче тикет тикета карточку task ticket issue the and for про для это эту
+		пожалуйста please мне надо нужно сразу потом затем her into with can you что чтобы как так его она ну давай давайте`)
+	negators = wordSet(`not no never cannot cant dont wont не ни нет нельзя никогда`)
 )
 
-// OwnLines drops what is not the owner's own instruction: fenced and indented code, and quoted lines (">"), where pasted
-// material (a file, a log, another person's message) can hold "create a task ..." lines (KIN-562).
-func OwnLines(text string) string {
-	var out []string
-	fenced := false
-	for _, line := range strings.Split(text, "\n") {
-		t := strings.TrimSpace(line)
-		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			fenced = !fenced
-			continue
-		}
-		if fenced || strings.HasPrefix(t, ">") || strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t") {
-			continue
-		}
-		out = append(out, line)
+func wordSet(s string) map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields(s) {
+		m[w] = true
 	}
-	return strings.Join(out, "\n")
+	return m
 }
 
-// Negated reports whether a clause holds a negator anywhere: English not/no/never/cannot and any n't, Russian не/ни/нельзя/никогда.
-func Negated(clause string) bool {
-	for _, w := range strings.FieldsFunc(strings.ToLower(clause), func(r rune) bool { return !unicode.IsLetter(r) && r != '\'' && r != '’' }) {
-		if negators[w] || strings.HasSuffix(w, "n't") || strings.HasSuffix(w, "n’t") {
-			return true
+func fold(s string) string { return strings.ReplaceAll(strings.ToLower(s), "ё", "е") }
+
+func words(s string) []string { return wordAt.FindAllString(fold(s), -1) }
+
+// same reports two words as forms of one: equal, or sharing all but the ending.
+func same(a, b string) bool {
+	if a == b {
+		return true
+	}
+	x, y := []rune(a), []rune(b)
+	n := 0
+	for n < len(x) && n < len(y) && x[n] == y[n] {
+		n++
+	}
+	return n >= max(4, min(len(x), len(y))-2)
+}
+
+func has(list []string, w string) bool {
+	return slices.ContainsFunc(list, func(x string) bool { return same(x, w) })
+}
+
+func telling(w string) bool { return len([]rune(w)) >= 3 && !stopWords[w] }
+
+func significant(ws []string) []string {
+	var out []string
+	for _, w := range ws {
+		if telling(w) && !slices.Contains(out, w) {
+			out = append(out, w)
 		}
 	}
-	return false
+	return out
+}
+
+func negates(w string) bool {
+	return negators[w] || strings.HasSuffix(w, "n't") || strings.HasSuffix(w, "n’t")
+}
+
+// formOf is same for a text that will be written: nothing of any length may ride on the end of a word that was said, and a
+// number is only itself.
+func formOf(a, b string) bool {
+	return a == b || !strings.ContainsFunc(a+b, unicode.IsDigit) && same(a, b) && max(len([]rune(a)), len([]rune(b)))-min(len([]rune(a)), len([]rune(b))) <= 3
+}
+
+// quoteOf finds text in what the author said: every word of it, in their order, with nothing added and no "not" left out.
+// It returns the author's own spelling of that part.
+func quoteOf(said, text string) (string, bool) {
+	want := words(text)
+	at := wordAt.FindAllStringIndex(said, -1)
+	if len(want) == 0 {
+		return "", false
+	}
+	word := func(i int) string { return fold(said[at[i][0]:at[i][1]]) }
+	// apart: a mark ends the clause between word i and the next one.
+	apart := func(i int) bool { return strings.ContainsAny(said[at[i][1]:at[i+1][0]], ",;:.!?，；：。！？\n") }
+	first, last, n := -1, -1, 0
+	skipped := false // a negation was left out of the clause being read, or between two words taken
+	for i := range at {
+		w := word(i)
+		if i > 0 && first < 0 && apart(i-1) {
+			skipped = false
+		}
+		if n < len(want) && formOf(w, want[n]) {
+			if skipped {
+				return "", false
+			}
+			if n++; first < 0 {
+				first = i
+			}
+			last = i
+			continue
+		}
+		if n == len(want) && apart(i-1) {
+			break
+		}
+		skipped = skipped || negates(w)
+	}
+	if n < len(want) || skipped {
+		return "", false
+	}
+	return said[at[first][0]:at[last][1]], true
 }
 
 // BodyFence quotes the owner's own message as the body of a task created on its own. The fence is longer than any

@@ -67,17 +67,25 @@ a done column without a running task), `--attachments-failed-grace` after it FAI
 `--attachments-max-age-days` in any case, also on the archive board of a YouTrack project; deleting the card deletes its files. A removed file keeps its name and size
 and is shown as removed with the reason.
 
-## Project chat and orchestrator
+## Chats and orchestrator
 
-Each project has a chat where the Owner and the project's managers say what they want in plain words. A read-only AI CLI
-on one of the project's runners answers and may ask for actions on the project's tasks. On a computer the chat is the right
-pane of the workbench; on a phone and in the Telegram Mini App it is a full-screen page (**Chat**). It is the same
-conversation everywhere, with a live line showing the steps of the running turn. Other roles do not see the chat.
+Three chats: the **main chat** over all the projects a person manages (start page `/`; on a computer the right pane outside
+project and task pages, on a phone and in the Mini App the start page opens with it), the **project chat** (Owner and the
+project's managers) and the **task chat**. A read-only AI CLI on a runner answers the first two and may ask for actions.
 
-- **Closed list of actions:** create a task, cancel, interrupt, revise the plan of a running task, a note to the agent,
-  reorder, pause, resume, answer. Anything else, or a task of another project, is refused and audited. The model cannot
-  grant itself rights: each action runs as the person whose message it answers.
-- **Automatic or a card.** Answers, pause, resume, reorder and notes run at once. Cancel, interrupt and plan revision run at
+- **Tracker:** the chat reads the project's tracker (built-in board or linked YouTrack) and can start a task by key, create
+  one (and start it), comment and change the stage. With a `--public-url` the runners reach, the CLI calls the panel's tools
+  itself with a token of that one run (40 calls); otherwise the server puts the named tasks into the prompt. Restricted
+  content is not given; a stage that closes a task is refused. Task agents and task chats have read-only tracker tools.
+- **Main chat placement:** a runner that may serve the most projects; a project's facts reach only a runner granted it, the
+  rest are listed as not covered and actions on them are refused (`not_covered`).
+- **Closed list of actions:** create a task, start, comment, set a stage, cancel, interrupt, revise the plan of a running
+  task, a note to the agent, reorder, pause, resume, answer. Anything else, or a task outside the chat's projects, is refused
+  and audited. The model cannot grant itself rights: each action runs as the person whose message it answers. Merging,
+  settings, rights, secrets and runners are not reachable from a chat.
+- **Automatic or a card:** at once only when the person's own words ask for it and name the target without doubt; ambiguous, pasted or
+  quoted text, questions and many at once get a card. In detail: a request counts on the first line of a message and outside quotes; pause, resume and
+  reorder need their task named once the run was given any task's title, a note needs a named task and the person's words. Cancel, interrupt and plan revision run at
   once only for a task the message **names** (task id, YouTrack key or board key); a new task only when the message asks for
   one. Anything else becomes a card with **Confirm** (runs with the confirming manager's rights) and **Dismiss**; an
   unconfirmed card expires after 24 h. This lowers the risk that text from task titles or repository files steers the model into
@@ -95,7 +103,8 @@ conversation everywhere, with a live line showing the steps of the running turn.
 - **History:** the Owner's settings `orchestrator.keep_messages` (default 500) and `orchestrator.keep_action_days` (default 90)
   bound what is kept (messages 50..100000, days 1..3650; an out-of-range value falls back to the default and logs a warning). An action is kept while it is younger than the limit or while its message is still in the chat.
 
-**Limits.** The assistant's CLI can read the repository checkout and may echo it into a reply; replies get only line-level
+**Limits.** A chat turn reads its checkout only; Codex chat turns have no shell and read no files (runner update needed).
+The assistant's CLI can read the repository checkout and may echo it into a reply; replies get only line-level
 redaction (`redact.Lines`). "Named" means the task id or key appears in the text of the person who wrote the message. `create_task`
 runs without a card only for an imperative at the start of a sentence or clause ("create a task ...", "please add a ticket ...";
 a question, a negated clause, "issue" or "file" does not count): one automatic create per request. An auto-created task's title

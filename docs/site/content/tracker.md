@@ -95,6 +95,14 @@ Or work from YouTrack: put the tag `kindevai` on an issue there. Within a minute
 **If not:** look at **Recent issues** on the project's page. It names the reason. The most frequent one: the person who put
 the tag is not linked (step 4).
 
+## The chats and agents read it too { #agents-read }
+
+The [chats](orchestrator.md) and the agents of tasks read the tracker by themselves, the built-in board or the linked YouTrack
+project alike. Ask "what is up with DAB-85" and the answer comes from the description and the comments. A chat can also
+create a task, comment and move it to a stage; agents of tasks only read. Text that only some people see in YouTrack is not
+given to them, and the YouTrack token stays in the panel. What this needs: [how the assistant reads the
+tracker](orchestrator.md#tools). Your own coding agent can reach it through [MCP](mcp.md).
+
 ## Switch the source { #switch-the-source }
 
 1. Open the project → **Tracker** and choose **Switch to YouTrack** or **Switch to the built-in board**.

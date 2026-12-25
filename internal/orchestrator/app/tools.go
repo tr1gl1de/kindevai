@@ -124,9 +124,12 @@ func fingerprint(projectID string, a domain.Action) string {
 }
 
 // gateOf is the turn's gate; the caller holds t.mu.
-func (t *turn) gateOf(words string, board domain.TrackerBoard) *domain.Gate {
+func (t *turn) gateOf(words string, board domain.TrackerBoard, main bool) *domain.Gate {
 	if t.gate == nil {
 		t.gate = domain.NewGate(words, board)
+		if main {
+			t.gate.Strict()
+		}
 		for _, typ := range t.seeds {
 			t.gate.Spend(typ)
 		}
@@ -135,10 +138,10 @@ func (t *turn) gateOf(words string, board domain.TrackerBoard) *domain.Gate {
 }
 
 // fork is the turn's gate and counters as a copy: the answer's transaction may still fail.
-func (t *turn) fork(words string, board domain.TrackerBoard) (*domain.Gate, *counters) {
+func (t *turn) fork(words string, board domain.TrackerBoard, main bool) (*domain.Gate, *counters) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.gateOf(words, board).Clone(), t.spent.clone()
+	return t.gateOf(words, board, main).Clone(), t.spent.clone()
 }
 
 func (t *turn) hasRead() bool {
@@ -222,7 +225,7 @@ func (r *Runs) lookup(token string) (toolRun, error) {
 			}
 		}
 		return toolRun{uncovered: left, chat: chat, runID: run.ID, messageID: st.messageID, words: st.ownerText, author: st.author, keys: st.keys,
-			book: st.book.Clone(), board: st.board, named: namedTasks(st.input), scope: scope, turn: st.turn}, nil
+			book: st.book.Clone(), board: st.board, named: hasTasks(st.input), scope: scope, turn: st.turn}, nil
 	}
 	return toolRun{}, domain.ErrStaleRun
 }
@@ -334,7 +337,7 @@ func (r *Runs) ToolWrite(ctx context.Context, token, tool, projectID string, arg
 		return nil, ErrToolLimit
 	}
 	turn.writes++
-	expanded := turn.gateOf(words, run.board).Expand(payload)
+	expanded := turn.gateOf(words, run.board, main).Expand(payload)
 	turn.mu.Unlock()
 	var actions []domain.Routed
 	for _, a := range expanded {
@@ -358,7 +361,7 @@ func (r *Runs) ToolWrite(ctx context.Context, token, tool, projectID string, arg
 	if len(actions) == 0 {
 		return nil, fmt.Errorf("%w: %s", ErrToolRefused, NotCovered)
 	}
-	policy := r.policy(policyInput{words: run.words, keys: run.keys, main: main, gate: turn.gate, spent: &turn.spent,
+	policy := r.policy(policyInput{words: run.words, own: words, keys: run.keys, main: main, gate: turn.gate, spent: &turn.spent,
 		told: func() bool { return main || run.named || turn.read },
 		allow: func() bool {
 			r.mu.Lock()
@@ -373,7 +376,10 @@ func (r *Runs) ToolWrite(ctx context.Context, token, tool, projectID string, arg
 	}
 	var out []domain.ActionRecord
 	for _, a := range actions[:min(len(actions), domain.MaxActionsPerRun)] {
-		rec, err := r.submitOnce(ctx, run, s.Principal, a, locked)
+		if _, err := r.lookup(token); err != nil { // stopped or answered meanwhile (KIN-665)
+			return out, err
+		}
+		rec, err := r.submitOnce(ctx, token, run, s.Principal, a, locked)
 		if err != nil {
 			return out, err
 		}
@@ -383,7 +389,7 @@ func (r *Runs) ToolWrite(ctx context.Context, token, tool, projectID string, arg
 }
 
 // submitOnce submits the action unless these messages already had it decided, then answers that decision.
-func (r *Runs) submitOnce(ctx context.Context, run toolRun, actor auth.Principal, a domain.Routed, policy Policy) (domain.ActionRecord, error) {
+func (r *Runs) submitOnce(ctx context.Context, token string, run toolRun, actor auth.Principal, a domain.Routed, policy Policy) (domain.ActionRecord, error) {
 	act, perr := domain.ParseAction(a.Payload)
 	turn := run.turn
 	var print string
@@ -399,7 +405,33 @@ func (r *Runs) submitOnce(ctx context.Context, run toolRun, actor auth.Principal
 			ctx = context.WithValue(ctx, createdKey{}, true)
 		}
 	}
+	// Checked again inside the transaction that stores the decision: a stop or the run's answer wrote either before it,
+	// and nothing is done, or after it, and then sees what was decided here and does not repeat it.
+	guarded, reserved := false, ""
+	ctx = context.WithValue(ctx, guardKey{}, func(rec domain.ActionRecord) error {
+		if guarded {
+			return nil // what follows from a decision already stored
+		}
+		guarded = true
+		if _, err := r.lookup(token); err != nil {
+			return err
+		}
+		if perr == nil && rec.Status != domain.StatusRejected {
+			turn.mu.Lock()
+			defer turn.mu.Unlock()
+			turn.done[print], reserved = rec.ID, rec.ID
+		}
+		return nil
+	})
 	rec, err := r.Svc.SubmitIn(ctx, actor, run.chat, a.ProjectID, run.messageID, a.Payload, policy)
+	if errors.Is(err, domain.ErrStaleRun) {
+		return rec, err
+	}
+	if err != nil && reserved != "" && rec.Status == "" { // not stored: free to be asked again
+		turn.mu.Lock()
+		delete(turn.done, print)
+		turn.mu.Unlock()
+	}
 	if errors.Is(err, domain.ErrNotFound) {
 		return rec, fmt.Errorf("%w: you may not use this project", ErrToolRefused)
 	}

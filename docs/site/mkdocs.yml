@@ -87,7 +87,7 @@ plugins:
             First project: Первый проект
             Board or YouTrack: Доска или YouTrack
             What the agent may do alone: Что агент делает сам
-            Project chat: Чат проекта
+            Chats: Чаты
             Proxy, VPN and IP address: Прокси, VPN и IP-адрес
             Telegram: Telegram
             Work with tasks: Работа с задачами
@@ -123,7 +123,7 @@ nav:
       - Connect your agent (MCP): mcp.md
       - Board or YouTrack: tracker.md
       - What the agent may do alone: autonomy.md
-      - Project chat: orchestrator.md
+      - Chats: orchestrator.md
       - Proxy, VPN and IP address: network.md
       - Telegram: telegram.md
   - Work with tasks:

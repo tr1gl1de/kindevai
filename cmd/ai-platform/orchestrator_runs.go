@@ -56,6 +56,7 @@ func wireOrchestratorRuns(d *sql.DB, users identityapp.UserRepository, svc *orch
 	}
 	return func(ctx context.Context) func() {
 		ctx, cancel := context.WithCancel(ctx)
+		svc.Shutdown = ctx // cancel() also cuts off what Wait below waits for
 		done := make(chan struct{})
 		retention := &orchapp.Retention{Repo: orchdb.NewLogging(d, logger), Audit: svc.Audit, Tx: svc.Tx, Now: time.Now, Logger: logger, Pause: orchestratorRetentionPause} // KIN-553
 		retentionDone := make(chan struct{})

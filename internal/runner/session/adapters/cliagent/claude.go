@@ -102,8 +102,12 @@ func (Claude) Args(r domain.AgentRequest, p domain.Permissions) []string {
 		if r.Chat { // KIN-654, chat.go
 			denied += "," + chatDeniedMCP
 		}
-		args = append(args, "--permission-mode", "default", "--disallowedTools", denied, "--setting-sources", "user",
-			"--settings", safeSettings(r, p))
+		sources := "user"
+		if r.UserSettings != nil { // KIN-655, chatsettings.go: the operator's settings would widen what a chat reads
+			sources = ""
+		}
+		args = append(args, "--permission-mode", "default", "--disallowedTools", denied, "--setting-sources", sources,
+			"--settings", withKept(safeSettings(r, p), r.UserSettings))
 		if r.Chat {
 			args = append(args, "--tools", chatTools, "--disable-slash-commands", "--no-chrome")
 		}

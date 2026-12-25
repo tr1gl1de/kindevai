@@ -40,7 +40,7 @@
 |---|---|---|---|
 | `KINDEV_IMAGE_TAG` | Версия без `v` | `{{version}}` | [Страница релизов](https://github.com/tr1gl1de/kindevai/releases) |
 | `DOMAIN` | Ваш адрес без `https://` | `ai.example.com` | Регистратор домена |
-| `KINDEV_PUBLIC_URL` | Тот же адрес с `https://` | `https://ai.example.com` | Именно его используют машины и ссылки |
+| `KINDEV_PUBLIC_URL` | Тот же адрес с `https://` | `https://ai.example.com` | Именно этот адрес используют машины, ссылки, [инструменты чата](orchestrator.md#tools) и [MCP](mcp.md) |
 
 **Что вы увидите:** форму «Настройка Kindevai». В первый раз сертификат может выпускаться около минуты.
 

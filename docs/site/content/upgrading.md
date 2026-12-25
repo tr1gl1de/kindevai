@@ -93,19 +93,26 @@ Several machines? The button **Update the Kindevai program on N machines** in th
 curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --upgrade
 ```
 
-## 4. After the update from v0.4 { #from-v0-4 }
+## 4. After the update from v0.6.5 or older { #from-v0-6-5 }
+
+Update the machines (step 3): the [chats' tracker tools](orchestrator.md#tools) need the new program, and it is what keeps a
+chat from reading anything on the machine but its copy of the repository. Check that the panel has a public address your
+machines reach ([`--public-url`](configuration.md#control-plane)). A chat answered by Codex now needs a Codex that can switch
+its shell off: update it on the machine if the chat fails.
+
+## 5. After the update from v0.4 { #from-v0-4 }
 
 Members keep the rights they had, and the home page asks you once whether they may [start agents](autonomy.md#members). If
 members already started them with the tag in YouTrack, such tasks, unfinished ones too, now wait for your approval before
 work begins and before the merge.
 
-## 5. After the update from v0.3 { #from-v0-3 }
+## 6. After the update from v0.3 { #from-v0-3 }
 
 Nothing starts to act by itself, and there is nothing you must do. If agents should
 [read the other repositories of a project](security.md#read-access), first update its machines, then allow it on the project's tab
 **Repositories**. It stays off until you do.
 
-## 6. After the update from v0.2 { #from-v0-2 }
+## 7. After the update from v0.2 { #from-v0-2 }
 
 Nothing stops working and nothing starts to act by itself. Three things are worth a minute:
 

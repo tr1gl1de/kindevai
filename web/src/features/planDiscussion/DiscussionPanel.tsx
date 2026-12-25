@@ -434,6 +434,7 @@ export function noticeText(t: TFunction, m: DiscussionMessage): string {
       });
     case "plan_outdated":
     case "plan_not_applied":
+    case "tracker_tools_off":
       return t(`planDiscussion.notices.${m.notice}`);
     case "merged_on_github": // KIN-611: details are plain text (a GitHub login, branch names)
     case "merged_unchecked":

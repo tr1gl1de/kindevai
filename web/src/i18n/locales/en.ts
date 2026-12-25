@@ -5036,6 +5036,7 @@ export const en = {
       hourly_message_limit: "You reached the hourly message limit ({{limit}}). Try again in {{minutes}} min.",
     },
     notices: {
+      tracker_tools_off: "The agent works without tracker tools: the network profile of this run does not let it reach the panel.",
       revision_created: "Version {{revision}} was created from this answer.",
       plan_rejected: "The proposed plan was not accepted: {{reason}}",
       plan_outdated: "The proposed plan was written for an older version and was not applied.",

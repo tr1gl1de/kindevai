@@ -30,10 +30,12 @@ func newOrchestrator(d *sql.DB, projects *projectsapp.Service, audit *auditModul
 		Audit:  audit.Service,
 		Tx:     db.Transactor{DB: d},
 		Access: orchestratorAccess{projects},
-		Tasks:  orchestratorTasks{d},
-		Now:    time.Now,
-		NewID:  rand.Text,
-		Logger: logger,
+		// KIN-652: the main chat over all the projects the person may manage.
+		Projects: orchestratorAccess{projects},
+		Tasks:    orchestratorTasks{d},
+		Now:      time.Now,
+		NewID:    rand.Text,
+		Logger:   logger,
 	}
 	return &orchhttp.Handler{Service: svc, Logger: logger}, svc
 }

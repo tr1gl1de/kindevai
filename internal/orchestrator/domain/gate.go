@@ -394,6 +394,9 @@ func (g *Gate) fromOwner(text string, share float64) bool {
 	return float64(hit) >= share*float64(len(all))
 }
 
+// Said reports that the text is mostly the owner's own words: at least share of them, and every number.
+func (g *Gate) Said(text string, share float64) bool { return g.fromOwner(text, share) }
+
 // Allow reports whether a tracker action runs without a tap. It may rewrite a new task's description and its start to what
 // the owner said.
 func (g *Gate) Allow(a *Action) bool {

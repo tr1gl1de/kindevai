@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -42,9 +43,10 @@ const (
 	MaxPage     = 200
 )
 
-// Repository stores chats and action decisions; every write runs on the caller's transaction.
+// Repository stores chats and action decisions; every write runs on the caller's transaction. A chat is named by its key:
+// a project's id, or domain.MainChat of a person; where this file says "project" of a chat's method, it means that key.
 type Repository interface {
-	// SessionOf returns the project's chat session, creating it on first use.
+	// SessionOf returns the chat's session, creating it on first use.
 	SessionOf(ctx context.Context, projectID, newID string, at time.Time) (domain.Session, error)
 	AddMessage(ctx context.Context, m domain.Message) (domain.Message, error)
 	// MessageByRequestKey finds the author's message of the project that came with key; domain.ErrNotFound.
@@ -123,8 +125,10 @@ type Service struct {
 	Tx       TxRunner
 	Access   Access
 	Tasks    Tasks
-	Executor Executor     // optional
-	Plans    Plans        // optional: without it a proposed plan is shown without what it changes
+	Executor Executor // optional
+	Plans    Plans    // optional: without it a proposed plan is shown without what it changes
+	// Projects (optional) makes the main chat: without it there is none (KIN-652).
+	Projects ProjectLister
 	Issues   Issues       // optional: without it a tracker task is shown by its key
 	Logger   *slog.Logger // optional
 	Now      func() time.Time
@@ -134,16 +138,9 @@ type Service struct {
 	busy   map[string]bool // the actions this process is running (KIN-592)
 }
 
-func (s *Service) authorize(ctx context.Context, p auth.Principal, projectID string) error {
-	ok, err := s.Access.CanManage(ctx, projectID, p.UserID)
-	if err != nil {
-		return fmt.Errorf("checking access: %w", err)
-	}
-	if !ok {
-		// Not told apart from a project that does not exist: nobody outside learns it is there.
-		return domain.ErrNotFound
-	}
-	return nil
+func (s *Service) authorize(ctx context.Context, p auth.Principal, chat string) error {
+	_, err := s.reach(ctx, p, chat)
+	return err
 }
 
 // PostMessage appends a user's message to the project's chat.
@@ -199,7 +196,7 @@ func (s *Service) AddAssistantMessage(ctx context.Context, projectID, text strin
 	return s.addAssistant(ctx, projectID, text, answersUpTo, domain.Notice{})
 }
 
-func (s *Service) addAssistant(ctx context.Context, projectID, text string, answersUpTo int64, n domain.Notice) (domain.Message, error) {
+func (s *Service) addAssistant(ctx context.Context, projectID, text string, answersUpTo int64, n domain.Notice, projects ...string) (domain.Message, error) {
 	var out domain.Message
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		sess, err := s.Repo.SessionOf(ctx, projectID, s.NewID(), s.Now())
@@ -210,7 +207,7 @@ func (s *Service) addAssistant(ctx context.Context, projectID, text string, answ
 		if err != nil {
 			return err
 		}
-		m.Role, m.AnswersUpTo, m.Notice = domain.RoleAssistant, answersUpTo, n
+		m.Role, m.AnswersUpTo, m.Notice, m.Projects = domain.RoleAssistant, answersUpTo, n, projects
 		out, err = s.Repo.AddMessage(ctx, m)
 		return err
 	})
@@ -251,9 +248,11 @@ func truncate(s string, n int) string {
 	return string(r[:n])
 }
 
-// Messages lists the project's chat, newest first; next is the cursor of the following page (0: no more).
+// Messages lists the chat, newest first; next is the cursor of the following page (0: no more). In a main chat an answer
+// written from a project the person may no longer manage is withheld.
 func (s *Service) Messages(ctx context.Context, p auth.Principal, projectID string, before int64, limit int) ([]domain.Message, int64, error) {
-	if err := s.authorize(ctx, p, projectID); err != nil {
+	refs, err := s.reach(ctx, p, projectID)
+	if err != nil {
 		return nil, 0, err
 	}
 	limit = clamp(limit)
@@ -266,12 +265,14 @@ func (s *Service) Messages(ctx context.Context, p auth.Principal, projectID stri
 		list = list[:limit]
 		next = list[limit-1].Seq
 	}
+	withhold(list, refs)
 	return list, next, nil
 }
 
 // Actions lists the project's decided actions with their status and tasks, newest first, paged like Messages.
 func (s *Service) Actions(ctx context.Context, p auth.Principal, projectID string, before int64, limit int) ([]domain.ActionRecord, int64, error) {
-	if err := s.authorize(ctx, p, projectID); err != nil {
+	refs, err := s.reach(ctx, p, projectID)
+	if err != nil {
 		return nil, 0, err
 	}
 	limit = clamp(limit)
@@ -284,11 +285,28 @@ func (s *Service) Actions(ctx context.Context, p auth.Principal, projectID strin
 		list = list[:limit]
 		next = list[limit-1].Seq
 	}
-	if list, err = s.withTasks(ctx, projectID, list...); err != nil {
+	// A card of a project that left the person's reach says nothing more of it.
+	list = slices.DeleteFunc(list, func(a domain.ActionRecord) bool { return a.ProjectID != "" && !within([]string{a.ProjectID}, refs) })
+	if err := s.enrich(ctx, p, list); err != nil {
 		return nil, 0, err
 	}
-	s.describe(ctx, p, projectID, list)
 	return list, next, nil
+}
+
+// enrich adds to the records what each project knows of its own: the tasks and the tracker tasks they are about.
+func (s *Service) enrich(ctx context.Context, p auth.Principal, list []domain.ActionRecord) error {
+	if err := s.proposals(ctx, list); err != nil {
+		return err
+	}
+	return byProject(list, func(projectID string, group []domain.ActionRecord) error {
+		out, err := s.withTasks(ctx, projectID, group...)
+		if err != nil {
+			return err
+		}
+		copy(group, out)
+		s.describe(ctx, p, projectID, group)
+		return nil
+	})
 }
 
 // proposals reads what each record would apply, and for a held plan revision what it changes in the current plan.
@@ -323,9 +341,6 @@ func (s *Service) proposals(ctx context.Context, recs []domain.ActionRecord) err
 // withTasks returns the records with their Tasks, read with one lookup for all of them: only what the server finds in the
 // project, so an id the model made up or took from another project is never listed.
 func (s *Service) withTasks(ctx context.Context, projectID string, recs ...domain.ActionRecord) ([]domain.ActionRecord, error) {
-	if err := s.proposals(ctx, recs); err != nil {
-		return nil, err
-	}
 	named := map[string][]string{} // by action id
 	var ids, keys []string
 	seen := map[string]bool{}
@@ -376,14 +391,13 @@ func (s *Service) decided(ctx context.Context, p auth.Principal, rec domain.Acti
 	if err != nil {
 		return rec, err
 	}
-	out, err := s.withTasks(ctx, rec.ProjectID, rec)
-	if err != nil {
+	out := []domain.ActionRecord{rec}
+	if err := s.enrich(ctx, p, out); err != nil {
 		if s.Logger != nil {
 			s.Logger.Warn("orchestrator action's tasks not read", "action", rec.ID, "err", err)
 		}
 		return rec, nil
 	}
-	s.describe(ctx, p, rec.ProjectID, out)
 	return out[0], nil
 }
 
@@ -414,14 +428,22 @@ func (s *Service) Submit(ctx context.Context, p auth.Principal, projectID, messa
 	return s.SubmitWith(ctx, p, projectID, messageID, payload, nil)
 }
 
-// SubmitWith decides one raw action (a JSON object the model produced) on behalf of the signed-in caller in a project. The
-// decision is stored and audited whatever it is. A rejected action returns its record with Status rejected and a nil
-// error, except when the caller may not use the project: that is audited only (no row, no ID) and returns the record
-// with domain.ErrNotFound, so a caller can tell it from a stored decision. Any other error is a failure to store or
-// audit. The caller's rights come from p alone. A held action is stored as pending_confirmation and runs only through Confirm.
+// SubmitWith decides one raw action (a JSON object the model produced) on behalf of the signed-in caller in a project's
+// chat.
 func (s *Service) SubmitWith(ctx context.Context, p auth.Principal, projectID, messageID string, payload []byte, policy Policy) (domain.ActionRecord, error) {
+	return s.SubmitIn(ctx, p, projectID, projectID, messageID, payload, policy)
+}
+
+// SubmitIn decides one raw action asked in chat and meant for projectID (a project's chat: the two are the same). The
+// decision is stored and audited whatever it is. A rejected action returns its record with Status rejected and a nil
+// error, except when the caller may not use the chat: that is audited only (no row, no ID) and returns the record with
+// domain.ErrNotFound, so a caller can tell it from a stored decision. Any other error is a failure to store or audit. The
+// caller's rights come from p alone, and are checked in the project the action acts in: a main chat's action for a project
+// outside them is refused. A held action is stored as pending_confirmation and runs only through Confirm.
+func (s *Service) SubmitIn(ctx context.Context, p auth.Principal, chat, projectID, messageID string, payload []byte, policy Policy) (domain.ActionRecord, error) {
+	owner, main := domain.MainOwner(chat)
 	rec := domain.ActionRecord{
-		ProjectID: projectID, MessageID: messageID, Type: "unknown", PayloadHash: domain.PayloadHash(payload),
+		ProjectID: projectID, OwnerID: owner, MessageID: messageID, Type: "unknown", PayloadHash: domain.PayloadHash(payload),
 		Payload: string(payload), ActorID: p.UserID, CreatedAt: s.Now(),
 	}
 	reject := func(reason string) (domain.ActionRecord, error) {
@@ -430,20 +452,23 @@ func (s *Service) SubmitWith(ctx context.Context, p auth.Principal, projectID, m
 		return s.store(ctx, p, rec, KindActionRejected)
 	}
 
-	ok, err := s.Access.CanManage(ctx, projectID, p.UserID)
-	if err != nil {
-		return domain.ActionRecord{}, fmt.Errorf("checking access: %w", err)
+	var ok bool
+	var err error
+	if projectID != "" && (!main || owner == p.UserID) {
+		if ok, err = s.Access.CanManage(ctx, projectID, p.UserID); err != nil {
+			return domain.ActionRecord{}, fmt.Errorf("checking access: %w", err)
+		}
 	}
 	if !ok {
-		// Audit only: the project may not exist or be none of the caller's business, so nothing is stored in it.
-		rec.Status, rec.Reason = domain.StatusRejected, domain.ReasonForbidden
-		e := s.entry(p, rec, KindActionRejected, rec.Status, rec.Reason)
-		e.Subject = "project:" + projectID
-		rec.Payload = ""
-		if err := s.Tx.InTx(ctx, func(ctx context.Context) error { return s.Audit.Record(ctx, e) }); err != nil {
-			return rec, err
+		if main {
+			if err := s.authorize(ctx, p, chat); err == nil {
+				return s.refuseOutside(ctx, p, rec, payload)
+			} else if !errors.Is(err, domain.ErrNotFound) {
+				return domain.ActionRecord{}, err
+			}
 		}
-		return rec, domain.ErrNotFound
+		// Audit only: the project may not exist or be none of the caller's business, so nothing is stored in it.
+		return s.refuseForbidden(ctx, p, rec)
 	}
 	act, err := domain.ParseAction(payload)
 	if err != nil {
@@ -599,7 +624,7 @@ type Seen struct {
 // then the executor with p as the actor, never the model or the message's author. Domain.ErrNotFound for an unknown action
 // or a project p may not use; domain.ErrConflict when it is not waiting (decided already, by another device too). It is bound to what was shown:
 // domain.ErrChanged, with nothing decided, when that is not what would be applied now.
-func (s *Service) Confirm(ctx context.Context, p auth.Principal, projectID, actionID string, seen Seen) (domain.ActionRecord, error) {
+func (s *Service) Confirm(ctx context.Context, p auth.Principal, projectID, actionID string, seen Seen) (domain.ActionRecord, error) { // projectID: the chat
 	rec, err := s.confirm(ctx, p, projectID, actionID, seen)
 	return s.decided(ctx, p, rec, err)
 }
@@ -649,7 +674,7 @@ func (s *Service) confirm(ctx context.Context, p auth.Principal, projectID, acti
 			s.Logger.Warn("orchestrator: the other choices not dismissed", "action", rec.ID, "err", err)
 		}
 	}
-	serr := s.sameProject(ctx, projectID, act)
+	serr := s.sameProject(ctx, rec.ProjectID, act)
 	if perr != nil || serr != nil && errors.Is(serr, errForeign) {
 		reason := domain.ReasonMalformed
 		if perr == nil {
@@ -683,15 +708,16 @@ func (s *Service) Dismiss(ctx context.Context, p auth.Principal, projectID, acti
 	return s.decided(ctx, p, rec, s.Audit1(ctx, p, rec, KindActionDismissed, domain.StatusDismissed, ""))
 }
 
-func (s *Service) heldAction(ctx context.Context, p auth.Principal, projectID, actionID string) (domain.ActionRecord, error) {
-	if err := s.authorize(ctx, p, projectID); err != nil {
+func (s *Service) heldAction(ctx context.Context, p auth.Principal, chat, actionID string) (domain.ActionRecord, error) {
+	refs, err := s.reach(ctx, p, chat)
+	if err != nil {
 		return domain.ActionRecord{}, err
 	}
 	rec, err := s.Repo.Action(ctx, actionID)
 	if err != nil {
 		return domain.ActionRecord{}, err
 	}
-	if rec.ProjectID != projectID {
+	if rec.Chat() != chat || rec.ProjectID != "" && !within([]string{rec.ProjectID}, refs) {
 		return domain.ActionRecord{}, domain.ErrNotFound
 	}
 	if rec.Status != domain.StatusPending {
@@ -720,7 +746,7 @@ func (s *Service) finish(ctx context.Context, p auth.Principal, rec domain.Actio
 // store saves rec (under a new id unless it has one) and its audit entry in one transaction.
 func (s *Service) store(ctx context.Context, p auth.Principal, rec domain.ActionRecord, kind string) (domain.ActionRecord, error) {
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
-		sess, err := s.Repo.SessionOf(ctx, rec.ProjectID, s.NewID(), s.Now())
+		sess, err := s.Repo.SessionOf(ctx, rec.Chat(), s.NewID(), s.Now())
 		if err != nil {
 			return err
 		}
@@ -741,6 +767,9 @@ func (s *Service) entry(p auth.Principal, rec domain.ActionRecord, kind string, 
 	d := map[string]string{"type": rec.Type, "status": string(status), "payload_hash": rec.PayloadHash}
 	if reason != "" {
 		d["reason"] = reason
+	}
+	if rec.OwnerID != "" {
+		d["chat"] = "main"
 	}
 	if rec.ModelHash != "" {
 		d["model_payload_hash"], d["model_payload"] = rec.ModelHash, rec.ModelPayload

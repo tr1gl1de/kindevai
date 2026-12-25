@@ -82,7 +82,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   // KIN-657: who manages a project has the chat over all of them in the panel elsewhere, open on "/". Until the projects
   // are read, what was so last time holds, so the panel does not come or go under the reader.
   const listed = useProjects().data;
-  const [had, setHad] = useKept("mainChat", me.id, owner, isBoolean);
+  const [had, setHad] = useKept("mainChat", me.id, false, isBoolean);
   const manages = listed ? listed.some(canChat) : had;
   useEffect(() => {
     if (listed && manages !== had) setHad(manages);

@@ -6,6 +6,7 @@ import { Badge, type Tone } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { Disclosure } from "../../ui/Disclosure";
 import { ExternalLink } from "../../ui/ExternalLink";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { errorMessage } from "../../ui/errors";
 import { Icon } from "../../ui/Icon";
 import { doneIcon, warningIcon } from "../../ui/icons";
@@ -15,7 +16,7 @@ import { isTaskState, ownerState, stateWord } from "../tasks/ownerState";
 import { useHolds } from "../tasks/useHolds";
 import { useDecideAction, type Decision } from "./api";
 import { ProjectName } from "./ProjectName";
-import { ResultNote } from "./ResultNote";
+import { isKnownResult, ResultNote } from "./ResultNote";
 import { TaskLink } from "./TaskLink";
 import { clip, EXCERPT, flags, own, safeUrl } from "./text";
 
@@ -369,7 +370,7 @@ export function ActionCard({ action: a, projectId, project, primary = false, sta
         {q?.stage && <Stage name={q.stage} />}
         {where}
         {starts && (pending || a.status === "accepted") && <p className="chat-plain-text small">{t("projectChat.actions.startsAfter")}</p>}
-        {(a.status === "rejected" || a.status === "failed") && (
+        {(a.status === "rejected" || a.status === "failed") && !(a.reason === "execute_failed" && isKnownResult(a.result)) && (
           <p className="chat-plain-text small" role="note">{why(a)}</p>
         )}
         {result}
@@ -431,8 +432,7 @@ function Choice({ actions, projectId, projects, stale, onSaid }: {
   };
   return (
     <li ref={box} tabIndex={-1} className="action-card">
-      <fieldset className="stack action-choice">
-      <legend className="action-card-title">{t(creating ? "projectChat.actions.choiceCreate" : "projectChat.actions.choice")}</legend>
+      <FieldGroup className="stack action-choice" legend={t(creating ? "projectChat.actions.pickProject" : "projectChat.actions.pickOne")}>
       <ul className="plain-list action-candidates">
         {held.map((a) => {
           const project = projects?.get(a.projectId ?? "");
@@ -463,7 +463,7 @@ function Choice({ actions, projectId, projects, stale, onSaid }: {
         <Button size="sm" variant="ghost" disabled={decide.isPending} onClick={() => void run(held, "dismiss")}>{t("projectChat.actions.noneOfThem")}</Button>
       </div>
       {decide.isError && !taken && <p className="chat-plain-text small" role="alert">{t("projectChat.actions.decideFailed")}</p>}
-      </fieldset>
+      </FieldGroup>
     </li>
   );
 }

@@ -9,7 +9,7 @@ import { PageMotion } from "../ui/motion/PageMotion";
 import { Skeleton } from "../ui/Skeleton";
 import { AppShell } from "./AppShell";
 import { DocumentTitle } from "./documentTitle";
-import { HomePage } from "./HomePage";
+import { HomePage } from "../features/dashboard/HomePage";
 import { navPageOf, navPath } from "./navigation";
 import { page } from "./page";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";

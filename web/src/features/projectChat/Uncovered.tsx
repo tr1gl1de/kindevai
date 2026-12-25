@@ -16,6 +16,8 @@ export function Uncovered({ list }: { list: UncoveredProject[] }) {
   const { t } = useTranslation();
   const owner = useMe(false).data?.role === "owner";
   const reasons = [...new Set(list.map((u) => u.reason))];
+  // One way out, at the end of the first line that a machine would help with.
+  const fix = owner ? reasons.find((r) => r !== "other_machine") : undefined;
   return (
     <div className="stack chat-uncovered" data-testid="chat-uncovered">
       {reasons.map((reason) => (
@@ -24,14 +26,14 @@ export function Uncovered({ list }: { list: UncoveredProject[] }) {
           {list.filter((u) => u.reason === reason).map((u, i) => (
             <Fragment key={u.projectId}>
               {i > 0 && ", "}
-              <Link className="tap-link chat-task-link" to={`/projects/${encodeURIComponent(u.projectId)}/chat`}>{clip(u.name, 80)}</Link>
+              <Link className="chat-task-link" to={`/projects/${encodeURIComponent(u.projectId)}/chat`}>{clip(u.name, 80)}</Link>
             </Fragment>
           ))}
           {" — "}
           {t(own(WHY, reason) ? WHY[own(WHY, reason)!] : "projectChat.main.uncovered.unknown")}
+          {reason === fix && <>{" "}<Link to="/machines">{t("projectChat.main.machines")}</Link></>}
         </p>
       ))}
-      {owner && reasons.some((r) => r !== "other_machine") && <Link className="tap-link small" to="/machines">{t("projectChat.main.machines")}</Link>}
     </div>
   );
 }

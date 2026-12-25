@@ -76,7 +76,7 @@ describe("held actions (KIN-539)", () => {
 
   it("shows the result of an action and no buttons once it is decided; Russian too", async () => {
     await show([act("a2", 1, { type: "reorder", result: "skipped (not queued): KIN-3", payload: JSON.stringify({ taskIds: ["KIN-3"] }) })], "ru");
-    expect(await screen.findByText(/Итог: skipped \(not queued\): KIN-3/)).toBeInTheDocument();
+    expect(await screen.findByText("Не в очереди, пропущены: KIN-3.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Подтвердить" })).toBeNull();
   });
 });

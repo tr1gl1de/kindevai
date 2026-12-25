@@ -151,9 +151,10 @@ describe("the chat over all projects", () => {
     const region = await chat();
     expect(await within(region).findByText(/That state closes the task/)).toBeInTheDocument();
     expect(within(region).queryByText(/closes_task/)).toBeNull();
+    expect(within(region).getAllByText(/try again/i)).toHaveLength(1); // only the line nobody can explain
     expect(within(region).getByText("Technical details")).toBeInTheDocument();
     expect(within(region).getByText(/outside the projects you manage/)).toBeInTheDocument();
-    expect(within(region).getByText(/no machine could be told of this project/i)).toBeInTheDocument();
+    expect(within(region).getByText(/no machine may answer about this project/i)).toBeInTheDocument();
   });
 
   it("says a withheld answer in words", async () => {
@@ -162,6 +163,17 @@ describe("the chat over all projects", () => {
     await renderApp("/");
     expect(await within(await chat()).findByText("Hidden: it was about a project you no longer manage.")).toBeInTheDocument();
   });
+
+  it.each([["no_runner", "Waiting for a machine", /give it access to the projects/], ["no_agent", "Waiting for an AI program", /Sign in to the AI program/]] as const)(
+    "says calmly that the answer waits (%s) and will come by itself", async (reason, head, todo) => {
+      phone();
+      serve({ messages: [{ ...message, code: "run_failed", text: "server english", params: { reason, retrying: true } }] });
+      await renderApp("/");
+      const region = await chat();
+      expect(await within(region).findByText(head)).toBeInTheDocument();
+      expect(within(region).getByText(todo)).toHaveTextContent("The answer will come by itself");
+      expect(within(region).queryByText(/could not answer|not given/i)).toBeNull();
+    });
 
   it("names the projects a run left out and why, calmly above the field", async () => {
     phone();

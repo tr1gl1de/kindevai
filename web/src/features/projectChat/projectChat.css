@@ -70,7 +70,8 @@
   font-weight: var(--weight-label);
   white-space: nowrap;
 }
-.action-quote {
+.action-quote,
+.chat-uncovered {
   padding: var(--space-8) var(--space-12);
   border-radius: var(--radius);
   background: var(--action-fill);
@@ -157,17 +158,10 @@
 .action-candidate-what > p {
   margin: 0;
 }
-.chat-uncovered {
-  padding: var(--space-8) var(--space-12);
-  border-radius: var(--radius);
-  background: var(--action-fill);
-}
 .chat-uncovered > p {
   margin: 0;
 }
 .action-choice {
-  min-width: 0;
-  margin: 0;
   padding: 0;
   border: 0;
 }

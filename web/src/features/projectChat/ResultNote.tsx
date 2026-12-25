@@ -20,6 +20,10 @@ const PREFIXES = [
 /** The tracker's own word follows these: the sentence says it was refused, the rest is folded. */
 const REFUSED = "the tracker refused it:";
 
+/** Whether the line says by itself what went wrong: then the card needs no general "it failed, try again". */
+export const isKnownResult = (result: string | undefined) =>
+  !!result && (Object.hasOwn(KNOWN, result) || PREFIXES.some(([p]) => result.startsWith(p)));
+
 export function ResultNote({ result }: { result: string }) {
   const { t } = useTranslation();
   const known = Object.hasOwn(KNOWN, result) ? KNOWN[result as keyof typeof KNOWN] : undefined;

@@ -1,20 +1,20 @@
 import { Suspense, useCallback, useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
-import type { Me } from "../api/types";
-import { MainChatInPanelContext, canChat } from "../features/projectChat/panel";
-import { useProjects } from "../features/projects/queries";
-import { useTelegramLaunch } from "../features/telegram/TelegramContext";
-import { Segmented } from "../ui/Segmented";
-import { Skeleton } from "../ui/Skeleton";
-import { useMediaQuery } from "../ui/useMediaQuery";
-import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
-import { page } from "./page";
+import type { Me } from "../../api/types";
+import { MainChatInPanelContext, canChat } from "../projectChat/panel";
+import { useProjects } from "../projects/queries";
+import { useTelegramLaunch } from "../telegram/TelegramContext";
+import { Segmented } from "../../ui/Segmented";
+import { Skeleton } from "../../ui/Skeleton";
+import { useMediaQuery } from "../../ui/useMediaQuery";
+import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
+import { page } from "../../app/page";
 import "./home.css";
 
-const OverviewPage = page(() => import("../features/dashboard/OverviewPage"), "OverviewPage", { core: true });
+const OverviewPage = page(() => import("./OverviewPage"), "OverviewPage", { core: true });
 // KIN-657: the chat is not in the first load: only this frame of it is.
-const OrchestratorChat = page(() => import("../features/projectChat/OrchestratorChat"), "OrchestratorChat");
+const OrchestratorChat = page(() => import("../projectChat/OrchestratorChat"), "OrchestratorChat");
 
 type View = "chat" | "overview";
 const key = (userId: string) => `kindevai.home.${userId}`;

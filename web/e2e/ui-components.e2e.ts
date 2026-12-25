@@ -100,7 +100,7 @@ test("the header keeps to one line and no metric is cut on a 320 px phone", asyn
   only(info.project.name, ["mobile-light-ru", "mobile-dark-en"]);
   await prepare(page, info.project.metadata as Variant, screen("overview"));
   await page.setViewportSize({ width: 320, height: 640 });
-  await page.goto("/");
+  await page.goto("/?view=overview"); // KIN-657: a phone opens "/" with the chat
   await settle(page);
   const middles = await page.locator(".topbar :is(a, button):visible").evaluateAll((xs) => xs.map((x) => { const b = x.getBoundingClientRect(); return Math.round(b.top + b.height / 2); }));
   expect(Math.max(...middles) - Math.min(...middles), "header in one line (px)").toBeLessThanOrEqual(4);

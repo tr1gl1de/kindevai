@@ -622,6 +622,35 @@ func TestStrictFor(t *testing.T) {
 	}
 }
 
+// KIN-653: a run told of several projects shares a strict profile or none, so two profiles must be told apart.
+func TestEgressGroups(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	group := func() func(string, string, string) string {
+		t.Helper()
+		g, err := e.svc.EgressGroups(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	if g := group(); g("r1", "p1", "claude") != "" {
+		t.Fatal("no profile is strict")
+	}
+	one := e.create(t, app.ProfileRequest{Name: "One", ProxyURL: "socks5://one.example:1080", Enforcement: "strict"})
+	two := e.create(t, app.ProfileRequest{Name: "Two", ProxyURL: "socks5://two.example:1080", Enforcement: "strict"})
+	for p, id := range map[string]string{"p1": one.Profile.ID, "p2": two.Profile.ID} {
+		if err := e.svc.Assign(t.Context(), ownerP, "project", p, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g := group()
+	a, b := g("r1", "p1", "claude"), g("r1", "p2", "claude")
+	if a == "" || b == "" || a == b || a != g("r1", "p1", "codex") {
+		t.Fatalf("groups %q %q", a, b)
+	}
+}
+
 // KIN-60 AC: a failed egress check of a runner's effective profile raises an alert, a passing one resolves it; a
 // test of another profile says nothing about the runner's egress and raises nothing.
 func TestEgressCheckRaisesAndResolvesAlert(t *testing.T) {

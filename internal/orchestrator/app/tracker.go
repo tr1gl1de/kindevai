@@ -158,7 +158,8 @@ func (r *Runs) prepare(ctx context.Context, projectID string) {
 		return
 	}
 	st.reading = true
-	id, actor, words := st.run.ID, st.author, st.ownerText
+	// The fence tells a run rebuilt under the same id (KIN-653) from the one this read is for.
+	fence, actor, words := st.run.Fence, st.author, st.ownerText
 	scope, book := st.scope, st.book.Clone()
 	_, main := domain.MainOwner(projectID)
 	r.mu.Unlock()
@@ -174,7 +175,7 @@ func (r *Runs) prepare(ctx context.Context, projectID string) {
 		board = tracker.Board
 	}
 	err := r.change(ctx, projectID, func(ctx context.Context, st *projectState) error {
-		if st.run == nil || st.run.ID != id || !st.needsRead {
+		if st.run == nil || st.run.Fence != fence || !st.needsRead {
 			return nil // stopped or failed meanwhile
 		}
 		st.needsRead, st.reading = false, false
@@ -187,7 +188,7 @@ func (r *Runs) prepare(ctx context.Context, projectID string) {
 		} else {
 			st.input.Tracker = &tracker
 		}
-		st.prompt, st.board = domain.Prompt(st.input), board
+		st.prompt, st.board = prompt(st.input), board
 		return r.place(ctx, st)
 	})
 	if err != nil {
@@ -195,7 +196,7 @@ func (r *Runs) prepare(ctx context.Context, projectID string) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if st := r.state(projectID); st.run != nil && st.run.ID == id {
+	if st := r.state(projectID); st.run != nil && st.run.Fence == fence {
 		st.reading = false // a failed change restored it
 	}
 }

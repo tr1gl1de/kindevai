@@ -5415,6 +5415,7 @@ export const en = {
       orchestrator_action_recovered: "Orchestrator action run again after an interruption",
       orchestrator_action_interrupted: "Orchestrator action interrupted, effect unknown",
       orchestrator_run_stopped: "Orchestrator answer stopped",
+      orchestrator_run_placed: "Main chat answer sent to a machine",
       network_profile_created: "Network profile created",
       network_profile_updated: "Network profile changed",
       network_profile_deleted: "Network profile deleted",

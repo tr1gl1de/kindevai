@@ -37,6 +37,7 @@ type RunFailure string
 // Reasons of a failed run.
 const (
 	FailNoRunner     RunFailure = "no_runner"
+	FailNoAgent      RunFailure = "no_agent" // no AI CLI can answer (KIN-653, a main chat's waiting run)
 	FailTimeout      RunFailure = "timeout"
 	FailChangedFiles RunFailure = "changed_files"
 	FailAgent        RunFailure = "agent_failed" // the runner or its CLI reported a failure: Untrusted.Detail has its words

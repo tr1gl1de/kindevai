@@ -236,6 +236,13 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, status, messageView(m))
 }
 
+// UncoveredView is a project a main chat's run left out; reason: no_runner | no_agent | other_machine.
+type UncoveredView struct {
+	ProjectID string `json:"projectId"`
+	Name      string `json:"name"`
+	Reason    string `json:"reason"`
+}
+
 // LiveView is GET .../orchestrator/live?toolsAfter= (KIN-539, KIN-540): the project's current (or latest) run and its tool
 // calls after the cursor. State is "" when the project has no run in memory, else waiting | running | answered | failed | stopped.
 // Wait (waiting only) is why: no_runner | runners_busy | no_agent, absent when not known.
@@ -243,13 +250,15 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 // ToolsCapped: more waits, ask at once. Calls may come again with their result: merge by id. The calls are the CLI's
 // untrusted text: render as text.
 type LiveView struct {
-	RunID       string `json:"runId,omitempty"`
-	State       string `json:"state,omitempty"`
-	Running     bool   `json:"running"`
-	Wait        string `json:"wait,omitempty"`
-	Tools       any    `json:"tools,omitempty"`
-	ToolsNext   int64  `json:"toolsNext"`
-	ToolsCapped bool   `json:"toolsCapped,omitempty"`
+	RunID   string `json:"runId,omitempty"`
+	State   string `json:"state,omitempty"`
+	Running bool   `json:"running"`
+	Wait    string `json:"wait,omitempty"`
+	// Uncovered (the main chat, KIN-653) are the projects the run was not told of. Name is text people wrote.
+	Uncovered   []UncoveredView `json:"uncovered,omitempty"`
+	Tools       any             `json:"tools,omitempty"`
+	ToolsNext   int64           `json:"toolsNext"`
+	ToolsCapped bool            `json:"toolsCapped,omitempty"`
 }
 
 func (h *Handler) live(w http.ResponseWriter, r *http.Request) {
@@ -279,8 +288,12 @@ func (h *Handler) live(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
+	var uncovered []UncoveredView
+	for _, u := range l.Uncovered {
+		uncovered = append(uncovered, UncoveredView{ProjectID: u.ProjectID, Name: domain.Line(u.Name), Reason: string(u.Reason)})
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	httpx.WriteJSON(w, http.StatusOK, LiveView{RunID: l.RunID, State: string(l.State), Running: l.Running, Wait: string(l.Wait), Tools: l.Tools.Calls,
+	httpx.WriteJSON(w, http.StatusOK, LiveView{Uncovered: uncovered, RunID: l.RunID, State: string(l.State), Running: l.Running, Wait: string(l.Wait), Tools: l.Tools.Calls,
 		ToolsNext: l.Tools.Next, ToolsCapped: l.Tools.Capped})
 }
 

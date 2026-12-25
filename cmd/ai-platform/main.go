@@ -334,6 +334,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		return err
 	}
 	modules = append(modules, maint)
+	// KIN-644: MCP tokens and the panel's MCP server at /mcp.
+	modules = append(modules, newMCP(inst, identity, audit, projectsSvc, apv.Workflow, stepUp.HTTP.RequireStepUp,
+		func() bool { return maint.Service.Mode().Enabled }, *publicURL, logger)...)
 	term, err := newTerminal(ctx, inst, msg, audit, gateway, stepUp.HTTP.RequireStepUp, termFlags, audiences, logger) // KIN-139/140
 	if err != nil {
 		return err

@@ -225,7 +225,7 @@ func (b *failingBrief) Tasks(ctx context.Context, p string) ([]domain.TaskLine, 
 func TestLostAnswersDoNotUseUpTheHourlyLimit(t *testing.T) {
 	t.Parallel()
 	f, tx := newCommitRuns(t)
-	f.say(t, "x")
+	f.say(t, "pause t1")
 	r := f.pl.reqs[0]
 	complete := func() error {
 		return f.runs.Complete(t.Context(), r.StepID, "r1", r.Fence, `{"reply":"ok","actions":[`+act("pause_task", "t1")+`]}`, "")

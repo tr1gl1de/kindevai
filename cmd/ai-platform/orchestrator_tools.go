@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	orchapp "github.com/tr1gl1de/kindevai/internal/orchestrator/app"
 	orchdomain "github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
+	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	runnersdb "github.com/tr1gl1de/kindevai/internal/runners/adapters/sqlite"
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
@@ -116,7 +118,7 @@ func orchestratorToolSubject(runs *orchapp.Runs) func(ctx context.Context, token
 				if o.Name != "list_projects" {
 					runs.NoteToolRead(token)
 				}
-				return toolAnswer(result)
+				return toolAnswer(masked(result))
 			},
 		}, nil
 	}
@@ -173,7 +175,8 @@ func toolDecision(recs []orchdomain.ActionRecord) error {
 	return &operations.Handled{Result: out}
 }
 
-// toolAnswer marks a read's result as data, leaves out what only some people see and bounds its size.
+// toolAnswer marks a read's result as data, leaves out what only some people see, masks what looks like a credential and
+// bounds its size.
 func toolAnswer(result any) (any, error) {
 	switch v := result.(type) {
 	case integrationsapp.TaskList:
@@ -190,7 +193,7 @@ func toolAnswer(result any) (any, error) {
 			return nil, operations.Refuse("only some people see this article in the tracker: it is not given here")
 		}
 	}
-	b, err := json.Marshal(result)
+	b, err := maskedJSON(result)
 	if err != nil {
 		return nil, err
 	}
@@ -198,6 +201,38 @@ func toolAnswer(result any) (any, error) {
 		return nil, operations.Refuse("the answer is too large: ask for a smaller page")
 	}
 	return map[string]any{"untrusted": toolUntrusted, "data": json.RawMessage(b)}, nil
+}
+
+// maskedJSON is v as JSON with every text masked (KIN-665): what a run reads stays in its CLI's session on the runner,
+// and a tracker's texts and a task's chat may hold a secret somebody pasted.
+func maskedJSON(v any) ([]byte, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber()
+	var doc any
+	if err := d.Decode(&doc); err != nil {
+		return nil, err
+	}
+	return json.Marshal(maskStrings(doc))
+}
+
+func maskStrings(v any) any {
+	switch v := v.(type) {
+	case string:
+		return redact.Outbound(v)
+	case []any:
+		for i := range v {
+			v[i] = maskStrings(v[i])
+		}
+	case map[string]any:
+		for k := range v {
+			v[k] = maskStrings(v[k])
+		}
+	}
+	return v
 }
 
 // sharedBrief names a restricted task by its key, stage and state alone.

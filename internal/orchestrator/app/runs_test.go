@@ -16,6 +16,7 @@ import (
 
 type placer struct {
 	reqs    []app.PlaceRequest
+	asked   int
 	ready   bool
 	err     error
 	cancels []string
@@ -23,6 +24,7 @@ type placer struct {
 }
 
 func (p *placer) Place(_ context.Context, r app.PlaceRequest) (app.Placement, bool, error) {
+	p.asked++
 	if p.err != nil || !p.ready {
 		return app.Placement{Wait: p.wait}, false, p.err
 	}
@@ -340,14 +342,14 @@ func TestDestructiveActionRunsOnlyForANamedTask(t *testing.T) {
 	f.say(t, "please look at the queue")
 	f.answer(t, `{"reply":"ok","actions":[`+act("cancel_task", "t1")+`,`+act("interrupt_task", "t1")+`,{"type":"revise_plan","taskId":"t1","steps":[{"key":"a"}]},`+
 		`{"type":"create_task","title":"queue"},`+act("pause_task", "t1")+`]}`)
-	if len(f.ex.got) != 1 || f.ex.got[0].Type != domain.ActionPauseTask {
-		t.Fatalf("only the harmless action may run: %+v", f.ex.got)
+	if len(f.ex.got) != 0 { // KIN-665: the tasks' titles are other people's words, so a pause needs its task named too
+		t.Fatalf("nothing may run: %+v", f.ex.got)
 	}
-	if st := f.statuses(); st[domain.StatusPending] != 4 || st[domain.StatusApplied] != 1 {
+	if st := f.statuses(); st[domain.StatusPending] != 5 || st[domain.StatusApplied] != 0 {
 		t.Fatalf("statuses %v", st)
 	}
 	f.say(t, "now cancel t1 and interrupt t1, revise the plan of t1")
-	f.answer(t, `{"reply":"ok","actions":[`+act("cancel_task", "t1")+`,`+act("interrupt_task", "t1")+`,{"type":"revise_plan","taskId":"t1","steps":[{"key":"a"}]}]}`)
+	f.answer(t, `{"reply":"ok","actions":[`+act("cancel_task", "t1")+`,`+act("interrupt_task", "t1")+`,{"type":"revise_plan","taskId":"t1","steps":[{"key":"a"}]},`+act("pause_task", "t1")+`]}`)
 	if len(f.ex.got) != 4 {
 		t.Fatalf("named actions did not run: %+v", f.ex.got)
 	}
@@ -553,7 +555,7 @@ func TestCapsOnDestructiveAndCreateActions(t *testing.T) {
 func TestHourlyRateLimitOfActionsRunningOnTheirOwn(t *testing.T) {
 	t.Parallel()
 	f := newRuns(t)
-	f.say(t, "x")
+	f.say(t, "pause t1")
 	for done := 0; done < app.MaxAutoPerHour; {
 		var parts []string
 		for i := 0; i < domain.MaxActionsPerRun && done+i < app.MaxAutoPerHour; i++ {
@@ -561,7 +563,7 @@ func TestHourlyRateLimitOfActionsRunningOnTheirOwn(t *testing.T) {
 		}
 		f.answer(t, `{"reply":"ok","actions":[`+strings.Join(parts, ",")+`]}`)
 		done += len(parts)
-		f.say(t, "more")
+		f.say(t, "pause t1")
 	}
 	if len(f.ex.got) != app.MaxAutoPerHour {
 		t.Fatalf("ran %d", len(f.ex.got))
@@ -571,7 +573,7 @@ func TestHourlyRateLimitOfActionsRunningOnTheirOwn(t *testing.T) {
 		t.Fatalf("over the limit: ran %d, %v", len(f.ex.got), f.statuses())
 	}
 	f.now = f.now.Add(time.Hour + time.Second)
-	f.say(t, "later")
+	f.say(t, "pause t1")
 	f.answer(t, `{"reply":"ok","actions":[`+act("pause_task", "t1")+`]}`)
 	if len(f.ex.got) != app.MaxAutoPerHour+1 {
 		t.Fatal("the hour did not reset")

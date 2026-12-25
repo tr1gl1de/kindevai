@@ -131,16 +131,15 @@ func TestToolWritesPassTheGate(t *testing.T) {
 	}
 }
 
-// Without a read, the mild actions stay as they are in a run's answer.
-func TestMildToolWriteBeforeAnyRead(t *testing.T) {
+// KIN-665: the prompt holds tasks' titles, so a mild action needs its task named even before any read.
+func TestMildToolWriteNeedsItsTaskNamed(t *testing.T) {
 	t.Parallel()
 	f := newRuns(t)
-	token := f.running(t, "притормози всё лишнее")
-	if recs := f.write(t, token, "stop_task", `{"taskId":"t2"}`); recs[0].Status != domain.StatusApplied {
+	token := f.running(t, "stop KIN-9, остальное притормози")
+	if recs := f.write(t, token, "stop_task", `{"taskId":"t2"}`); recs[0].Status != domain.StatusPending {
 		t.Fatalf("%+v", recs)
 	}
-	f.runs.NoteToolRead(token)
-	if recs := f.write(t, token, "stop_task", `{"taskId":"t1"}`); recs[0].Status != domain.StatusPending {
+	if recs := f.write(t, token, "stop_task", `{"taskId":"t1"}`); recs[0].Status != domain.StatusApplied {
 		t.Fatalf("%+v", recs)
 	}
 }

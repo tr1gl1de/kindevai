@@ -148,6 +148,16 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 		a.Logger.Warn("the repository's Codex sandbox settings do not apply in the permission bypass (the strict egress sandbox confines it)",
 			"sandboxMode", req.Rules.Codex.SandboxMode, "networkOff", req.Rules.Codex.NetworkAccess != nil)
 	}
+	if req.Chat && a.Dialect.Name() == domain.AgentClaude { // KIN-655, chatsettings.go
+		if req.UserSettings = readChatSettings(home, env); req.UserSettings != nil {
+			env = append(req.UserSettings.Env, env...) // the runner's own variables win: exec takes the last
+		}
+	}
+	if req.Chat && a.Dialect.Name() == domain.AgentCodex {
+		if req.CodexFeatures, err = codexFeatures(a.Config.Binary, env, a.Config.Home); err != nil {
+			return Command{}, err
+		}
+	}
 	args := a.Dialect.Args(req, p)
 	for _, x := range args { // never truncated: a deny line that does not fit fails the attempt
 		if len(x) > domain.MaxCLIArg {

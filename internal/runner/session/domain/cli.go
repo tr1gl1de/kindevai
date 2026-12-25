@@ -103,6 +103,14 @@ type AgentRequest struct {
 	CodexHome string
 	// Tools is the panel's MCP server of this run (KIN-648; nil: none).
 	Tools *PanelTools
+	// Chat is a chat turn (KIN-654): a read-only run that reads text other people wrote, so the CLI gets a fixed, short
+	// list of its own tools and none of the operator's MCP servers. CodexFeatures are the features the installed Codex
+	// knows of, set by the adapter: the ones it switches off.
+	Chat          bool
+	CodexFeatures []string
+	// UserSettings, set by the adapter on a Claude chat turn, says the operator's user settings widen what may be read
+	// (KIN-655): they are not loaded, only what is kept of them.
+	UserSettings *ChatSettings
 }
 
 var (

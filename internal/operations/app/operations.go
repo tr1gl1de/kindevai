@@ -29,8 +29,18 @@ type Subject struct {
 	Origin      Origin
 	// Gate (optional) is the caller's own rule for writes: it is asked after the arguments and the scope are checked,
 	// before anything changes. A *Refusal keeps the operation from running and is what the caller is told. nil: none,
-	// as for a person's own MCP client; its read or act mode is CanAct.
+	// as for a person's own MCP client; its read or act mode is CanAct. A *Handled says the gate carried the write out.
 	Gate func(ctx context.Context, p Pending) error
+	// Only (optional) narrows the operations to the ones it names; the others are unknown to this subject.
+	// Outside (optional) words the refusal for a project the subject does not reach; nil, or a nil answer: ErrNotFound.
+	Outside func(projectID string) error
+	Only    func(name string) bool
+	// OnlyTask (optional): the one task the operations that name a task may name (KIN-655); any other is not found.
+	OnlyTask string
+	// Admit (optional) is asked before anything else of a call of a known operation: a *Refusal stops it.
+	Admit func(ctx context.Context) error
+	// Shape (optional) is what a read answers to this subject, for a caller that may pass on less than the person sees.
+	Shape func(o Operation, result any) (any, error)
 }
 
 // Pending is a write about to run.
@@ -175,6 +185,11 @@ type Panel interface {
 type Refusal struct{ Message string }
 
 func (r *Refusal) Error() string { return r.Message }
+
+// Handled is a Gate's answer when it carried the write out itself: Result is answered, the handler does not run.
+type Handled struct{ Result any }
+
+func (*Handled) Error() string { return "handled by the caller's gate" }
 
 // Refuse makes a *Refusal.
 func Refuse(msg string) error { return &Refusal{Message: msg} }

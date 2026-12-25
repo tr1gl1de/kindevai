@@ -124,14 +124,16 @@ type Glancer interface {
 // Runs drives the orchestrator's runs of every chat: the projects' and people's main chats. Where this file says
 // "project" of a state or an id, it means the chat's key.
 type Runs struct {
-	Svc      *Service
-	Placer   Placer
-	Brief    Briefer
-	Tools    ToolSource    // optional
-	Actors   ActorResolver // optional
-	Tracker  Tracker       // optional: what a run is told of the project's tracker (KIN-650)
-	Logger   *slog.Logger
-	NewFence func() int64
+	Svc     *Service
+	Placer  Placer
+	Brief   Briefer
+	Tools   ToolSource    // optional
+	Actors  ActorResolver // optional
+	Tracker Tracker       // optional: what a run is told of the project's tracker (KIN-650)
+	// PanelTools: the panel's tools can be offered to runs (KIN-654, tools.go); the prompt says so.
+	PanelTools bool
+	Logger     *slog.Logger
+	NewFence   func() int64
 
 	// mu guards the projects and every projectState. Whoever needs the database under it takes the transaction first
 	// (change): the runner channel reports from inside its own one, which holds the only connection.
@@ -159,6 +161,8 @@ type projectState struct {
 	needsRead bool
 	reading   bool
 	board     domain.TrackerBoard
+	// turn is what the run's tools did and may still do (KIN-654, tools.go); shared by drafts.
+	turn *turn
 	// scope is what the run covers and, for a main chat, book says which of those projects its actions are meant for.
 	// sessionScope is what the CLI session was told of: once one of them leaves the scope, the session is not continued.
 	scope        []domain.ProjectRef
@@ -522,7 +526,7 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	if main {
 		book = domain.NewProjectBook(scope, own.String())
 	}
-	input := domain.PromptInput{History: history, Pending: group}
+	input := domain.PromptInput{History: history, Pending: group, Tools: r.PanelTools}
 	keys := map[string][]string{}
 	for _, project := range scope {
 		tasks, err := r.Brief.Tasks(ctx, project.ID)
@@ -558,6 +562,9 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	st.author, st.ownerText, st.keys, st.messageID = actor, own.String(), keys, last.ID
 	input.Resumed = st.session.ID != ""
 	st.input, st.scope, st.book = input, scope, book
+	if st.turn, err = r.newTurn(ctx, projectID, group, own.String()); err != nil {
+		return err
+	}
 	st.board, st.reading, st.needsRead = domain.TrackerBoard{}, false, r.Tracker != nil
 	if st.needsRead {
 		return nil // prepare sends it, outside the transaction this runs in
@@ -961,8 +968,14 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 	if main {
 		words = st.book.Words // naming a project is no part of what is asked about it
 	}
-	gate := domain.NewGate(words, st.board)
-	actor, messageID, policy := st.author, st.messageID, r.policy(st, gate, words, main) // start replaces them
+	turn := st.turn
+	gate, spent := turn.fork(words, st.board)
+	// start replaces the run's author, message and turn.
+	actor, messageID := st.author, st.messageID
+	policy := r.policy(policyInput{words: st.ownerText, keys: st.keys, main: main, gate: gate, spent: spent,
+		told:    func() bool { return main || namedTasks(st.input) || turn.hasRead() },
+		allow:   func() bool { return st.allowAuto(r.Svc.Now()) },
+		created: turn.wasCreated})
 	var actions []domain.Routed
 	for _, raw := range reply.Actions {
 		for _, a := range gate.Expand(raw) {
@@ -988,6 +1001,8 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 			})
 		}
 	})
+	// What the model did with a tool is not done again because it says so once more.
+	actions = slices.DeleteFunc(actions, turn.did)
 	for _, a := range actions[:min(len(actions), domain.MaxActionsPerRun)] {
 		var rec domain.ActionRecord
 		var err error
@@ -1037,59 +1052,73 @@ func (r *Runs) route(ctx context.Context, book domain.ProjectBook, raw []byte) (
 	return out, failed
 }
 
-// policy decides which of a run's actions run on their own (KIN-539). The model's output is untrusted: repository files,
-// task titles and other people's lines can make it emit anything, and each action runs with the owner's rights. So only
-// the owner's own words authorise the dangerous ones: cancel, interrupt and a plan revision run without a tap only for a
-// task the owner's message names (its id or key), create_task only when the message asks for something new; every other
-// one is held as a card to confirm. Pause, resume, reorder, notes and answers stay automatic. The caps and the hourly rate
-// bound what even a named or asked-for action can do in a burst.
-func (r *Runs) policy(st *projectState, gate *domain.Gate, ownerText string, main bool) Policy {
-	keys := st.keys
-	// A main chat reads what people wrote in all the projects and acts in all of them, so there pause, resume, reorder and
-	// notes always need their task named, a note must be the owner's own words and a plan is never revised unasked
-	// (KIN-652). In a project's chat the first holds once the run was given what tracker tasks say.
-	told := main || st.input.Tracker != nil && len(st.input.Tracker.Named) > 0
-	destructive, creates := 0, 0
-	derived := createTitles(ownerText)
-	used := make([]bool, len(derived))
+// policyInput is what a run's policy judges an action by.
+type policyInput struct {
+	words string              // the author's messages the run answers
+	keys  map[string][]string // task id -> the keys the UI shows for it
+	main  bool
+	gate  *domain.Gate
+	spent *counters
+	// told: the run has read text that could have asked for something, so even the mild actions need their task named.
+	told    func() bool
+	allow   func() bool // counts one action against the hourly limit
+	created func(key string) bool
+}
+
+// namedTasks reports that the prompt gave the texts of tracker tasks.
+func namedTasks(in domain.PromptInput) bool { return in.Tracker != nil && len(in.Tracker.Named) > 0 }
+
+// policy decides which of a run's actions run on their own (KIN-539), whether the model asked for them in its answer or
+// with a tool (KIN-654). The model's output is untrusted: repository files, task titles and other people's lines can
+// make it emit anything, and each action runs with the owner's rights. So only the owner's own words authorise the
+// dangerous ones: cancel, interrupt and a plan revision run without a tap only for a task the owner's message names (its
+// id or key), create_task only when the message asks for something new; every other one is held as a card to confirm.
+// Pause, resume, reorder, notes and answers stay automatic until the run has read other people's texts. The caps and the
+// hourly rate bound what even a named or asked-for action can do in a burst. A main chat reads what people wrote in all
+// the projects and acts in all of them, so there pause, resume, reorder and notes always need their task named, a note
+// must be the owner's own words and a plan is never revised unasked (KIN-652).
+func (r *Runs) policy(in policyInput) Policy {
+	derived := createTitles(in.words)
+	gate, spent := in.gate, in.spent
 	return func(a *domain.Action) (Verdict, string) {
 		if a.Choice {
 			return VerdictHold, "" // one of several: the person picks
 		}
-		if main && (a.Type == domain.ActionRevisePlan || a.Type == domain.ActionNoteTask && !gate.Said(a.Text, 0.7)) {
+		if in.main && (a.Type == domain.ActionRevisePlan || a.Type == domain.ActionNoteTask && !gate.Said(a.Text, 0.7)) {
 			return VerdictHold, ""
 		}
 		switch a.Type {
 		case domain.ActionAnswer:
 			return VerdictRun, ""
 		case domain.ActionStartTask, domain.ActionCreateIssue, domain.ActionCommentIssue, domain.ActionSetStage:
-			if !gate.Allow(a) {
+			added := func() bool { return a.Type == domain.ActionStartTask && in.created(a.Key) && gate.AllowCreatedStart() }
+			if !gate.Allow(a) && !added() {
 				return VerdictHold, ""
 			}
 		case domain.ActionPauseTask, domain.ActionResumeTask, domain.ActionNoteTask, domain.ActionReorder:
-			if told {
+			if in.told() {
 				for _, id := range a.Tasks() {
-					if !named(ownerText, id, keys[id]) {
+					if !named(in.words, id, in.keys[id]) {
 						return VerdictHold, ""
 					}
 				}
 			}
 		case domain.ActionCancelTask, domain.ActionInterruptTask, domain.ActionRevisePlan:
-			if !named(ownerText, a.TaskID, keys[a.TaskID]) || destructive >= MaxDestructivePerRun {
+			if !named(in.words, a.TaskID, in.keys[a.TaskID]) || spent.destructive >= MaxDestructivePerRun {
 				return VerdictHold, ""
 			}
-			destructive++
+			spent.destructive++
 		case domain.ActionCreateTask:
 			// Only the owner's words create a task unasked: the title is the one the server derives from the message and
 			// the body is the message itself. A model version that differs is held as a card showing it (KIN-562).
-			i, body := derivedTitle(derived, used, a.Title), domain.BodyFence(ownerText)
-			if i < 0 || !ownBody(a.Text, ownerText) || len(body) > domain.MaxTextLen || creates >= MaxCreatesPerRun {
+			i, body := derivedTitle(derived, spent.used, a.Title), domain.BodyFence(in.words)
+			if i < 0 || !ownBody(a.Text, in.words) || len(body) > domain.MaxTextLen || spent.creates >= MaxCreatesPerRun {
 				return VerdictHold, ""
 			}
-			used[i], a.Title, a.Text = true, derived[i], body
-			creates++
+			spent.used[i], a.Title, a.Text = true, derived[i], body
+			spent.creates++
 		}
-		if !st.allowAuto(r.Svc.Now()) {
+		if !in.allow() {
 			return VerdictReject, domain.ReasonRateLimited
 		}
 		return VerdictRun, ""
@@ -1183,7 +1212,7 @@ func cleanTitle(s string) string {
 }
 
 // derivedTitle finds the unused derived title the model's title equals (case and spacing aside); -1 when none does.
-func derivedTitle(derived []string, used []bool, model string) int {
+func derivedTitle(derived []string, used map[int]bool, model string) int {
 	model = strings.Join(strings.Fields(model), " ")
 	for i, d := range derived {
 		if !used[i] && strings.EqualFold(d, model) {

@@ -31,3 +31,12 @@ func TestAssignForRunnerDropsToolsOfAnOlderRunner(t *testing.T) {
 		t.Fatal("a runner with the capability lost the tools")
 	}
 }
+
+// KIN-654: an assignment with the panel's tools is not sendable to a runner that does not handle them.
+func TestSendableRefusesToolsForAnOlderRunner(t *testing.T) {
+	t.Parallel()
+	a := Assign{Tools: &PanelTools{}}
+	if a.Sendable([]string{CommandAssign, CapabilityChat}) || !a.Sendable([]string{CapabilityTools}) {
+		t.Fatal("wrong")
+	}
+}

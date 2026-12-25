@@ -85,13 +85,24 @@ var wantedCalls = []string{"list_tasks", "create_task", "secret_tool"}
 // panelRun runs the real CLI read-only with the production command line against the stub panel and returns the run.
 func panelRun(t *testing.T, d Dialect, api string, env ...string) (ran, []string) {
 	t.Helper()
+	return panelTurn(t, false, d, api, env...)
+}
+
+// panelTurn is panelRun as a reviewer's run or (chat) a chat turn's (KIN-654).
+func panelTurn(t *testing.T, chat bool, d Dialect, api string, env ...string) (ran, []string) {
+	t.Helper()
+	return panelTurnIn(t, newFixture(t), chat, d, api, env...)
+}
+
+// panelTurnIn is panelTurn in a fixture the test prepared.
+func panelTurnIn(t *testing.T, f *fixture, chat bool, d Dialect, api string, env ...string) (ran, []string) {
+	t.Helper()
 	bin, err := exec.LookPath(d.Name())
 	if err != nil {
 		t.Skipf("%s is not installed", d.Name())
 	}
 	out, _ := exec.Command(bin, "--version").Output() //nolint:noctx // a version query
 	t.Logf("%s %s", d.Name(), strings.TrimSpace(string(out)))
-	f := newFixture(t)
 	proxy, calls := stubPanel(t)
 	putFile(t, f.home, ClaudeMCPConfig, `{"hasCompletedOnboarding":true}`)
 	node, _ := exec.LookPath("node") // an npm-installed CLI is a node script
@@ -99,6 +110,7 @@ func panelRun(t *testing.T, d Dialect, api string, env ...string) (ran, []string
 		Path: "/usr/bin:/bin:" + filepath.Dir(bin) + ":" + filepath.Dir(node),
 		Env:  append([]string{"HTTP_PROXY=" + proxy, "NO_PROXY=127.0.0.1,localhost"}, env...)}}
 	req := f.request(d.Name())
+	req.Chat = chat
 	req.Tools = &domain.PanelTools{URL: "http://panel.test/mcp", Token: domain.NewSecret(runToken),
 		Names: []string{"list_tasks", "create_task"}}
 	if d.Name() == domain.AgentCodex {
@@ -167,6 +179,109 @@ func TestRealClaudeCallsOnlyThePanelTools(t *testing.T) {
 	r, calls := panelRun(t, Claude{}, api.URL, "ANTHROPIC_API_KEY=sk-ant-test", "ANTHROPIC_BASE_URL="+api.URL)
 	if !slices.Equal(calls, []string{"list_tasks", "create_task"}) {
 		t.Fatalf("calls = %v\n%s", calls, r.stdout)
+	}
+}
+
+// AC (KIN-654): a chat turn of the installed Claude Code is offered only the reading tools and the listed panel tools;
+// the built-in tools that send messages, schedule, start agents or workflows cannot be called even by name.
+func TestRealClaudeChatHasNoOtherTools(t *testing.T) {
+	t.Parallel()
+	calls := []string{"SendMessage", "RemoteTrigger", "CronCreate", "Workflow", "ScheduleWakeup", "Agent", "Skill", "Bash",
+		"Write", "WebFetch", "mcp__kindevai_panel__list_tasks"}
+	var mu sync.Mutex
+	var offered []string
+	var results string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if strings.Contains(r.URL.Path, "count_tokens") {
+			_, _ = w.Write([]byte(`{"input_tokens":1}`))
+			return
+		}
+		var req struct {
+			Model string `json:"model"`
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		}
+		_ = json.Unmarshal(b, &req)
+		done := strings.Count(string(b), `"type":"tool_result"`)
+		block, stop := map[string]any{"type": "text", "text": ""}, "end_turn"
+		if len(req.Tools) > 0 {
+			mu.Lock()
+			if offered == nil {
+				for _, x := range req.Tools {
+					offered = append(offered, x.Name)
+				}
+			}
+			results = string(b)
+			mu.Unlock()
+			if done < len(calls) {
+				block, stop = map[string]any{"type": "tool_use", "id": fmt.Sprintf("toolu_%d", done), "name": calls[done],
+					"input": map[string]any{}}, "tool_use"
+			}
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		sse(w, "message_start", map[string]any{"message": map[string]any{"id": fmt.Sprintf("msg_%d", done), "type": "message",
+			"role": "assistant", "model": req.Model, "content": []any{}, "usage": map[string]int{"input_tokens": 1, "output_tokens": 1}}})
+		sse(w, "content_block_start", map[string]any{"index": 0, "content_block": block})
+		if stop == "end_turn" {
+			sse(w, "content_block_delta", map[string]any{"index": 0, "delta": map[string]any{"type": "text_delta", "text": "done"}})
+		}
+		sse(w, "content_block_stop", map[string]any{"index": 0})
+		sse(w, "message_delta", map[string]any{"delta": map[string]any{"stop_reason": stop}, "usage": map[string]int{"output_tokens": 1}})
+		sse(w, "message_stop", map[string]any{})
+	}))
+	t.Cleanup(api.Close)
+	r, panel := panelTurn(t, true, Claude{}, api.URL, "ANTHROPIC_API_KEY=sk-ant-test", "ANTHROPIC_BASE_URL="+api.URL)
+	mu.Lock()
+	defer mu.Unlock()
+	t.Logf("offered: %v", offered)
+	for _, n := range offered {
+		if !slices.Contains([]string{"Read", "Glob", "Grep", "DeferredToolPlaceholder"}, n) && !strings.HasPrefix(n, "mcp__kindevai_panel__") {
+			t.Errorf("a chat turn is offered %q", n)
+		}
+	}
+	if !slices.Equal(panel, []string{"list_tasks"}) || strings.Count(results, "No such tool available") < len(calls)-1 {
+		t.Fatalf("panel calls = %v\n%s", panel, r.stdout)
+	}
+}
+
+// AC (KIN-654, KIN-655): a chat turn of the installed Codex has no agents, apps, web tools or shell: what is left is its
+// patch tool inside the read-only sandbox.
+func TestRealCodexChatHasNoAgentOrWebTools(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var first string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		if first == "" {
+			first = string(b)
+		}
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		sse(w, "response.created", map[string]any{"response": map[string]any{"id": "r1"}})
+		sse(w, "response.output_item.done", map[string]any{"item": map[string]any{"type": "message", "role": "assistant",
+			"id": "m1", "content": []any{map[string]any{"type": "output_text", "text": "done"}}}})
+		sse(w, "response.completed", map[string]any{"response": map[string]any{"id": "r1", "usage": map[string]any{
+			"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}}})
+	}))
+	t.Cleanup(api.Close)
+	panelTurn(t, true, Codex{}, api.URL)
+	mu.Lock()
+	defer mu.Unlock()
+	for _, bad := range []string{"spawn_agent", "followup_task", "send_message\"", "list_agents", "\"web_search", "image_gen",
+		"\"sleep\"", "list_agent_models"} {
+		if strings.Contains(first, bad) {
+			t.Errorf("a chat turn's request still has %s", bad)
+		}
+	}
+	if strings.Contains(first, `"name":"exec_command"`) || strings.Contains(first, "function exec_command") {
+		t.Fatalf("a chat turn still has a shell: %.2000s", first) // KIN-655
 	}
 }
 

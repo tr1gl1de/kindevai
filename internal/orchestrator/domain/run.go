@@ -151,6 +151,8 @@ type PromptInput struct {
 	Tracker *TrackerContext
 	// Projects (the main chat, KIN-652) are the projects the run covers; Tasks, Tracker and Repo are then unused.
 	Projects []ProjectFacts
+	// Tools: the run may be given the panel's tools (KIN-654).
+	Tools bool
 	// Partial (the main chat, KIN-653): the owner has projects Projects leaves out.
 	Partial bool
 }
@@ -211,6 +213,9 @@ func Prompt(in PromptInput) string {
 	tail := rules
 	if in.Tracker != nil {
 		tail += trackerRules
+	}
+	if in.Tools {
+		tail += ToolRules
 	}
 	// The rules are never what is cut.
 	return truncateBytes(b.String(), MaxPromptBytes-len(tail)) + tail

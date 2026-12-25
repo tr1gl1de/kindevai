@@ -17,6 +17,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/operations/adapters/panel"
 	trackerops "github.com/tr1gl1de/kindevai/internal/operations/adapters/tracker"
 	operations "github.com/tr1gl1de/kindevai/internal/operations/app"
+	orchapp "github.com/tr1gl1de/kindevai/internal/orchestrator/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
@@ -99,7 +100,7 @@ func startRefusal(err error) error {
 // newMCP wires the MCP server and the tokens' API (KIN-644). It hooks token revocation into the account use cases.
 func newMCP(inst *bootstrap.Installation, id *identityModule, audit *auditModule, projectsSvc *projectsapp.Service,
 	workflow *workflowapp.Service, extensions []operations.Extension, stepUp func(func(*http.Request) string, http.Handler) http.Handler, paused func() bool,
-	publicURL string, logger *slog.Logger) []server.Module {
+	publicURL string, logger *slog.Logger, runSubject func(context.Context, string) (operations.Subject, error)) []server.Module {
 	repo := identitydb.NewMCPTokenRepository(inst.DB)
 	tokens := &app.MCPTokenService{Tokens: repo, Users: id.Users, Projects: mcpProjects{projectsSvc},
 		Tx: db.Transactor{DB: inst.DB}, Audit: audit.Service, Now: time.Now, Rand: rand.Reader}
@@ -128,6 +129,11 @@ func newMCP(inst *bootstrap.Installation, id *identityModule, audit *auditModule
 		Operations: &operations.Service{Logger: logger, Panel: &panel.Panel{ProjectsService: projectsSvc, Workflow: workflow},
 			Audit: mcpAudit{audit.Service}, Paused: paused, Extensions: extensions},
 		Authenticate: func(ctx context.Context, value string) (operations.Subject, error) {
+			// A run's own token (KIN-654) is no person's token: it is not stored, listed or counted with them.
+			// Nor is a task attempt's or a task chat turn's (KIN-655).
+			if strings.HasPrefix(value, orchapp.RunTokenPrefix) || strings.HasPrefix(value, workflowapp.AgentTokenPrefix) {
+				return runSubject(ctx, value)
+			}
 			t, p, err := tokens.Authenticate(ctx, value)
 			if errors.Is(err, app.ErrMCPTokenInvalid) {
 				return operations.Subject{}, mcphttp.ErrUnauthorized

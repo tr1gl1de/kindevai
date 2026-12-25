@@ -127,7 +127,7 @@ describe("MCP access (KIN-645)", () => {
     mcpServer();
     const user = userEvent.setup();
     await renderApp("/account/mcp", "en");
-    const note = /will be able to create, stop and resume tasks/;
+    const note = /will be able to create, start, stop and reorder tasks/;
     expect(await screen.findByText(note)).toBeVisible();
     await user.click(screen.getByText("Customize"));
     await user.click(screen.getByRole("checkbox", { name: "Read only" }));

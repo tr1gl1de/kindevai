@@ -44,9 +44,15 @@ function Home({ me }: { me: Me }) {
   const projects = useProjects();
   const [gone, setGone] = useState(false);
   // A way in may name the view: "All projects" from a project's chat (state), or a link with ?view=.
-  const { state, search } = useLocation();
+  const { state, search, key: visit } = useLocation();
   const asked = (state as { view?: unknown } | null)?.view === "chat" ? "chat" : new URLSearchParams(search).get("view");
   const [kept, setKept] = useState<View | null>(() => (asked === "chat" || asked === "overview" ? asked : keptView(me.id)));
+  // The tab "Chat" pressed while "/" already stands.
+  const [seen, setSeen] = useState(visit);
+  if (visit !== seen) {
+    setSeen(visit);
+    if (asked === "chat" || asked === "overview") setKept(asked);
+  }
   const pick = (next: View) => {
     setKept(next);
     try {

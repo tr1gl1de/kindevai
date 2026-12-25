@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject, type UIEvent } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -18,11 +18,11 @@ import { useFirstLoad } from "../../ui/useFirstLoad";
 import { ActionCards, byMessage, destructive } from "./ActionCards";
 import { keys, oldestFirst, readNewest, useAwaiting, useProjectActions, useProjectChat, usePostProjectMessage, useRunStream, type ChatScope } from "./api";
 import { useWaitingLines } from "./Waiting";
-import { useProjects } from "../projects/api";
+import { useProject, useProjects } from "../projects/api";
 import { Notice, useNoticeHeadline } from "./Notice";
 import { canChat } from "./panel";
 import { ProjectStream } from "./ProjectStream";
-import { RunLine, useRunWords } from "./RunLine";
+import { RunLine, RunTodo, useRunWords } from "./RunLine";
 import { short } from "../planDiscussion/plainText";
 import { usePaused } from "../thinking/paused";
 import { DraftNotice } from "../request/DraftNotice";
@@ -30,6 +30,8 @@ import { noNews } from "../request/unsent";
 import { useDraft, type ChatDraft } from "../request/useDraft";
 import { useUnsent } from "../request/useUnsent";
 import { Uncovered } from "./Uncovered";
+import { WorkStatus } from "./WorkStatus";
+import { clip } from "./text";
 import "./projectChat.css";
 
 /** The server's limit of one message: BYTES of the trimmed UTF-8 text (internal/orchestrator/domain MaxTextLen, `len(text)`). */
@@ -66,12 +68,14 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
   const data = useShownData(q);
   const failed = q.isError && data === undefined;
   const stored = oldestFirst(data?.pages);
+  const paused = usePaused();
   const asked = useAwaiting(stored);
   const everywhere = projectId === null;
   const listed = useProjects(everywhere).data;
   const managed = everywhere ? listed?.filter(canChat) : undefined;
   const projects = everywhere ? new Map(managed?.map((p) => [p.id, p.name])) : undefined;
   const waits = useWaitingLines(projectId, userId, !failed, projects);
+  const named = useProject(projectId ?? "", !everywhere).data?.name;
   const gone = everywhere && failed && isApiError(q.error, "not_found");
   useEffect(() => {
     if (gone) onUnavailable?.();
@@ -96,6 +100,8 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
     if (was.current && !working) {
       void qc.invalidateQueries({ queryKey: keys.chat(projectId) });
       void qc.invalidateQueries({ queryKey: ["project-actions", projectId] });
+      void qc.invalidateQueries({ queryKey: ["agent-queues"] });
+      void qc.invalidateQueries({ queryKey: ["blockers"] });
     }
     was.current = working;
   }, [working, projectId, qc]);
@@ -153,6 +159,9 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
       meta: <span>{name ?? t("projectChat.orchestrator")} · <RelativeTime iso={m.createdAt} /></span>,
     };
   });
+  // A platform word that already says what to do about the wait stands last: it is not said twice.
+  const last = stored.at(-1);
+  const waitSaid = last?.code === "run_failed" && !!last.params?.retrying;
   const taken = new Set([...stored.map((m) => m.id), "working"]);
   const steps = run?.tools?.calls.length ? <ProjectStream tools={run.tools} capped={run.capped} running={run.running} /> : null;
   // What a finished run did stays as a quiet block; it is not an answer, so it is not announced as one.
@@ -177,6 +186,7 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
                 if (over) say(t("projectChat.run.over"));
                 box.current?.focus();
               }} />
+            {!waitSaid && <RunTodo run={run!} />}
             {steps}
           </div>
         )
@@ -208,17 +218,20 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
   };
   const empty = !draft.text.trim(); // a suggestion never replaces typed or restored words
 
+  const keepPlace = useKeptLog(place, !!data && !reading);
   if (gone && onUnavailable) return null;
   return (
-    <section className={screen ? "chat-column project-chat project-chat-screen" : "chat-column project-chat"} aria-label={title}>
+    <section className={screen ? "chat-column project-chat project-chat-screen" : "chat-column project-chat"} aria-label={title} ref={keepPlace.ref} onScrollCapture={keepPlace.onScroll}>
       {everywhere ? <h2 className="chat-scope">{t("projectChat.main.scope")}</h2> : (
-        <p className="chat-scope">
+        <p className="row chat-scope">
           <Link className="tap-link chat-task-link line" to="/" state={{ view: "chat" }}>
             <Icon of={backIcon} size={16} />
             <span>{t("projectChat.allProjects")}</span>
           </Link>
+          {named && <span className="chat-scope-name">{t("projectChat.scopeProject", { name: clip(named, 80) })}</span>}
         </p>
       )}
+      {!failed && <WorkStatus projectId={projectId} projects={projects} waiting={waits.mine} waitingKnown={waits.known} paused={paused} />}
       {q.isPending || reading ? (
         <Skeleton variant="card" />
       ) : failed ? (
@@ -243,6 +256,29 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
       <Sender projectId={projectId} draft={draft} unsent={unsent} box={box} />
     </section>
   );
+}
+
+/** Where each chat was being read, while the app is open. A chat read at its end has none: it opens at the end. */
+const places = new Map<string, number>();
+
+/** KIN-658: leaving for a task or another chat and coming back finds the chat where it was read. */
+function useKeptLog(place: string, ready: boolean) {
+  const ref = useRef<HTMLElement>(null);
+  const restored = useRef(false);
+  useLayoutEffect(() => {
+    if (!ready || restored.current) return;
+    restored.current = true;
+    const log = ref.current?.querySelector("[role=log]");
+    const top = places.get(place);
+    if (log && top !== undefined) log.scrollTop = top;
+  }, [ready, place]);
+  const onScroll = (e: UIEvent) => {
+    const el = e.target as HTMLElement;
+    if (el.getAttribute("role") !== "log" || !restored.current) return;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight <= 1) places.delete(place);
+    else places.set(place, el.scrollTop);
+  };
+  return { ref, onScroll };
 }
 
 function Sender({ projectId, draft, unsent, box }: {

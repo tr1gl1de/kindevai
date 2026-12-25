@@ -16,11 +16,9 @@ import type { ChatScope } from "./api";
 import { ProjectName } from "./ProjectName";
 import { TaskLink } from "./TaskLink";
 import { clip } from "./text";
+import { inPanel } from "./WorkStatus";
 
 const POLL_MS = 15_000;
-
-/** Only a page of the panel itself: never `//host` or an address with a scheme. */
-const inPanel = (href: string) => /^\/(?![/\\])/.test(href);
 
 /**
  * KIN-656: what waits for the person, at the end of the chat, in the chat's scope: each task's agent questions, answered
@@ -40,7 +38,8 @@ export function useWaitingLines(projectId: ChatScope, userId: string, enabled: b
   const [asked, setAsked] = useState<ReadonlyMap<string, Blocker>>(() => new Map());
   const fresh = asking.filter((b) => !asked.has(b.taskId!));
   if (fresh.length > 0) setAsked(new Map([...asked, ...fresh.map((b) => [b.taskId!, b] as const)]));
-  if (!enabled) return { first: q, lines: [] };
+  const status = { first: q, mine, known: data !== undefined };
+  if (!enabled) return { ...status, lines: [] };
   const line = (id: string, say: string, body: ChatMessage["body"]): ChatMessage => ({ id, author: "notice", text: "", say, body, tail: true });
   const of = (b: Blocker) => projectId === null && <ProjectName id={b.projectId} name={projects?.get(b.projectId) ?? b.projectName} />;
   const lines = [
@@ -51,7 +50,7 @@ export function useWaitingLines(projectId: ChatScope, userId: string, enabled: b
   if (q.isError && data === undefined) {
     lines.push(line("waits-failed", "", <ErrorState message={t("projectChat.waits.failed")} onRetry={() => void q.refetch()} />));
   }
-  return { first: q, lines };
+  return { ...status, lines };
 }
 
 function Questions({ blocker: b, userId, live }: { blocker: Blocker; userId: string; live: boolean }) {

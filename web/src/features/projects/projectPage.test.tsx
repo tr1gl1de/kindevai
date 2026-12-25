@@ -406,13 +406,16 @@ describe("project page (KIN-160)", () => {
     server.use(http.get("/api/projects/p1/orchestrator/messages", () => json({ messages: [], nextBefore: 0 })));
     setup();
     const first = await renderApp("/projects/p1");
-    expect(await screen.findByRole("link", { name: "Chat" })).toHaveAttribute("href", "/projects/p1/chat");
+    // The phone's tab bar has a "Chat" of its own (KIN-658): the project's is the page's.
+    const page = () => within(screen.getByRole("main"));
+    expect(await screen.findByRole("tablist", { name: "Project sections" })).toBeInTheDocument();
+    expect(await page().findByRole("link", { name: "Chat" })).toHaveAttribute("href", "/projects/p1/chat");
     first.unmount();
 
     setup(bob, { ...web, myRole: "member" });
     const second = await renderApp("/projects/p1");
     await screen.findByRole("tablist", { name: "Project sections" });
-    expect(screen.queryByRole("link", { name: "Chat" })).not.toBeInTheDocument();
+    expect(page().queryByRole("link", { name: "Chat" })).not.toBeInTheDocument();
     second.unmount();
 
     setup();

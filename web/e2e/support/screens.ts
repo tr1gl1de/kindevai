@@ -12,7 +12,15 @@ function mainChatAnswers(empty = false): Record<string, unknown> {
   const projects = ["Online shop", "Payments platform for the marketplace team"].map((name, i) => (
     { id: `mc${i}`, name, slug: `mc${i}`, myRole: "owner", createdAt: at }));
   const action = (id: string, over: object) => ({ id, cursor: Number(id.slice(1)), type: "start_task", status: "pending_confirmation", payloadHash: id, payload: '{"choice":true}', messageId: "m2", createdAt: at, projectId: "mc0", tasks: [], ...over });
+  // KIN-658: what runs and what waits, for the line over the chat.
+  const running = (empty ? [] : [0, 1]).map((i) => ({ id: `q${i}`, kind: "step", taskId: `run${i}`, projectId: `mc${i}`, status: "running", position: 0, phase: "implement",
+    taskTitle: "Retry_the_webhook_delivery_with_a_very_long_unbroken_title_without_any_space", stepTitle: "Retry with a growing pause between the attempts", agent: "claude",
+    canStop: true, canWork: true, eligibleRunners: [], since: at, elapsedMs: 0, eta: null }));
+  const blockers = empty ? [] : [{ id: "b1", kind: "approval_plan", taskId: "wait1", projectId: "mc0", projectName: projects[0]!.name, title: "Sign-in fails after a password change", since: at,
+    who: { kind: "you" }, action: "approve_plan", where: { href: "/approvals/wait1" }, impact: 0, actionable: true }];
   return {
+    "/api/agent-queues": { generatedAt: at, paused: false, runners: [], agents: [], running, queue: [], truncated: false },
+    "/api/blockers": { generatedAt: at, blockers, summary: { total: blockers.length, mine: blockers.length, byKind: {}, byWho: {} }, truncated: false },
     "/api/projects": projects,
     "/api/orchestrator/messages": { nextBefore: 0, messages: empty ? [] : [
       { id: "m2", cursor: 2, role: "assistant", text: "Two tasks fit that. Pick one.", createdAt: at },

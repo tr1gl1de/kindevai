@@ -44,7 +44,7 @@ const phone = () => {
 const chat = () => screen.findByRole("region", { name: "Main chat" }, { timeout: 15_000 });
 
 describe("the start page", () => {
-  it("opens with the chat on a phone, has the Overview one tap away and keeps the choice", async () => {
+  it("opens with the chat on a phone, has the Overview one tap away; the Chat tab leads back to it", async () => {
     phone();
     serve();
     const { container } = await renderApp("/");
@@ -54,8 +54,8 @@ describe("the start page", () => {
     await user.click(screen.getByRole("radio", { name: "Overview" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
     await user.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Tasks" }));
-    await user.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Overview" }));
-    expect(await screen.findByRole("radio", { name: "Overview" })).toBeChecked();
+    await user.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Chat" }));
+    expect(await screen.findByRole("radio", { name: "Chat" })).toBeChecked();
   });
 
   it("is the usual Overview for who manages no project", async () => {

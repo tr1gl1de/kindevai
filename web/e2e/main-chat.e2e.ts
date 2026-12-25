@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import { axeViolations, unknownViolations } from "./support/axe";
 import { layoutShift, recordLayoutShift } from "./support/layoutShift";
 import type { Variant } from "./support/matrix";
 import { ids, miniAppFragment, prepare, settle, test } from "./support/page";
@@ -24,6 +25,20 @@ for (const name of ["main-chat", "main-chat-empty"]) {
     expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), "horizontal scroll (px)").toBeLessThanOrEqual(0);
     const box = (await field.boundingBox())!;
     expect.soft(box.y + box.height, "the field's end under the window's end").toBeLessThanOrEqual(page.viewportSize()!.height);
+    // KIN-658: the line over the chat opens by the keyboard, fits, passes axe and shuts by Escape.
+    if (name === "main-chat") {
+      const bar = page.locator(".work-status-toggle");
+      await bar.focus();
+      await page.keyboard.press("Enter");
+      await expect(bar).toHaveAttribute("aria-expanded", "true");
+      expect.soft(unknownViolations(await axeViolations(page), name, v), "axe, list open").toEqual([]);
+      expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), "horizontal scroll, list open (px)").toBeLessThanOrEqual(0);
+      await page.keyboard.press("Escape");
+      await expect(bar).toHaveAttribute("aria-expanded", "false");
+      await expect(bar).toBeFocused();
+    } else {
+      await expect(page.locator(".work-status")).toContainText(/\S/);
+    }
     if (v.viewport.width >= 1024 && !v.miniApp) return;
     if (name === "main-chat-empty") {
       const tall = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);

@@ -57,6 +57,7 @@ var stepUpRegistry = map[string]stepUpPolicy{
 	"github_app":            {TierDangerous, "github_app"},    // KIN-280 connect a GitHub App (secrets)
 	"member_starts":         {TierDangerous, "member_starts"}, // KIN-384 members may start agents
 	"member_starts_notice":  {TierDangerous, "member_starts_notice"},
+	"mcp_token":             {TierDangerous, "mcp_token"},     // KIN-644: create an MCP token (a credential)
 	"mirrors_prune":         {TierDangerous, "mirrors_prune"}, // KIN-168
 	"passkey":               {TierDangerous, "passkey"},       // KIN-171/177 register, revoke
 	"provision":             {TierDangerous, "provision"},     // KIN-210 SSH install

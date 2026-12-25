@@ -11,10 +11,7 @@ import { loadFullCatalogue } from "../../i18n";
 import { useMe } from "../identity/api";
 import { useAgentQueues } from "../queues/api";
 import { SetupBanner } from "../setup/SetupBanner";
-import { FirstMergeCard } from "./FirstMergeCard";
 import { useKeptFiles, useOverview, useWaitingItems } from "./api";
-import { CapacityCard } from "./CapacityCard";
-import { KpiCard, KpiRow } from "./KpiRow";
 import { SHOWN, useAlertTexts, WaitingCard } from "./WaitingCard";
 import { useOnDemand } from "./useOnDemand";
 import { WORKING_POLL_MS, WorkingCard } from "./WorkingCard";
@@ -68,7 +65,7 @@ export function OverviewPage() {
   const details = useOnDemand(loadDetails);
   const missing = details.got === null && <ErrorState message={t("errors.network")} onRetry={details.retry} />;
   const settled =
-    firstMergeSettled && setupSettled && capacitySettled && ((integrationsSettled && startsSettled) || details.got === null) && keptSettled && !listsLoading && (newsSettled || firstRun || details.got === null) &&
+    setupSettled && ((firstMergeSettled && capacitySettled && integrationsSettled && startsSettled) || details.got === null) && keptSettled && !listsLoading && (newsSettled || firstRun || details.got === null) &&
     details.got !== undefined && (!hasAlert || alertText !== undefined);
   // A failed metrics read shows its error at once; once shown, the content never goes back under the skeleton.
   const [ready, setReady] = useState(false);
@@ -106,13 +103,13 @@ export function OverviewPage() {
         {/* The checklist and the notices come after what waits for the user, on every screen. */}
         {!firstRun && owner && setup}
         {!firstRun && owner && details.got && <details.got.IntegrationsCard part="attention" onSettled={onIntegrations} />}
-        {me && <FirstMergeCard userId={me.id} onSettled={onFirstMerge} />}
+        {me && details.got && <details.got.FirstMergeCard userId={me.id} onSettled={onFirstMerge} />}
         {owner && details.got && <details.got.MemberStartsNotice onSettled={onStarts} />}
         {kept.data && notice && <notice.KeptFilesNotice kept={kept.data} />}
         {firstRun ? (
           owner && (
             <>
-              <CapacityCard onSettled={onCapacity} optional />
+              {details.got && <details.got.CapacityCard onSettled={onCapacity} optional />}
               {details.got ? <details.got.IntegrationsCard onSettled={onIntegrations} /> : missing}
             </>
           )
@@ -121,17 +118,19 @@ export function OverviewPage() {
             <WorkingCard />
             {/* KIN-643: what is read now and then; each block says in its heading whether it is worth opening. */}
             <div className="section-stack">
-              {owner && <CapacityCard onSettled={onCapacity} fold={fold("capacity")} />}
-              <KpiCard period={period} onPeriod={setPeriod} busy={q.isFetching && q.isPlaceholderData} o={q.data} failed={q.isError} fold={fold("metrics")}>
-                {q.isError && !q.data && <ErrorState message={coreErrorMessage(t, q.error)} onRetry={() => void q.refetch()} />}
-                {q.isError && q.data && (
-                  <div className="warning overview-stale">
-                    <p role="alert">{t(q.notApplied ? "app.notApplied" : "overview.stale", { error: coreErrorMessage(t, q.error) })}</p>
-                    <Button size="sm" onClick={() => void q.refetch()}>{t("app.retry")}</Button>
-                  </div>
-                )}
-                {q.data && <KpiRow o={q.data} />}
-              </KpiCard>
+              {owner && details.got && <details.got.CapacityCard onSettled={onCapacity} fold={fold("capacity")} />}
+              {details.got && (
+                <details.got.KpiCard period={period} onPeriod={setPeriod} busy={q.isFetching && q.isPlaceholderData} o={q.data} failed={q.isError} fold={fold("metrics")}>
+                  {q.isError && !q.data && <ErrorState message={coreErrorMessage(t, q.error)} onRetry={() => void q.refetch()} />}
+                  {q.isError && q.data && (
+                    <div className="warning overview-stale">
+                      <p role="alert">{t(q.notApplied ? "app.notApplied" : "overview.stale", { error: coreErrorMessage(t, q.error) })}</p>
+                      <Button size="sm" onClick={() => void q.refetch()}>{t("app.retry")}</Button>
+                    </div>
+                  )}
+                  {q.data && <details.got.KpiRow o={q.data} />}
+                </details.got.KpiCard>
+              )}
               {q.data && details.got && <details.got.AgentHoursChart o={q.data} quiet={q.notApplied} fold={fold("hours")} />}
               {q.data && details.got && <details.got.TasksByState o={q.data} quiet={q.notApplied} fold={fold("states")} />}
               {owner && details.got && <details.got.IntegrationsCard part="healthy" fold={fold("integrations")} />}

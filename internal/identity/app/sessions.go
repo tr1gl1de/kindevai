@@ -49,6 +49,8 @@ type SessionsService struct {
 	Tx       TxRunner
 	Audit    AuditLog
 	Now      func() time.Time
+	// MCPTokens are revoked with "end the other sessions": the person is taking the account back (nil: none).
+	MCPTokens CredentialRevoker
 }
 
 // SessionInfo is one live session of the user; Current marks the one that asked.
@@ -110,10 +112,12 @@ func (s *SessionsService) RevokeOthers(ctx context.Context, userID string, curre
 				others = append(others, si.Session)
 			}
 		}
-		if len(others) == 0 {
-			return nil
+		if len(others) > 0 {
+			if err := miniAppStepUp(ctx, s.Sessions, s.StepUp, userID, current, ScopeSessionsRevoke); err != nil {
+				return err
+			}
 		}
-		if err := miniAppStepUp(ctx, s.Sessions, s.StepUp, userID, current, ScopeSessionsRevoke); err != nil {
+		if err := revokeCredentials(ctx, s.MCPTokens, userID); err != nil {
 			return err
 		}
 		for _, o := range others {

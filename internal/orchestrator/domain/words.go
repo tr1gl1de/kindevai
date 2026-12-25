@@ -15,6 +15,10 @@ var (
 	taskNoun  = regexp.MustCompile(`^(?:задач[ауи]?|тикет\p{L}*|карточк\p{L}*|баг[ау]?|task|ticket|issue|card|bug)$`)
 	stopWords = wordSet(`задача задачу задачи задаче тикет тикета карточку task ticket issue the and for про для это эту
 		пожалуйста please мне надо нужно сразу потом затем her into with can you что чтобы как так его она ну давай давайте`)
+	// thisOne before "task" says it is one there is.
+	thisOne = wordSet(`эта эту этой этот эти та ту той that this these those`)
+	// joining words after "task" start another thought: "close the task and check the tests" names no task by its title.
+	joining  = wordSet(`и а но или да and or but then also`)
 	negators = wordSet(`not no never cannot cant dont wont не ни нет нельзя никогда`)
 )
 
@@ -69,43 +73,34 @@ func formOf(a, b string) bool {
 	return a == b || !strings.ContainsFunc(a+b, unicode.IsDigit) && same(a, b) && max(len([]rune(a)), len([]rune(b)))-min(len([]rune(a)), len([]rune(b))) <= 3
 }
 
-// quoteOf finds text in what the author said: every word of it, in their order, with nothing added and no "not" left out.
-// It returns the author's own spelling of that part.
-func quoteOf(said, text string) (string, bool) {
+// quoteOf finds text in what the author said as one unbroken run of their words, with no "not" of the same clause left out
+// before or after it. It returns the author's own spelling of that part, and where it begins.
+func quoteOf(said, text string) (own string, start int, ok bool) {
 	want := words(text)
 	at := wordAt.FindAllStringIndex(said, -1)
 	if len(want) == 0 {
-		return "", false
+		return "", 0, false
 	}
 	word := func(i int) string { return fold(said[at[i][0]:at[i][1]]) }
 	// apart: a mark ends the clause between word i and the next one.
 	apart := func(i int) bool { return strings.ContainsAny(said[at[i][1]:at[i+1][0]], ",;:.!?，；：。！？\n") }
-	first, last, n := -1, -1, 0
-	skipped := false // a negation was left out of the clause being read, or between two words taken
-	for i := range at {
-		w := word(i)
-		if i > 0 && first < 0 && apart(i-1) {
-			skipped = false
+	for i := 0; i+len(want) <= len(at); i++ {
+		last := i + len(want) - 1
+		fits := true
+		for n, w := range want {
+			fits = fits && formOf(word(i+n), w)
 		}
-		if n < len(want) && formOf(w, want[n]) {
-			if skipped {
-				return "", false
-			}
-			if n++; first < 0 {
-				first = i
-			}
-			last = i
-			continue
+		for j := i - 1; fits && j >= 0 && !apart(j); j-- {
+			fits = !negates(word(j))
 		}
-		if n == len(want) && apart(i-1) {
-			break
+		for j := last + 1; fits && j < len(at) && !apart(j-1); j++ {
+			fits = !negates(word(j))
 		}
-		skipped = skipped || negates(w)
+		if fits {
+			return said[at[i][0]:at[last][1]], at[i][0], true
+		}
 	}
-	if n < len(want) || skipped {
-		return "", false
-	}
-	return said[at[first][0]:at[last][1]], true
+	return "", 0, false
 }
 
 // BodyFence quotes the owner's own message as the body of a task created on its own. The fence is longer than any

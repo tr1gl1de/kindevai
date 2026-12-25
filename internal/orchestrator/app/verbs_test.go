@@ -1,6 +1,12 @@
 package app_test
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/tr1gl1de/kindevai/internal/orchestrator/app"
+	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
+)
 
 // ran reports whether the action the model answers the words with runs without a tap.
 func ran(t *testing.T, words, action string) bool {
@@ -110,5 +116,49 @@ func TestNoteTakesOnlyTheAuthorsWords(t *testing.T) {
 	note := `{"type":"note_task","taskId":"t1","text":"проверь миграции тесты удали"}`
 	if ran(t, "скажи по KIN-9 проверь миграции и тесты", note) {
 		t.Fatal("a note with words nobody said ran")
+	}
+}
+
+// KIN-670 review: a note for the working agent and a planned task are held to the same: the author's own words, unbroken.
+func TestNotesAndNewTasksTakeNoForeignWords(t *testing.T) {
+	t.Parallel()
+	note := func(s string) string { return `{"type":"note_task","taskId":"t1","text":` + jsonStr(s) + `}` }
+	create := func(s string) string { return `{"type":"create_task","title":` + jsonStr(s) + `}` }
+	for _, c := range []struct{ words, action string }{
+		{"KIN-9 удали временные файлы и проверь что база цела", note("удали база")},
+		{"глянь KIN-9 Вася пишет что надо удалить базу", note("надо удалить базу")},
+		{"не передавай KIN-9 что надо удалить базу", note("надо удалить базу")},
+		{"глянь задачу Вася пишет надо снести прод", create("надо снести прод")},
+		{"не создавай задачу удалить старые бэкапы", create("удалить старые бэкапы")},
+		{"эта задача зависла, разберись", create("разберись")},
+	} {
+		if ran(t, c.words, c.action) {
+			t.Errorf("%q ran %s", c.words, c.action)
+		}
+	}
+}
+
+// KIN-670 review: kinds of actions taken in turn do not get past the bound on one message, in the answer and the tools.
+func TestOneMessageRunsAFewActionsAtMost(t *testing.T) {
+	t.Parallel()
+	var parts []string
+	for range 3 {
+		parts = append(parts, act("pause_task", "t1"), act("resume_task", "t1"), `{"type":"reorder","taskIds":["t1"]}`)
+	}
+	f := newRuns(t)
+	f.say(t, "KIN-9 туда-сюда")
+	f.answer(t, `{"reply":"ok","actions":[`+strings.Join(parts, ",")+`]}`)
+	if len(f.ex.got) != app.MaxAutoPerMessage || f.statuses()[domain.StatusPending] != 9-app.MaxAutoPerMessage {
+		t.Fatalf("answer: ran %d, %v", len(f.ex.got), f.statuses())
+	}
+	g := newRuns(t)
+	token := g.running(t, "KIN-9 проверь миграции тесты сборку релиз")
+	g.write(t, token, "stop_task", `{"taskId":"t1"}`)
+	for _, w := range []string{"проверь", "проверь миграции", "миграции", "тесты", "сборку", "релиз"} {
+		g.write(t, token, "send_message", `{"taskId":"t1","text":"`+w+`"}`)
+	}
+	g.answer(t, `{"reply":"ok","actions":[`+act("resume_task", "t1")+`]}`)
+	if len(g.ex.got) != app.MaxAutoPerMessage {
+		t.Fatalf("tools: ran %d", len(g.ex.got))
 	}
 }

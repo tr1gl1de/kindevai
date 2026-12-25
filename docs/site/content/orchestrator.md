@@ -92,19 +92,23 @@ what a mistake would cost.
 
 **No card** for a task you named by its id, or by a title that fits only one task:
 
-- start, pause, continue or raise it in the queue, move it to a stage that does not close it;
-- write a comment or a note in your own words;
-- add a new task whose title is in your own words, and start it.
+- start or continue it. By title only when you say it is a task ("start the task about CSV export") or put the full title in
+  quotes: a title may be an everyday phrase;
+- pause it, raise it in the queue, move it to a stage that does not close it;
+- write a comment or a note: an unbroken piece of what you said after naming the task ("write in DAB-85 that it is ready");
+- add a new task and start it, when its title comes right after the word "task" ("create a task: fix the sign-in").
 
 **Always a card**, whatever you say:
 
 - cancelling or interrupting a task, replacing its plan, a stage that closes a task;
 - a task you did not name, or words that fit several tasks or projects (the card asks which one you mean);
 - a text you did not write;
-- more than a few actions of one kind from one message.
+- a comment, a note or a new task when you said "not" before it ("do not write in DAB-85 that…");
+- more than a few actions of one kind, or more than 5 actions in all, from one message.
 
 **What counts as your own words** is the first line of your message, up to a colon. A pasted log, code, a quote, the lines
-below the first one, a question and what somebody else said ("Bob says start DAB-85") name nothing.
+below the first one, a question and what somebody else said ("Bob says start DAB-85") name nothing. A text to write also ends at a quote, at such words and at the id of another
+task.
 
 **Confirm** runs the action with your rights. **Do not do it** drops it. A card nobody decides expires after 24 hours.
 

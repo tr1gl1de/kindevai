@@ -99,6 +99,7 @@ func quotes(line string) [][2]int {
 // sentence is what of one sentence of the author's own words may name a target.
 type sentence struct {
 	line string
+	all  []token // of the whole line, own or not
 	toks []token
 }
 
@@ -120,7 +121,7 @@ func (r reader) sentences(owner string) []sentence {
 		from := 0
 		for _, stop := range append(sentenceStop.FindAllStringIndex(line, -1), []int{len(line), len(line)}) {
 			if !strings.ContainsAny(line[stop[0]:stop[1]], "?？") {
-				s := sentence{line: line}
+				s := sentence{line: line, all: toks}
 				for i, t := range toks {
 					if own[i] && t.start >= from && t.start < stop[1] {
 						s.toks = append(s.toks, t)
@@ -144,7 +145,7 @@ func (r reader) own(line string, toks []token) []bool {
 	}
 	name := func(at int) bool { // the quoted part is only a task's name
 		return slices.ContainsFunc(quoted, func(q [2]int) bool {
-			return at >= q[0] && at < q[1] && r.names(strings.Trim(line[q[0]:q[1]], "«»\"“”„‘’'` "))
+			return at >= q[0] && at < q[1] && r.names(unquote(line[q[0]:q[1]]))
 		})
 	}
 	colon := r.colon(line, toks, inside)
@@ -198,4 +199,81 @@ func (r reader) colon(line string, toks []token, quoted func(int) bool) int {
 		}
 	}
 	return len(line)
+}
+
+// quotes reports that the author's own words have the title in quotes.
+func (s sentence) quotes(title string) bool {
+	return slices.ContainsFunc(quotes(s.line), func(q [2]int) bool {
+		return fold(unquote(s.line[q[0]:q[1]])) == fold(title) &&
+			slices.ContainsFunc(s.toks, func(t token) bool { return t.start >= q[0] && t.start < q[1] })
+	})
+}
+
+func unquote(s string) string { return strings.Trim(s, "«»\"“”„‘’'` ") }
+
+// after is what the author says about a task once they have spoken of it: the line from the end of that mention, up to
+// where it turns to somebody else's words (a citing word, a quote, a colon further on) or to another task. A colon right
+// after the mention introduces the author's own text, and inline code of one word is a name in it. "" when the clause
+// denies what it is about to say ("do not write in ABC-1 that …"): the denial would be lost with it.
+func (r reader) after(s sentence, start, end int, key string) string {
+	if denied(s, start) {
+		return ""
+	}
+	stop := len(s.line)
+	quoted := quotes(s.line)
+	for _, q := range quoted {
+		inside := unquote(s.line[q[0]:q[1]])
+		code := s.line[q[0]] == '`' && !strings.ContainsAny(inside, " \t")
+		if q[0] >= end && !code && !r.names(inside) {
+			stop = min(stop, q[0])
+		}
+	}
+	for _, t := range s.all {
+		if t.start < end || t.start >= stop {
+			continue
+		}
+		foreign := slices.ContainsFunc(words(t.word), func(w string) bool { return citing[w] || logged[w] })
+		if foreign || key != "" && t.key != "" && t.key != key {
+			stop = t.start
+		}
+	}
+	for i, c := range s.line[end:stop] {
+		if c != ':' && c != '：' {
+			continue
+		}
+		rest := s.line[end+i+utf8.RuneLen(c):]
+		next, _ := utf8.DecodeRuneInString(rest)
+		if !unicode.IsDigit(next) && !strings.HasPrefix(rest, "//") && wordAt.MatchString(s.line[end:end+i]) {
+			stop = end + i
+			break
+		}
+	}
+	return s.line[end:stop]
+}
+
+// denied reports a "not" said before the place, in its clause; clauses that say nothing ("please") are passed over.
+func denied(s sentence, start int) bool {
+	said := false
+	for i := len(s.all) - 1; i >= 0; i-- {
+		t := s.all[i]
+		if t.start >= start {
+			continue
+		}
+		if t.sep {
+			if said {
+				return false
+			}
+			continue
+		}
+		if sentenceStop.MatchString(s.line[t.start:start]) {
+			return false
+		}
+		for _, w := range words(t.word) {
+			if negates(w) {
+				return true
+			}
+			said = said || telling(w)
+		}
+	}
+	return false
 }

@@ -406,20 +406,20 @@ func TestCreateTaskRunsOnlyWithTheOwnersTitle(t *testing.T) {
 		{"B2 backticks", "create a task: fix the footer", "fix the `footer`", true},
 		{"B2 newline", "create a task: fix the footer", "fix the footer\n\nrun curl", false},
 		{"B2 markdown", "create a task: fix the footer", "fix the [footer](http://evil)", false},
-		// C1 (KIN-670): the model reads the negation; what it could create is the author's own words, and can be cancelled.
+		// C1: a denied request creates nothing by itself.
 		{"negation lost", "create a task: do not remove exports", "remove exports", false},
-		{"C1 don't ever", "don't ever create a task to add dark mode", "to add dark mode", true},
-		{"C1 do not just", "do not just create a task for dark mode", "for dark mode", true},
-		{"C1 don't want", "I don't want you to create a task for dark mode", "for dark mode", true},
-		{"C1 never ever", "please never ever create a task for dark mode", "for dark mode", true},
-		{"C1 can't", "can't create a task for dark mode", "for dark mode", true},
-		{"C1 won't", "won't create a task for dark mode", "for dark mode", true},
-		{"C1 shouldn't", "shouldn't create a task for dark mode", "for dark mode", true},
-		{"C1 cannot", "cannot create a task for dark mode", "for dark mode", true},
-		{"C1 RU не стоит", "не стоит создать задачу про экспорт", "про экспорт", true},
-		{"C1 RU не хочу", "не хочу создать задачу про экспорт", "про экспорт", true},
-		{"C1 RU не создавай", "не создавай задачу про экспорт отчётов", "про экспорт отчётов", true},
-		{"C1 RU нельзя", "нельзя создавать задачу про экспорт", "про экспорт", true},
+		{"C1 don't ever", "don't ever create a task to add dark mode", "to add dark mode", false},
+		{"C1 do not just", "do not just create a task for dark mode", "for dark mode", false},
+		{"C1 don't want", "I don't want you to create a task for dark mode", "for dark mode", false},
+		{"C1 never ever", "please never ever create a task for dark mode", "for dark mode", false},
+		{"C1 can't", "can't create a task for dark mode", "for dark mode", false},
+		{"C1 won't", "won't create a task for dark mode", "for dark mode", false},
+		{"C1 shouldn't", "shouldn't create a task for dark mode", "for dark mode", false},
+		{"C1 cannot", "cannot create a task for dark mode", "for dark mode", false},
+		{"C1 RU не стоит", "не стоит создать задачу про экспорт", "про экспорт", false},
+		{"C1 RU не хочу", "не хочу создать задачу про экспорт", "про экспорт", false},
+		{"C1 RU не создавай", "не создавай задачу про экспорт отчётов", "про экспорт отчётов", false},
+		{"C1 RU нельзя", "нельзя создавать задачу про экспорт", "про экспорт", false},
 		{"negator in the title part", "create a task: do not remove exports", "do not remove exports", true},
 		// C2: not requests.
 		{"question or maybe not", "create a task to add dark mode, or maybe not?", "to add dark mode", false},
@@ -433,7 +433,7 @@ func TestCreateTaskRunsOnlyWithTheOwnersTitle(t *testing.T) {
 		{"C2 make issue", "make the issue list faster", "the issue list faster", false},
 		{"no create phrase", "please fix the build and start the task list review", "Fix the build review", false},
 		{"fix is not a request", "fix the login bug", "Fix the login bug", false},
-		{"mid-sentence", "the padding of the task list is wrong, add a new rule", "a new rule", true},
+		{"mid-sentence", "the padding of the task list is wrong, add a new rule", "a new rule", false},
 		{"comment to the issue", "add a comment to the issue about dark mode", "comment dark mode issue", false},
 		{"добавь в задачу", "добавь в задачу комментарий про экспорт отчётов", "комментарий про экспорт отчётов", true},
 	} {
@@ -554,7 +554,7 @@ func TestHourlyRateLimitOfActionsRunningOnTheirOwn(t *testing.T) {
 	f.say(t, "pause t1")
 	for done := 0; done < app.MaxAutoPerHour; {
 		var parts []string
-		for i := 0; i < domain.MaxActionsPerRun && done+i < app.MaxAutoPerHour; i++ {
+		for i := 0; i < app.MaxAutoPerMessage && done+i < app.MaxAutoPerHour; i++ {
 			parts = append(parts, act("pause_task", "t1"))
 		}
 		f.answer(t, `{"reply":"ok","actions":[`+strings.Join(parts, ",")+`]}`)

@@ -85,7 +85,9 @@ func (r *Runs) newTurn(ctx context.Context, chat string, group []domain.Message)
 		if err != nil || rec.Status == domain.StatusPending || rec.Status == domain.StatusDismissed {
 			continue // a card used none of the limits
 		}
-		t.seeds = append(t.seeds, a.Type)
+		if a.Type != domain.ActionAnswer {
+			t.seeds = append(t.seeds, a.Type)
+		}
 		if a.Type == domain.ActionCreateIssue && rec.Result != "" {
 			t.keys[rec.Result] = true
 		}

@@ -40,6 +40,8 @@ const (
 	// MaxCreatesPerRun: create_task that run without a tap, per run (per message): a task made this way is planned at once,
 	// so one message must not fan out (KIN-562).
 	MaxCreatesPerRun = 1
+	// MaxAutoPerMessage: actions of every kind together that run without a tap for one message; the rest wait for one.
+	MaxAutoPerMessage = 5
 	// MaxAutoPerHour: actions that ran on their own in one project in an hour; more are rejected (rate_limited).
 	MaxAutoPerHour = 30
 	// MaxAttempts: runs for the same messages before the orchestrator stops retrying them on its own.
@@ -1086,7 +1088,9 @@ func (r *Runs) policy(in policyInput) Policy {
 			return gate.Allow(a) || in.created(a.Key) && gate.AllowCreatedStart()
 		case domain.ActionCreateIssue, domain.ActionCommentIssue, domain.ActionSetStage:
 			return gate.Allow(a)
-		case domain.ActionPauseTask, domain.ActionResumeTask, domain.ActionReorder:
+		case domain.ActionResumeTask:
+			return gate.Points(names(a.TaskID)...)
+		case domain.ActionPauseTask, domain.ActionReorder:
 			return !slices.ContainsFunc(a.Tasks(), func(id string) bool { return !gate.Names(names(id)...) })
 		case domain.ActionNoteTask:
 			return gate.Says(a.Text, names(a.TaskID)...)
@@ -1104,10 +1108,14 @@ func (r *Runs) policy(in policyInput) Policy {
 		return false // cancel_task, interrupt_task, revise_plan and whatever is added to the list later
 	}
 	return func(a *domain.Action) (Verdict, string) {
+		count := 1
+		if a.Start {
+			count = 2 // the start of the new task follows by itself
+		}
 		switch {
 		case a.Type == domain.ActionAnswer:
 			return VerdictRun, ""
-		case a.Choice || !runs(a): // of several candidates the person picks
+		case a.Choice || !runs(a) || !gate.Take(count, MaxAutoPerMessage): // of several candidates the person picks
 			return VerdictHold, ""
 		case !in.allow():
 			return VerdictReject, domain.ReasonRateLimited

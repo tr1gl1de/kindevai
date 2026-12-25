@@ -5,7 +5,8 @@ import { isApiError } from "../../api/client";
 import type { GHRunner, GovernorDecision } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
-import { Card } from "../../ui/Card";
+import { Card, Section } from "../../ui/Card";
+import { useMe } from "../identity/api";
 import { Name } from "../../ui/CliText";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState, FormAlert, PageError, PageSkeleton } from "../../ui/feedback";
@@ -58,6 +59,7 @@ function RunnerView({ r }: { r: GHRunner }) {
   const names = useServerNames();
   const server = names.get(r.nodeId);
   const actions = useRunnerActions(r);
+  const me = useMe(false).data;
   const wanted = wantedPhrase(r);
   const removed = r.desired === "removed";
   const unit = t("ghPolicy.unitShort_gib");
@@ -98,13 +100,16 @@ function RunnerView({ r }: { r: GHRunner }) {
       )}
       <FormAlert message={actions.error} />
       <RunnerNotice r={r} />
+      {/* KIN-643: a risk of the Docker mode is never folded away. */}
+      <DockerRisk r={r} />
       {actions.dialogs}
       {!removed && <RunnerSettings r={r} />}
       <div className="gh-columns">
         <Card flat title={t("ghRunners.usageTitle")}>
           <Usage r={r} />
         </Card>
-        <Card flat title={t("ghRunners.detailsTitle")}>
+        {/* KIN-643: what the runner is made of is read now and then; a risk of its Docker mode stays in the row. */}
+        <Section title={t("ghRunners.detailsTitle")} fold={{ rememberAs: me ? `ghRunner.details.${me.id}` : undefined, summary: <span>{r.image}</span> }}>
           <DescriptionList
             items={[
               {
@@ -122,7 +127,7 @@ function RunnerView({ r }: { r: GHRunner }) {
                 ),
               },
               { label: t("ghRunners.image"), value: r.image, mono: true },
-              { label: t("ghRunners.dockerMode"), value: <><span>{r.dockerMode}</span><DockerRisk r={r} /></> },
+              { label: t("ghRunners.dockerMode"), value: r.dockerMode },
               // A removed runner has no settings lines: its limits are told here.
               ...(removed
                 ? [
@@ -138,7 +143,7 @@ function RunnerView({ r }: { r: GHRunner }) {
               { label: t("ghRunners.created"), value: formatDateTime(r.createdAt, lng) },
             ]}
           />
-        </Card>
+        </Section>
       </div>
       <Logs r={r} />
       <Events r={r} />
@@ -264,8 +269,10 @@ function Events({ r }: { r: GHRunner }) {
   const data = useShownData(q);
   const failed = !data && q.isError;
   const mine = data?.filter((d) => !d.runnerId || d.runnerId === r.id);
+  const me = useMe(false).data;
+  const summary = failed ? <Badge tone="danger">{t("overview.integration_unknown")}</Badge> : mine && t("overview.summaryEvents", { count: mine.length });
   return (
-    <Card flat title={t("ghRunners.eventsTitle")} className="page-section">
+    <Section title={t("ghRunners.eventsTitle")} fold={{ rememberAs: me ? `ghRunner.events.${me.id}` : undefined, summary, defaultOpen: failed || r.actual === "suspended" }}>
       <p className="muted">{t("ghRunners.eventsIntro")}</p>
       {failed ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
@@ -280,7 +287,7 @@ function Events({ r }: { r: GHRunner }) {
           ))}
         </ol>
       )}
-    </Card>
+    </Section>
   );
 }
 

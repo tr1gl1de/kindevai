@@ -3,7 +3,8 @@ import { Link } from "react-router";
 import type { YouTrackIssueDetail, YouTrackIssuePage } from "../../../api/types";
 import { Badge } from "../../../ui/Badge";
 import { Button } from "../../../ui/Button";
-import { Card } from "../../../ui/Card";
+import { Card, Section } from "../../../ui/Card";
+import { useMe } from "../../identity/api";
 import { DescriptionList } from "../../../ui/DescriptionList";
 import { errorMessage } from "../../../ui/errors";
 import { ExternalLink } from "../../../ui/ExternalLink";
@@ -99,10 +100,16 @@ function ReadAt({ projectId, page }: { projectId: string; page: YouTrackIssuePag
 
 function Rest({ projectId, detail, href }: { projectId: string; detail: YouTrackIssueDetail; href: string }) {
   const { t, i18n } = useTranslation();
+  const me = useMe(false).data;
+  // KIN-643: what is only listed here folds, with how much there is in its row.
+  const fold = (name: string, count: number) => ({
+    rememberAs: me ? `youtrackIssue.${name}.${me.id}` : undefined,
+    summary: t("overview.summaryTasks", { count }),
+  });
   return (
     <div className="issue-rest">
       {detail.attachments.length > 0 && (
-        <Card title={t("youtrackIssues.attachments")}>
+        <Section block title={t("youtrackIssues.attachments")} fold={fold("attachments", detail.attachments.length)}>
           <ul className="plain-list">
             {detail.attachments.map((a, n) => (
               <li key={`${n} ${a.name}`}>
@@ -114,10 +121,10 @@ function Rest({ projectId, detail, href }: { projectId: string; detail: YouTrack
             {t("youtrackIssues.attachmentsHint")}{" "}
             <ExternalLink href={href}>{t("youtrackIssues.open")}</ExternalLink>
           </p>
-        </Card>
+        </Section>
       )}
       {detail.links.length > 0 && (
-        <Card title={t("issue.links")}>
+        <Section block title={t("issue.links")} fold={fold("links", detail.links.length)}>
           <ul className="plain-list touch-links">
             {detail.links.map((l) => (
               <li key={`${l.relation} ${l.issueId}`}>
@@ -135,7 +142,7 @@ function Rest({ projectId, detail, href }: { projectId: string; detail: YouTrack
               </li>
             ))}
           </ul>
-        </Card>
+        </Section>
       )}
       <Card title={t("issue.comments")} className="issue-comments">
         {detail.olderComments && (

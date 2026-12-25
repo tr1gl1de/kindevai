@@ -1,5 +1,6 @@
-// Package httpapi exposes the project orchestrator's chat and action log (KIN-531) to the Owner and the project's
-// admin: GET|POST /api/projects/{id}/orchestrator/messages, GET .../actions and .../live, POST .../stop. Actions are
+// Package httpapi exposes the orchestrator's chats and action log (KIN-531) to the Owner and a project's admin:
+// GET|POST /api/projects/{id}/orchestrator/messages, GET .../actions and .../live, POST .../stop, and the same under
+// /api/orchestrator for the caller's own main chat (KIN-652). Actions are
 // never posted over HTTP: they come from the model's output and are decided by the app service.
 package httpapi
 
@@ -119,15 +120,32 @@ type ActionsView struct {
 	NextBefore int64        `json:"nextBefore"`
 }
 
-// Register mounts the routes.
+// Register mounts the routes: each under a project's chat and, the same without the project, under the caller's own main
+// chat over all of their projects (KIN-652).
 func (h *Handler) Register(mux httpx.Router) {
-	mux.HandleFunc("GET /api/projects/{id}/orchestrator/messages", h.messages)
-	mux.HandleFunc("POST /api/projects/{id}/orchestrator/messages", h.post)
-	mux.HandleFunc("GET /api/projects/{id}/orchestrator/actions", h.actions)
-	mux.HandleFunc("GET /api/projects/{id}/orchestrator/live", h.live)
-	mux.HandleFunc("POST /api/projects/{id}/orchestrator/stop", h.stop)
-	mux.HandleFunc("POST /api/projects/{id}/orchestrator/actions/{action}/confirm", h.confirm)
-	mux.HandleFunc("POST /api/projects/{id}/orchestrator/actions/{action}/dismiss", h.dismiss)
+	for _, base := range []string{"/api/projects/{id}/orchestrator", "/api/orchestrator"} {
+		mux.HandleFunc("GET "+base+"/messages", h.messages)
+		mux.HandleFunc("POST "+base+"/messages", h.post)
+		mux.HandleFunc("GET "+base+"/actions", h.actions)
+		mux.HandleFunc("GET "+base+"/live", h.live)
+		mux.HandleFunc("POST "+base+"/stop", h.stop)
+		mux.HandleFunc("POST "+base+"/actions/{action}/confirm", h.confirm)
+		mux.HandleFunc("POST "+base+"/actions/{action}/dismiss", h.dismiss)
+	}
+}
+
+// chat is the key of the conversation the request is about: the project in its path, else the caller's own main chat. No
+// path reaches another person's: the key is made from the session alone.
+func chat(w http.ResponseWriter, r *http.Request, p auth.Principal) (string, bool) {
+	id := r.PathValue("id")
+	if id == "" {
+		return domain.MainChat(p.UserID), true
+	}
+	if _, main := domain.MainOwner(id); main {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "project not found")
+		return "", false
+	}
+	return id, true
 }
 
 func (h *Handler) logger() *slog.Logger {
@@ -161,12 +179,16 @@ func (h *Handler) messages(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	id, ok := chat(w, r, p)
+	if !ok {
+		return
+	}
 	before, limit, ok := page(r)
 	if !ok {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_page", "before and limit must be non-negative numbers")
 		return
 	}
-	list, next, err := h.Service.Messages(r.Context(), p, r.PathValue("id"), before, limit)
+	list, next, err := h.Service.Messages(r.Context(), p, id, before, limit)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -191,7 +213,11 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	m, replayed, err := h.Service.PostMessageKeyed(r.Context(), p, r.PathValue("id"), req.Text, req.RequestKey)
+	id, ok := chat(w, r, p)
+	if !ok {
+		return
+	}
+	m, replayed, err := h.Service.PostMessageKeyed(r.Context(), p, id, req.Text, req.RequestKey)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -199,8 +225,8 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 	if h.Runs != nil {
 		// The run acts for the caller authenticated here, never for anything in the text. A failure to start does not
 		// lose the message: it stays in the chat and the next message starts the run again.
-		if err := h.Runs.Kick(r.Context(), p, r.PathValue("id")); err != nil {
-			h.logger().Warn("orchestrator run not started", "project", r.PathValue("id"), "err", err)
+		if err := h.Runs.Kick(r.Context(), p, id); err != nil {
+			h.logger().Warn("orchestrator run not started", "project", id, "err", err)
 		}
 	}
 	status := http.StatusCreated
@@ -244,7 +270,11 @@ func (h *Handler) live(w http.ResponseWriter, r *http.Request) {
 		}
 		after = n
 	}
-	l, err := h.Runs.Live(r.Context(), p, r.PathValue("id"), after)
+	id, ok := chat(w, r, p)
+	if !ok {
+		return
+	}
+	l, err := h.Runs.Live(r.Context(), p, id, after)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -274,7 +304,11 @@ func (h *Handler) stop(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, domain.ErrRunOver)
 		return
 	}
-	m, err := h.Runs.Stop(r.Context(), p, r.PathValue("id"), req.RunID)
+	id, ok := chat(w, r, p)
+	if !ok {
+		return
+	}
+	m, err := h.Runs.Stop(r.Context(), p, id, req.RunID)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -292,7 +326,11 @@ func (h *Handler) actions(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_page", "before and limit must be non-negative numbers")
 		return
 	}
-	list, next, err := h.Service.Actions(r.Context(), p, r.PathValue("id"), before, limit)
+	id, ok := chat(w, r, p)
+	if !ok {
+		return
+	}
+	list, next, err := h.Service.Actions(r.Context(), p, id, before, limit)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -342,7 +380,11 @@ func (h *Handler) decide(w http.ResponseWriter, r *http.Request, f func(context.
 	if !ok {
 		return
 	}
-	rec, err := f(r.Context(), p, r.PathValue("id"), r.PathValue("action"))
+	id, ok := chat(w, r, p)
+	if !ok {
+		return
+	}
+	rec, err := f(r.Context(), p, id, r.PathValue("action"))
 	if err != nil {
 		h.fail(w, err)
 		return

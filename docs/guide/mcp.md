@@ -11,7 +11,7 @@ can look at your tasks and, if you allow it, work with them.
    and a lifetime (90 days by default, up to a year, or no expiry). You confirm the creation (step-up). The value is
    shown once; the panel keeps only its hash. Up to 20 tokens per user.
 2. Add the server to your client with the token in the `Authorization: Bearer` header. The address is your panel's
-   public address plus `/mcp`. Ready-to-paste variants are in [the API reference](mcp-api.md#connecting-a-client-for-the-screens-copy-paste-variants).
+   public address plus `/mcp`. Step by step, with ready-to-paste variants: [Connect your agent through MCP](mcp-connect.md).
 
 Use HTTPS (the `--public-url` of the panel): the token is a password to your tasks. Keep it out of repositories.
 

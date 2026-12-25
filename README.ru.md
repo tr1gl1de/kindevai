@@ -123,6 +123,7 @@ make build            # собирает web/dist/app, затем bin/ai-platfor
 | [Задачи, чат и согласования](docs/guide/tasks.ru.md) | доска, чат оркестратора, политика риска, журнал аудита |
 | [Раннеры](docs/guide/runners.ru.md) | добавление машин, подготовка по SSH, развёртывание раннеров GitHub |
 | [Эксплуатация раннеров GitHub](docs/guide/github-runners.ru.md) | обновление, удаление, устранение неполадок |
+| [Подключить агента (MCP)](docs/guide/mcp-connect.ru.md) | токен для Claude Code, Codex или другого MCP-клиента |
 | [Демон раннера (`ai-runner`)](docs/guide/runner-daemon.ru.md) | регистрация, изоляция, рабочие копии, конвейер |
 | [Интеграции](docs/guide/integrations.ru.md) | учётные данные, YouTrack, GitHub App |
 | [Сетевые профили](docs/guide/network.ru.md) | прокси, VPN, проверка сети |

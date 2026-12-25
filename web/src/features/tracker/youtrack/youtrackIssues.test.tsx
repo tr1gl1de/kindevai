@@ -279,6 +279,13 @@ describe("the page of a YouTrack issue", () => {
     expect(container.querySelector(".issue-text img")).toBeNull();
     expect(container.querySelector('a[href^="javascript"]')).toBeNull();
     expect(screen.getByText("Visa first.")).toBeInTheDocument();
+    // KIN-643: what is only listed is folded, with how much there is in its row.
+    for (const name of ["Files", "Links"]) {
+      const toggle = screen.getByRole("button", { name });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(toggle).toHaveAccessibleDescription(/^Total: \d+$/);
+      await userEvent.click(toggle);
+    }
     expect(screen.getByText("mock-up.png")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /SHOP-2 Issue 2/ })).toHaveAttribute("href", "/projects/p1/youtrack/SHOP-2");
     expect(screen.getByRole("link", { name: /OPS-9/ })).toHaveAttribute("href", "https://yt.example/issue/OPS-9");

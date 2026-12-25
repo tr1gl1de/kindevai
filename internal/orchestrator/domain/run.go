@@ -51,7 +51,8 @@ const (
 // Run is one orchestrator run of a project. The state lives in memory: a run lost with the process leaves its messages
 // unanswered, and the next message starts again.
 type Run struct {
-	ID        string
+	ID string
+	// ProjectID is the chat's key: the project, or MainChat (KIN-652).
 	ProjectID string
 	Fence     int64
 	State     RunState
@@ -61,6 +62,8 @@ type Run struct {
 	Wait WaitReason
 	// Covers is the highest chat message Seq the run's prompt carries: the messages up to it are answered by it.
 	Covers int64
+	// Projects (a main chat's run, KIN-652) are the ones the prompt told of.
+	Projects []string
 }
 
 // StepID is the run's step id on the runner channel.
@@ -142,6 +145,8 @@ type PromptInput struct {
 	Repo    string
 	// Tracker (optional) is what the run is told of the project's tracker (KIN-650).
 	Tracker *TrackerContext
+	// Projects (the main chat, KIN-652) are the projects the run covers; Tasks, Tracker and Repo are then unused.
+	Projects []ProjectFacts
 }
 
 var untrustedTag = regexp.MustCompile(`(?i)<\s*/?\s*(untrusted|owner)`)
@@ -155,6 +160,9 @@ func fence(tag, source, text string) string {
 // close. The rules say what the model may ask; they are not the enforcement (that is Submit's allowlist and the
 // caller's rights).
 func Prompt(in PromptInput) string {
+	if in.Projects != nil {
+		return mainPrompt(in)
+	}
 	var b strings.Builder
 	b.WriteString("# You are the orchestrator of a software project's task queue\n")
 	b.WriteString("The owner writes to you in a chat from a phone. Answer in the language of the question.\n")

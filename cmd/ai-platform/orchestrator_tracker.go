@@ -83,8 +83,17 @@ func trackerTask(b integrationsapp.TaskBrief) orchdomain.TrackerTask {
 
 // Board implements orchapp.Tracker.
 func (t orchestratorTracker) Board(ctx context.Context, actor auth.Principal, projectID string) (orchdomain.TrackerBoard, error) {
+	return t.board(ctx, actor, projectID, orchestratorBoardPages)
+}
+
+// Glance implements orchapp.Glancer: one page, so that a main chat over many projects stays within the bound on reads.
+func (t orchestratorTracker) Glance(ctx context.Context, actor auth.Principal, projectID string) (orchdomain.TrackerBoard, error) {
+	return t.board(ctx, actor, projectID, 1)
+}
+
+func (t orchestratorTracker) board(ctx context.Context, actor auth.Principal, projectID string, pages int) (orchdomain.TrackerBoard, error) {
 	var out orchdomain.TrackerBoard
-	for range orchestratorBoardPages {
+	for range pages {
 		list, err := orchestratorCall[integrationsapp.TaskList](ctx, t, actor, projectID, "tracker_list", map[string]any{"offset": len(out.Tasks)})
 		if err != nil {
 			return out, err

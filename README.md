@@ -92,7 +92,8 @@ For a server with HTTPS, follow [Installation](docs/guide/installation.md).
 - Own kanban board, or tasks from YouTrack with write-back.
 - Plan, code, review, pull request into `dev`, CI, merge. Only you merge `main`.
 - Approvals, a risk policy and two autonomy levels per project.
-- Project chat that plans and steers the work.
+- A chat over all your projects, per project and per task: ask what is going on, start and create tasks.
+- Your own coding agent can work with your tasks through MCP.
 - Several machines, several repositories per project, provisioning over SSH.
 - Managed GitHub Actions runners on your servers.
 - Network profiles and proxy for the AI programs.
@@ -120,7 +121,7 @@ User guides are on the [documentation site](https://tr1gl1de.github.io/kindevai/
 |---|---|
 | [Installation](docs/guide/installation.md) | server, HTTPS, branch protection, GitHub App, YouTrack, Telegram, upgrades, Docker Compose |
 | [Access and first setup](docs/guide/access.md) | data directory, first run, signing in, **recovering the Owner account**, projects |
-| [Tasks, chat and approvals](docs/guide/tasks.md) | board, orchestrator chat, risk policy, audit log |
+| [Tasks, chat and approvals](docs/guide/tasks.md) | board, chats, risk policy, audit log |
 | [Runners](docs/guide/runners.md) | adding machines, provisioning over SSH, GitHub runner deployment |
 | [Operating GitHub runners](docs/guide/github-runners.md) | updates, removal, troubleshooting |
 | [Connect your agent (MCP)](docs/guide/mcp-connect.md) | a token for Claude Code, Codex or another MCP client |

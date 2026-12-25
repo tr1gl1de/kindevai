@@ -26,7 +26,7 @@
 | `--addr` | — | `127.0.0.1:8080` | адрес прослушивания |
 | `--data-dir` | `KINDEV_DATA_DIR` | `./data` (`/data` в образе) | SQLite, ключи, артефакты; создаётся при отсутствии |
 | `--key-file` | — | `<data-dir>/secrets/master.key` | файл ключа шифрования |
-| `--public-url` | `KINDEV_PUBLIC_URL` | — | публичные адреса через запятую (например, `https://kindevai.example.com`); подключения раннеров к другому хосту отклоняются; используется в ссылках (YouTrack, Telegram, ссылки на файлы) |
+| `--public-url` | `KINDEV_PUBLIC_URL` | — | публичные адреса через запятую (например, `https://kindevai.example.com`); подключения раннеров к другому хосту отклоняются; используется в ссылках (YouTrack, Telegram, ссылки на файлы) и как адрес, по которому машины обращаются к инструментам панели в [чатах](orchestrator.md#tools), а ваши клиенты к [MCP](mcp.md) |
 | `--trusted-proxies` | `KINDEV_TRUSTED_PROXIES` | нет | CIDR обратных прокси, чьим `X-Forwarded-*` верим (на том же хосте: `127.0.0.1/32,::1/128`) |
 | `--runner-plain-ws-peers` | `KINDEV_RUNNER_PLAIN_WS_PEERS` | — | CIDR, которые считаются «этим хостом» для раннеров по `ws://` кроме loopback (шлюз Compose) |
 | `--github-api-url` | `KINDEV_GITHUB_API_URL` | `https://api.github.com` | GitHub Enterprise Server: `https://<host>/api/v3` |

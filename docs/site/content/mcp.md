@@ -75,3 +75,22 @@ The commands are written for a POSIX shell (Linux, macOS, WSL). In PowerShell se
 **MCP access** lists your tokens with their last characters and last use. **Revoke** cuts access at once.
 Changing or removing your password and "end other sessions" delete your tokens too. A token never gives more than
 you may do now, and its requests are limited in rate and in how many run at once.
+
+## What your agent can do { #tools }
+
+The panel offers 22 operations. A read-only token gets the first group only; the other group needs a token with actions.
+
+| Token | Operations |
+|---|---|
+| Any | `list_projects`, `list_tasks`, `get_task`, `get_task_messages`, `list_running`, `list_waiting`: your projects, tasks, their state and chats, what runs and what waits for a person |
+| Any | `tracker_task`, `tracker_search`, `tracker_list`, `tracker_article`: tasks in the built-in board or the linked YouTrack project, and its Knowledge Base |
+| Actions | `create_task`, `send_message`, `answer_question` (simple plans only), `stop_task`, `continue_task` |
+| Actions | `tracker_create`, `tracker_comment`, `tracker_set_stage` (a stage that closes a task is refused), `start_task` |
+| Actions | `raise_task`, `pin_task`, `unpin_task`: the order of the queue (Owner or project manager) |
+
+## What it cannot do { #cannot }
+
+No operation merges into `main` or `dev` or confirms a merge, approves a plan, answers a confirmation, changes rights,
+members, secrets, machines, integrations or settings, or creates tokens. These stay in the panel. A token acts as you, so it
+reads what you see; what only some people see in YouTrack comes marked `restricted`: do not copy it where others read. What
+your agent writes is marked `[via MCP: <token name>]` and every call is in the [audit log](security.md#mcp).

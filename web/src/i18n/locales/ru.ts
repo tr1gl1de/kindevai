@@ -5406,6 +5406,7 @@ export const ru: Messages = {
       orchestrator_action_recovered: "Действие оркестратора повторено после прерывания",
       orchestrator_action_interrupted: "Действие оркестратора прервано, итог неизвестен",
       orchestrator_run_stopped: "Ответ оркестратора остановлен",
+      orchestrator_run_placed: "Ответ главного чата отправлен на машину",
       network_profile_created: "Сетевой профиль создан",
       network_profile_updated: "Сетевой профиль изменён",
       network_profile_deleted: "Сетевой профиль удалён",

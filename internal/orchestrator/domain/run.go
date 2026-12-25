@@ -62,8 +62,12 @@ type Run struct {
 	Wait WaitReason
 	// Covers is the highest chat message Seq the run's prompt carries: the messages up to it are answered by it.
 	Covers int64
-	// Projects (a main chat's run, KIN-652) are the ones the prompt told of.
-	Projects []string
+	// Projects (a main chat's run, KIN-652) are the ones the prompt told of; Uncovered the rest of the chat's, which no
+	// runner could be told of together with them (KIN-653).
+	Projects  []string
+	Uncovered []Uncovered
+	// Told: the chat was told that no machine can answer; the run waits for one however long it takes.
+	Told bool
 }
 
 // StepID is the run's step id on the runner channel.
@@ -149,6 +153,8 @@ type PromptInput struct {
 	Projects []ProjectFacts
 	// Tools: the run may be given the panel's tools (KIN-654).
 	Tools bool
+	// Partial (the main chat, KIN-653): the owner has projects Projects leaves out.
+	Partial bool
 }
 
 var untrustedTag = regexp.MustCompile(`(?i)<\s*/?\s*(untrusted|owner)`)

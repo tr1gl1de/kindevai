@@ -31,14 +31,7 @@ func toolRunOf(t *testing.T, c chatEnv, words string) (*mcpClient, func()) {
 	t.Helper()
 	ctx := t.Context()
 	c.runs.PanelTools = true
-	logger := slog.New(slog.DiscardHandler)
-	ops := &operations.Service{Audit: mcpAudit{newAudit(c.e.cp.inst, logger).Service}, Extensions: panelExtensions(c.e.trk, c.e.integ),
-		Panel: &panel.Panel{Workflow: c.e.cp.wf, ProjectsService: &projectsapp.Service{Repo: projectsdb.New(c.e.cp.inst.DB), Now: time.Now}}}
-	mux := http.NewServeMux()
-	mcphttp.New(mcphttp.Handler{Operations: ops, Authenticate: orchestratorToolSubject(c.runs), Version: "test", Logger: logger},
-		time.Now).Register(mux)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
+	url := toolServer(t, c)
 	if _, err := c.svc.PostMessage(ctx, ownerP, "p1", words); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +51,21 @@ func toolRunOf(t *testing.T, c chatEnv, words string) (*mcpClient, func()) {
 		}
 		c.runs.Wait()
 	}
-	return &mcpClient{t: t, base: srv.URL, token: token}, finish
+	return &mcpClient{t: t, base: url, token: token}, finish
+}
+
+// toolServer serves the panel's MCP endpoint for the runs' tokens.
+func toolServer(t *testing.T, c chatEnv) string {
+	t.Helper()
+	logger := slog.New(slog.DiscardHandler)
+	ops := &operations.Service{Audit: mcpAudit{newAudit(c.e.cp.inst, logger).Service}, Extensions: panelExtensions(c.e.trk, c.e.integ),
+		Panel: &panel.Panel{Workflow: c.e.cp.wf, ProjectsService: &projectsapp.Service{Repo: projectsdb.New(c.e.cp.inst.DB), Now: time.Now}}}
+	mux := http.NewServeMux()
+	mcphttp.New(mcphttp.Handler{Operations: ops, Authenticate: orchestratorToolSubject(c.runs), Version: "test", Logger: logger},
+		time.Now).Register(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv.URL
 }
 
 func data(out map[string]any) string {
@@ -206,5 +213,43 @@ func TestPanelToolsAreAddedToTheAssignmentOnlyForARunnerThatHandlesThem(t *testi
 	}
 	if strings.Contains(string(q.Body), "kmcp_") {
 		t.Fatal("the stored command has the token")
+	}
+}
+
+// The main chat is the same code: its run's token reaches the projects that run covers, and says so about the others.
+func TestMainChatRunToolsReachTheCoveredProjects(t *testing.T) {
+	t.Parallel()
+	c := newMainEnv(t)
+	c.runs.PanelTools = true
+	alpha, beta := c.tracker(t)
+	c.pool.set(map[string][]string{c.r1: {"p1"}})
+	c.say(t, "comment "+alpha+": I will check it tomorrow. And what is in "+beta+"?")
+	a := c.sent(t, c.r1, 1)
+	if !strings.Contains(a.Prompt, "## Panel tools") {
+		t.Fatal(a.Prompt)
+	}
+	token, ok := c.runs.MintToolToken(a.Step, c.r1, a.Fence)
+	if !ok {
+		t.Fatal("no token")
+	}
+	cli := &mcpClient{t: t, base: toolServer(t, c.chatEnv), token: token}
+	cli.initialize()
+	if got := data(cli.must("list_projects", nil)); !strings.Contains(got, `"p1"`) || strings.Contains(got, "p2") {
+		t.Fatalf("projects %s", got)
+	}
+	for tool, args := range map[string]map[string]any{
+		"tracker_task": {"projectId": "p2", "key": beta},
+		"create_task":  {"projectId": "p2", "title": "on it"},
+	} {
+		if _, msg := cli.call(tool, args); !strings.HasPrefix(msg, "not_covered") {
+			t.Errorf("%s: %q", tool, msg)
+		}
+	}
+	if done := cli.must("tracker_comment", map[string]any{"projectId": "p1", "key": alpha, "text": "I will check it tomorrow"}); done["status"] != "done" {
+		t.Fatalf("%v", done)
+	}
+	c.answer(t, c.r1, a, `{"reply":"ok"}`)
+	if code, _, _ := cli.post(map[string]any{"jsonrpc": "2.0", "id": 9, "method": "tools/list"}, nil); code != http.StatusUnauthorized {
+		t.Fatalf("after the run: %d", code)
 	}
 }

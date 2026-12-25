@@ -32,7 +32,9 @@ type Subject struct {
 	// as for a person's own MCP client; its read or act mode is CanAct. A *Handled says the gate carried the write out.
 	Gate func(ctx context.Context, p Pending) error
 	// Only (optional) narrows the operations to the ones it names; the others are unknown to this subject.
-	Only func(name string) bool
+	// Outside (optional) words the refusal for a project the subject does not reach; nil, or a nil answer: ErrNotFound.
+	Outside func(projectID string) error
+	Only    func(name string) bool
 	// Admit (optional) is asked before anything else of a call of a known operation: a *Refusal stops it.
 	Admit func(ctx context.Context) error
 	// Shape (optional) is what a read answers to this subject, for a caller that may pass on less than the person sees.

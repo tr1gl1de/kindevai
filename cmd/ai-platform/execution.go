@@ -196,6 +196,7 @@ func wireStrictEgress(wf *workflowapp.Service, svc *networkapp.Service) {
 		panic("wireStrictEgress: the scheduler's runners are not workflowRunners")
 	}
 	r.strict, r.aiGates = svc.StrictFor, svc.AIGates
+	wf.EgressGroups = svc.EgressGroups // KIN-653
 	wf.Runners = r
 }
 
@@ -270,6 +271,9 @@ func assignBody(a workflowapp.Assignment) protocol.Assign {
 	// They also require a repository: a project without one names none that is registered, so nothing is checked out.
 	if a.TaskID == "" && a.Role == workflowapp.RoleChat {
 		body.Task = protocol.ProjectChatTask(a.ProjectID)
+		if a.ChatOwner != "" { // KIN-653: the main chat's sessions are the person's, whichever project the run names
+			body.Task = protocol.MainChatTask(a.ChatOwner)
+		}
 		if body.Repository == "" {
 			body.Repository = noRepository
 		}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	integrationsapp "github.com/tr1gl1de/kindevai/internal/integrations/app"
@@ -95,6 +96,12 @@ func orchestratorToolSubject(runs *orchapp.Runs) func(ctx context.Context, token
 		return operations.Subject{Principal: s.Principal, CanAct: true, ProjectIDs: s.ProjectIDs,
 			Origin: operations.Origin{Via: "orchestrator", Ref: "run:" + s.RunID, Name: "chat"},
 			Only:   orchdomain.ToolAllowed,
+			Outside: func(projectID string) error {
+				if slices.Contains(s.NotCovered, projectID) {
+					return operations.Refuse(orchapp.NotCovered)
+				}
+				return nil
+			},
 			Admit: func(context.Context) error {
 				return toolFailure(runs.AdmitToolCall(token))
 			},

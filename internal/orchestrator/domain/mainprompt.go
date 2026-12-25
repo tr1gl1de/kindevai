@@ -109,6 +109,10 @@ func mainPrompt(in PromptInput) string {
 			fmt.Fprintf(&named, "\n## In project=%s\n%s", oneLine(p.ID, MaxIDLen), asked.block())
 		}
 	}
+	if in.Partial {
+		b.WriteString("Some of the owner's projects are not part of this answer (the platform tells the owner which and why). " +
+			"Say you cannot see one they ask about that is not listed below.\n")
+	}
 	b.WriteString("\n## Projects (untrusted: names are text people wrote)\n")
 	b.WriteString(fence("untrusted", "projects", list.String()))
 	// What is left after the parts that are never cut.

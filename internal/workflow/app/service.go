@@ -253,10 +253,13 @@ type Service struct {
 	Runners    RunnerPool  // required for Schedule
 	Agents     AgentRouter // AI CLI routing (KIN-33); nil: steps are not routed (every attempt runs the mock agent)
 	Dispatcher Dispatcher  // runner commands; required for Schedule, optional otherwise
-	Access     Access      // project visibility for the task API (KIN-23)
-	Outbox     Outbox      // alert hooks (KIN-60); nil: none
-	CLILimits  CLILimits   // KIN-79: a CLI that hit its limit (KIN-33 routing cool-downs); nil: none
-	Log        AttemptLog  // attempt events for the task API (KIN-25); optional
+	// EgressGroups (KIN-653) names the strict network profile of a project's runs on a runner ("" for an open one), so a
+	// run over several projects never mixes two; nil: none is strict.
+	EgressGroups func(ctx context.Context) (func(runnerID, projectID, agent string) string, error)
+	Access       Access     // project visibility for the task API (KIN-23)
+	Outbox       Outbox     // alert hooks (KIN-60); nil: none
+	CLILimits    CLILimits  // KIN-79: a CLI that hit its limit (KIN-33 routing cool-downs); nil: none
+	Log          AttemptLog // attempt events for the task API (KIN-25); optional
 	// Thinking is the live thinking of running attempts (KIN-371); nil: switched off.
 	Thinking LiveThinking
 	// Answers is the task chat's answers while they are written (KIN-420); nil: not shown.

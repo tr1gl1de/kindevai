@@ -404,6 +404,11 @@ func (s *Service) project(ctx context.Context, c Subject, id string, call *Call)
 		return err
 	}
 	if !slices.ContainsFunc(ps, func(p Project) bool { return p.ID == id }) {
+		if c.Outside != nil {
+			if err := c.Outside(id); err != nil {
+				return err
+			}
+		}
 		return ErrNotFound
 	}
 	call.ProjectID = id

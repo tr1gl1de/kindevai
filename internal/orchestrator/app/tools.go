@@ -32,6 +32,9 @@ const (
 	maxRunTokens = 4
 )
 
+// NotCovered is what a tool answers about a project this run does not cover.
+const NotCovered = "not_covered: this answer does not cover that project; say so and give nothing about it"
+
 // Errors of the tools. ErrToolRefused is worded for the model.
 var (
 	ErrToolLimit   = errors.New("this run has made all the tool calls it may: answer with what you have")
@@ -50,9 +53,16 @@ func (c *counters) clone() *counters {
 	return &out
 }
 
+// runToken is what one token is good for: a run as one runner holds it, under one fence.
+type runToken struct {
+	hash     [sha256.Size]byte
+	runnerID string
+	fence    int64
+}
+
 // turn is what one run did and may still do with its actions.
 type turn struct {
-	tokens [][sha256.Size]byte // guarded by Runs.mu
+	tokens []runToken // guarded by Runs.mu
 
 	writing sync.Mutex // held while a tool writes, so two identical calls act once; never taken inside a transaction
 
@@ -164,7 +174,7 @@ func (r *Runs) MintToolToken(step, runnerID string, fence int64) (string, bool) 
 		return "", false
 	}
 	token := RunTokenPrefix + rand.Text() + rand.Text()
-	st.turn.tokens = append(st.turn.tokens, sha256.Sum256([]byte(token)))
+	st.turn.tokens = append(st.turn.tokens, runToken{sha256.Sum256([]byte(token)), runnerID, fence})
 	if n := len(st.turn.tokens); n > maxRunTokens {
 		st.turn.tokens = st.turn.tokens[n-maxRunTokens:]
 	}
@@ -181,6 +191,7 @@ type toolRun struct {
 	named                         bool
 	scope                         []domain.ProjectRef
 	turn                          *turn
+	uncovered                     []string // projects of the chat the run was not told of
 }
 
 // lookup finds the running run a token was made for; domain.ErrStaleRun for every other token.
@@ -193,14 +204,25 @@ func (r *Runs) lookup(token string) (toolRun, error) {
 	defer r.mu.Unlock()
 	for chat, st := range r.projects {
 		run := st.run
-		if run == nil || run.State != domain.RunRunning || st.turn == nil || !slices.Contains(st.turn.tokens, hash) {
+		if run == nil || run.State != domain.RunRunning || st.turn == nil ||
+			!slices.Contains(st.turn.tokens, runToken{hash, run.RunnerID, run.Fence}) {
 			continue
 		}
 		if r.Svc.Now().After(st.deadline) {
 			break
 		}
-		return toolRun{chat: chat, runID: run.ID, messageID: st.messageID, words: st.ownerText, author: st.author, keys: st.keys,
-			book: st.book.Clone(), board: st.board, named: namedTasks(st.input), scope: st.scope, turn: st.turn}, nil
+		scope, left := st.scope, []string(nil)
+		if _, main := domain.MainOwner(chat); main { // only what the run was told of (KIN-653)
+			out := func(p domain.ProjectRef) bool { return !slices.Contains(run.Projects, p.ID) }
+			scope = slices.DeleteFunc(slices.Clone(st.scope), out)
+			for _, p := range st.scope {
+				if out(p) {
+					left = append(left, p.ID)
+				}
+			}
+		}
+		return toolRun{uncovered: left, chat: chat, runID: run.ID, messageID: st.messageID, words: st.ownerText, author: st.author, keys: st.keys,
+			book: st.book.Clone(), board: st.board, named: namedTasks(st.input), scope: scope, turn: st.turn}, nil
 	}
 	return toolRun{}, domain.ErrStaleRun
 }
@@ -210,6 +232,8 @@ type ToolSession struct {
 	RunID      string
 	Principal  auth.Principal
 	ProjectIDs []string
+	// NotCovered are projects of a main chat this run was not told of (KIN-653): refused as such, not as unknown.
+	NotCovered []string
 }
 
 func (r *Runs) session(ctx context.Context, token string) (toolRun, ToolSession, error) {
@@ -241,7 +265,7 @@ func (r *Runs) session(ctx context.Context, token string) (toolRun, ToolSession,
 		return toolRun{}, ToolSession{}, domain.ErrStaleRun
 	}
 	run.author = actor
-	return run, ToolSession{RunID: run.runID, Principal: actor, ProjectIDs: reach}, nil
+	return run, ToolSession{RunID: run.runID, Principal: actor, ProjectIDs: reach, NotCovered: run.uncovered}, nil
 }
 
 // ToolSession authenticates a request made with a run's token; domain.ErrStaleRun for a token that is not good now.
@@ -293,6 +317,9 @@ func (r *Runs) ToolWrite(ctx context.Context, token, tool, projectID string, arg
 	if run, s, err = r.session(ctx, token); err != nil { // stopped while it waited
 		return nil, err
 	}
+	if slices.Contains(s.NotCovered, projectID) {
+		return nil, fmt.Errorf("%w: %s", ErrToolRefused, NotCovered)
+	}
 	if !slices.Contains(s.ProjectIDs, projectID) {
 		return nil, fmt.Errorf("%w: not a project of this chat", ErrToolRefused)
 	}
@@ -319,12 +346,17 @@ func (r *Runs) ToolWrite(ctx context.Context, token, tool, projectID string, arg
 		if err != nil {
 			return nil, err
 		}
-		for i := range routed {
-			if routed[i].ProjectID == "" {
-				routed[i].ProjectID = projectID // the tool named it, and it is one of the chat's
+		for _, a := range routed {
+			if a.ProjectID == "" {
+				a.ProjectID = projectID // the tool named it, and it is one of the run's
+			}
+			if slices.Contains(s.ProjectIDs, a.ProjectID) {
+				actions = append(actions, a)
 			}
 		}
-		actions = append(actions, routed...)
+	}
+	if len(actions) == 0 {
+		return nil, fmt.Errorf("%w: %s", ErrToolRefused, NotCovered)
 	}
 	policy := r.policy(policyInput{words: run.words, keys: run.keys, main: main, gate: turn.gate, spent: &turn.spent,
 		told: func() bool { return main || run.named || turn.read },

@@ -31,6 +31,8 @@ const (
 	KindActionDismissed = "orchestrator.action_dismissed"
 	// KindRunStopped: a person stopped the chat's answer (KIN-576).
 	KindRunStopped = "orchestrator.run_stopped"
+	// KindRunPlaced (KIN-653): a main chat run went to a runner, told of these projects.
+	KindRunPlaced = "orchestrator.run_placed"
 )
 
 // MaxRejectedPayload bounds the payload kept of a rejected action, in bytes: a rejected one is the model's (or an

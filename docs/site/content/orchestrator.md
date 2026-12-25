@@ -89,7 +89,8 @@ You get a card, for example, when:
 **Confirm** runs the action with your rights. **Do not do it** drops it. A card nobody decides expires after 24 hours.
 
 !!! tip "Short requests work best"
-    "Start DAB-85" acts at once. A long message with a pasted error and a task id in it asks you first. That is on purpose:
+    "Start DAB-85" acts at once, dictated as "start dab 85" too. Put the request first and keep it plain. A long message with
+    a pasted error and a task id in it asks you first. That is on purpose:
     task titles, comments and repository files are written by other people and must not be able to order anything. The
     check is a safeguard, not a guarantee; see [Limits](#limits).
 

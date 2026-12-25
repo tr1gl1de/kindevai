@@ -84,7 +84,8 @@ project's managers) and the **task chat**. A read-only AI CLI on a runner answer
   and audited. The model cannot grant itself rights: each action runs as the person whose message it answers. Merging,
   settings, rights, secrets and runners are not reachable from a chat.
 - **Automatic or a card:** at once only when the person's own words ask for it and name the target without doubt; ambiguous, pasted or
-  quoted text, questions and many at once get a card. In detail: answers, pause, resume, reorder and notes run at once. Cancel, interrupt and plan revision run at
+  quoted text, questions and many at once get a card. In detail: a request counts on the first line of a message and outside quotes; pause, resume and
+  reorder need their task named once the run was given any task's title, a note needs a named task and the person's words. Cancel, interrupt and plan revision run at
   once only for a task the message **names** (task id, YouTrack key or board key); a new task only when the message asks for
   one. Anything else becomes a card with **Confirm** (runs with the confirming manager's rights) and **Dismiss**; an
   unconfirmed card expires after 24 h. This lowers the risk that text from task titles or repository files steers the model into

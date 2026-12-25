@@ -26,12 +26,12 @@ export function Uncovered({ list }: { list: UncoveredProject[] }) {
           {list.filter((u) => u.reason === reason).map((u, i) => (
             <Fragment key={u.projectId}>
               {i > 0 && ", "}
-              <Link className="chat-task-link" to={`/projects/${encodeURIComponent(u.projectId)}/chat`}>{clip(u.name, 80)}</Link>
+              <Link className="tap-link chat-task-link" to={`/projects/${encodeURIComponent(u.projectId)}/chat`}>{clip(u.name, 80)}</Link>
             </Fragment>
           ))}
           {" — "}
           {t(own(WHY, reason) ? WHY[own(WHY, reason)!] : "projectChat.main.uncovered.unknown")}
-          {reason === fix && <>{" "}<Link to="/machines">{t("projectChat.main.machines")}</Link></>}
+          {reason === fix && <>{" "}<Link className="tap-link" to="/machines">{t("projectChat.main.machines")}</Link></>}
         </p>
       ))}
     </div>

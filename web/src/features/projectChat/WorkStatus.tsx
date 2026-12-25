@@ -8,6 +8,7 @@ import { closedIcon, successIcon } from "../../ui/icons";
 import { agentLabel } from "../../ui/labels";
 import { useAgentQueues } from "../queues/api";
 import { isHeld } from "../queues/model";
+import { waitLabel } from "../queues/waitLabel";
 import type { ChatScope } from "./api";
 import { clip, taskPath } from "./text";
 
@@ -61,7 +62,8 @@ export function WorkStatus({ projectId, projects, waiting, waitingKnown, paused 
   const taken = new Set<string>();
   const decide = once(waiting, taken);
   const running = once((q.data?.running ?? []).filter(scoped), taken);
-  const queued = once((q.data?.queue ?? []).filter((i) => scoped(i) && !isHeld(i)), taken);
+  // Held work too (CI, a limit, a retry): left out, it would read as "nothing is running".
+  const queued = once((q.data?.queue ?? []).filter(scoped), taken);
   const counts = { running: running.length, waiting: decide.length, queued: queued.length };
   const idle = counts.running + counts.waiting + counts.queued === 0;
   const where = (id: string, name?: string) => (projectId === null ? (projects?.get(id) ?? name) : undefined);
@@ -108,7 +110,7 @@ export function WorkStatus({ projectId, projects, waiting, waitingKnown, paused 
             what: [i.phase && t(`queues.phase_${i.phase}`), i.stepTitle, i.agent && agentLabel(t, i.agent)],
           }))} />
           <Group title={t("projectChat.status.queued")} more="/queues" rows={queued.map((i) => ({
-            key: i.id, to: taskPath(i.taskId), title: i.taskTitle, project: where(i.projectId), what: [i.stepTitle],
+            key: i.id, to: taskPath(i.taskId), title: i.taskTitle, project: where(i.projectId), what: [isHeld(i) && i.waitReason ? waitLabel(t, i.waitReason) : undefined, i.stepTitle],
           }))} />
         </div>
       )}

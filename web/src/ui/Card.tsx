@@ -69,6 +69,8 @@ export interface SectionFold {
   summary?: ReactNode;
   /** For what must be seen (a failure, something waiting): opens the block, and never shuts it again by itself. */
   defaultOpen?: boolean;
+  /** Something is wrong: it is opened even where the person had shut it, and their choice stays remembered. */
+  problem?: boolean;
   /** The name the person's choice is remembered under in this browser; without it the choice lasts for this view. */
   rememberAs?: string;
 }
@@ -97,7 +99,7 @@ export function Section({
   children?: ReactNode;
 }) {
   const id = useId();
-  const [kept, toggle] = useKeptOpen(fold?.rememberAs, fold?.defaultOpen ?? false);
+  const [kept, toggle] = useKeptOpen(fold?.rememberAs, fold?.defaultOpen ?? false, fold?.problem ?? false);
   const open = !fold || kept;
   const summary = fold?.summary;
   // What the open body shows is not said twice, and a summary that changes there moves nothing under the reader.

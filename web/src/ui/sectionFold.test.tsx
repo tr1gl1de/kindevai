@@ -115,4 +115,30 @@ describe("Section with fold", () => {
     render(view(true, "a.b"));
     expect(open()).toBe(false);
   });
+
+  it("opens for a problem even after it was shut, keeps the choice, and can be shut for this view", async () => {
+    window.localStorage.setItem("kindevai.section.a.b", "closed");
+    const view = (problem: boolean) => (
+      <Section title="Events" fold={{ rememberAs: "a.b", defaultOpen: problem, problem }}>
+        x
+      </Section>
+    );
+    const first = render(view(false));
+    expect(open()).toBe(false);
+    first.rerender(view(true));
+    expect(open()).toBe(true); // a problem that arrives opens it
+    expect(window.localStorage.getItem("kindevai.section.a.b")).toBe("closed"); // the choice is not overwritten
+    first.rerender(view(false));
+    expect(open()).toBe(true); // never shut under the reader
+    first.unmount();
+    const second = render(view(true));
+    expect(open()).toBe(true); // and from the first paint
+    await userEvent.click(toggle());
+    expect(open()).toBe(false);
+    second.rerender(view(true));
+    expect(open()).toBe(false); // the same problem does not undo the person's tap
+    second.unmount();
+    render(view(false));
+    expect(open()).toBe(false);
+  });
 });

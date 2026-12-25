@@ -262,6 +262,7 @@ function Access({ runner: r, metrics, atTerminal }: { runner: Runner; metrics: M
           <Section block title={t("runners.details")} fold={{
             rememberAs: me ? `machine.details.${me.id}` : undefined,
             defaultOpen: r.status === "pending",
+            problem: r.status === "pending",
             summary: <>{t("runners.lastSeen")}: {r.lastSeenAt ? <RelativeTime iso={r.lastSeenAt} /> : t("runners.never")}</>,
           }}>
             <DescriptionList

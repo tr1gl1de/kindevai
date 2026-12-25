@@ -82,14 +82,12 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
               <span className="user-menu-role">{t(`users.role_${me.role}`)}</span>
             </span>
           </div>
-          <Link to="/account/security" className="user-menu-item" onClick={() => setOpenOn(null)}>
-            <NavIcon page="security" />
-            {t("nav.security")}
-          </Link>
-          <Link to="/account/notifications" className="user-menu-item" onClick={() => setOpenOn(null)}>
-            <NavIcon page="notifications" />
-            {t("nav.notifications")}
-          </Link>
+          {(["security", "notifications", "mcp"] as const).map((page) => (
+            <Link key={page} to={`/account/${page}`} className="user-menu-item" onClick={() => setOpenOn(null)}>
+              <NavIcon page={page} />
+              {t(`nav.${page}`)}
+            </Link>
+          ))}
           <Link to={otherShell(location, ide)} replace state={shellChoice} className="user-menu-item user-menu-shell" onClick={() => setOpenOn(null)}>
             {t(ide ? "userMenu.oldView" : "userMenu.newView")}
           </Link>

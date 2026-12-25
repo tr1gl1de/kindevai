@@ -123,6 +123,7 @@ User guides are on the [documentation site](https://tr1gl1de.github.io/kindevai/
 | [Tasks, chat and approvals](docs/guide/tasks.md) | board, orchestrator chat, risk policy, audit log |
 | [Runners](docs/guide/runners.md) | adding machines, provisioning over SSH, GitHub runner deployment |
 | [Operating GitHub runners](docs/guide/github-runners.md) | updates, removal, troubleshooting |
+| [Connect your agent (MCP)](docs/guide/mcp-connect.md) | a token for Claude Code, Codex or another MCP client |
 | [Runner daemon (`ai-runner`)](docs/guide/runner-daemon.md) | enrollment, isolation, workspaces, the pipeline |
 | [Integrations](docs/guide/integrations.md) | credentials, YouTrack, GitHub App |
 | [Network profiles](docs/guide/network.md) | proxy, VPN, the network test |

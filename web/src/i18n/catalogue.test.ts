@@ -18,7 +18,7 @@ function leaves(obj: object, prefix = ""): [string, string][] {
 const ALLOWED_LATIN = new Set([
   // product and service names
   "Kindevai", "Kibi", "YouTrack", "Telegram", "Mini", "App", "GitHub", "Actions", "BotFather", "Claude", "Code", "Codex", "Docker",
-  "Caddy", "Windows", "WSL2", "macOS", "Linux", "iPhone", "Android", "ChatGPT", "Markdown", "asciicast",
+  "Caddy", "MCP", "Streamable", "Windows", "WSL2", "macOS", "Linux", "iPhone", "Android", "ChatGPT", "Markdown", "asciicast",
   // abbreviations and formats
   "CLI", "CI", "CPU", "MCP", "PR", "IP", "IPv4", "IPv6", "VPN", "URL", "ID", "API", "HTTP", "HTTPS", "DNS", "TLS", "JSON", "PDF",
   "CSV", "CIDR", "PATH", "PIN", "UI", "README", "SHA-256", "Ed25519", "L0", "L1", "L2", "L3", "L2/L3", "I/O", "PEM", "POST",

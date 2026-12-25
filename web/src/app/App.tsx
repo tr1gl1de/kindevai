@@ -41,6 +41,7 @@ const OverviewPage = page(() => import("../features/dashboard/OverviewPage"), "O
 const ProjectPage = page(() => import("../features/projects/ProjectPage"), "ProjectPage");
 const ProjectsPage = page(() => import("../features/projects/ProjectsPage"), "ProjectsPage");
 const AccountPage = page(() => import("../features/identity/AccountPage"), "AccountPage");
+const McpPage = page(() => import("../features/mcp/McpPage"), "McpPage"); // KIN-645
 const SecurityPage = page(() => import("../features/identity/SecurityPage"), "SecurityPage");
 const UsersPage = page(() => import("../features/identity/UsersPage"), "UsersPage");
 const AuditPage = page(() => import("../features/audit/AuditPage"), "AuditPage");
@@ -196,6 +197,7 @@ function Gate() {
               <Route path="/approvals/:id" element={<ApprovalPage />} />
               <Route path="/account/security" element={<SecurityPage />} />
               <Route path="/account/notifications" element={<AccountPage />} />
+              <Route path="/account/mcp" element={<McpPage />} />
               <Route path="/account/password" element={<Navigate to="/account/security" replace />} />
               {me.data.role === "owner" && (
                 <>

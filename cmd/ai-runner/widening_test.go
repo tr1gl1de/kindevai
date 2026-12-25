@@ -110,7 +110,9 @@ func recordingCLI(agent, rec string) string {
 echo '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
 echo '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}'`
 	}
-	return `cat > /dev/null
+	// A chat turn of Codex lists the features first, to switch off the ones this version has (KIN-655).
+	return `if [ "$1 $2" = "features list" ]; then printf 'shell_tool stable true\nunified_exec stable true\nhooks stable true\n'; exit 0; fi
+cat > /dev/null
 [ -n "$CODEX_HOME" ] && cat "$CODEX_HOME/config.toml" > ` + rec + `/codex-config
 pwd -P > ` + rec + `/pwd
 env > ` + rec + `/env
@@ -262,9 +264,13 @@ func TestHostileRepositoryNeverWidensClaude(t *testing.T) {
 				t.Errorf("MCP: %q", argv)
 			}
 			want := map[string]string{"safe": " --permission-mode acceptEdits ", "bypass": " --dangerously-skip-permissions ",
-				"chat": " --permission-mode default --disallowedTools Edit,MultiEdit,Write,NotebookEdit,Bash,WebFetch,WebSearch,Task "}
+				"chat": " --permission-mode default --disallowedTools Edit,MultiEdit,Write,NotebookEdit,Bash,WebFetch,WebSearch,Task,mcp__claude-artifacts "}
 			if !strings.Contains(joined, want[m.name]) || m.name != "bypass" && strings.Contains(joined, "--dangerously") {
 				t.Errorf("mode flags: %q", argv)
+			}
+			// KIN-654/655: a chat turn's built-in tools are an allow-list of the reading ones.
+			if v, n := argAfter(argv, "--tools"); m.chat && (n != 1 || v != "Read,Glob,Grep") {
+				t.Errorf("--tools %q ×%d", v, n)
 			}
 			var s struct {
 				DisableAllHooks *bool `json:"disableAllHooks"`
@@ -356,13 +362,25 @@ func TestHostileRepositoryNeverWidensCodex(t *testing.T) {
 			if !strings.Contains(joined, ` projects={"`) || !strings.Contains(joined, `"`+workdir+`"={trust_level="untrusted"}`) {
 				t.Errorf("the worktree %s is not untrusted: %q", workdir, argv)
 			}
+			// KIN-655: a chat turn switches the shell (it reads the whole host) and the web off; nothing else is overridden.
+			off := []string{"features.hooks=false"}
+			if m.chat {
+				off = append(off, `web_search="disabled"`, "features.shell_tool=false", "features.unified_exec=false")
+			}
+			var set []string
 			for i, x := range argv {
 				if x != "-c" {
 					continue
 				}
 				v := argv[i+1]
-				if !strings.HasPrefix(v, "projects=") && v != "features.hooks=false" {
+				set = append(set, v)
+				if !strings.HasPrefix(v, "projects=") && !slices.Contains(off, v) {
 					t.Errorf("override -c %s", v)
+				}
+			}
+			for _, v := range off {
+				if m.chat && !slices.Contains(set, v) {
+					t.Errorf("-c %s missing: %q", v, argv)
 				}
 			}
 			for _, bad := range []string{"--profile", "-p", "--trust", "--dangerously-bypass-hook-trust", "--add-dir", "--full-auto"} {

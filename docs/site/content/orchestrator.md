@@ -7,12 +7,19 @@ orchestrator) answers and acts: it looks a task up in the tracker, starts it, cr
 
 | Chat | What it covers | Who has it | Where it is |
 |---|---|---|---|
-| **Main chat** | All the projects you manage | The Owner and project managers | The start page `/`. On a computer it is the right pane on pages that are not a project or a task. On a phone and in the Telegram Mini App the start page opens with the chat; **Overview** is one tap away |
+| **Main chat** | All the projects you manage | The Owner and project managers | The start page `/`. On a computer it is the right pane on pages that are not a project or a task. On a phone and in the Telegram Mini App the start page is the chat and the first tab of the bottom bar is **Chat**; **Overview** is one tap away |
 | **Project chat** | One project | The Owner and that project's managers | On a computer, the right pane of the project's pages. On a phone and in the Mini App, the **Chat** button |
 | **Task chat** | One task | Everyone who may read the task | On the task's page: [the task chat](first-task.md#chat) |
 
 Each is one conversation on every device. The main chat and a project chat are different conversations: from the main
 chat, open a project's chat when you want to talk about it alone. Other members have neither.
+
+## What is going on, at a glance { #status-line }
+
+Above the main chat and a project's chat one line reads **Running N · Waiting for you M · Queued K**, counted over what
+that chat covers. The panel counts it itself, so it needs no machine and no message. Open the line to see the tasks: each
+one leads to the task, or to what you have to decide. With nothing going on it reads **Nothing is running or waiting for
+you**.
 
 ## Who answers { #who-answers }
 

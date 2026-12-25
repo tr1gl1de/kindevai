@@ -129,7 +129,9 @@ test("an issue of YouTrack from the board to the merge and back", async ({ page 
     await page.getByRole("menuitem", { name: t("board.moveToColumn", { column: to }) }).click();
   };
   await move("SHOP-8", "Blocked");
-  await expect(column("Open").getByText(t("youtrackIssues.refusedBecause", { reason: RULE }))).toBeVisible({ timeout: 30_000 });
+  await expect(column("Open").getByText(t("youtrackIssues.refused_rule", { column: "Blocked" }))).toBeVisible({ timeout: 30_000 });
+  await column("Open").getByText(t("ui.technicalDetails")).click(); // YouTrack's own words are folded under it (KIN-641)
+  await expect(column("Open").getByText(RULE)).toBeVisible();
   await move("SHOP-8", "In Progress");
   await expect.poll(async () => (await youtrack.issue("SHOP-8")).State, { timeout: 30_000 }).toBe("In Progress");
   await expect(column("In Progress").getByRole("link", { name: "Nobody asked for this yet" })).toBeVisible();

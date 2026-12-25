@@ -28,6 +28,7 @@ import (
 	runnersdomain "github.com/tr1gl1de/kindevai/internal/runners/domain"
 	"github.com/tr1gl1de/kindevai/internal/server"
 	workflowdb "github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
+	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/web"
 )
 
@@ -328,6 +329,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	modules = append(modules, queues, blockers, newYouTrackBoards(inst, msg, integ, trk, apv.Workflow, intake, tel.CLIs, logger)) // KIN-378 the boards of YouTrack projects
 	wireOrchestratorTracker(orchHTTP.Runs, orchSvc, trk, integ)                                                                   // KIN-650 the chat sees and changes the tracker
 	wireOrchestratorTools(orchHTTP.Runs, channel, runnerCommands(inst), *publicURL, logger)                                       // KIN-654 the runs' panel tools
+	agentTools := &workflowapp.AgentTools{Runs: apv.Workflow}
+	wireAgentTools(agentTools, apv.Workflow, channel, runnerCommands(inst), strictReaches(netSvc), *publicURL, logger) // KIN-655
 	// KIN-142 CLI usage limits: snapshots, refresh, routing preference and hold, limit alerts.
 	cliUsage := wireCLIUsage(inst, msg, audit, tel, channel, routingSvc, apv.Workflow, modules, *usageNotice)
 	maint, err := newMaintenance(ctx, inst, audit, apv.Workflow, logger) // KIN-41 maintenance mode
@@ -338,7 +341,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	// KIN-644: MCP tokens and the panel's MCP server at /mcp.
 	modules = append(modules, newMCP(inst, identity, audit, projectsSvc, apv.Workflow, panelExtensions(trk, integ),
 		stepUp.HTTP.RequireStepUp, func() bool { return maint.Service.Mode().Enabled }, *publicURL, logger,
-		orchestratorToolSubject(orchHTTP.Runs))...)
+		runToolSubject(orchestratorToolSubject(orchHTTP.Runs), agentToolSubject(agentTools, orchestratorActors{shareAccounts{identity.Users}})))...)
 	term, err := newTerminal(ctx, inst, msg, audit, gateway, stepUp.HTTP.RequireStepUp, termFlags, audiences, logger) // KIN-139/140
 	if err != nil {
 		return err

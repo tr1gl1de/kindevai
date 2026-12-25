@@ -417,6 +417,9 @@ func (s *Service) project(ctx context.Context, c Subject, id string, call *Call)
 
 // task admits a task whose project both the person and the scope see; what they may do with it is the use case's.
 func (s *Service) task(ctx context.Context, c Subject, id string, call *Call) error {
+	if c.OnlyTask != "" && id != c.OnlyTask {
+		return ErrNotFound
+	}
 	pid, err := s.Panel.ProjectOf(ctx, id)
 	if err != nil {
 		return err

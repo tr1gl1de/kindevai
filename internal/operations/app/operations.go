@@ -35,6 +35,8 @@ type Subject struct {
 	// Outside (optional) words the refusal for a project the subject does not reach; nil, or a nil answer: ErrNotFound.
 	Outside func(projectID string) error
 	Only    func(name string) bool
+	// OnlyTask (optional): the one task the operations that name a task may name (KIN-655); any other is not found.
+	OnlyTask string
 	// Admit (optional) is asked before anything else of a call of a known operation: a *Refusal stops it.
 	Admit func(ctx context.Context) error
 	// Shape (optional) is what a read answers to this subject, for a caller that may pass on less than the person sees.

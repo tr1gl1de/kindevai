@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
@@ -65,23 +66,20 @@ func (s *Service) startCreated(ctx context.Context, p auth.Principal, rec domain
 		return
 	}
 	payload, _ := json.Marshal(map[string]string{"type": string(domain.ActionStartTask), "key": key})
-	if _, err := s.SubmitWith(context.WithValue(context.WithoutCancel(ctx), createdKey{}, true), p, rec.ProjectID, rec.MessageID, payload, nil); err != nil && s.Logger != nil {
+	if _, err := s.SubmitIn(context.WithValue(context.WithoutCancel(ctx), createdKey{}, true), p, rec.Chat(), rec.ProjectID, rec.MessageID, payload, nil); err != nil && s.Logger != nil {
 		s.Logger.Warn("orchestrator: the created task was not started", "action", rec.ID, "key", key, "err", err)
 	}
 }
 
 // dropOtherChoices dismisses the other cards of a choice one of which was confirmed.
 func (s *Service) dropOtherChoices(ctx context.Context, p auth.Principal, chosen domain.ActionRecord) error {
-	recent, err := s.Repo.Actions(ctx, chosen.ProjectID, 0, DefaultPage)
+	recent, err := s.Repo.Actions(ctx, chosen.Chat(), 0, DefaultPage)
 	if err != nil {
 		return err
 	}
 	var errs []error
 	for _, rec := range recent {
-		if rec.ID == chosen.ID || rec.Status != domain.StatusPending || rec.MessageID != chosen.MessageID || rec.Type != chosen.Type {
-			continue
-		}
-		if a, err := domain.ParseAction([]byte(rec.Payload)); err != nil || !a.Choice {
+		if rec.ID == chosen.ID || rec.Status != domain.StatusPending || !sameChoice(chosen, rec) {
 			continue
 		}
 		claimed, err := s.Repo.ClaimAction(ctx, rec.ID, domain.StatusPending, domain.StatusDismissed)
@@ -161,17 +159,35 @@ func (r *Runs) prepare(ctx context.Context, projectID string) {
 	}
 	st.reading = true
 	id, actor, words := st.run.ID, st.author, st.ownerText
+	scope, book := st.scope, st.book.Clone()
+	_, main := domain.MainOwner(projectID)
 	r.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), prepareTimeout)
 	defer cancel()
-	tracker := r.read(ctx, actor, projectID, words)
+	var tracker domain.TrackerContext
+	var projects []domain.TrackerContext
+	var board domain.TrackerBoard
+	if main {
+		projects, board = r.readAll(ctx, actor, scope, book)
+	} else {
+		tracker = r.read(ctx, actor, projectID, words)
+		board = tracker.Board
+	}
 	err := r.change(ctx, projectID, func(ctx context.Context, st *projectState) error {
 		if st.run == nil || st.run.ID != id || !st.needsRead {
 			return nil // stopped or failed meanwhile
 		}
 		st.needsRead, st.reading = false, false
-		st.input.Tracker = &tracker
-		st.prompt, st.board = domain.Prompt(st.input), tracker.Board
+		if main {
+			facts := slices.Clone(st.input.Projects)
+			for i := range facts {
+				facts[i].Tracker = &projects[i]
+			}
+			st.input.Projects, st.book = facts, book
+		} else {
+			st.input.Tracker = &tracker
+		}
+		st.prompt, st.board = domain.Prompt(st.input), board
 		return r.place(ctx, st)
 	})
 	if err != nil {
@@ -202,4 +218,78 @@ func (r *Runs) read(ctx context.Context, actor auth.Principal, projectID, words 
 		out.Named = append(out.Named, task)
 	}
 	return out
+}
+
+// MaxTrackerProjects bounds the projects whose tracker a run of the main chat reads.
+const MaxTrackerProjects = 20
+
+// readAll is read for a main chat: each project's board, then the tasks the owner's words name, in whichever projects
+// they are. It records the boards' keys in book and returns what is told of each project of the scope, and one board of
+// them all for the gate. When the owner's words name one project, titles are looked for in it alone.
+func (r *Runs) readAll(ctx context.Context, actor auth.Principal, scope []domain.ProjectRef, book domain.ProjectBook) ([]domain.TrackerContext, domain.TrackerBoard) {
+	out := make([]domain.TrackerContext, len(scope))
+	var all domain.TrackerBoard
+	for i, p := range scope {
+		if i >= MaxTrackerProjects {
+			out[i] = domain.TrackerContext{Problem: "not read: there are too many projects, ask about this one by name"}
+			continue
+		}
+		read := r.Tracker.Board
+		if g, ok := r.Tracker.(Glancer); ok {
+			read = g.Glance
+		}
+		board, err := read(ctx, actor, p.ID)
+		if err != nil {
+			r.log().Warn("orchestrator: tracker not read", "project", p.ID, "err", err)
+			out[i] = domain.TrackerContext{Problem: "it did not answer"}
+			continue
+		}
+		out[i].Board = board
+		for _, s := range board.Stages {
+			if !slices.Contains(all.Stages, s) {
+				all.Stages = append(all.Stages, s)
+			}
+		}
+		other := len(book.Named) == 1 && book.Named[0] != p.ID
+		for _, t := range board.Tasks {
+			book.Know(p.ID, t.Key)
+			if other {
+				t.Title = ""
+			}
+			all.Tasks = append(all.Tasks, t)
+		}
+	}
+	keys, choices := domain.Named(book.Words, all)
+	index := map[string]int{}
+	for i, p := range scope {
+		index[p.ID] = i
+	}
+	named := 0
+	for _, key := range keys {
+		for _, projectID := range book.ProjectsOf(key) {
+			if named >= domain.MaxTrackerNamed {
+				break
+			}
+			named++
+			task, err := r.Tracker.Task(ctx, actor, projectID, key)
+			if err != nil {
+				task = domain.TrackerTask{Key: key, Problem: "there is no such task here, or it cannot be read"}
+			}
+			out[index[projectID]].Named = append(out[index[projectID]].Named, task)
+		}
+	}
+	for _, group := range choices {
+		for i := range out {
+			var here []string
+			for _, t := range out[i].Board.Tasks {
+				if slices.Contains(group, t.Key) {
+					here = append(here, t.Key)
+				}
+			}
+			if len(here) > 0 {
+				out[i].Choices = append(out[i].Choices, here)
+			}
+		}
+	}
+	return out, all
 }

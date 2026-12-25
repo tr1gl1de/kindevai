@@ -115,7 +115,7 @@ type Action struct {
 // fields are the keys each type uses; any other key makes the action malformed: the schema has no place for a "role", a
 // "projectId" or a "permissions" the model made up, so it can neither be read nor widen anything.
 var fields = map[ActionType][]string{
-	ActionCreateTask:    {"type", "title", "text"},
+	ActionCreateTask:    {"type", "title", "text", "choice"},
 	ActionCancelTask:    {"type", "taskId"},
 	ActionInterruptTask: {"type", "taskId"},
 	ActionPauseTask:     {"type", "taskId"},
@@ -125,7 +125,7 @@ var fields = map[ActionType][]string{
 	ActionAnswer:        {"type", "taskId", "text"},
 	ActionReorder:       {"type", "taskIds"},
 	ActionStartTask:     {"type", "key", "choice"},
-	ActionCreateIssue:   {"type", "title", "text", "start"},
+	ActionCreateIssue:   {"type", "title", "text", "start", "choice"},
 	ActionCommentIssue:  {"type", "key", "text", "choice"},
 	ActionSetStage:      {"type", "key", "stage", "choice"},
 }

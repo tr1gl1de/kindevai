@@ -88,6 +88,9 @@ const orchestratorRetentionPause = 10 * time.Millisecond
 type orchestratorPlacer struct{ wf *workflowapp.Service }
 
 func (p orchestratorPlacer) Place(ctx context.Context, r orchapp.PlaceRequest) (orchapp.Placement, bool, error) {
+	if r.ProjectID == "" { // the main chat: placing its run on a runner is KIN-653
+		return orchapp.Placement{Wait: orchdomain.WaitNoRunner}, false, nil
+	}
 	pl, ok, err := p.wf.PlaceOneOff(ctx, workflowapp.OneOffRun{ProjectID: r.ProjectID, StepID: r.StepID, Fence: r.Fence,
 		Prompt: r.Prompt, Resume: r.Session.ID, ResumeRunner: r.Session.RunnerID, ResumeAgent: r.Session.Agent})
 	if err != nil || !ok {

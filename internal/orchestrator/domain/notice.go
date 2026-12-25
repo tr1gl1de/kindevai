@@ -9,6 +9,10 @@ import (
 // closed: free text never becomes a code.
 type NoticeCode string
 
+// NoticeWithheld (KIN-652) stands for an answer of the main chat that was written from a project its owner may no longer
+// manage. It is made when the chat is read, never stored.
+const NoticeWithheld NoticeCode = "withheld"
+
 // Codes of platform messages.
 const (
 	NoticeTaskMerged    NoticeCode = "task_merged"

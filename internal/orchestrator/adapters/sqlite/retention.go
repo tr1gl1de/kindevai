@@ -58,9 +58,9 @@ func (s *Store) Policy(ctx context.Context) (app.RetentionPolicy, error) {
 	return app.RetentionPolicy{KeepMessages: m, KeepActionDays: d}, nil
 }
 
-// ProjectIDs lists the projects with a chat.
+// ProjectIDs lists the chats: projects' and people's own.
 func (s *Store) ProjectIDs(ctx context.Context) ([]string, error) {
-	rows, err := db.Conn(ctx, s.db).QueryContext(ctx, `SELECT project_id FROM orchestrator_sessions`)
+	rows, err := db.Conn(ctx, s.db).QueryContext(ctx, `SELECT COALESCE(project_id, 'user:' || user_id) FROM orchestrator_sessions`)
 	if err != nil {
 		return nil, fmt.Errorf("listing orchestrator projects: %w", err)
 	}
@@ -76,13 +76,13 @@ func (s *Store) ProjectIDs(ctx context.Context) ([]string, error) {
 	return out, rows.Err()
 }
 
-// PruneMessages deletes up to limit messages older than the newest keep of the project. An unanswered user message (past
+// PruneMessages deletes up to limit messages older than the newest keep of the chat. An unanswered user message (past
 // the answered position) and the newest reply (the answered position is read from it) stay.
-func (s *Store) PruneMessages(ctx context.Context, projectID string, keep, limit int) (int64, error) {
+func (s *Store) PruneMessages(ctx context.Context, chat string, keep, limit int) (int64, error) {
 	c := db.Conn(ctx, s.db)
 	var edge int64 // the oldest kept seq
 	err := c.QueryRowContext(ctx,
-		`SELECT seq FROM orchestrator_messages WHERE project_id = ? ORDER BY seq DESC LIMIT 1 OFFSET ?`, projectID, keep-1).Scan(&edge)
+		`SELECT seq FROM orchestrator_messages WHERE chat = ? ORDER BY seq DESC LIMIT 1 OFFSET ?`, chat, keep-1).Scan(&edge)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil // fewer than keep messages
 	}
@@ -92,10 +92,10 @@ func (s *Store) PruneMessages(ctx context.Context, projectID string, keep, limit
 	res, err := c.ExecContext(ctx,
 		`DELETE FROM orchestrator_messages WHERE seq IN (
 		   SELECT m.seq FROM orchestrator_messages m
-		   WHERE m.project_id = ?1 AND m.seq < ?2
-		     AND NOT (m.role = 'user' AND m.seq > COALESCE((SELECT MAX(a.answers_up_to) FROM orchestrator_messages a WHERE a.project_id = ?1 AND a.role = 'assistant'), 0))
-		     AND NOT (m.role = 'assistant' AND m.seq = (SELECT MAX(a.seq) FROM orchestrator_messages a WHERE a.project_id = ?1 AND a.role = 'assistant'))
-		   ORDER BY m.seq LIMIT ?3)`, projectID, edge, limit)
+		   WHERE m.chat = ?1 AND m.seq < ?2
+		     AND NOT (m.role = 'user' AND m.seq > COALESCE((SELECT MAX(a.answers_up_to) FROM orchestrator_messages a WHERE a.chat = ?1 AND a.role = 'assistant'), 0))
+		     AND NOT (m.role = 'assistant' AND m.seq = (SELECT MAX(a.seq) FROM orchestrator_messages a WHERE a.chat = ?1 AND a.role = 'assistant'))
+		   ORDER BY m.seq LIMIT ?3)`, chat, edge, limit)
 	if err != nil {
 		return 0, fmt.Errorf("pruning orchestrator messages: %w", err)
 	}
@@ -104,13 +104,13 @@ func (s *Store) PruneMessages(ctx context.Context, projectID string, keep, limit
 }
 
 // PruneActions deletes up to limit decided actions older than `before` that no chat message refers to any more.
-func (s *Store) PruneActions(ctx context.Context, projectID string, before time.Time, limit int) (int64, error) {
+func (s *Store) PruneActions(ctx context.Context, chat string, before time.Time, limit int) (int64, error) {
 	res, err := db.Conn(ctx, s.db).ExecContext(ctx,
 		`DELETE FROM orchestrator_actions WHERE seq IN (
 		   SELECT a.seq FROM orchestrator_actions a
-		   WHERE a.project_id = ? AND a.status <> 'pending_confirmation' AND a.created_at < ?
+		   WHERE a.chat = ? AND a.status <> 'pending_confirmation' AND a.created_at < ?
 		     AND (a.message_id = '' OR NOT EXISTS (SELECT 1 FROM orchestrator_messages m WHERE m.id = a.message_id))
-		   ORDER BY a.seq LIMIT ?)`, projectID, before.UTC().Format(tsFormat), limit)
+		   ORDER BY a.seq LIMIT ?)`, chat, before.UTC().Format(tsFormat), limit)
 	if err != nil {
 		return 0, fmt.Errorf("pruning orchestrator actions: %w", err)
 	}

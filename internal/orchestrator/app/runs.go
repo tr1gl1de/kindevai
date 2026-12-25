@@ -63,9 +63,12 @@ type Placer interface {
 }
 
 // PlaceRequest is a run to send. Session is the CLI session of the previous run: it is continued only on the runner and
-// CLI that held it.
+// CLI that held it. A run of a main chat (KIN-652) has no ProjectID and no checkout: OwnerID is whose chat it is and
+// Projects what the prompt tells of, so only a runner that may serve all of them may take it (KIN-653).
 type PlaceRequest struct {
 	ProjectID string
+	OwnerID   string
+	Projects  []string
 	StepID    string
 	Fence     int64
 	Prompt    string
@@ -101,7 +104,13 @@ type ToolsPage struct {
 	Capped bool
 }
 
-// Runs drives the orchestrator's runs of every project.
+// Glancer (optional part of a Tracker) reads only the newest tasks of a board, for a run that covers several projects.
+type Glancer interface {
+	Glance(ctx context.Context, actor auth.Principal, projectID string) (domain.TrackerBoard, error)
+}
+
+// Runs drives the orchestrator's runs of every chat: the projects' and people's main chats. Where this file says
+// "project" of a state or an id, it means the chat's key.
 type Runs struct {
 	Svc      *Service
 	Placer   Placer
@@ -138,8 +147,13 @@ type projectState struct {
 	needsRead bool
 	reading   bool
 	board     domain.TrackerBoard
-	prompt    string // of the waiting run
-	session   SessionRef
+	// scope is what the run covers and, for a main chat, book says which of those projects its actions are meant for.
+	// sessionScope is what the CLI session was told of: once one of them leaves the scope, the session is not continued.
+	scope        []domain.ProjectRef
+	sessionScope []string
+	book         domain.ProjectBook
+	prompt       string // of the waiting run
+	session      SessionRef
 	// needsStart: Tick starts a run once none is active. Set when starting one failed (the database did) and when a message
 	// arrives during a run; start clears it, as its run takes up every message of its author.
 	needsStart bool
@@ -349,21 +363,22 @@ func (r *Runs) actor(ctx context.Context, userID string) (auth.Principal, error)
 	return r.Actors.Principal(ctx, userID)
 }
 
-// mayAsk returns the principal of the author when a run may answer them now. false: they may not use the project's
-// orchestrator or their account is gone, so their lines are no request. An error: that is not known now.
-func (r *Runs) mayAsk(ctx context.Context, projectID, author string) (auth.Principal, bool, error) {
-	if can, err := r.Svc.Access.CanManage(ctx, projectID, author); err != nil || !can {
-		return auth.Principal{}, false, err
+// mayAsk returns the principal of the author and what the chat covers for them, when a run may answer them now. false:
+// they may not use the chat or their account is gone, so their lines are no request. An error: that is not known now.
+func (r *Runs) mayAsk(ctx context.Context, chat, author string) (auth.Principal, []domain.ProjectRef, bool, error) {
+	refs, err := r.Svc.scope(ctx, chat, author)
+	if err != nil || len(refs) == 0 {
+		return auth.Principal{}, nil, false, err
 	}
 	p, err := r.actor(ctx, author)
 	if errors.Is(err, domain.ErrNotFound) {
-		r.log().Warn("orchestrator: author unknown, messages stay unanswered", "project", projectID)
-		return auth.Principal{}, false, nil
+		r.log().Warn("orchestrator: author unknown, messages stay unanswered", "project", chat)
+		return auth.Principal{}, nil, false, nil
 	}
 	if err != nil {
-		return auth.Principal{}, false, fmt.Errorf("reading the author's account: %w", err)
+		return auth.Principal{}, nil, false, fmt.Errorf("reading the author's account: %w", err)
 	}
-	return p, true, nil
+	return p, refs, true, nil
 }
 
 // pending returns the messages (msgs is oldest first) the next run answers, all of one author: the oldest unanswered ones
@@ -437,6 +452,7 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	}
 	var group []domain.Message
 	var actor auth.Principal
+	var scope []domain.ProjectRef
 	author, skip := "", map[string]bool{}
 	for {
 		if group = pending(msgs, answered, st.gaveUp, skip); len(group) == 0 {
@@ -444,7 +460,7 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 		}
 		author = group[0].AuthorID
 		var ok bool
-		if actor, ok, err = r.mayAsk(ctx, projectID, author); err != nil {
+		if actor, scope, ok, err = r.mayAsk(ctx, projectID, author); err != nil {
 			return err
 		}
 		if ok {
@@ -471,6 +487,9 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 			open[m.AuthorID] = append(open[m.AuthorID], m.Seq)
 			continue
 		}
+		if !within(m.Projects, scope) {
+			continue // written from a project the person no longer manages
+		}
 		m.Text = redact.Lines(m.Text)
 		history = append(history, m)
 	}
@@ -479,17 +498,40 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 		group[i].Text = redact.Lines(group[i].Text)
 	}
 	history = history[max(len(history)-domain.MaxHistory, 0):]
-	tasks, err := r.Brief.Tasks(ctx, projectID)
-	if err != nil {
-		return err
+	_, main := domain.MainOwner(projectID)
+	if !within(st.sessionScope, scope) {
+		st.session = SessionRef{}
 	}
+	var book domain.ProjectBook
+	if main {
+		book = domain.NewProjectBook(scope, own.String())
+	}
+	input := domain.PromptInput{History: history, Pending: group}
 	keys := map[string][]string{}
-	for i := range tasks {
-		keys[tasks[i].ID] = []string{tasks[i].Key, tasks[i].LocalKey}
-		tasks[i].Title = redact.Text(tasks[i].Title)
+	for _, project := range scope {
+		tasks, err := r.Brief.Tasks(ctx, project.ID)
+		if err != nil {
+			return err
+		}
+		for i := range tasks {
+			keys[tasks[i].ID] = []string{tasks[i].Key, tasks[i].LocalKey}
+			tasks[i].Title = redact.Text(tasks[i].Title)
+			if main {
+				book.Know(project.ID, tasks[i].Key)
+				book.Know(project.ID, tasks[i].LocalKey)
+			}
+		}
+		if main {
+			input.Projects = append(input.Projects, domain.ProjectFacts{ProjectRef: project, Tasks: tasks})
+		} else {
+			input.Tasks = tasks
+		}
 	}
 	last := group[len(group)-1]
 	run := &domain.Run{ID: r.Svc.NewID(), ProjectID: projectID, Fence: r.fence(), State: domain.RunWaiting, Covers: last.Seq}
+	if main {
+		run.Projects = ids(scope)
+	}
 	if author != st.author.UserID {
 		st.failures = 0 // the tries before were another person's
 	}
@@ -498,7 +540,8 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	}
 	st.run, st.since, st.seqs = run, r.Svc.Now(), seqs
 	st.author, st.ownerText, st.keys, st.messageID = actor, own.String(), keys, last.ID
-	st.input = domain.PromptInput{Tasks: tasks, History: history, Pending: group, Resumed: st.session.ID != ""}
+	input.Resumed = st.session.ID != ""
+	st.input, st.scope, st.book = input, scope, book
 	st.board, st.reading, st.needsRead = domain.TrackerBoard{}, false, r.Tracker != nil
 	if st.needsRead {
 		return nil // prepare sends it, outside the transaction this runs in
@@ -517,8 +560,11 @@ func (r *Runs) fence() int64 {
 // place sends the waiting run. st as in start.
 func (r *Runs) place(ctx context.Context, st *projectState) error {
 	run := st.run
-	pl, ok, err := r.Placer.Place(ctx, PlaceRequest{ProjectID: run.ProjectID, StepID: run.StepID(), Fence: run.Fence,
-		Prompt: st.prompt, Session: st.session})
+	req := PlaceRequest{ProjectID: run.ProjectID, StepID: run.StepID(), Fence: run.Fence, Prompt: st.prompt, Session: st.session}
+	if owner, main := domain.MainOwner(run.ProjectID); main {
+		req.ProjectID, req.OwnerID, req.Projects = "", owner, run.Projects
+	}
+	pl, ok, err := r.Placer.Place(ctx, req)
 	if err != nil {
 		run.Wait = "" // not known
 		return fmt.Errorf("placing the orchestrator run: %w", err)
@@ -647,8 +693,12 @@ func (r *Runs) stop(ctx context.Context, p auth.Principal, projectID, runID stri
 		if m, err = r.Svc.addAssistant(ctx, projectID, "Stopped.", run.Covers, domain.Notice{Code: domain.NoticeStopped}); err != nil {
 			return err
 		}
-		if err := r.Svc.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindRunStopped, ProjectID: projectID,
-			Subject: "orchestrator_run:" + run.ID, Details: map[string]string{"state": string(run.State)}}); err != nil {
+		e := auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindRunStopped, ProjectID: projectID,
+			Subject: "orchestrator_run:" + run.ID, Details: map[string]string{"state": string(run.State)}}
+		if _, main := domain.MainOwner(projectID); main {
+			e.ProjectID, e.Details["chat"] = "", "main"
+		}
+		if err := r.Svc.Audit.Record(ctx, e); err != nil {
 			return err
 		}
 		if run.State == domain.RunRunning {
@@ -747,6 +797,7 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 	st.setGaveUp(st.author.UserID, nil)
 	if session != "" {
 		st.session = SessionRef{ID: session, RunnerID: run.RunnerID, Agent: run.Agent}
+		st.sessionScope = run.Projects
 	}
 	reply := domain.ParseReply(output)
 	out := redact.Lines(reply.Text)
@@ -759,14 +810,29 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 	}
 	// Within the limit: an answer that is refused for its length would be reported again and again.
 	out = domain.CutReply(out, domain.MaxTextLen-len(dropped)) + dropped
-	if _, err := r.Svc.AddAssistantMessage(ctx, pid, out, run.Covers); err != nil {
+	if _, err := r.Svc.addAssistant(ctx, pid, out, run.Covers, domain.Notice{}, run.Projects...); err != nil {
 		return fmt.Errorf("storing the reply: %w", err)
 	}
-	gate := domain.NewGate(st.ownerText, st.board)
-	actor, messageID, policy := st.author, st.messageID, r.policy(st, gate) // start replaces them
-	var actions [][]byte
+	_, main := domain.MainOwner(pid)
+	words := st.ownerText
+	if main {
+		words = st.book.Words // naming a project is no part of what is asked about it
+	}
+	gate := domain.NewGate(words, st.board)
+	actor, messageID, policy := st.author, st.messageID, r.policy(st, gate, words, main) // start replaces them
+	var actions []domain.Routed
 	for _, raw := range reply.Actions {
-		actions = append(actions, gate.Expand(raw)...)
+		for _, a := range gate.Expand(raw) {
+			if !main {
+				actions = append(actions, domain.Routed{ProjectID: pid, Payload: a})
+				continue
+			}
+			routed, err := r.route(ctx, st.book, a)
+			if err != nil {
+				return err
+			}
+			actions = append(actions, routed...)
+		}
 	}
 	later := &deferred{}
 	// The tracker's actions run once this answer is committed, in the order they were asked.
@@ -779,8 +845,8 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 			})
 		}
 	})
-	for _, raw := range actions[:min(len(actions), domain.MaxActionsPerRun)] {
-		rec, err := r.Svc.SubmitWith(withDeferred(ctx, later), actor, pid, messageID, raw, policy)
+	for _, a := range actions[:min(len(actions), domain.MaxActionsPerRun)] {
+		rec, err := r.Svc.SubmitIn(withDeferred(ctx, later), actor, pid, a.ProjectID, messageID, a.Payload, policy)
 		if errors.Is(err, domain.ErrNotFound) {
 			// The author lost the right to use the project: audited by Submit, nothing stored; the rest is not tried.
 			r.log().Warn("orchestrator actions refused: caller may not use the project", "project", pid)
@@ -797,20 +863,41 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 	return nil
 }
 
+// route turns one action of a main chat into actions on the projects it is meant for.
+func (r *Runs) route(ctx context.Context, book domain.ProjectBook, raw []byte) ([]domain.Routed, error) {
+	var failed error
+	out := book.Route(raw, func(taskID string) string {
+		id, err := r.Svc.Tasks.ProjectOf(ctx, taskID)
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			failed = fmt.Errorf("looking up task: %w", err)
+		}
+		return id
+	})
+	return out, failed
+}
+
 // policy decides which of a run's actions run on their own (KIN-539). The model's output is untrusted: repository files,
 // task titles and other people's lines can make it emit anything, and each action runs with the owner's rights. So only
 // the owner's own words authorise the dangerous ones: cancel, interrupt and a plan revision run without a tap only for a
 // task the owner's message names (its id or key), create_task only when the message asks for something new; every other
 // one is held as a card to confirm. Pause, resume, reorder, notes and answers stay automatic. The caps and the hourly rate
 // bound what even a named or asked-for action can do in a burst.
-func (r *Runs) policy(st *projectState, gate *domain.Gate) Policy {
-	ownerText, keys := st.ownerText, st.keys
-	// Once the run was given what tracker tasks say, pause, resume, reorder and notes need their task named too.
-	told := st.input.Tracker != nil && len(st.input.Tracker.Named) > 0
+func (r *Runs) policy(st *projectState, gate *domain.Gate, ownerText string, main bool) Policy {
+	keys := st.keys
+	// A main chat reads what people wrote in all the projects and acts in all of them, so there pause, resume, reorder and
+	// notes always need their task named, a note must be the owner's own words and a plan is never revised unasked
+	// (KIN-652). In a project's chat the first holds once the run was given what tracker tasks say.
+	told := main || st.input.Tracker != nil && len(st.input.Tracker.Named) > 0
 	destructive, creates := 0, 0
 	derived := createTitles(ownerText)
 	used := make([]bool, len(derived))
 	return func(a *domain.Action) (Verdict, string) {
+		if a.Choice {
+			return VerdictHold, "" // one of several: the person picks
+		}
+		if main && (a.Type == domain.ActionRevisePlan || a.Type == domain.ActionNoteTask && !gate.Said(a.Text, 0.7)) {
+			return VerdictHold, ""
+		}
 		switch a.Type {
 		case domain.ActionAnswer:
 			return VerdictRun, ""
@@ -999,7 +1086,8 @@ type Live struct {
 
 // Live returns the run's state and its tool calls after the cursor, for anyone who may use the project.
 func (r *Runs) Live(ctx context.Context, p auth.Principal, projectID string, cursor int64) (Live, error) {
-	if err := r.Svc.authorize(ctx, p, projectID); err != nil {
+	refs, err := r.Svc.reach(ctx, p, projectID)
+	if err != nil {
 		return Live{}, err
 	}
 	r.mu.Lock()
@@ -1021,7 +1109,8 @@ func (r *Runs) Live(ctx context.Context, p auth.Principal, projectID string, cur
 		out.Wait = run.Wait
 	}
 	out.Tools.Next = cursor
-	if r.Tools != nil && run.State != domain.RunWaiting {
+	// What a run of the main chat did stays with what it covered: after a project left the person's reach, not shown.
+	if r.Tools != nil && run.State != domain.RunWaiting && within(run.Projects, refs) {
 		page, err := r.Tools.Tools(ctx, run.StepID(), run.Fence, cursor, out.Running)
 		if err != nil {
 			return Live{}, err

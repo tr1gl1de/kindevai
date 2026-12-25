@@ -152,3 +152,7 @@ Owner создаёт проекты и выдаёт участие (`project_adm
 Пользователь видит только свои проекты — любой другой отвечает `404`, так же как несуществующий. API:
 `GET/POST /api/projects`, `GET /api/projects/{id}`, `GET /api/projects/{id}/members`,
 `PUT/DELETE /api/projects/{id}/members/{login}`.
+
+## MCP-доступ
+
+Пользователь может подключить свой кодинг-агент к панели по токену MCP: см. [MCP-доступ](mcp.ru.md).

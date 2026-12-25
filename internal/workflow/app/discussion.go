@@ -423,6 +423,16 @@ func (s *Service) PlanDiscussion(ctx context.Context, p auth.Principal, taskID s
 // PlanDiscussionPage is PlanDiscussion; with before, a message of the task's discussion, its messages are those before that
 // one (domain.ErrNotFound: no such message).
 func (s *Service) PlanDiscussionPage(ctx context.Context, p auth.Principal, taskID, before string) (DiscussionThread, error) {
+	return s.discussionPage(ctx, p, taskID, before, true)
+}
+
+// ReadPlanDiscussion is PlanDiscussion for a program reading on the person's behalf: the person is not on the page, so
+// the answer they wait for is still sent to Telegram (KIN-644).
+func (s *Service) ReadPlanDiscussion(ctx context.Context, p auth.Principal, taskID string) (DiscussionThread, error) {
+	return s.discussionPage(ctx, p, taskID, "", false)
+}
+
+func (s *Service) discussionPage(ctx context.Context, p auth.Principal, taskID, before string, onPage bool) (DiscussionThread, error) {
 	if err := s.discussionOn(); err != nil {
 		return DiscussionThread{}, err
 	}
@@ -438,7 +448,9 @@ func (s *Service) PlanDiscussionPage(ctx context.Context, p auth.Principal, task
 	if !ok {
 		return DiscussionThread{}, domain.ErrNotFound
 	}
-	s.Viewers.Seen(p.UserID, t.ID, s.now()) // KIN-144: on the page, so an answer needs no Telegram message
+	if onPage {
+		s.Viewers.Seen(p.UserID, t.ID, s.now()) // KIN-144: on the page, so an answer needs no Telegram message
+	}
 	var out DiscussionThread
 	if before != "" {
 		if m, err := s.Discussion.Message(ctx, before); err != nil {

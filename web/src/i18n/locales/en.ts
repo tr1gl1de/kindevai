@@ -5391,6 +5391,9 @@ export const en = {
     reason_terminal_refused: "Access refused",
     reason_terminal_busy: "Too many sessions on the machine",
     kinds: {
+      mcp_token_created: "MCP token created",
+      mcp_token_revoked: "MCP token revoked",
+      mcp_tool_called: "MCP tool called",
       audit_review_revoked: "Security review: items revoked",
       maintenance_enabled: "Maintenance mode turned on",
       maintenance_disabled: "Maintenance mode turned off",

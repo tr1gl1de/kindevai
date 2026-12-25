@@ -1,8 +1,4 @@
 /* Storage Overview (KIN-20) */
-.machine + .machine {
-  border-top: 1px solid var(--border);
-  padding-top: var(--space-16);
-}
 .volume {
   margin-top: var(--space-8);
 }

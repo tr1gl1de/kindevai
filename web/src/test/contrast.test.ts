@@ -6,7 +6,7 @@
 // surfaces must stay readable with any Telegram palette (KIN-114, at the end).
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { FILLS } from "../features/telegram/client";
+import { applyThemeParams, FILLS } from "../features/telegram/client";
 import { baseCss } from "./baseCss";
 
 const srcDir = fileURLToPath(new URL("..", import.meta.url));
@@ -423,16 +423,45 @@ describe.each(Object.entries(TELEGRAM_PALETTES))("warning surfaces with the %s p
   });
 });
 
-// KIN-675: a plain badge's words are muted, but Telegram's hint colour does not reach 4.5:1: in the Mini App they are --text.
-describe.each(["Telegram light", "Telegram dark"])("a state's words with the %s palette", (name) => {
-  const { theme, params } = TELEGRAM_PALETTES[name]!;
-  const rule = rules(sheets["styles.css"]!).find((r) => r.selector === ":where(:root[data-tg]) .badge");
-
-  it.each(["--bg", "--surface"])("reach 4.5:1 on %s", (ground) => {
-    const colour = declarations(rule!.body).find(([prop]) => prop === "color")![1];
-    const scopes = [rawThemes[theme]];
-    expect(ratio(resolve(colour, scopes, params), resolve(`var(${ground})`, scopes, params))).toBeGreaterThanOrEqual(TEXT);
+// KIN-694: Telegram's hint colour alone misses 4.5:1 (#707579 is 4.2:1 on #f4f4f5), so the Mini App never paints it raw:
+// applyThemeParams (features/telegram/client.ts) nudges it before --muted reads it. Checked here as the browser resolves
+// it, over every ground muted words stand on: the page, the surface (a card), and the fills mixed over both.
+function inMiniApp(params: Record<string, string>): Record<string, string> {
+  const set: Record<string, string> = {};
+  const style = Object.assign([] as string[], {
+    setProperty: (name: string, value: string) => void (set[name.slice("--tg-theme-".length).replaceAll("-", "_")] = value),
+    removeProperty: () => "",
   });
+  applyThemeParams(JSON.stringify(params), { style, dataset: {} } as unknown as HTMLElement);
+  return set;
+}
+
+function mixed(token: string, scopes: Record<string, string>[], params: Record<string, string>, ground: string): string {
+  const m = new RegExp(`${token}: color-mix\\(in srgb, var\\((--[\\w-]+)\\) (\\d+)%, transparent\\)`).exec(css)!;
+  const [top, part] = [resolve(`var(${m[1]})`, scopes, params), Number(m[2]) / 100];
+  return `#${[1, 3, 5].map((i) => Math.round(parseInt(top.slice(i, i + 2), 16) * part + parseInt(ground.slice(i, i + 2), 16) * (1 - part)).toString(16).padStart(2, "0")).join("")}`;
+}
+
+describe.each(Object.entries(TELEGRAM_PALETTES))("muted words with the %s palette (KIN-694)", (_, { theme, params }) => {
+  const scopes = [rawThemes[theme]];
+  const tg = inMiniApp(params);
+  const muted = resolve("var(--muted)", scopes, tg);
+  const grounds = ["--bg", "--surface"].flatMap((name) => {
+    const ground = resolve(`var(${name})`, scopes, tg);
+    const fills = ["--well", "--action-fill", "--state-selected"].map((fill) => [`${fill} over ${name}`, mixed(fill, scopes, tg, ground)] as const);
+    return [[name, ground] as const, ...fills];
+  });
+
+  it.each(grounds)("reach 4.5:1 on %s", (_name, ground) => {
+    expect(ratio(muted, ground)).toBeGreaterThanOrEqual(TEXT);
+  });
+});
+
+// KIN-675, KIN-694: a plain badge is muted in the Mini App as everywhere; no sheet works around the hint colour.
+it("keeps a plain badge muted in the Mini App too", () => {
+  const sheetRules = rules(sheets["styles.css"]!);
+  expect(sheetRules.filter((r) => r.selector.includes("data-tg") && r.selector.includes(".badge"))).toEqual([]);
+  expect(declarations(sheetRules.find((r) => r.selector === ".badge")!.body)).toContainEqual(["color", "var(--muted)"]);
 });
 
 // KIN-186: checkboxes, radios and ranges take the brand control colour, never the browser's default blue — set once for

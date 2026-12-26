@@ -64,8 +64,7 @@ export function RunnerSettings({ r }: { r: GHRunner }) {
       <div className="disclosure-group">
         {/* The limits keep what is changed over a save (only what was sent is taken back); the schedule starts over only
             when its own value changes on the server, so saving one keeps the other's edits. */}
-        <LimitsForms r={r} />
-        <RunnerScheduleForm key={JSON.stringify(r.schedule)} r={r} open={scheduleOpenLine} onOpenChange={setScheduleOpenLine} />
+        <LimitsForms r={r} schedule={<RunnerScheduleForm key={JSON.stringify(r.schedule)} r={r} open={scheduleOpenLine} onOpenChange={setScheduleOpenLine} />} />
       </div>
     </Section>
   );
@@ -291,7 +290,10 @@ const STANDARD: Values = {
   drain: DEFAULT_DRAIN_MINUTES * 60,
 };
 
-function LimitsForms({ r }: { r: GHRunner }) {
+/** The settings changed now and then, behind "More settings" (KIN-682, the owner's decision). */
+const RARE: readonly Group[] = ["priority", "drain"];
+
+function LimitsForms({ r, schedule }: { r: GHRunner; schedule: ReactNode }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const notify = useNotify();
@@ -360,11 +362,10 @@ function LimitsForms({ r }: { r: GHRunner }) {
     priority: numberFormat(lng).format(initial.priority),
     drain: waitText(t, lng, initial.drain),
   };
-  return (
-    <>
-      {(Object.keys(GROUPS) as Group[]).map((group) => {
+  const dirtyOf = (group: Group) => (GROUPS[group] as readonly Field[]).some((f) => draft[f] !== initial[f]);
+  const line = (group: Group) => {
         const fields: readonly Field[] = GROUPS[group];
-        const dirty = fields.some((f) => draft[f] !== initial[f]);
+        const dirty = dirtyOf(group);
         return (
           <SettingLine
             key={group}
@@ -400,7 +401,26 @@ function LimitsForms({ r }: { r: GHRunner }) {
             </form>
           </SettingLine>
         );
-      })}
+  };
+  return (
+    <>
+      {line("limits")}
+      {schedule}
+      <Disclosure
+        variant="section"
+        className="gh-more"
+        title={t("ghRunners.moreSettings")}
+        meta={
+          <>
+            <span>{RARE.map((g) => `${t(`ghRunners.line_${g}`)} ${value[g]}`).join(" · ")}</span>
+            {RARE.some(dirtyOf) && <span className="gh-line-dirty">{t("unsaved.label")}</span>}
+          </>
+        }
+        // A refused save is never left behind a shut line.
+        reveal={RARE.some((g) => errors[g])}
+      >
+        <div className="disclosure-group">{RARE.map(line)}</div>
+      </Disclosure>
       {askOver && (
         <ConfirmDialog
           title={t("ghDeploy.confirm_oversubscribed_title")}

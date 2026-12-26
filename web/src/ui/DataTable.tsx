@@ -27,6 +27,8 @@ export interface Column<T> {
   render: (row: T) => ReactNode;
   /** Makes the column sortable by this value. */
   sortValue?: (row: T) => string | number;
+  /** KIN-682: not a column, a list cell or a detail: only a choice of the "Sort by" select, which then shows over a table too. */
+  sortOnly?: boolean;
   /** Header shown only to assistive technology (e.g. an actions column). */
   hideHeader?: boolean;
   className?: string;
@@ -127,13 +129,14 @@ export function DataTable<T>({
   const width = useWidth(wrap);
   const narrowViewport = useMediaQuery(LIST_LAYOUT_QUERY);
   const list = width === undefined ? narrowViewport : width < listBelow;
+  const visible = columns.filter((c) => !c.sortOnly);
   // Without a measured width every column shows; a list sorts by any of them.
   // The first column (the row's link) never drops out.
   const shown =
-    list || width === undefined ? columns : columns.filter((c, i) => i === 0 || c.hideBelow === undefined || width >= c.hideBelow);
-  const dropped = details?.withDropped ? columns.filter((c) => !shown.includes(c) && !c.hideHeader) : [];
+    list || width === undefined ? visible : visible.filter((c, i) => i === 0 || c.hideBelow === undefined || width >= c.hideBelow);
+  const dropped = details?.withDropped ? visible.filter((c) => !shown.includes(c) && !c.hideHeader) : [];
   // A sort by a column that dropped out is not applied: the table would be ordered by something it does not show.
-  const sort = chosenSort && shown.some((c) => c.key === chosenSort.key) ? chosenSort : undefined;
+  const sort = chosenSort && columns.some((c) => c.key === chosenSort.key && (c.sortOnly || shown.includes(c))) ? chosenSort : undefined;
   const sorted = useMemo(() => {
     if (!rows || !sort) return rows;
     const col = columns.find((c) => c.key === sort.key);
@@ -144,7 +147,7 @@ export function DataTable<T>({
   }, [rows, columns, sort]);
 
   if (error) return <>{error}</>;
-  if (!sorted) return <>{loading ?? <Skeleton variant="table" columns={columns.length} />}</>;
+  if (!sorted) return <>{loading ?? <Skeleton variant="table" columns={visible.length} />}</>;
   if (sorted.length === 0 && empty) return <>{empty}</>;
 
   const content = (c: Column<T>, row: T, i: number) =>
@@ -170,7 +173,7 @@ export function DataTable<T>({
     });
 
   const sortable = columns.filter((c) => c.sortValue && !c.hideHeader);
-  const sortSelect = list && sortable.length > 0 && sorted.length > 1 && (
+  const sortSelect = (list || sortable.some((c) => c.sortOnly)) && sortable.length > 0 && sorted.length > 1 && (
     <SortSelect columns={sortable} sort={sort} onChange={setSort} />
   );
 
@@ -178,12 +181,13 @@ export function DataTable<T>({
     return (
       <div ref={setWrap} className="table-wrap">
         {sortSelect}
-        <DataList {...{ caption, columns, rowKey, rowHref, rowId, details, open, motion }} rows={sorted} onToggle={toggleDetails} />
+        <DataList {...{ caption, columns: visible, rowKey, rowHref, rowId, details, open, motion }} rows={sorted} onToggle={toggleDetails} />
       </div>
     );
   }
   return (
     <div ref={setWrap} className="table-wrap">
+      {sortSelect}
       <table className={["data-table", className].filter(Boolean).join(" ")}>
         <caption className={showCaption ? "table-caption" : "visually-hidden"}>{caption}</caption>
         <thead>

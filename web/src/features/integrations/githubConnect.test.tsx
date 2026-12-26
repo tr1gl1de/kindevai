@@ -70,8 +70,8 @@ describe("one-click GitHub App (KIN-280)", () => {
     const admin = within(form).getByRole("checkbox", { name: /Administration: read and write/ });
     // KIN-589: only GitHub runners need it, so nobody grants it unasked; the hint says what is lost and how to add it.
     expect(admin).not.toBeChecked();
-    expect(admin).toHaveAccessibleDescription(/GitHub runners only; it also covers repository settings\. Agents never receive it\./);
-    expect(within(form).getByText(/GitHub runners on your machines do not work, everything else does\. You can add the permission later/)).not.toBeVisible(); // KIN-683: folded
+    expect(admin).toHaveAccessibleDescription(/Off: no GitHub runners, the rest works\. On: also covers repository settings; agents never get it\./);
+    expect(within(form).getByText(/You can add the permission later/)).not.toBeVisible(); // KIN-683: folded
     await expectAccessible(form);
 
     await user.click(within(form).getByRole("radio", { name: "An organisation" }));

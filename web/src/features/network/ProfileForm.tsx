@@ -129,9 +129,9 @@ export function ProfileForm({ profile, onDone }: { profile: NetworkProfile | nul
           </option>
         ))}
       </SelectField>
-      {v.enforcement !== "monitor" && (
+      {strict && (
         <Disclosure className="learn-more" title={t("ui.learnMore")}>
-          <p className="muted">{t(`network.enforcementMore_${v.enforcement}`)}</p>
+          <p className="muted">{t("network.enforcementMore_strict")}</p>
         </Disclosure>
       )}
       <TextField label={t("network.proxyUrl")} hint={t("network.proxyUrlHint")} measure="full" {...text("proxy")} type="url" inputMode="url" />

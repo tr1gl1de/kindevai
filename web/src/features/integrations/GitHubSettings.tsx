@@ -20,7 +20,6 @@ import { fieldError } from "./fieldError";
 import { AppInstallations, CreateApp, FlowNotice } from "./GitHubConnect";
 import { generateSecret } from "./secret";
 import { Disclosure } from "../../ui/Disclosure";
-import { Intro } from "../../ui/Intro";
 import "./integrations.css";
 
 /** Failure codes of the GitHub client with their own message; others read as "unknown". */
@@ -231,7 +230,11 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
   const otherApp = !!app && appId.trim() !== "" && appId.trim() !== String(app.appId);
   const fields = (
     <>
-      {app && <Intro text={t("githubCandidate.changeHint")} more={t("githubCandidate.changeHintMore")} />}
+      {app && (
+        <p className="muted">
+          {t("githubCandidate.changeHint")} {t("githubCandidate.changeAccess")}
+        </p>
+      )}
       <TextField
         ref={register("appId")}
         label={t("github.appId")}

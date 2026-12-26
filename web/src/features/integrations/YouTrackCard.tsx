@@ -200,7 +200,7 @@ function YouTrackForm({ connection, onDone }: { connection: YouTrackConnection |
     >
       {connection && (
         <>
-          <Intro text={t("integrations.changeHint")} more={t("integrations.changeHintMore")} />
+          <Intro text={`${t("integrations.changeHint")} ${t("integrations.changeConsequence")}`} more={t("integrations.changeHintMore")} />
           <TouchedProjects projects={connection.projects} />
         </>
       )}

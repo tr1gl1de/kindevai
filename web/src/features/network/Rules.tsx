@@ -5,7 +5,6 @@ import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
-import { Disclosure } from "../../ui/Disclosure";
 import { SelectField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { FormDialog } from "../../ui/FormDialog";
@@ -136,9 +135,6 @@ export function Rules({ profiles }: { profiles: NetworkProfile[] }) {
         )
       }
     >
-      <Disclosure className="learn-more" title={t("ui.learnMore")}>
-        <p className="muted">{t("network.assignmentsMore")}</p>
-      </Disclosure>
       <FormAlert message={error} />
       {assignments.isPending ? (
         <Loading />

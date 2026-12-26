@@ -2,8 +2,8 @@
    twin. The range is the brand control colour (KIN-186), its filled part runs to the thumb; the whole row of the range is
    44 px tall, so a finger finds it (HIG), and the browser's focus ring stays on it. */
 .slider {
-  --slider-thumb: 24px;
-  --slider-track: 8px;
+  --slider-thumb: 20px;
+  --slider-track: var(--space-4);
   --slider-fill: 0%;
   display: grid;
   gap: var(--space-4);
@@ -67,7 +67,7 @@
   border: 0;
   border-radius: var(--radius-full);
   background: var(--control);
-  box-shadow: 0 0 0 3px var(--surface); /* a ring that parts it from the filled track */
+  box-shadow: 0 0 0 var(--hairline) var(--surface); /* a ring that parts it from the filled track */
   transition: transform var(--motion-fast) var(--ease-move);
 }
 .slider-track > input::-moz-range-thumb {
@@ -77,7 +77,7 @@
   border: 0;
   border-radius: var(--radius-full);
   background: var(--control);
-  box-shadow: 0 0 0 3px var(--surface); /* a ring that parts it from the filled track */
+  box-shadow: 0 0 0 var(--hairline) var(--surface); /* a ring that parts it from the filled track */
   transition: transform var(--motion-fast) var(--ease-move);
 }
 .slider-track > input:active::-webkit-slider-thumb {

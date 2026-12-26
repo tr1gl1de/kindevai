@@ -75,7 +75,11 @@ func TestImportedFieldsMap(t *testing.T) {
 		{SourceLink{Type: "Depend", SourceToTarget: "is required for", TargetToSource: "depends on"}, "blocked_by"},
 		{SourceLink{Outward: true, Type: "Blocking", SourceToTarget: "is blocked by", TargetToSource: "blocks"}, "blocked_by"},
 		{SourceLink{Type: "Blocking", SourceToTarget: "blocks", TargetToSource: "is blocked by"}, "blocked_by"},
-		{SourceLink{Outward: true, Type: "Subtask", SourceToTarget: "parent for", TargetToSource: "subtask of"}, "relates"},
+		{SourceLink{Outward: true, Type: "Subtask", SourceToTarget: "parent for", TargetToSource: "subtask of"}, "parent"},
+		{SourceLink{Type: "Subtask", SourceToTarget: "parent for", TargetToSource: "subtask of"}, "subtask"},
+		// The type's name counts, not its wording: that may be in the language of the instance.
+		{SourceLink{Outward: true, Type: "Subtask", SourceToTarget: "родитель для", TargetToSource: "подзадача"}, "parent"},
+		{SourceLink{Type: "Depend", SourceToTarget: "требуется для", TargetToSource: "зависит от"}, "blocked_by"},
 		{SourceLink{Type: "Relates", SourceToTarget: "relates to"}, "relates"},
 	} {
 		if got := c.l.Kind(); got != c.want {

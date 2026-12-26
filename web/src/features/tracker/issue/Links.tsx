@@ -17,12 +17,14 @@ import { boardPath, NO_FILTERS } from "../board/model";
 import { useChangeLink } from "./api";
 import { cardKey, isArchived } from "./model";
 
-const KINDS: readonly IssueLinkKind[] = ["blocked_by", "blocks", "relates"];
+const KINDS: readonly IssueLinkKind[] = ["blocked_by", "blocks", "subtask", "parent", "relates"];
 
 function linkError(t: TFunction, e: unknown, key: string, other: string): string {
   if (isApiError(e, "link_exists")) return t("issue.linkExists");
   if (isApiError(e, "validation")) {
     if (e.detail === "link_cycle") return t("issue.linkCycle", { key, other });
+    if (e.detail === "parent_cycle") return t("issue.linkParentCycle", { key, other });
+    if (e.detail === "has_parent") return t("issue.linkHasParent");
     if (e.detail === "link_issue_unknown") return t("issue.linkUnknown", { key: other });
     if (e.detail === "self_link") return t("issue.linkSelf");
     if (e.detail === "too_many_links") return t("issue.linkLimit");

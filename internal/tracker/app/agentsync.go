@@ -222,6 +222,10 @@ func (s *AgentSync) linkLines(ctx context.Context, key domain.Key, self string, 
 			rel = "blocks"
 		case l.Kind == domain.LinkBlocks:
 			rel = "is blocked by"
+		case l.Kind == domain.LinkParent && l.From == self:
+			rel = "is the parent of"
+		case l.Kind == domain.LinkParent:
+			rel = "is a subtask of"
 		}
 		fmt.Fprintf(&b, "- %s %s: %s\n", rel, other.Key(key), other.Title)
 	}

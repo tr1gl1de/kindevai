@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { Schedule, ScheduleWindow, Weekday } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Checkbox } from "../../ui/Choice";
+import { Disclosure } from "../../ui/Disclosure";
 import { TextField } from "../../ui/Field";
 import { FieldGroup } from "../../ui/FieldGroup";
 import { crossesMidnight, MAX_WINDOWS, newWindow, sortDays, timezones, WEEKDAYS, type ScheduleIssue } from "./schedule";
@@ -122,11 +123,13 @@ function WindowRow({
 export function ScheduleNotes() {
   const { t } = useTranslation();
   return (
-    <ul className="gh-notes muted small">
-      <li>{t("ghSchedule.noteWaits")}</li>
-      <li>{t("ghSchedule.noteManual")}</li>
-      <li>{t("ghSchedule.noteNoAlert")}</li>
-      <li>{t("ghSchedule.noteDst")}</li>
-    </ul>
+    <Disclosure title={t("ghSchedule.notes")}>
+      <ul className="gh-notes muted small">
+        <li>{t("ghSchedule.noteWaits")}</li>
+        <li>{t("ghSchedule.noteManual")}</li>
+        <li>{t("ghSchedule.noteNoAlert")}</li>
+        <li>{t("ghSchedule.noteDst")}</li>
+      </ul>
+    </Disclosure>
   );
 }

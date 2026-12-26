@@ -199,6 +199,7 @@ const samples = {
       {
         ...card,
         blocks: ["DEMO-5"],
+        relations: { blockedBy: 1, blocks: 1, subtasks: { done: 1, total: 2 }, parent: true },
         blockers: [
           {
             kind: "runner_offline",

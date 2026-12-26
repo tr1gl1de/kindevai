@@ -106,6 +106,22 @@ type YouTrackIssue struct {
 	Task          *YouTrackIssueTask     `json:"task,omitempty"`
 	Blockers      []YouTrackIssueBlocker `json:"blockers,omitempty"`
 	Move          *YouTrackMove          `json:"move,omitempty"`
+	Relations     *YouTrackRelations     `json:"relations,omitempty"` // its links in numbers, on the board and the list (KIN-688)
+}
+
+// YouTrackRelations has the shape of a board card's relations (the tracker's RelationsView); absent when there is nothing to
+// count.
+type YouTrackRelations struct {
+	BlockedBy int               `json:"blockedBy,omitempty"`
+	Blocks    int               `json:"blocks,omitempty"`
+	Subtasks  *YouTrackSubtasks `json:"subtasks,omitempty"`
+	Parent    bool              `json:"parent,omitempty"`
+}
+
+// YouTrackSubtasks is how many of an issue's subtasks are done.
+type YouTrackSubtasks struct {
+	Done  int `json:"done"`
+	Total int `json:"total"`
 }
 
 // YouTrackMove is a card somebody moved (KIN-381): on its way to YouTrack, or refused with the code of the failure and, when
@@ -281,6 +297,19 @@ func boardIssueView(c app.BoardCard) YouTrackIssue {
 			v.Blockers = append(v.Blockers, YouTrackIssueBlocker{Kind: b.Kind, Since: b.Since.UTC(), Action: b.Action,
 				Who: YouTrackBlockWho{Kind: b.WhoKind, ID: b.WhoID, Label: b.WhoLabel}})
 		}
+	}
+	v.Relations = relationsView(c.Relations)
+	return v
+}
+
+// relationsView is nil when there is nothing to count.
+func relationsView(r domain.Relations) *YouTrackRelations {
+	if r == (domain.Relations{}) {
+		return nil
+	}
+	v := &YouTrackRelations{BlockedBy: r.BlockedBy, Blocks: r.Blocks, Parent: r.Parent}
+	if r.Subtasks > 0 {
+		v.Subtasks = &YouTrackSubtasks{Done: r.SubtasksDone, Total: r.Subtasks}
 	}
 	return v
 }

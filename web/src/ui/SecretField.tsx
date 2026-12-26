@@ -46,7 +46,7 @@ export function SecretField({ label, hint, error, keepHint, measure, id, reveale
             data-lpignore="true"
             data-form-type="other"
           />
-          <Button aria-label={t(shown ? "ui.hideNamed" : "ui.showNamed", { name: label })} aria-controls={c.id} onClick={() => setChoice(!shown)}>
+          <Button variant="ghost" aria-label={t(shown ? "ui.hideNamed" : "ui.showNamed", { name: label })} aria-controls={c.id} onClick={() => setChoice(!shown)}>
             {t(shown ? "ui.hide" : "ui.show")}
           </Button>
         </div>

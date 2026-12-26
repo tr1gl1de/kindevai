@@ -32,7 +32,7 @@ const plain = (css: string) => {
 };
 
 describe("the switches of the header", () => {
-  it("off is muted, on is a raised thumb with a ring, hovered or not", () => {
+  it("off is muted, on is a plain sheet with a thin ring, hovered or not", () => {
     render(
       <div className="button-track">
         <IconButton label="Off" icon={null} aria-pressed={false} />
@@ -42,7 +42,7 @@ describe("the switches of the header", () => {
       </div>,
     );
     const off = plain("color: var(--muted)").color;
-    const on = plain("color: var(--text); background: var(--thumb); box-shadow: inset 0 0 0 1px var(--muted), var(--shadow-thumb)");
+    const on = plain("color: var(--text); background: var(--surface); box-shadow: inset 0 0 0 1px var(--field-edge)");
     expect(off).not.toBe(on.color);
     expect([style("Off").color, style("Word").color]).toEqual([off, off]);
     expect(on.ring).not.toBe("");

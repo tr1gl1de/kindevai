@@ -18,6 +18,8 @@ form {
   gap: var(--space-4);
 }
 .field label {
+  font-size: var(--size-ui);
+  line-height: var(--leading-ui);
   font-weight: var(--weight-label);
 }
 /* KIN-567: a field is a clean sheet with a light edge: the surface's own ground, the edge stronger under the pointer and in
@@ -125,11 +127,12 @@ textarea:disabled {
     text-shadow: 0 0 8px var(--text);
   }
 }
+/* KIN-673: a hint is one muted line of meta text (docs/design/calm-ui.md). */
 .field-hint {
   margin: 0;
   color: var(--muted);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
 }
 .field-error {
   display: flex;

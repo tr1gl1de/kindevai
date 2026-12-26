@@ -250,10 +250,9 @@ describe.each(Object.entries(themes))("%s theme, mixed fills (KIN-567)", (theme,
     for (const part of parts) expect(ratio(t[fill]!, over(t[fill]!, part, t["--surface"]!))).toBeGreaterThanOrEqual(UI);
   });
 
-  it("the ring of a switch that is on has 3:1 on its thumb and on the track around it", () => {
-    const raised = over(t["--text"]!, Number(/--thumb-raised: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(css)![1]) / 100, t["--surface"]!);
-    const track = over(t["--text"]!, share("--action-fill").part, t["--bg"]!);
-    for (const bg of [theme === "light" ? t["--surface"]! : raised, track]) expect(ratio(t["--muted"]!, bg)).toBeGreaterThanOrEqual(UI);
+  // KIN-673: the header's switches have no track: the ring stands between the sheet of what is on and the ground around.
+  it.each(["--bg", "--surface"])("the ring of a switch that is on has 3:1 on its sheet and on %s around it", (ground) => {
+    for (const bg of [t["--surface"]!, t[ground]!]) expect(ratio(t["--field-edge"]!, bg)).toBeGreaterThanOrEqual(UI);
   });
 
   it("the word on a raised thumb has 4.5:1", () => {

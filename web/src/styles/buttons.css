@@ -1,10 +1,9 @@
 /* Buttons (KIN-156, web/src/ui/Button.tsx): one Honey primary per page or dialog, secondary by default, ghost for
    quiet row actions, danger as an outline; only the confirming button of a ConfirmDialog is filled with danger. */
-/* KIN-567 (skill frontend-design; docs/brand/components.md, "Direction"): the outline belongs to fields. An action is a
-   filled pill named by its words (no 3:1 edge needed, WCAG 1.4.11), a quiet one a coloured word. The primary is the one
-   Honey key of its place, on a lip it goes down by when pressed. Hover lays a veil of the text colour over the fill
-   (--state-hover-layer), so every kind of button answers the pointer the same way. The transparent frame is what forced
-   colours draw. */
+/* KIN-673 (skill frontend-design; docs/brand/components.md, "Direction"): the outline belongs to fields. An action is a
+   flat tonal shape named by its words (no 3:1 edge needed, WCAG 1.4.11), a quiet one a muted word. The primary is the one
+   Honey shape of its place. Hover and press lay a veil of the text colour over the fill, so every kind of button answers
+   the same way; nothing has a lip or moves. The transparent frame is what forced colours draw. */
 .button {
   font: inherit;
   font-size: var(--size-control);
@@ -27,77 +26,73 @@
     background-color var(--motion-fast) var(--ease-enter),
     border-color var(--motion-fast) var(--ease-enter),
     box-shadow var(--motion-fast) var(--ease-enter),
-    transform var(--motion-fast) var(--ease-enter);
+    color var(--motion-fast) var(--ease-enter);
 }
 .button:hover:not(:disabled) {
   background-image: var(--state-hover-layer);
 }
-/* KIN-161, KIN-485: a press takes the key down by its lip. */
+/* KIN-161: a press is a stronger veil. */
 .button:active:not(:disabled) {
-  transform: translateY(var(--lip));
-  box-shadow: none;
+  background-image: linear-gradient(var(--state-press), var(--state-press));
 }
 .button.primary {
   background: var(--primary);
   color: var(--primary-text);
   font-weight: var(--weight-strong);
-  box-shadow: var(--shadow-lip);
 }
 .button.primary:hover:not(:disabled) {
   background: var(--primary-hover);
+}
+/* The hover's `background` takes the veil away: a press lays it again. */
+.button.primary:active:not(:disabled) {
+  background-image: linear-gradient(var(--state-press), var(--state-press));
 }
 .button.danger {
   background: transparent;
   color: var(--danger);
   border-color: var(--danger);
 }
-.button.danger:hover:not(:disabled) {
-  border-color: var(--danger);
-  box-shadow: inset 0 0 0 1px var(--danger);
-}
 .dialog-actions .button.danger {
   background: var(--danger);
   color: var(--danger-text);
   border-color: var(--danger);
 }
-/* Quiet: a word in the link colour and the label weight, which tells it from the text around it; no fill, no frame. */
+/* Quiet: muted words in the label weight, the text colour under the pointer; no fill, no frame. */
 .button.ghost {
   padding-inline: var(--space-8); /* with no edge to see, the word itself lines up with what is beside it */
   background: transparent;
-  color: var(--link);
+  color: var(--muted);
 }
 .button.ghost:hover:not(:disabled) {
+  color: var(--text);
   background-color: var(--state-hover);
   background-image: none;
 }
 .button.ghost:active:not(:disabled) {
   background-color: var(--state-press);
+  background-image: none;
 }
-/* A toggle that is on: the ordinary fill and a ring. Neutral, not Honey: it says "on", not "you are here". */
+/* A toggle that is on: the ordinary fill and a thin ring (3:1). Neutral, not Honey: it says "on", not "you are here". */
 .button[aria-pressed="true"] {
   background: var(--action-fill);
   color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--muted);
+  box-shadow: inset 0 0 0 1px var(--field-edge);
 }
-/* Switches side by side (the workbench's two panels; KIN-567): one track, as tall and as quiet as the button beside it; what
-   is on lies raised on it, as a chosen segment does. An icon has no word to turn heavier, so the thumb has a ring (3:1).
-   .ghost in the selectors outranks the colour of an icon button and the hover veil (cascade.test.tsx). */
+/* Switches side by side (the workbench's two panels): no track, muted while off; what is on is a plain sheet with the same
+   thin ring, since an icon has no word to turn heavier. .ghost in the selectors outranks the colour of an icon button and
+   the hover veil (cascade.test.tsx). */
 .button-track {
   display: flex;
   gap: var(--hairline);
-  padding: var(--hairline);
-  border-radius: var(--radius-action);
-  background: var(--action-fill);
-}
-.button-track > .button.ghost:not([aria-pressed="true"]) {
-  color: var(--muted);
 }
 .button-track > .button.ghost[aria-pressed="true"],
 .button-track > .button.ghost[aria-pressed="true"]:hover {
-  background: var(--thumb);
-  box-shadow:
-    inset 0 0 0 1px var(--muted),
-    var(--shadow-thumb);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--field-edge);
+}
+.button-track > .button.ghost[aria-pressed="true"]:active {
+  background-image: linear-gradient(var(--state-press), var(--state-press));
 }
 /* Forced colours drop the fill and the ring. The outline is inside and only while the focus does not need it: then the
    frame alone says "on" and the focus ring stands around it. */
@@ -158,8 +153,4 @@
 .icon-button,
 .button.ghost.icon-button {
   padding: var(--control-pad-icon);
-}
-/* An icon has a shape of its own, so it keeps the text colour and needs neither a fill nor a frame. */
-.button.ghost.icon-button {
-  color: var(--text);
 }

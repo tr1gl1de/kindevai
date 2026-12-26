@@ -33,8 +33,7 @@
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr);
   column-gap: var(--space-12);
-  padding-block: var(--space-12);
-  border-top: 1px solid var(--border);
+  padding-block: var(--row-pad);
 }
 .setup-mark {
   display: grid;
@@ -170,8 +169,8 @@
   gap: var(--space-8);
   margin: var(--space-16) 0;
   padding: var(--space-12);
-  border: 1px solid var(--primary);
   border-radius: var(--radius);
+  background: var(--well);
   color: var(--text);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
@@ -194,8 +193,6 @@
   background: var(--success);
 }
 .setup-banner {
-  border-color: var(--primary);
-  border-width: 2px;
   margin-bottom: var(--space-16);
 }
 /* KIN-185: the shared Meter (ui/Meter) across the banner's width: brand meter track and fill in every theme. */
@@ -216,9 +213,6 @@
   flex-wrap: wrap;
   gap: var(--space-8);
   min-height: var(--tap);
-  padding: var(--space-8) var(--space-12);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
 }
 
 .setup-trouble-room {

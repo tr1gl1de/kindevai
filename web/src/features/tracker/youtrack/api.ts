@@ -1,5 +1,5 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, isApiError } from "../../../api/client";
+import { api } from "../../../api/client";
 import type { BoardAccess, YouTrackBoard, YouTrackIssueList, YouTrackIssuePage, YouTrackRunChoices, YouTrackRunResult } from "../../../api/types";
 import { BOARD_POLL_MS, fetchBoard } from "../board/api";
 import { issuesBase, moveIssue, writeIssueFilters, type IssueFilters } from "./model";
@@ -48,19 +48,23 @@ export function useYouTrackIssues(projectId: string, filters: IssueFilters, offs
 const issuePath = (projectId: string, issueId: string) => `${issuesBase(projectId)}/issues/${encodeURIComponent(issueId)}`;
 const issueKey = (projectId: string, issueId: string) => [...youtrackKey(projectId), "issue", issueId] as const;
 
-/** An issue's page: asked again every second while YouTrack is being read, like the board otherwise. */
-export function useYouTrackIssue(projectId: string, issueId: string, { enabled = true, retryRefused = true } = {}) {
+/**
+ * An issue's page: asked again every second while YouTrack is being read, like the board otherwise. `every: false` (the
+ * task page, KIN-690) waits for a first reading only and then stops: a reading costs YouTrack a call.
+ */
+export function useYouTrackIssue(projectId: string, issueId: string, { enabled = true, every = BOARD_POLL_MS as number | false } = {}) {
   return useQuery({
     queryKey: issueKey(projectId, issueId),
     queryFn: ({ signal }) => api<YouTrackIssuePage>("GET", issuePath(projectId, issueId), undefined, signal),
     enabled,
-    // `retryRefused` false (the task page, which only adds links): a refusal is not asked about again and again.
-    refetchInterval: (q) => (!retryRefused && refused(q.state.error) ? false : q.state.data?.loading ? 1000 : BOARD_POLL_MS),
+    refetchInterval: (q) => {
+      const d = q.state.data;
+      if (every !== false) return d?.loading ? 1000 : every;
+      return d?.loading && !d.detail && !q.state.error ? 1000 : false;
+    },
     refetchIntervalInBackground: false,
   });
 }
-
-const refused = (e: unknown) => isApiError(e) && e.status < 500;
 
 /** Has YouTrack asked again for an issue. */
 export function useReadAgain(projectId: string, issueId: string) {

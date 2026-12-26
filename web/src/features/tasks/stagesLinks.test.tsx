@@ -1,7 +1,9 @@
 // KIN-690: where a task is and what it is linked with, on the task page and in the task list (ui/StageTrack,
 // ui/RelationTree, ui/RelationCount).
-import { screen, waitFor, within } from "@testing-library/react";
-import { http } from "msw";
+import { focusManager } from "@tanstack/react-query";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { delay, http } from "msw";
 import { describe, expect, it } from "vitest";
 import type { IssueDetail, TaskDetail, TaskList, TaskListItem, TaskState, YouTrackIssuePage } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
@@ -137,6 +139,101 @@ describe.each(["ide", "classic"] as const)("criterion 2: the links of the task's
     server.use(http.get("/api/issues/PAY-3", () => { asked++; return apiError(404, "not_found"); }));
     const { header: head } = await header();
     await waitFor(() => expect(asked).toBeGreaterThan(0));
+    expect(within(head).queryByRole("region", { name: "Links" })).toBeNull();
+  });
+});
+
+const ytTask = { issue: { provider: "youtrack" as const, key: "KIN-7" } };
+const ytPage = (over: Partial<YouTrackIssuePage> = {}): YouTrackIssuePage => ({
+  status: {} as YouTrackIssuePage["status"], href: "https://yt.example.com/issue/KIN-7", readAt: at, loading: false,
+  issue: { id: "KIN-7", summary: "Billing", state: "Open", priority: "Normal", tags: [], updatedAt: at, resolved: false },
+  detail: null, ...over,
+});
+const ytDetail: YouTrackIssuePage["detail"] = {
+  description: "", descriptionCut: false, createdAt: at, comments: [], olderComments: false, attachments: [],
+  links: [{ kind: "blocks", relation: "is required for", issueId: "KIN-9", summary: "Reports", resolved: false, href: "https://yt.example.com/issue/KIN-9", here: true }],
+};
+/** `answer` is called with the number of the read and whether YouTrack was asked anew. */
+const serveYouTrack = (answer: (n: number, fresh: boolean) => Response | Promise<Response>) => {
+  const reads: boolean[] = [];
+  server.use(
+    http.get("/api/projects/p1/tracker", () => json({ projectId: "p1", provider: "youtrack" })),
+    http.get("/api/projects/p1/youtrack/issues/KIN-7", ({ request }) => {
+      reads.push(new URL(request.url).searchParams.get("fresh") === "true");
+      return answer(reads.length, reads.at(-1)!);
+    }),
+  );
+  return reads;
+};
+
+describe.each(["ide", "classic"] as const)("the links' read that failed or is slow (%s)", (shell) => {
+  const region = (head: HTMLElement) => within(head).findByRole("region", { name: "Links" }, { timeout: 15_000 });
+
+  it("stays on the page while it is asked again, and gives way to the links", async () => {
+    let reads = 0;
+    let answer: () => void = () => {};
+    serve(detail("RUNNING", local), shell);
+    server.use(http.get("/api/issues/PAY-3", async () => {
+      if (++reads === 1) return apiError(500, "internal");
+      await new Promise<void>((done) => { answer = done; });
+      return json(card(linked));
+    }));
+    const { header: head } = await header();
+    const links = await region(head);
+    await userEvent.click(within(links).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(links).toBeInTheDocument();
+    expect(within(links).getByText("The links could not be loaded.")).toBeInTheDocument();
+    answer();
+    expect(await within(head).findByRole("list", { name: "Links of PAY-3" })).toBeInTheDocument();
+    expect(within(head).queryByText("The links could not be loaded.")).toBeNull();
+  });
+
+  it("stays on the page while the window's focus asks again", async () => {
+    let reads = 0;
+    serve(detail("RUNNING", local), shell);
+    server.use(http.get("/api/issues/PAY-3", async () => {
+      if (++reads > 1) await delay("infinite");
+      return apiError(500, "internal");
+    }));
+    const { header: head } = await header();
+    const links = await region(head);
+    act(() => { focusManager.setFocused(false); focusManager.setFocused(true); });
+    await waitFor(() => expect(reads).toBe(2));
+    expect(links).toBeInTheDocument();
+    focusManager.setFocused(undefined);
+  });
+
+  it("is drawn with the page when YouTrack answers the second time", async () => {
+    serve(detail("RUNNING", ytTask), shell);
+    serveYouTrack((n) => json(ytPage(n === 1 ? { loading: true } : { detail: ytDetail })));
+    const { header: head } = await header();
+    expect(within(head).getByRole("list", { name: "Links of KIN-7" })).toBeInTheDocument();
+  });
+
+  it("says that YouTrack could not be read, and asks it anew on demand", async () => {
+    serve(detail("RUNNING", ytTask), shell);
+    let answered = false;
+    const reads = serveYouTrack((_, fresh) => {
+      if (reads.length === 1) return json(ytPage({ problem: "unreachable" }));
+      if (fresh) return json(ytPage({ loading: true }));
+      return json(ytPage(answered ? { detail: ytDetail } : { loading: true }));
+    });
+    const { header: head } = await header();
+    const links = await region(head);
+    expect(within(links).getByText("The links could not be loaded.")).toBeInTheDocument();
+    await userEvent.click(within(links).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(reads).toContain(true));
+    expect(links).toBeInTheDocument();
+    answered = true;
+    expect(await within(head).findByRole("list", { name: "Links of KIN-7" }, { timeout: 15_000 })).toBeInTheDocument();
+  });
+
+  it("says nothing of an issue YouTrack no longer has", async () => {
+    serve(detail("RUNNING", ytTask), shell);
+    const reads = serveYouTrack(() => json(ytPage({ problem: "issue_missing" })));
+    const { header: head } = await header();
+    await waitFor(() => expect(reads.length).toBeGreaterThan(0));
     expect(within(head).queryByRole("region", { name: "Links" })).toBeNull();
   });
 });

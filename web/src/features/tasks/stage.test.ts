@@ -52,15 +52,21 @@ describe("the stage of a card's task", () => {
   });
 
   it.each<["waiting" | "merged" | "failed"]>([["waiting"], ["merged"], ["failed"]])("is at the merge once a current pull request's merge is %s", (merge) => {
-    expect(stageOf({ state: "VERIFYING" }, [], [{ merge }])).toBe("merge");
+    expect(stageOf({ state: "VERIFYING" }, [], [{ merge, state: "open" }])).toBe("merge");
   });
 
   it("takes a pull request's merge only while the task is verified, and only of the current run", () => {
-    expect(stageOf({ state: "VERIFYING" }, [], [{ merge: "waiting", current: false }, {}])).toBe("review");
-    expect(stageOf({ state: "RUNNING" }, [], [{ merge: "merged" }])).toBe("work");
-    expect(stageOf({ state: "BLOCKED", blockReason: "runner" }, [], [{ merge: "waiting" }])).toBeUndefined();
-    expect(stageOf({ state: "FAILED" }, [], [{ merge: "failed" }])).toBeUndefined();
-    expect(stageOf({ state: "VERIFYING" }, [{ kind: "ci_failing" }], [{ merge: "waiting" }])).toBe("review");
+    expect(stageOf({ state: "VERIFYING" }, [], [{ merge: "waiting", state: "open", current: false }, { state: "open" }])).toBe("review");
+    expect(stageOf({ state: "RUNNING" }, [], [{ merge: "merged", state: "open" }])).toBe("work");
+    expect(stageOf({ state: "BLOCKED", blockReason: "runner" }, [], [{ merge: "waiting", state: "open" }])).toBeUndefined();
+    expect(stageOf({ state: "FAILED" }, [], [{ merge: "failed", state: "open" }])).toBeUndefined();
+    expect(stageOf({ state: "VERIFYING" }, [{ kind: "ci_failing" }], [{ merge: "waiting", state: "open" }])).toBe("review");
+  });
+
+  it("takes no merge from a pull request that is closed or was never opened, unless it was merged", () => {
+    expect(stageOf({ state: "VERIFYING" }, [], [{ merge: "waiting", state: "failed" }])).toBe("review");
+    expect(stageOf({ state: "VERIFYING" }, [], [{ merge: "failed", state: "open", mergeCause: "closed" }])).toBe("review");
+    expect(stageOf({ state: "VERIFYING" }, [], [{ merge: "merged", state: "failed" }])).toBe("merge");
   });
 
   it("is not told for a finished task by an old hold", () => {

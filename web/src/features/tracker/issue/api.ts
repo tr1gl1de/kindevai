@@ -30,7 +30,8 @@ const keys = {
 
 const polled = (ms: number) => ({ refetchInterval: ms, refetchIntervalInBackground: false });
 
-export function useIssuePage(key: string, { enabled = true, every = POLL_MS } = {}) {
+/** `every: false`: read once; a focused window or a retry asks again (the task page, KIN-690). */
+export function useIssuePage(key: string, { enabled = true, every = POLL_MS as number | false } = {}) {
   return useQuery({
     queryKey: keys.one(key),
     queryFn: ({ signal }) => api<IssueDetail>("GET", path(key), undefined, signal),

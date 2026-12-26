@@ -37,9 +37,8 @@ import { useTask, useTaskApprovals } from "../tasks/api";
 import { decidable } from "../tasks/taskActivity";
 import { DeskPullRequests } from "../tasks/DeskPullRequests";
 import { TaskHeader } from "../tasks/TaskHeader";
-import { TaskRelations } from "../tasks/TaskRelations";
-import { useTaskLinks } from "../tasks/useTaskLinks";
-import { useCappedWait } from "../../ui/useCappedWait";
+import { TaskRelations } from "../taskLinks/TaskRelations";
+import { useTaskLinks } from "../taskLinks/useTaskLinks";
 import "./taskDesk.css";
 
 const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "RunnerStatusCard");
@@ -109,8 +108,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   const readingReview = useFirstLoad(approvals, chat, blockers);
   // KIN-690: the links stand above the tabs: they come with the page, unless their read is slow.
   const links = useTaskLinks(task);
-  const readingLinks = useCappedWait(useFirstLoad(...links.reads));
-  const loading = (d.canManage && approvals.isPending) || projects.isPending || readingDecisions || readingReview || readingLinks;
+  const loading = (d.canManage && approvals.isPending) || projects.isPending || readingDecisions || readingReview || links.waiting;
   useFeedPlace(!loading);
   if (loading) return <PageSkeleton title={task.title} />;
   const projectName = projects.data?.find((p) => p.id === task.projectId)?.name ?? task.projectId;

@@ -30,9 +30,8 @@ import { DocsSection, PublicationStatus } from "./YouTrackSync";
 import { useRepositoryChoices } from "./RepositoryField";
 import { canWork } from "./taskActivity";
 import { TaskHeader } from "./TaskHeader";
-import { TaskRelations } from "./TaskRelations";
-import { useTaskLinks } from "./useTaskLinks";
-import { useCappedWait } from "../../ui/useCappedWait";
+import { TaskRelations } from "../taskLinks/TaskRelations";
+import { useTaskLinks } from "../taskLinks/useTaskLinks";
 import { WhatWasDone } from "./WhatWasDone";
 import { OpenDecisions } from "../decisions/AgentDecisions";
 import { TaskTrackerActionsPanel } from "../trackeractions/TrackerActionsPanel";
@@ -126,9 +125,8 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   const review = task.state === "VERIFYING" ? talk?.review : undefined;
   // KIN-690: the links stand above the tabs too; a slow read of the card does not hold the page back for long.
   const links = useTaskLinks(task);
-  const linksLoading = useCappedWait(useFirstLoad(...links.reads));
-  useFeedPlace(!headLoading && !linksLoading && !projects.isPending && !(d.canManage && approvals.isPending));
-  if ((d.canManage && approvals.isPending) || projects.isPending || headLoading || linksLoading) {
+  useFeedPlace(!headLoading && !links.waiting && !projects.isPending && !(d.canManage && approvals.isPending));
+  if ((d.canManage && approvals.isPending) || projects.isPending || headLoading || links.waiting) {
     return <PageSkeleton back={{ to: tasksPath(task), label: t("tasks.back") }} title={t("tasks.detailTitle")} />;
   }
 

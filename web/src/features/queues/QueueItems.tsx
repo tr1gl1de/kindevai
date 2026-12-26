@@ -10,6 +10,7 @@ import { pauseIcon, pinIcon } from "../../ui/icons";
 import { Disclosure } from "../../ui/Disclosure";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
+import { useCappedWait } from "../../ui/useCappedWait";
 import { coarse, isHeld, shownPriority, waitDetail } from "./model";
 import { PriorityBadge } from "./PriorityBadge";
 import { waitLabel } from "./waitLabel";
@@ -23,7 +24,7 @@ const LazyActions: Actions = lazy(loadActions);
 
 /**
  * KIN-686: the actions' code as a first read for useFirstLoad. A page with rows waits for it with the data: a row that got
- * its buttons a moment later pushed the ones under it down.
+ * its buttons a moment later pushed the ones under it down. Not for long: code that hangs must not hide the work.
  */
 export function useQueueActionsCode(): { isLoading: boolean; failureCount: number } {
   const [code, setCode] = useState({ isLoading: !loadedActions, failureCount: 0 });
@@ -36,7 +37,8 @@ export function useQueueActionsCode(): { isLoading: boolean; failureCount: numbe
       current = false;
     };
   }, []);
-  return code;
+  const isLoading = useCappedWait(code.isLoading);
+  return { ...code, isLoading };
 }
 
 /** What the rows need beyond the item: names of projects and runners (a member gets no host names). */

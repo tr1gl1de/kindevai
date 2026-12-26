@@ -428,6 +428,18 @@ describe.each(Object.entries(TELEGRAM_PALETTES))("warning surfaces with the %s p
   });
 });
 
+// KIN-675: a plain badge's words are muted, but Telegram's hint colour does not reach 4.5:1: in the Mini App they are --text.
+describe.each(["Telegram light", "Telegram dark"])("a state's words with the %s palette", (name) => {
+  const { theme, params } = TELEGRAM_PALETTES[name]!;
+  const rule = rules(sheets["styles.css"]!).find((r) => r.selector === ":where(:root[data-tg]) .badge");
+
+  it.each(["--bg", "--surface"])("reach 4.5:1 on %s", (ground) => {
+    const colour = declarations(rule!.body).find(([prop]) => prop === "color")![1];
+    const scopes = [rawThemes[theme]];
+    expect(ratio(resolve(colour, scopes, params), resolve(`var(${ground})`, scopes, params))).toBeGreaterThanOrEqual(TEXT);
+  });
+});
+
 // KIN-186: checkboxes, radios and ranges take the brand control colour, never the browser's default blue — set once for
 // every input in styles.css (dark amber in light, Honey in dark, Telegram's button colour in the Mini App).
 describe("form control accent", () => {

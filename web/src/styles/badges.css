@@ -4,7 +4,6 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
-  min-height: calc(var(--leading-compact) + var(--space-4));
   padding: 0;
   border-radius: var(--radius-sm);
   color: var(--muted);
@@ -15,6 +14,15 @@
   transition:
     background-color var(--motion-base) var(--ease-enter),
     color var(--motion-base) var(--ease-enter);
+}
+/* One height with and without a tint; a count (nav-count) is round and keeps its own. */
+.badge:not(.nav-count) {
+  min-height: calc(var(--leading-compact) + var(--space-4));
+}
+/* In the Mini App --muted is Telegram's hint colour, under 4.5:1 with its own palettes: state words take --text. No
+   added weight (:where), so the accent and the tones below still give their own. */
+:where(:root[data-tg]) .badge {
+  color: var(--text);
 }
 /* KIN-335: the brand's fill (ui/Badge `accent`). */
 .badge-accent {
@@ -69,8 +77,8 @@
   line-height: var(--leading-caption);
   overflow-wrap: anywhere;
 }
-/* With no frame between them, neighbours are parted by space. */
-.tag + .tag {
+/* With no frame between them, neighbours are parted by space; a .tags row has its own gap. */
+:not(.tags) > .tag + .tag {
   margin-inline-start: var(--space-8);
 }
 .tag-dot {

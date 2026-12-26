@@ -43,6 +43,28 @@ describe("criterion 1: a neutral or good state is an icon and words", () => {
   });
 });
 
+describe("badges beside other uses (review of #747)", () => {
+  // The count of nav-count is round: a taller box would make an oval of it (its own sheet is not this task's).
+  it("gives the badge's height to every badge but a count", () => {
+    expect(decl(".badge", "min-height")).toBeUndefined();
+    expect(decl(".badge:not(.nav-count)", "min-height")).toBe("calc(var(--leading-compact) + var(--space-4))");
+  });
+
+  it("does not add a margin to tags their container already spaces", () => {
+    expect(decl(".tag + .tag", "margin-inline-start")).toBeUndefined();
+    expect(decl(":not(.tags) > .tag + .tag", "margin-inline-start")).toBe("var(--space-8)");
+  });
+
+  it("gives the rows of a compact table room, as no line parts them", () => {
+    const sheet = readFileSync(join(src, "features/runners/runners.css"), "utf8");
+    const paddings: string[] = [];
+    parse(sheet).walkRules((r) => {
+      if (r.selectors.includes("table.compact td")) r.walkDecls(/^padding/, (d) => void paddings.push(d.value));
+    });
+    expect(paddings).toEqual(["var(--space-8) var(--space-8) var(--space-8) 0"]);
+  });
+});
+
 describe("criterion 2: tables and lists are parted by air", () => {
   it("draws no line between the rows of a table, one whisper under its header", () => {
     expect([lines("td"), lines("th")]).toEqual([[], []]);

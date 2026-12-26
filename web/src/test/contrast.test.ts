@@ -344,6 +344,11 @@ const TELEGRAM_PALETTES: Record<string, { theme: keyof typeof themes; params: Re
     theme: "dark",
     params: { bg_color: "#17212b", secondary_bg_color: "#232e3c", text_color: "#f5f5f5", hint_color: "#708499", link_color: "#6ab3f3", button_color: "#5288c1", button_text_color: "#ffffff" },
   },
+  // KIN-694: a button the colour of the page, so the selected tint is no darker than the page and the neutral fills are.
+  "pale button light": {
+    theme: "light",
+    params: { bg_color: "#ffffff", secondary_bg_color: "#f4f4f5", text_color: "#000000", hint_color: "#707579", link_color: "#2481cc", button_color: "#f0f0f0", button_text_color: "#000000" },
+  },
   // A palette that would make warning text vanish if any of it reached a warning surface.
   // Telegram's background picks the theme (applyThemeParams), so its light/dark side always matches the theme.
   "hostile light": {
@@ -425,7 +430,8 @@ describe.each(Object.entries(TELEGRAM_PALETTES))("warning surfaces with the %s p
 
 // KIN-694: Telegram's hint colour alone misses 4.5:1 (#707579 is 4.2:1 on #f4f4f5), so the Mini App never paints it raw:
 // applyThemeParams (features/telegram/client.ts) nudges it before --muted reads it. Checked here as the browser resolves
-// it, over every ground muted words stand on: the page, the surface (a card), and the fills mixed over both.
+// it, over every resting and pressed ground muted words stand on: the page, the surface (a card), and one fill mixed over
+// either. Fills stacked on fills are not among them: muted words do not go there (docs/design/calm-ui.md).
 function inMiniApp(params: Record<string, string>): Record<string, string> {
   const set: Record<string, string> = {};
   const style = Object.assign([] as string[], {
@@ -448,11 +454,11 @@ describe.each(Object.entries(TELEGRAM_PALETTES))("muted words with the %s palett
   const muted = resolve("var(--muted)", scopes, tg);
   const grounds = ["--bg", "--surface"].flatMap((name) => {
     const ground = resolve(`var(${name})`, scopes, tg);
-    const fills = ["--well", "--action-fill", "--state-selected"].map((fill) => [`${fill} over ${name}`, mixed(fill, scopes, tg, ground)] as const);
+    const fills = ["--well", "--action-fill", "--state-press", "--state-selected"].map((fill) => [`${fill} over ${name}`, mixed(fill, scopes, tg, ground)] as const);
     return [[name, ground] as const, ...fills];
   });
 
-  it.each(grounds)("reach 4.5:1 on %s", (_name, ground) => {
+  it.each(grounds)("reach 4.5:1 on the resting or pressed ground %s", (_name, ground) => {
     expect(ratio(muted, ground)).toBeGreaterThanOrEqual(TEXT);
   });
 });

@@ -83,8 +83,14 @@ function withReadableText(colours: Map<string, string>, darkTheme: boolean) {
   const words = text
     ? put("text-color", readable(text, [...backgrounds, ...selected], !darkTheme, (c) => [...fills(c, FILLS.action, FILLS.press), ...selected.map((f) => over(c, FILLS.hover, f))]))
     : darkTheme ? "#f9f6ec" : "#242420";
-  // Muted words turn to the text colour under the pointer (contrast.test.ts): no veil for them.
-  if (hint) put("hint-color", readable(hint, [...backgrounds, ...selected, ...backgrounds.map((bg) => over(words, FILLS.action, bg))], !darkTheme));
+  // Muted words turn to the text colour under the pointer (contrast.test.ts): no veil for them. They rest on the
+  // backgrounds and on one fill over them; the pressed fill is the strongest neutral one, so it covers --action-fill and
+  // --well. Fills stacked on fills are not covered: muted words do not go there (docs/design/calm-ui.md). Backgrounds of
+  // opposite lightness (a dark page under a light secondary one) have no colour that reads on both: left as it comes.
+  // A theme without a hint takes the fallback of --muted (tokens.css), set only where it needs the nudge.
+  const muted = hint ?? (darkTheme ? "#bdbdae" : "#5c6056");
+  const nudged = readable(muted, [...backgrounds, ...selected, ...backgrounds.map((bg) => over(words, FILLS.press, bg))], !darkTheme);
+  if (hint || nudged !== muted) put("hint-color", nudged);
   if (link) put("link-color", readable(link, [...backgrounds, ...fills(words, FILLS.action, FILLS.press)], !darkTheme));
 }
 

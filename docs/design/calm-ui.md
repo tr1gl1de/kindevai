@@ -51,7 +51,10 @@ If two things look glued together, take the next step of space, not a line.
 - Raw text (code, log, command, chip) lies in a well: `--well`, a veil seen on any ground. Never `--bg` for that.
 - Panels have no shadow and no edge. Only what floats has `--shadow-float`.
 - `.card` keeps `1px solid var(--border)`: the tones are close (decided by KIN-674; no task adds or removes it). A card
-  inside a card loses it by itself. `Section` (also `block`, `section-stack`) and `Card flat` have no frame, surface or line.
+  inside a card loses it by itself, with its surface and padding (`.warn` and `.secret` keep their frame; a sheet that frames one
+  restores `padding: var(--card-pad)`; a real object card inside `Card flat` is flattened too). `Section` (also `block`,
+  `section-stack`) and `Card flat` have no frame, surface or line. `Section block` has no margin: put it in a grid or flex
+  column, which gets `row-gap: var(--gap-section)` from `sections.css`.
 - **A card is only** a decision, an input (the composer, a form in its own right) or a separate object that is opened, moved or
   removed as a whole. Anything else is a section: a heading, then its content. Never a card in a card.
 - **List rows have no lines**: `--row-pad` parts them, the hover veil shows the row. A table of figures may keep `--border`.

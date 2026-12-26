@@ -157,6 +157,12 @@ legend {
   color: var(--text);
   font-weight: var(--weight-strong);
 }
+/* Forced colours drop the fill: the current step is told by its edge. */
+@media (forced-colors: active) {
+  .wizard-steps li[aria-current="step"] {
+    border: 2px solid Highlight;
+  }
+}
 .wizard-steps li[data-done] {
   color: var(--text);
 }

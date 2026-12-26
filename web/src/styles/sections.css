@@ -84,6 +84,11 @@
 .section-block > :last-child {
   margin-bottom: 0;
 }
+/* A block brings no margin, so whatever holds blocks parts them as sections are parted. `:is` outweighs one class: a feature's
+   list gap would read the blocks as one group. */
+:is(div, section):has(> .section-block) {
+  row-gap: var(--gap-section);
+}
 /* The row of a folded block is one target: the button's ::after covers it; actions and links stand above it. */
 .section-fold > .section-head {
   position: relative;

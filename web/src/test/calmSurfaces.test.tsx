@@ -17,7 +17,9 @@ import { renderApp, renderWithI18n } from "./render";
 
 const features = join(dirname(fileURLToPath(import.meta.url)), "../features");
 const css = baseCss().replace(/\/\*[\s\S]*?\*\//g, "");
-const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+// Rules under forced colours say what stands in for a lost fill; the rest of the contracts are about the usual colours.
+const usual = css.replace(/@media \(forced-colors: active\) \{(?:[^{}]*\{[^{}]*\})*\s*\}/g, "");
+const rules = [...usual.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
   selectors: m[1]!.trim().replace(/\s+/g, " ").split(/,\s*(?![^()]*\))/),
   decls: Object.fromEntries(m[2]!.split(";").filter((d) => d.includes(":")).map((d) => [d.slice(0, d.indexOf(":")).trim(), d.slice(d.indexOf(":") + 1).trim()])),
 }));
@@ -40,6 +42,16 @@ describe("KIN-674 criterion 1: cards lie flat, sections are parted by space, no 
 
   it("parts sections by --gap-section", () => {
     expect([decl(".page-section", "margin-top"), decl(".section", "margin-top")]).toEqual(["var(--gap-section)", "var(--gap-section)"]);
+  });
+
+  // A block has no margin of its own, so whatever holds blocks parts them, whichever sheet laid it out.
+  it("gives any container of section blocks the gap between sections", () => {
+    const holder = ":is(div, section):has(> .section-block)";
+    expect(decl(holder, "row-gap")).toBe("var(--gap-section)");
+    const box = document.createElement("div");
+    box.className = "issue-rest";
+    box.innerHTML = '<section class="page-section section-block"></section>';
+    expect(box.matches(holder)).toBe(true);
   });
 
   it("draws no line or frame around a section, its heading, a folded block or a flat card", () => {
@@ -119,6 +131,11 @@ describe("KIN-674 criterion 3: secondary text is muted, nothing is framed for lo
     for (const s of [".command", ".secret-value"]) expect([s, decl(s, "border")]).toEqual([s, undefined]);
     expect(decl(".wizard-steps li", "border")).toBe("var(--control-border) solid transparent");
     expect(decl('.wizard-steps li[aria-current="step"]', "border")).toBeUndefined();
+  });
+
+  it("still marks the current wizard step where forced colours drop the fill", () => {
+    const forced = /@media \(forced-colors: active\) \{\s*\.wizard-steps li\[aria-current="step"\] \{([^}]*)\}/.exec(css);
+    expect(forced?.[1]).toContain("border: 2px solid Highlight");
   });
 
   it("makes the count beside a navigation item no pill", () => {

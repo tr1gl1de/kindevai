@@ -23,7 +23,7 @@ import { cores, RUNNING } from "./model";
 import { wantsRun } from "./runnerActions";
 import { LOGS_WAIT_MS, logsAwaited, useGHRunner, useGHRunnerLogs, useGovernorDecisions, useRequestGHRunnerLogs, useNodeSchedule, useResourcePolicy } from "./api";
 import { useServerNames } from "./GHRunnersPage";
-import { opErrorMessage, ReasonLabel, StateBadge } from "./parts";
+import { opErrorMessage, ReasonLabel, runnerStates } from "./parts";
 import { useRunnerActions } from "./RunnerActions";
 import { RunnerNotice } from "./RunnerNotice";
 import { DockerRisk, RunnerSettings } from "./RunnerSettings";
@@ -62,6 +62,7 @@ function RunnerView({ r }: { r: GHRunner }) {
   const me = useMe(false).data;
   const wanted = wantedPhrase(r);
   const removed = r.desired === "removed";
+  const { badge, words } = runnerStates(t, r);
   const unit = t("ghPolicy.unitShort_gib");
   return (
     <>
@@ -69,18 +70,15 @@ function RunnerView({ r }: { r: GHRunner }) {
         back={{ to: "/github-runners", label: t("ghRunners.back") }}
         title={r.name}
         status={
-          // One badge (KIN-682): a lost registration needs the Owner and leads; anything else is words beside the state.
-          r.registration === "lost" ? (
-            <>
-              <RegistrationBadge r={r} />
-              <span className="muted">{t(`ghRunners.state_${r.actual}`, { defaultValue: r.actual })}</span>
-            </>
-          ) : (
-            <>
-              <StateBadge state={r.actual} />
-              {r.registration !== "registered" && <span className="muted">{t(`ghRunners.registration_${r.registration}`)}</span>}
-            </>
-          )
+          <>
+            {badge}
+            {words.map((w) => (
+              <span key={w.key} className={w.muted ? "muted" : undefined}>
+                {w.text}
+              </span>
+            ))}
+            {r.registration !== "registered" && r.registration !== "lost" && <span className="muted">{t(`ghRunners.registration_${r.registration}`)}</span>}
+          </>
         }
         action={actions.action}
         secondary={actions.secondary}
@@ -165,15 +163,6 @@ function wantedPhrase(r: GHRunner) {
   const runs = RUNNING.includes(r.actual);
   if (wantsRun(r)) return runs ? undefined : "running";
   return runs ? "stopped" : undefined;
-}
-
-function RegistrationBadge({ r }: { r: GHRunner }) {
-  const { t } = useTranslation();
-  return (
-    <Badge tone={r.registration === "registered" ? "success" : r.registration === "lost" ? "danger" : "neutral"}>
-      {t(`ghRunners.registration_${r.registration}`)}
-    </Badge>
-  );
 }
 
 /** What the container uses now; its limits stand in the settings lines. */

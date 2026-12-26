@@ -177,7 +177,8 @@ table.compact td {
 .usage-indicator {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-8);
+  flex-wrap: wrap;
+  gap: 0 var(--space-8);
   white-space: nowrap;
 }
 

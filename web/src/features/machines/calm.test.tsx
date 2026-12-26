@@ -5,10 +5,11 @@ import { fileURLToPath } from "node:url";
 import { screen, within } from "@testing-library/react";
 import { http } from "msw";
 import { parse, type Rule } from "postcss";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { Runner } from "../../api/types";
 import { json, owner, server } from "../../test/msw";
 import { renderApp } from "../../test/render";
+import { stubContainerWidth } from "../../test/viewport";
 
 const at = "2026-12-12T10:00:00Z";
 const runner: Runner = {
@@ -85,6 +86,36 @@ describe("KIN-682 criterion 1: rows without boxes, readings in one group, techni
   });
 });
 
+describe("KIN-682 review: nothing that says a machine is in trouble goes away", () => {
+  let stub: ReturnType<typeof stubContainerWidth> | undefined;
+  afterEach(() => stub?.restore());
+
+  it.each([600, 719])("keeps the load on a %i px table", async (width) => {
+    stub = stubContainerWidth(width);
+    serve();
+    await renderApp("/machines");
+    await screen.findByRole("heading", { level: 1, name: "Machines" });
+    expect(await within(await row()).findByRole("progressbar", { name: "CPU" })).toBeInTheDocument();
+  });
+
+  it("shows the machine's flag where it holds the limit below the slider", async () => {
+    serve({ ...runner, maxParallelSteps: 6, effectiveMaxParallelSteps: 2, capabilities: { ...runner.capabilities!, maxParallelSteps: 2 } });
+    await renderApp("/machines/r1?tab=limits");
+    const section = await screen.findByRole("region", { name: "Parallel steps" });
+    expect(within(section).getByText("--max-parallel-steps 2").closest("details")).toBeNull();
+    expect(within(section).getAllByText("--max-parallel-steps 2")).toHaveLength(1);
+  });
+
+  it("folds the further readings of the usage card", async () => {
+    serve();
+    await renderApp("/machines/r1?tab=work");
+    const usage = await screen.findByRole("region", { name: "Actual usage" });
+    const readings = (await within(usage).findByText("More readings")).closest("details")!;
+    expect(readings).not.toHaveAttribute("open");
+    expect(within(readings).getByText("Agent sessions")).toBeInTheDocument();
+  });
+});
+
 describe("KIN-682 criterion 2: one badge per machine, a warning only where something is to do", () => {
   it("shows one badge in the row even when the program is old and a limit is used up", async () => {
     serve();
@@ -94,6 +125,8 @@ describe("KIN-682 criterion 2: one badge per machine, a warning only where somet
     await within(r).findByRole("progressbar", { name: "CPU" });
     expect(r.querySelectorAll(".badge")).toHaveLength(1);
     expect(within(r).getByText("100%")).toBeInTheDocument();
+    // Never colour alone: the level is a word on screen, not only for a screen reader.
+    expect(within(r).getByText("Limit reached")).not.toHaveClass("visually-hidden");
     expect(within(r).getByRole("link", { name: "The Kindevai program needs an update" })).toHaveAttribute("href", "/machines/r1");
   });
 

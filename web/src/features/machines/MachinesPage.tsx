@@ -107,7 +107,7 @@ function useColumns(checks: RunnerCheck[] | undefined): Column<Runner>[] {
       sortValue: (r) => (r.status === "approved" ? r.availability : r.status),
     },
     { key: "todo", inList: "below", header: t("machines.needs"), render: (r) => <Needs runner={r} check={checks?.find((c) => c.runnerId === r.id)} /> },
-    { key: "load", header: t("machines.loadTitle"), render: (r) => <LoadCell runner={r} />, className: "machine-load-cell", hideBelow: 720 },
+    { key: "load", header: t("machines.loadTitle"), render: (r) => <LoadCell runner={r} />, className: "machine-load-cell" },
     {
       key: "usage",
       inList: "facts",

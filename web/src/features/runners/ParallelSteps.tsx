@@ -74,6 +74,20 @@ export function ParallelSteps({ runner }: { runner: Runner }) {
     enqueue(job);
   };
 
+  const flagRow = {
+    label: t("runners.parallelFlag"),
+    value:
+      flag === undefined ? (
+        t("runners.parallelFlagUnknown")
+      ) : flag > 0 ? (
+        <code className="cli-flag">{`--max-parallel-steps ${flag}`}</code>
+      ) : (
+        t("runners.parallelNoLimit")
+      ),
+  };
+  // The machine's flag holds the limit below what the slider says: that is why, so it is not folded.
+  const capped = flag !== undefined && flag > 0 && flag < value;
+
   return (
     <Card flat title={t("runners.parallelTitle")} className="page-section">
       <LimitGauge label={t("runners.parallelRunning")} value={busy} limit={effective} format={steps} />
@@ -113,26 +127,12 @@ export function ParallelSteps({ runner }: { runner: Runner }) {
           )}
         </div>
       </div>
+      {capped && <DescriptionList items={[flagRow]} />}
       <Disclosure title={t("runners.parallelMore")}>
         <p className="muted">
           <CliText>{t("runners.parallelHint")}</CliText>
         </p>
-        <DescriptionList
-          items={[
-            {
-              label: t("runners.parallelFlag"),
-              value:
-                flag === undefined ? (
-                  t("runners.parallelFlagUnknown")
-                ) : flag > 0 ? (
-                  <code className="cli-flag">{`--max-parallel-steps ${flag}`}</code>
-                ) : (
-                  t("runners.parallelNoLimit")
-                ),
-            },
-            { label: t("runners.parallelEffective"), value: steps(effective) },
-          ]}
-        />
+        <DescriptionList items={[...(capped ? [] : [flagRow]), { label: t("runners.parallelEffective"), value: steps(effective) }]} />
       </Disclosure>
     </Card>
   );

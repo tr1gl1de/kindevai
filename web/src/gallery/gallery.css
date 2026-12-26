@@ -131,6 +131,10 @@
 .gallery-places p {
   margin: 0;
 }
+/* KIN-686: the words of a row of tabs, all in sight: they are no controls, so a keyboard could not scroll to the rest. */
+.gallery-specimens > .tab-list {
+  flex-wrap: wrap;
+}
 /* KIN-374: the icons by theme. */
 .gallery-icons {
   display: grid;

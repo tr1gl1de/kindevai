@@ -33,6 +33,9 @@
   --warn-text: #242420;
   --warn-muted: #5c6056;
   --warn-link: #805300;
+  /* KIN-686: the figure of what waits for the person (the rail, the tab bar), the brand's dark amber, as --warn-link: 6.2 / 6.7:1. In
+     the Mini App features/telegram/client.ts sets the variable where Telegram's grounds need another shade of it. */
+  --attention-text: var(--tg-theme-attention-color, #805300);
   --focus: #805300;
   /* KIN-120: state badge icons and borders (brand success/info), 3:1 on every surface. */
   --success: #28734d; /* 5.3 / 5.7 / 5.0:1 */
@@ -254,6 +257,7 @@
     --warn-text: #f9f6ec;
     --warn-muted: #bdbdae;
     --warn-link: #ffd16a;
+    --attention-text: var(--tg-theme-attention-color, #ffd16a);
     --focus: #ffd16a;
     --success: #88d2a5;
     --info: #98c7ff;
@@ -300,6 +304,7 @@
   --warn-text: #f9f6ec;
   --warn-muted: #bdbdae;
   --warn-link: #ffd16a;
+  --attention-text: var(--tg-theme-attention-color, #ffd16a);
   --focus: #ffd16a;
   --success: #88d2a5;
   --info: #98c7ff;

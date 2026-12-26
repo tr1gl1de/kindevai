@@ -34,7 +34,7 @@
 }
 /* KIN-678: the app's one "needs you" sign when the left panel is folded or on a phone: a heavier figure, no fill. */
 :is(.wb-rail, .tab-link) .nav-count {
-  color: var(--warn-text);
+  color: var(--attention-text);
   font-weight: var(--weight-strong);
 }
 .nav-text + .nav-count {

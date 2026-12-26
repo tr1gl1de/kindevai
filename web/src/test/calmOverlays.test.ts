@@ -36,6 +36,12 @@ describe("tabs: no full-width line, a thin mark, words in one row (criterion 1)"
     expect(decl(".tab", "min-width")).toBe("var(--control-h)");
   });
 
+  // KIN-686: min-width takes away a flex item's own minimum, so tabs with no room shrank under their words, which lay on
+  // one another, and the row never scrolled to the current one.
+  it("keeps every tab as wide as its words: a row without room scrolls", () => {
+    expect([decl(".tab", "flex"), decl(".tab-list", "overflow-x")]).toEqual(["none", "auto"]);
+  });
+
   it("stacks nothing on a phone: there is no icon to stand over the word", () => {
     expect(rules.filter((r) => r.selectors.some((s) => /\.tab\b/.test(s)) && r.decls["flex-direction"] === "column")).toEqual([]);
   });

@@ -14,7 +14,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../../api/client";
 import type { Board, BoardColumn, IssueCard, QueueItem } from "../../../api/types";
@@ -60,6 +60,19 @@ interface CardEvents {
   menuMove: (card: IssueCard, columnId: string, where: "top" | "bottom") => void;
   /** Closes the note of a refused move, on a board that keeps such notes. */
   dismiss?: (card: IssueCard) => void;
+}
+
+/**
+ * KIN-686: the browser takes a card with a strip in view for visible and does not scroll the row of columns to it, so what
+ * the keyboard focused could lie past the edge. Only the row scrolls, and only for the keyboard: under a pointer nothing moves.
+ */
+function wholeColumn(e: FocusEvent<HTMLElement>) {
+  const column = e.target.closest(".board-column");
+  if (!column || !e.target.matches(":focus-visible")) return;
+  const row = e.currentTarget;
+  const [at, view] = [column.getBoundingClientRect(), row.getBoundingClientRect()];
+  if (at.left < view.left) row.scrollLeft += at.left - view.left;
+  else if (at.right > view.right) row.scrollLeft += at.right - view.right;
 }
 
 /**
@@ -475,7 +488,7 @@ export function BoardView({
         }}
         accessibility={{ announcements, screenReaderInstructions: { draggable: t("board.instructions") } }}
       >
-        <div ref={boardRef} className="board-grid" data-one-column={oneColumn || undefined}>
+        <div ref={boardRef} className="board-grid" data-one-column={oneColumn || undefined} onFocus={wholeColumn}>
           {view.columns.map((col) => {
             if (shown && shown !== col.id) return null;
             const cards = columnCards(view, col.id);

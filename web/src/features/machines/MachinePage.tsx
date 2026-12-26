@@ -23,6 +23,7 @@ import { useNodeSchedule } from "../ghRunners/api";
 import { useRunnerChecks } from "../network/runnerChecks";
 import { useProjects } from "../projects/api";
 import { useAgentQueues } from "../queues/api";
+import { useQueueActionsCode } from "../queues/QueueItems";
 import { RunnerWork } from "../queues/RunnerWork";
 import {
   useRunner,
@@ -158,7 +159,7 @@ type Metrics = ReturnType<typeof useNodeMetrics>;
 const Waiting = () => <Skeleton variant="card" lines={6} />;
 
 function Work({ runner: r, metrics }: { runner: Runner; metrics: Metrics }) {
-  if (useFirstLoad(metrics, useAgentQueues())) return <Waiting />;
+  if (useFirstLoad(metrics, useAgentQueues(), useProjects(), useQueueActionsCode())) return <Waiting />;
   return (
     <Columns>
       <RunnerWork runnerId={r.id} />

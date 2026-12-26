@@ -51,6 +51,10 @@
   padding-bottom: var(--gap-section);
   overflow-wrap: anywhere;
 }
+/* KIN-686: that room parts a step from the next one; under the last the page ends. */
+.feed-step:last-child > .feed-body {
+  padding-bottom: 0;
+}
 .feed-body > p {
   margin: 0;
 }

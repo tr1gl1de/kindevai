@@ -175,7 +175,7 @@ test("a short time stays beside the state when it fits", async ({ page }, info) 
   await open(page, info.project.metadata as Variant, screens.find((x) => x.name === "alerts")!);
   const line = page.locator(".data-list-line").first();
   const time = line.locator(".data-list-fact").first();
-  await line.locator(".data-list-facts").evaluate((facts) => facts.lastElementChild!.querySelector(":not(.visually-hidden)")!.append(" — and a state with a very long name"));
+  await line.locator(".data-list-facts").evaluate((facts) => facts.querySelector(".badge")!.append(" — and a state with a very long name"));
   const room = await line.evaluate((el) => el.clientWidth - el.querySelector(".data-list-status")!.getBoundingClientRect().width);
   const needs = await time.evaluate((el) => el.scrollWidth);
   test.skip(needs + 8 > room, "no room for this time in this language");

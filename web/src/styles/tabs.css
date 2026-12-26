@@ -27,6 +27,7 @@
    mark is a rounded bar inset from the tab's edges that grows from its middle. */
 .tab {
   position: relative;
+  flex: none; /* KIN-686: as wide as its words; with a min-width of its own it would shrink under them */
   font: inherit;
   font-size: var(--size-control);
   line-height: var(--leading-control);

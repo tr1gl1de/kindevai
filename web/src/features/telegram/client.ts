@@ -91,6 +91,12 @@ function withReadableText(colours: Map<string, string>, darkTheme: boolean) {
   const muted = hint ?? (darkTheme ? "#bdbdae" : "#5c6056");
   const nudged = readable(muted, [...backgrounds, ...selected, ...backgrounds.map((bg) => over(words, FILLS.press, bg))], !darkTheme);
   if (hint || nudged !== muted) put("hint-color", nudged);
+  // KIN-686: --attention-text (tokens.css), the count of what waits: ours, not Telegram's, so it is set only where its
+  // grounds (the page and the surface, with the fill of the current place) need another shade.
+  colours.delete("--tg-theme-attention-color");
+  const attention = darkTheme ? "#ffd16a" : "#805300";
+  const count = readable(attention, [...backgrounds, ...backgrounds.map((bg) => over(words, FILLS.hover, bg)), ...fills(words, FILLS.action)], !darkTheme);
+  if (count !== attention) put("attention-color", count);
   if (link) put("link-color", readable(link, [...backgrounds, ...fills(words, FILLS.action, FILLS.press)], !darkTheme));
 }
 

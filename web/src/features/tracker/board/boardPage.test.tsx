@@ -422,6 +422,35 @@ describe("board page", () => {
     }
   });
 
+  // KIN-686: the browser takes a card with a strip in view for visible and does not scroll to it (WCAG 2.4.11).
+  it("brings the whole column of what the keyboard focuses into view, and moves nothing under a pointer", async () => {
+    setup();
+    await renderApp("/projects/p1/board");
+    await screen.findByRole("region", { name: "In progress" });
+    const box = (left: number, right: number) => () => ({ left, right, top: 0, bottom: 100, width: right - left, height: 100, x: left, y: 0 }) as DOMRect;
+    boardEl().getBoundingClientRect = box(400, 1000);
+    column("To do").getBoundingClientRect = box(990, 1190);
+    column("Backlog").getBoundingClientRect = box(300, 500);
+    const add = (name: string) => within(column(name)).getByRole("button", { name: /Add card/ });
+    const visible = vi.spyOn(Element.prototype, "matches");
+    try {
+      const keyboard = (on: boolean) => visible.mockImplementation(function (this: Element, s: string) {
+        return s === ":focus-visible" ? on : !!this.parentElement && [...this.parentElement.querySelectorAll(s)].includes(this);
+      });
+      keyboard(false);
+      act(() => add("To do").focus());
+      expect(boardEl().scrollLeft).toBe(0);
+      act(() => add("To do").blur());
+      keyboard(true);
+      act(() => add("To do").focus());
+      expect(boardEl().scrollLeft).toBe(190);
+      act(() => add("Backlog").focus());
+      expect(boardEl().scrollLeft).toBe(90);
+    } finally {
+      visible.mockRestore();
+    }
+  });
+
   it("opens a card's page from its title (KIN-246)", async () => {
     setup();
     await renderApp("/projects/p1/board");

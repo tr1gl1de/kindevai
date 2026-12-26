@@ -42,13 +42,6 @@
   align-items: center;
   gap: var(--space-8);
 }
-.discussion-status.status-FAILED {
-  border-color: var(--danger);
-}
-.discussion-status.status-PENDING,
-.discussion-status.status-DELIVERED {
-  border-color: var(--warn-border);
-}
 .discussion-text {
   white-space: pre-wrap;
   margin: 0;

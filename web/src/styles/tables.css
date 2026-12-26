@@ -10,8 +10,15 @@ table {
 th,
 td {
   text-align: left;
-  padding: var(--space-8);
+  padding: var(--row-pad) var(--space-8);
+}
+/* KIN-675: rows are parted by space; one whisper of a line ends the header, set small and quiet. */
+thead th {
   border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: var(--weight-label);
 }
 /* Digits line up in columns of counts, sizes and times (brandbook §04). */
 td {

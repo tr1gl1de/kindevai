@@ -379,19 +379,6 @@ describe("motion", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("flattens a nested card only on opt-in, behind the compact gate, and keeps a tone (KIN-433)", () => {
-    const rulesOf = all.filter((r) => r.selector.includes("card-section"));
-    expect(rulesOf.length).toBeGreaterThan(0);
-    for (const r of rulesOf) {
-      expect(r.media).toContain("(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))");
-      expect(r.selector).toContain(":root:not([data-tg]) [data-density=\"compact\"]");
-      expect(r.selector).toContain(":not(.warn)");
-      expect(r.decls.transform).toBe("none");
-    }
-    // KIN-470: a plain nested card only gets the concentric radius, nothing else changes.
-    for (const r of all.filter((x) => /\.card \.card(,|$)/.test(x.selector))) expect(Object.keys(r.decls)).toEqual(["border-radius"]);
-  });
-
   it("turns a list of cards into rows only on opt-in, behind the compact gate (KIN-466)", () => {
     const rowRules = all.filter((r) => r.selector.includes("card-rows"));
     expect(rowRules.length).toBeGreaterThan(0);

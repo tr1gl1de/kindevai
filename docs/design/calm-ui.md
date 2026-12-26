@@ -50,8 +50,11 @@ If two things look glued together, take the next step of space, not a line.
   a panel). A container painted `--surface` that holds cards sets `--card-ground: var(--bg)`; a card only reads it.
 - Raw text (code, log, command, chip) lies in a well: `--well`, a veil seen on any ground. Never `--bg` for that.
 - Panels have no shadow and no edge. Only what floats has `--shadow-float`; its edge is `--overlay-edge` (drawn on dark only).
-- `.card` keeps `1px solid var(--border)`: the tones are close. Only KIN-674 may change that, in `cards.css`; no other task
-  adds or removes a card's line.
+- `.card` keeps `1px solid var(--border)`: the tones are close (decided by KIN-674; no task adds or removes it). A card
+  inside a card loses it by itself, with its surface and padding (`.warn` and `.secret` keep their frame; a sheet that frames one
+  restores `padding: var(--card-pad)`; a real object card inside `Card flat` is flattened too). `Section` (also `block`,
+  `section-stack`) and `Card flat` have no frame, surface or line. `Section block` has no margin: put it in a grid or flex
+  column, which gets `row-gap: var(--gap-section)` from `sections.css`.
 - **A card is only** a decision, an input (the composer, a form in its own right) or a separate object that is opened, moved or
   removed as a whole. Anything else is a section: a heading, then its content. Never a card in a card.
 - **List rows have no lines**: `--row-pad` parts them, the hover veil shows the row. A table of figures may keep `--border`.
@@ -72,7 +75,7 @@ One small scale for every density. A radius is always a token; a number in a she
 | `--radius-xl` | 12 | Dialog, sheet, workbench panel, composer |
 | `--radius-full` | round | Round by nature: avatar, any dot, radio, switch, spinner, chart mark; thin bars: track and fill of a meter, slider or progress, the mark of the current tab or row; a step's round mark or number, a stamp with one icon |
 
-- No pills: anything that holds words or a count, and any button. Still to change: `.tag` (KIN-675), `.nav-count`, `.wb-tab-close`,
+- No pills: anything that holds words or a count, and any button. Still to change: `.tag` (KIN-675), `.wb-tab-close`,
   `.board-column-count`. Leave every other `--radius-full` as it is.
 - Nested corners are concentric: inner = outer − the gap, `calc(var(--radius-xl) - var(--space-8))`. If that is under 4, use
   `--radius-sm`.
@@ -83,7 +86,7 @@ One small scale for every density. A radius is always a token; a number in a she
   icon. A tone is only for "a person is needed" (warning) and a failure (danger). A count is a number, not a badge.
 - **One meta line per list row**: 12 px, `--muted`, at most three facts. The rest is on the object's own page.
 - **A hint is one line.** Longer help goes under a `Disclosure`. Do not repeat the heading in a sentence.
-- **Icons**: in navigation, states and icon buttons; a tab is its word (KIN-676). Not beside `h1`, section or card titles, or on every row of one kind.
+- **Icons**: in navigation, states and icon buttons; a tab is its word (KIN-676). Not beside `h1` (`PageHeading` takes none), section or card titles, or on every row of one kind.
 - **One main button per screen** (`primary`), one per dialog. The rest are ordinary or ghost; rare actions go to the menu.
 
 ## Before the PR

@@ -12,12 +12,10 @@ import { ContextPanelSlotContext } from "../ui/ContextPanelSlot";
 import { Icon } from "../ui/Icon";
 import { sidePanelIcon } from "../ui/icons";
 import { Skeleton } from "../ui/Skeleton";
-import { PlaceContext } from "../ui/feedback";
 import { useMediaQuery } from "../ui/useMediaQuery";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
 import { navPageOf, navSections } from "./navigation";
 import { NavGroup, NavItem } from "./NavLinks";
-import { placeIcon } from "./NavIcon";
 import { page } from "./page";
 import { Search } from "./Search";
 import { SetupReminder } from "./SetupReminder";
@@ -106,7 +104,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
         <MaintenanceBanner owner={owner} />
         {/* On phones and in the Mini App a page keeps its own content instead of putting it behind a button. */}
         <ContextPanelSlotContext.Provider value={telegram || !desktop ? "page" : panel.shown ? slot : null}>
-          <PlaceContext.Provider value={placeIcon(pathname)}>{children}</PlaceContext.Provider>
+          {children}
         </ContextPanelSlotContext.Provider>
       </main>
       {panel.shown && (

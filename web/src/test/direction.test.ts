@@ -323,9 +323,9 @@ describe("calm foundation (KIN-672)", () => {
     for (const s of [".md pre", ".code-block"]) expect([s, decl(s, "border-radius")]).toEqual([s, "var(--radius-lg)"]);
   });
 
-  it("gives every surface that holds cards the card's other tone, and a block of a page the card's ground", () => {
+  it("gives every surface that holds cards the card's other tone, and the sticky foot of a card the card's ground", () => {
     for (const s of [".wb-float", ".context-panel", ".popover"]) expect([s, decl(s, "background"), decl(s, "--card-ground")]).toEqual([s, "var(--surface)", "var(--bg)"]);
-    for (const s of [".section-block", ".section-stack", ".card .form-footer.sticky"]) expect([s, decl(s, "background")]).toEqual([s, "var(--card-ground)"]);
+    for (const s of [".card .form-footer.sticky"]) expect([s, decl(s, "background")]).toEqual([s, "var(--card-ground)"]);
   });
 
   // The quiet --border is a line between things; what has a meaning of its own (how far, what follows what) keeps 3:1.

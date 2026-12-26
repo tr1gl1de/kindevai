@@ -47,7 +47,7 @@ describe("radius scale by size (KIN-470, KIN-672)", () => {
   });
 
   it("gives a card inside a card the small tier: --radius-lg less --card-pad is under 0, so that is the floor", () => {
-    expect(rule("cards.css", ".card .card").trim()).toBe("border-radius: var(--radius-sm);");
+    expect(rule("cards.css", ".card :where\\(.card:not\\(.warn, .secret\\)\\)")).toContain("border-radius: var(--radius-sm)");
   });
 
   it("keeps the composer's inner corners concentric: --radius-xl less the composer padding (--space-8)", () => {

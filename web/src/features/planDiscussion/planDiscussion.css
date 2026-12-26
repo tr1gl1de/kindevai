@@ -25,6 +25,7 @@
 }
 .discussion-revision-current {
   border: 2px solid var(--accent);
+  padding: var(--card-pad); /* its frame says which one is current, also inside the discussion's card (KIN-674) */
 }
 .discussion-revision h3,
 .discussion-revision h4 {

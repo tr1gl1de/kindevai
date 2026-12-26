@@ -9,7 +9,7 @@ import { Name } from "../../ui/CliText";
 import { errorMessage } from "../../ui/errors";
 import { EmptyState, ErrorState } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
-import { queuesIcon, tasksIcon } from "../../ui/icons";
+import { tasksIcon } from "../../ui/icons";
 import { agentLabel } from "../../ui/labels";
 import { PageHeader } from "../../ui/PageHeader";
 import { Segmented } from "../../ui/Segmented";
@@ -33,7 +33,7 @@ export function QueuesPage() {
   const loading = useFirstLoad(q, useProjects()); // the projects' names are in every row
   return (
     <div className="queues-page">
-      <PageHeader back={{ to: "/inbox", label: t("nav.inbox") }} icon={queuesIcon} title={t("queues.title")} />
+      <PageHeader back={{ to: "/inbox", label: t("nav.inbox") }} title={t("queues.title")} />
       <p className="muted">{t("queues.intro")}</p>
       {q.isPending || loading ? (
         <Skeleton variant="card" lines={4} />

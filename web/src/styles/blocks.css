@@ -6,7 +6,7 @@
   outline: none;
 }
 .page-section {
-  margin-top: var(--space-32);
+  margin-top: var(--gap-section);
 }
 .secret-value.link {
   font-size: var(--size-body);
@@ -24,7 +24,6 @@
   letter-spacing: 0.05em;
   padding: var(--space-8) var(--space-12);
   background: var(--well);
-  border: 1px dashed var(--border);
   border-radius: var(--radius);
   user-select: all;
   word-break: break-all;
@@ -53,7 +52,6 @@
   margin: var(--space-8) 0;
   padding: var(--space-8) var(--space-12);
   background: var(--well);
-  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   overflow-x: auto;
   white-space: pre-wrap;
@@ -77,8 +75,10 @@
   grid-template-columns: minmax(8rem, max-content) 1fr;
   gap: var(--space-4) var(--space-16);
 }
+/* KIN-674: the label is the quiet half of a pair. */
 .details dt {
-  font-weight: var(--weight-label);
+  color: var(--muted);
+  font-weight: var(--weight-text);
 }
 .details dd {
   margin: 0;
@@ -148,15 +148,20 @@ legend {
   gap: var(--space-8);
   min-height: var(--control-h);
   padding: var(--space-4) var(--space-12) var(--space-4) var(--space-4);
-  border: 1px solid var(--border-strong);
+  border: var(--control-border) solid transparent; /* forced colours draw it */
   border-radius: var(--radius);
-  background: var(--surface);
   color: var(--muted);
 }
 .wizard-steps li[aria-current="step"] {
-  border: 2px solid var(--accent);
+  background: var(--state-press);
   color: var(--text);
   font-weight: var(--weight-strong);
+}
+/* Forced colours drop the fill: the current step is told by its edge. */
+@media (forced-colors: active) {
+  .wizard-steps li[aria-current="step"] {
+    border: 2px solid Highlight;
+  }
 }
 .wizard-steps li[data-done] {
   color: var(--text);
@@ -272,7 +277,7 @@ textarea {
   min-width: 1.5em;
   margin-inline-start: var(--space-8);
   padding: 0 var(--space-8);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-sm);
   background: var(--warn-tint);
   color: var(--warn-text);
   --text: var(--warn-text);
@@ -369,12 +374,9 @@ textarea {
 .disclosure-body > :where(:last-child) {
   margin-block-end: 0;
 }
-/* Parts of a page that open share one surface, with a rule between neighbours. */
+/* Parts of a page that open, one under another: their rows are tall enough to tell them apart. */
 .disclosure-group {
   padding-block: var(--space-4);
-}
-.disclosure-group > * + * {
-  border-top: 1px solid var(--border);
 }
 .disclosure-group .disclosure-section > summary {
   margin-block: var(--space-4);

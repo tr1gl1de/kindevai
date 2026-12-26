@@ -29,8 +29,9 @@ type Board struct {
 	Columns       []domain.Column
 	Counts        map[string]int
 	Issues        []domain.Issue
-	BlockedBy     map[string][]string // card id -> keys of open cards blocking it
-	Blocks        map[string][]string // card id -> keys of the open cards it blocks while it is open (KIN-278)
+	BlockedBy     map[string][]string         // card id -> keys of open cards blocking it
+	Blocks        map[string][]string         // card id -> keys of the open cards it blocks while it is open (KIN-278)
+	Relations     map[string]domain.Relations // card id -> its links in numbers (KIN-688)
 	Tasks         map[string]TaskSummary
 	Labels        []domain.Label
 	Names         map[string]string
@@ -143,6 +144,9 @@ func (s *Service) Board(ctx context.Context, a projects.Actor, projectID string,
 	if b.Blocks, err = s.blockedKeys(ctx, p.settings, b.Columns, b.Issues); err != nil {
 		return Board{}, err
 	}
+	if b.Relations, err = s.CardRelations(ctx, ids); err != nil {
+		return Board{}, err
+	}
 	if b.Tasks, err = s.tasks(ctx, ids); err != nil {
 		return Board{}, err
 	}
@@ -157,6 +161,16 @@ func (s *Service) Board(ctx context.Context, a projects.Actor, projectID string,
 	b.BlockersStamp += linkStamp(b.Linked)
 	b.Names, err = s.People.Names(ctx, uniq(users))
 	return b, err
+}
+
+// CardRelations counts the links of the cards with the ids, in one query; a card with nothing to count has no entry.
+// Trusted: the caller checked that its user sees the cards.
+func (s *Service) CardRelations(ctx context.Context, ids []string) (map[string]domain.Relations, error) {
+	ends, err := s.Repo.LinkEnds(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	return domain.SummarizeLinks(ends), nil
 }
 
 // blockerKeys maps cards onto the keys of the open cards blocking them (one query for the blockers' numbers).

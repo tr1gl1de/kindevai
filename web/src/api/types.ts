@@ -1374,6 +1374,8 @@ export interface AgentTime {
 
 export interface TaskListItem extends Task {
   time: TaskTime;
+  /** What the task's tracker card is linked with; absent when there is nothing to count (KIN-688). */
+  relations?: RelationSummary;
   /** The task's group as the server's filter and figures have it (KIN-627). */
   group?: "preparing" | "waiting" | "working" | "done" | "failed" | "closed";
 }
@@ -2688,6 +2690,20 @@ export type CommentAuthorKind = "user" | "agent" | "system";
  */
 export type IssueLinkKind = "blocks" | "blocked_by" | "parent" | "subtask" | "relates";
 
+/**
+ * A card's links in numbers (KIN-688), for list rows and cards; each part is absent when there is nothing to count. Links
+ * that only relate are not counted, nor is what the reader may not see or what belongs to another project.
+ */
+export interface RelationSummary {
+  /** Open issues blocking this one. */
+  blockedBy?: number;
+  /** Open issues this one blocks while it is open itself. */
+  blocks?: number;
+  subtasks?: { done: number; total: number };
+  /** It is a subtask. */
+  parent?: boolean;
+}
+
 /** A workflow task's tracker issue; href links to YouTrack or /issues/<key> when known. */
 export interface IssueRef {
   provider: TrackerProvider;
@@ -2745,6 +2761,8 @@ export interface IssueCard {
   repository?: string;
   blockedBy?: string[];
   blocks?: string[];
+  /** The links in numbers; on the board only. */
+  relations?: RelationSummary;
   task?: IssueTask;
   /** What holds the card now; on the board only (KIN-244), GET /api/blockers?issue=<key> has the details. */
   blockers?: CardBlocker[];
@@ -2812,6 +2830,8 @@ export interface YouTrackIssue {
   resolved: boolean;
   /** Only some people see it in YouTrack; the Owner alone gets it. */
   restricted?: boolean;
+  /** Its links in numbers; on the board and the list. */
+  relations?: RelationSummary;
   task?: IssueTask;
   blockers?: CardBlocker[];
   /** A card somebody moved: on its way to YouTrack, or refused, with YouTrack's own sentence if it gave one (untrusted). */

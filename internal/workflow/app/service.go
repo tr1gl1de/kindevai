@@ -310,6 +310,7 @@ type Service struct {
 	// context package from the outbox handler (with Outbox); nil: planners get the task title only.
 	// Holds tells the task list what holds its tasks (KIN-627); nil: only the states and their reasons do.
 	Holds        TaskHolds
+	Relations    TaskRelations // nil: the task list says nothing about links (KIN-688)
 	Planning     PlanningRepository
 	IssueContext IssueContextSource
 	// TestCommands gives a repository's test command for the review loop's implementer attempts (KIN-35); nil: none.

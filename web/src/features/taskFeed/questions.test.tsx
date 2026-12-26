@@ -142,7 +142,7 @@ describe("task chat (KIN-421)", () => {
     expect(await screen.findByText("reads", {}, { timeout: 4000 })).toBeInTheDocument();
     expect(reads[0]).toBe("?after=0&thinkingAfter=0&toolsAfter=0");
     expect(reads[1]).toBe("?after=8&thinkingAfter=21&toolsAfter=0");
-    expect(screen.getByText("claude · opus · took 12 sec · $0.0123")).toBeInTheDocument();
+    expect(screen.getByText("opus · took 12 sec · $0.0123")).toBeInTheDocument();
     expect(screen.getByText(/Answered in a fresh session/)).toBeInTheDocument();
     expect(screen.queryByText("Thinking")).toBeNull();
   });

@@ -1,8 +1,7 @@
 /* KIN-429: the shared chat parts (ui/Composer, ui/MessageList, ui/CodeBlock, ui/MessageActions, ui/ActivityFold), as in
    Claude and Cursor: the person's words in a bubble on the right, the agent's as plain full-width text, the composer at
    the bottom of the column.
-   Radius by size: a small control --radius-sm, a control --radius, a surface that holds text (a message, the composer)
-   --radius-lg; a corner inside another is the outer radius less the gap between them, so both stay concentric.
+   Radius by size: a small control --radius-sm, a control --radius, a message --radius-lg, the composer --radius-xl; a corner inside another is the outer radius less the gap between them, so both stay concentric.
    KIN-431 (compact density tokens) replaces the radii and gaps marked "KIN-431" with its own tokens. */
 
 /* The list fills its column and scrolls inside it; the screen gives the column its height. */
@@ -83,6 +82,10 @@
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-lift);
+}
+/* KIN-672: the agent's prose is read, so it is in the display face; its headings, tables and code keep theirs. */
+.message-agent > .message-answer .md :is(p, ul, ol, blockquote) {
+  font-family: var(--font-display);
 }
 /* The cursor of an answer still being written: a still block, nothing blinks beside the reading. */
 .message-caret {
@@ -445,8 +448,8 @@
   flex-direction: column;
   gap: var(--space-8);
   padding: var(--space-8);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg); /* KIN-431: the message surface */
+  border: 1px solid var(--field-edge); /* a field: its edge keeps 3:1 (KIN-672) */
+  border-radius: var(--radius-xl); /* the largest step, so what lies in its padding keeps a corner */
   background: var(--surface);
   box-shadow: var(--shadow-lift);
 }
@@ -470,7 +473,7 @@
   box-shadow: none; /* KIN-485: the composer is the frame; no well inside it */
   font-size: var(--size-read); /* the chat's text keeps its size in compact density (KIN-485) */
   line-height: var(--leading-read);
-  border-radius: calc(var(--radius-lg) - var(--space-8)); /* KIN-431: concentric inside the composer */
+  border-radius: calc(var(--radius-xl) - var(--space-8)); /* KIN-431: concentric inside the composer */
 }
 /* The composer's own frame shows the focus. */
 .composer-text:focus-visible {
@@ -479,7 +482,7 @@
 .composer-attach,
 .composer-pill,
 .composer-actions > .button {
-  border-radius: var(--radius-full);
+  border-radius: calc(var(--radius-xl) - var(--space-8));
 }
 .composer-hint {
   flex: 1 1 10rem;
@@ -549,13 +552,12 @@
   margin-inline-start: auto;
   inline-size: var(--control-h);
   padding: 0;
-  border-radius: calc(var(--radius-lg) - var(--space-8)); /* KIN-431: concentric inside the composer */
+  border-radius: calc(var(--radius-xl) - var(--space-8)); /* KIN-431: concentric inside the composer */
 }
 /* KIN-435: Send in words where a message can be several things. */
 .composer-send-words {
   inline-size: auto;
   padding-inline: var(--space-12); /* beside "Attach files" on a phone */
-  border-radius: var(--radius-full); /* as every button with words */
 }
 /* What the message will do: the head of the composer, over the text it speaks of. */
 .composer-effect {
@@ -598,8 +600,8 @@
 }
 .chat-welcome-title {
   margin: 0;
-  font-size: var(--size-h2);
-  line-height: var(--leading-h2);
+  font-size: var(--size-h1);
+  line-height: var(--leading-h1);
   font-weight: var(--weight-heading);
   text-wrap: balance;
 }

@@ -33,7 +33,7 @@ textarea {
   min-height: var(--control-h);
   padding: var(--control-pad-y) var(--space-12);
   border: var(--control-border) solid var(--field-edge);
-  border-radius: var(--radius-field); /* never a pill: a pill is an action (KIN-567) */
+  border-radius: var(--radius-field);
   width: 100%;
   transition:
     border-color var(--motion-fast) var(--ease-enter),

@@ -169,7 +169,7 @@ tr:has(+ .details-row-line) > td {
   align-items: center;
   gap: var(--space-4) var(--space-12);
   min-height: var(--control-h);
-  padding: var(--space-12) 0;
+  padding: var(--row-pad) 0;
   border-bottom: 1px solid var(--border);
 }
 .data-list-main {

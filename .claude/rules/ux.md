@@ -66,7 +66,7 @@ The reasons, the audit and the icon and font decisions: KB `KIN-A-35`, section 3
 **Text, colour and icons**
 - Colours, sizes and spacing only from the tokens, in light and dark (`prefers-color-scheme`). House: `frontend.md`.
 - Radius follows size (KIN-470): `--radius-xs/sm/radius/lg/xl` from the smallest control to the dialog; a corner inside another is
-  the outer radius less the gap (concentric). The table: `docs/brand/density.md`. [Material shape][m-shape]; concentric corners: Apple HIG, house
+  the outer radius less the gap (concentric). The table: `docs/design/calm-ui.md`. [Material shape][m-shape]; concentric corners: Apple HIG, house
 - Text contrast 4.5:1, parts of controls 3:1. [WCAG 1.4.3, 1.4.11][w]. Paragraphs: at most 75 characters a line [GOV.UK][g-lay],
   line height at least 1.5, never justified [WCAG 1.4.8, AAA][w]. Nothing below 12 px. [HIG: 11 pt][h-type]
 - Icons come from one set (Lucide through `ui/Icon`), one meaning = one icon; a word stands beside it unless it is close,

@@ -1,6 +1,6 @@
 // @vitest-environment node
 // KIN-119: the web UI follows the Kindevai Brand System v1.0 — brand palette in the theme tokens (light + dark),
-// Nunito Sans / JetBrains Mono served from the app itself (no font CDN), page title and favicon.
+// Inter / Source Serif 4 / JetBrains Mono served from the app itself (no font CDN), page title and favicon.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { baseCss, baseParts } from "./baseCss";
@@ -58,8 +58,9 @@ describe("brand palette", () => {
 });
 
 describe("typography", () => {
-  it("uses Nunito Sans for the interface and JetBrains Mono for code, with system fallbacks", () => {
-    expect(css).toMatch(/--font-ui:\s*"Nunito Sans Variable",[^;]*system-ui/);
+  it("uses Inter for the interface, Source Serif 4 for display and JetBrains Mono for code, with system fallbacks (KIN-672)", () => {
+    expect(css).toMatch(/--font-ui:\s*"Inter Variable",[^;]*system-ui/);
+    expect(css).toMatch(/--font-display:\s*"Source Serif 4 Variable",[^;]*serif/);
     expect(css).toMatch(/--font-mono:\s*"JetBrains Mono Variable",[^;]*monospace/);
     expect(css).toMatch(/font-family:\s*var\(--font-ui\)/);
     expect(css).toMatch(/code,\s*pre,\s*kbd,\s*samp[^{}]*\{[^}]*font-family:\s*var\(--font-mono\)/);
@@ -67,8 +68,15 @@ describe("typography", () => {
 
   it("serves the fonts from the app bundle, never from a font CDN", () => {
     const main = read("src/main.tsx");
-    expect(main).toContain('import "@fontsource-variable/nunito-sans/wght.css";');
-    expect(main).toContain('import "@fontsource-variable/jetbrains-mono/wght.css";');
+    // Only the weight axis: no italic, no optical size, no static files.
+    const fonts = [...main.matchAll(/import "(@fontsource[^"]+)";/g)].map((m) => m[1]);
+    expect(fonts).toEqual(["inter", "source-serif-4", "jetbrains-mono"].map((f) => `@fontsource-variable/${f}/wght.css`));
+    for (const f of fonts) {
+      const faces = read(`node_modules/${f}`).match(/@font-face\s*\{[^}]*\}/g)!;
+      expect(faces.filter((x) => /unicode-range/.test(x) && /url\(\.\/files\//.test(x))).toHaveLength(faces.length);
+      for (const subset of ["latin", "cyrillic"]) expect(faces.some((x) => x.includes(`-${subset}-wght-normal.woff2`))).toBe(true);
+    }
+    expect(read("package.json")).not.toContain("nunito");
     for (const f of ["index.html", "src/styles.css", ...baseParts.map((p) => `src/${p}`), "src/main.tsx"]) {
       expect(`${f}: ${read(f)}`).not.toMatch(/fonts\.(googleapis|gstatic)\.com|fonts\.bunny\.net|use\.typekit/);
     }

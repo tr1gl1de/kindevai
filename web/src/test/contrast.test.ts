@@ -131,6 +131,14 @@ describe.each(Object.entries(themes))("%s theme", (_, t) => {
     expect(ratio(t[fg]!, t[bg]!)).toBeGreaterThanOrEqual(min);
   });
 
+  // KIN-672: tone parts, a line only whispers; it is still there where it is the last sign (a table's rows).
+  it("keeps the decorative line quiet on every ground: seen, at most 1.45:1", () => {
+    for (const bg of ["--bg", "--surface"]) {
+      expect(ratio(t["--border"]!, t[bg]!)).toBeGreaterThan(1.15);
+      expect(ratio(t["--border"]!, t[bg]!)).toBeLessThanOrEqual(1.45);
+    }
+  });
+
   it("checks or exempts every colour token it declares", () => {
     const covered = new Set([...PAIRS.flatMap(([fg, bgs]) => [fg, ...bgs]), ...Object.keys(DECORATIVE)]);
     expect(Object.keys(t).filter((name) => !covered.has(name))).toEqual([]);

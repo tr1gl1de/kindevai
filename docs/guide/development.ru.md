@@ -90,7 +90,7 @@ YouTrack и Telegram и без единого внешнего вызова: т�
 Kindevai Brand System v1.0: в тексте пишем **Kindevai** (строчное *kindevai* — только внутри логотипа; идентификаторы
 вроде `kindevai-runner` не меняются). Палитра: Honey `#FFB928` (основное действие), Charcoal `#242420` (текст), Cream
 `#F9F6EC` (фон), Sage `#899680` (вспомогательная графика). На светлом фоне — `docs/brand/lockup-light.svg`, на тёмном —
-`lockup-dark.svg`; не растягивать, не перекрашивать и не набирать wordmark шрифтом. Веб-интерфейс использует Nunito
-Sans и JetBrains Mono из пакетов Fontsource (SIL Open Font License 1.1) внутри сборки — браузер не загружает шрифты со
+`lockup-dark.svg`; не растягивать, не перекрашивать и не набирать wordmark шрифтом. Веб-интерфейс использует Inter,
+Source Serif 4 и JetBrains Mono из пакетов Fontsource (SIL Open Font License 1.1) внутри сборки — браузер не загружает шрифты со
 сторонних CDN. Иконки —
 [Lucide](https://lucide.dev) (ISC), текст лицензии поставляется с приложением: `/third-party-licenses.txt`.

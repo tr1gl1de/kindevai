@@ -29,13 +29,13 @@ html:has(.workbench) body {
   padding: 0 var(--frame-gap) var(--frame-gap);
   background: var(--bg);
 }
-/* A floating panel: the largest radius, a soft lift off the page, a hairline edge for the dark theme. Its content is
+/* A panel: the largest radius, told from the page by tone (KIN-672); the clear edge is what forced colours draw. Its content is
    clipped to the corners; what scrolls inside scrolls in its own body. */
 .wb-float {
-  border: 1px solid var(--panel-edge);
+  --card-ground: var(--bg);
+  border: 1px solid transparent;
   border-radius: var(--radius-xl);
   background: var(--surface);
-  box-shadow: var(--shadow-panel);
   overflow: hidden;
 }
 

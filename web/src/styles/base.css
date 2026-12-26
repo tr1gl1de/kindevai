@@ -87,8 +87,9 @@ p.field-error {
   line-height: 1.5;
 }
 
-/* KIN-485: headings set a little tighter as they grow, the page's title the heaviest. */
+/* KIN-485: headings set a little tighter as they grow; the page's title is in the display face (KIN-672). */
 h1 {
+  font-family: var(--font-display);
   font-size: var(--size-h1);
   line-height: var(--leading-h1);
   font-weight: var(--weight-heading);

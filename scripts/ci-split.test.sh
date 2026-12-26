@@ -15,6 +15,7 @@ changes() {
 changes false false false docs/architecture.md .claude/rules/go.md CLAUDE.md docs/releases/v1.0.0.md
 changes false true  false README.md                       # web tests read both READMEs
 changes false true  false docs/demo/README.ru.md docs/brand/telegram/bot-profile.json docs/site/content/index.md
+changes false true  false docs/design/calm-ui.md
 changes false true  true  web/src/app/App.tsx web/package-lock.json
 changes false true  true  docs/x.md web/src/app/App.tsx
 changes true  true  true  internal/platform/db/db.go      # web tests read Go sources and golden files

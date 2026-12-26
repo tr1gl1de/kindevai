@@ -129,6 +129,11 @@ export function ProfileForm({ profile, onDone }: { profile: NetworkProfile | nul
           </option>
         ))}
       </SelectField>
+      {v.enforcement !== "monitor" && (
+        <Disclosure className="learn-more" title={t("ui.learnMore")}>
+          <p className="muted">{t(`network.enforcementMore_${v.enforcement}`)}</p>
+        </Disclosure>
+      )}
       <TextField label={t("network.proxyUrl")} hint={t("network.proxyUrlHint")} measure="full" {...text("proxy")} type="url" inputMode="url" />
       <SecretField
         label={t("network.password")}
@@ -142,12 +147,18 @@ export function ProfileForm({ profile, onDone }: { profile: NetworkProfile | nul
         </Checkbox>
       )}
       <TextField label={t("network.expectedIpv4")} hint={t("network.expectedIpHint")} keepHint {...text("expectedIpv4")} inputMode="decimal" />
+      <Disclosure className="learn-more" title={t("ui.learnMore")}>
+        <p className="muted">{t("network.expectedIpMore")}</p>
+      </Disclosure>
       <Disclosure title={t("network.more")} open={more} onOpenChange={setMore}>
         <div className="fold-fields">
           <TextField label={t("network.expectedIpv6")} hint={t("network.expectedIpv6Hint")} {...text("expectedIpv6")} />
           <TextField label={t("network.diagnosticUrl")} hint={t("network.diagnosticUrlHint")} measure="full" {...text("diagnosticUrl")} type="url" inputMode="url" />
           <FieldGroup className="fold-fields" legend={t("network.strictOnly")} hint={t(strict ? "network.strictForces" : "network.strictOnlyHint")}>
             <TextAreaField label={t("network.allow")} hint={t("network.allowHint")} keepHint rows={4} {...text("allow")} />
+            <Disclosure className="learn-more" title={t("ui.learnMore")}>
+              <p className="muted">{t("network.allowMore")}</p>
+            </Disclosure>
             <SelectField label={t("network.dns")} value={strict ? "proxy" : v.dns} disabled={strict} onChange={(e) => set({ dns: e.target.value as DnsPolicy })}>
               <option value="system">{t("network.dns_system")}</option>
               <option value="proxy">{t("network.dns_proxy")}</option>

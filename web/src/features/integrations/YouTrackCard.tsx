@@ -11,6 +11,7 @@ import { TextField } from "../../ui/Field";
 import { SecretField } from "../../ui/SecretField";
 import { useFieldErrors } from "../../ui/form";
 import { FormDialog } from "../../ui/FormDialog";
+import { Intro } from "../../ui/Intro";
 import { formatDateTime } from "../../ui/format";
 import { Menu } from "../../ui/Menu";
 import { useNotify } from "../../ui/notify";
@@ -40,8 +41,8 @@ function CheckResult({ check }: { check: ConnectionCheck }) {
       text = t("integrations.checkNone");
   }
   return (
-    <p className="check-result" aria-live="polite" aria-busy={check.status === "pending"}>
-      <strong>{t(`integrations.checkLabel_${check.status}`)}</strong> {text}
+    <p className={check.status === "failed" ? "check-result" : "check-result muted"} aria-live="polite" aria-busy={check.status === "pending"}>
+      <span>{t(`integrations.checkLabel_${check.status}`)}</span> {text}
       {check.checkedAt && check.status !== "pending" && (
         <span className="muted"> {t("integrations.checkedAt", { date: formatDateTime(check.checkedAt, i18n.language) })}</span>
       )}
@@ -199,7 +200,7 @@ function YouTrackForm({ connection, onDone }: { connection: YouTrackConnection |
     >
       {connection && (
         <>
-          <p className="muted">{t("integrations.changeHint")}</p>
+          <Intro text={t("integrations.changeHint")} more={t("integrations.changeHintMore")} />
           <TouchedProjects projects={connection.projects} />
         </>
       )}

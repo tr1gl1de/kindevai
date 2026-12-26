@@ -60,10 +60,10 @@ textarea.code-value {
   overflow-wrap: anywhere;
 }
 
-/* KIN-279: a card per connected system. */
+/* KIN-279, KIN-683: a section per connected system, parted by air. */
 .systems {
   display: grid;
-  gap: var(--space-16);
+  gap: var(--gap-section);
 }
 .systems > .card {
   min-width: 0;
@@ -88,8 +88,7 @@ p.system-state {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8) var(--space-16);
-  padding-block: var(--space-12);
-  border-top: 1px solid var(--border);
+  padding-block: var(--row-pad);
 }
 .system-row p,
 .system-row h4 {
@@ -155,7 +154,7 @@ p.system-state {
 }
 .read-access {
   display: grid;
-  gap: var(--space-16);
+  gap: var(--space-24);
 }
 .read-access > * {
   min-width: 0;
@@ -209,7 +208,6 @@ p.system-state {
   margin: 0 0 var(--gap-head);
 }
 .tracker-part .system-row:first-child {
-  border-top: 0;
   padding-top: 0;
 }
 @media (max-width: 767.98px) {

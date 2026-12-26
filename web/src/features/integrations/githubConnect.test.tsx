@@ -70,7 +70,8 @@ describe("one-click GitHub App (KIN-280)", () => {
     const admin = within(form).getByRole("checkbox", { name: /Administration: read and write/ });
     // KIN-589: only GitHub runners need it, so nobody grants it unasked; the hint says what is lost and how to add it.
     expect(admin).not.toBeChecked();
-    expect(admin).toHaveAccessibleDescription(/GitHub runners on your machines do not work, everything else does\. You can add the permission later.*also covers repository settings/);
+    expect(admin).toHaveAccessibleDescription(/GitHub runners only; it also covers repository settings\. Agents never receive it\./);
+    expect(within(form).getByText(/GitHub runners on your machines do not work, everything else does\. You can add the permission later/)).not.toBeVisible(); // KIN-683: folded
     await expectAccessible(form);
 
     await user.click(within(form).getByRole("radio", { name: "An organisation" }));
@@ -251,7 +252,7 @@ describe("one-click GitHub App (KIN-280)", () => {
     await screen.findByRole("link", { name: "Install App" });
     act(() => void document.dispatchEvent(new Event("visibilitychange")));
     const card = await screen.findByRole("region", { name: "Where the App is installed" });
-    expect(card).toHaveClass("card-section"); // a section of the GitHub card in compact density (KIN-469)
+    expect(card).toHaveClass("flat"); // a section of the GitHub section, no frame (KIN-683)
     expect(within(card).getByText(/Missing: Pull requests\. Open the installation/)).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "acme" })).toHaveAttribute("href", "https://github.com/settings/installations/7");
     expect(within(card).getByText(/GitHub runners do not work here.*Everything else works/)).toBeInTheDocument();

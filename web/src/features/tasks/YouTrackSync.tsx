@@ -39,7 +39,7 @@ export function DocsSection({ d }: { d: DocsDecision }) {
   return (
     <section aria-labelledby="task-docs" className="section">
       <h2 id="task-docs">{t("tasks.docsTitle")}</h2>
-      <div className="card">
+      <div>
         {d.status === "updated" && (
           <>
             <p>{t("tasks.docs_updated")}</p>

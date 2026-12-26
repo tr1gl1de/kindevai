@@ -44,6 +44,22 @@ describe("WhatWasDone (KIN-390)", () => {
     await expectAccessible(container);
   });
 
+  it("is folded while all went well, its row says how many steps are done; a failure opens it (KIN-684)", async () => {
+    const { unmount } = await renderWithI18n(<WhatWasDone d={detail([step({ report: "x", review: reviewed }), step({ id: "s2", key: "web", title: "Web", state: "RUNNING" })])} />);
+    const fold = () => screen.getByRole("heading", { level: 2, name: "What was done" }).closest("details")!;
+    expect(fold()).not.toHaveAttribute("open");
+    expect(fold().querySelector("summary")).toHaveTextContent("Steps done: 1 of 2");
+    unmount();
+    for (const over of [{ state: "FAILED" }, { review: { ...reviewed!, handoff: { ...reviewed!.handoff!, testStatus: "missing" } } }] as Partial<Step>[]) {
+      const r = await renderWithI18n(<WhatWasDone d={detail([step({ report: "x", review: reviewed, ...over })])} />);
+      expect(fold()).toHaveAttribute("open");
+      r.unmount();
+    }
+    // Shut by the reader, its row still counts what went wrong.
+    await renderWithI18n(<WhatWasDone d={detail([step({ state: "FAILED" }), step({ id: "s2", key: "web", title: "Web", state: "FAILED" }), step({ id: "s3", key: "db", title: "DB", review: reviewed })])} />);
+    expect(fold().querySelector("summary")).toHaveTextContent("Steps done: 1 of 3, need attention: 2");
+  });
+
   it("renders the agent's words as text, never as markup", async () => {
     await renderWithI18n(<WhatWasDone d={detail([step({ report: '<img src=x onerror="alert(1)"><a href="https://e">link</a>' })])} />);
     expect(document.querySelector("img")).toBeNull();

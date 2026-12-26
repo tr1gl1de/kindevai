@@ -29,19 +29,16 @@ import { failureOf, refusalSaid } from "./failure";
 import { retryMergeWords } from "./mergeRefusal";
 import { useRepositoryChoices } from "./RepositoryField";
 import { canStop, canWork, decidable, taskActions, taskControls, type TaskActionId } from "./taskActivity";
-import { PrBadges, VerdictBadge } from "./workBadges";
 // KIN-551: opened on demand only, so it stays out of the first load (the bundle budget).
 const InterruptDialog = lazy(() => import("./InterruptDialog").then((m) => ({ default: m.InterruptDialog })));
 import "./tasks.css"; // KIN-393: it stands outside the task page too (the workbench's desk)
 
 /**
- * The task header (KIN-159, KIN-277): the title with its state; then what happens now, in plain words, beside the one
- * primary next action (the rest is in the menu); then the facts: project, YouTrack issue, pull requests with CI and
- * merge, the review, agent time. The mock planner is a secondary "Demo" action, only in demo mode or a developer build
+ * The task header (KIN-159, KIN-277, KIN-684): the title with one line about the task (its state and at most three facts);
+ * then what happens now, in plain words, beside the one primary next action (the rest is in the menu). The mock planner is a secondary "Demo" action, only in demo mode or a developer build
  * (KIN-154).
  *
- * `plain` is the workbench's desk (KIN-563): title, then the facts with the state among them, then what waits and what
- * happens; one primary button beside the reason, every other action in the "…" menu.
+ * `plain` is the workbench's desk (KIN-563): one primary button beside the reason, every other action in the "…" menu.
  */
 export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain = false, first, decision, summary, decides = false }: {
   d: TaskDetail;
@@ -90,60 +87,22 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
     </div>
   );
   const header = useKeptFocus();
-  // Nothing is needed from anybody: the desk says what happens in a line, not in a box.
-  const loud = failure ? "card warn task-now failure" : needsPerson ? "card warn task-now" : plain ? "task-now quiet" : "card task-now";
-  const facts = (
-    <ul className="plain-list actions touch-links" aria-label={t("taskPage.facts")}>
-      {plain && (
-        <li className="task-chip">
-          <TaskStateBadge state={task.state} reason={task.blockReason} holds={held} />
-          {task.paused && <Badge tone="warning">{t("tasks.paused")}</Badge>}
-        </li>
-      )}
-      <li className="task-chip">
-        <span className="task-chip-label">{t("tasks.project")}</span>{" "}
-        <Link to={tasksPath(task)}>{projectName}</Link>
-      </li>
-      {task.youtrackIssue && (
-        <li className="task-chip">
-          <span className="task-chip-label">{t("taskPage.youtrack")}</span>{" "}
-          <code>{task.youtrackIssue}</code>
-        </li>
-      )}
-      {task.issue?.provider === "local" && (
-        <li className="task-chip">
-          <span className="task-chip-label">{t("issue.title")}</span>{" "}
-          <Link to={`/issues/${encodeURIComponent(task.issue.key)}`}>{task.issue.key}</Link>
-        </li>
-      )}
-      {/* On the desk (plain) the pull requests and the review have their own places: one of each (KIN-399). */}
-      {!plain && (d.pullRequests ?? []).filter((p) => p.number).map((p) => (
-        <PrChip key={`${p.repository}/${p.branch}`} p={p} />
-      ))}
-      {!plain && <ReviewChip d={d} />}
-      {d.startedBy && (
-        <li className="task-chip">
-          <span className="task-chip-label">{t(d.planning ? "taskPage.startedBy" : "taskPage.createdBy")}</span>{" "}
-          <span>{d.startedBy}</span>
-        </li>
-      )}
-      <li className="task-chip">
-        <span className="task-chip-label">{t("tasks.agentTime")}</span>{" "}
-        <AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} />
-      </li>
-    </ul>
-  );
+  // Nothing is needed from anybody: what happens is a line, not a box.
+  const loud = failure ? "card warn task-now failure" : needsPerson ? "card warn task-now" : "task-now quiet";
+  const facts = <Facts d={d} projectName={projectName} held={held} prs={!plain} />;
   return (
     <header ref={header.ref} onFocus={header.onFocus} className={plain ? "task-header desk-head" : "task-header"}>
-      <div className="row task-title-row">
-        <PageHeading>{task.title}</PageHeading>
-        {!plain && <TaskStateBadge state={task.state} reason={task.blockReason} holds={held} />}
-        {!plain && task.paused && <Badge tone="warning">{t("tasks.paused")}</Badge>}
-        {plain && !button && bar}
+      {/* The title, one line about the task, then what happens now. The stage track (KIN-690) is the next line of
+          .task-name; the relations stand in `summary`, after what happens now. */}
+      <div className="task-name">
+        <div className="row task-title-row">
+          <PageHeading>{task.title}</PageHeading>
+          {plain && !button && bar}
+        </div>
+        {facts}
       </div>
       {/* Under the title and as wide as the page: beside the menu it would squeeze the title on a phone. */}
       {plain && own.alert}
-      {plain && facts}
       {first}
       {decision ? (
         decision
@@ -165,7 +124,6 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
       </div>
       )}
       {summary}
-      {!plain && facts}
       {own.dialogs}
     </header>
   );
@@ -232,33 +190,66 @@ function StatusText({ d, plain }: { d: TaskDetail; plain: boolean }) {
   return <>{t(`taskPage.status_${task.state}`)}</>;
 }
 
-function PrChip({ p }: { p: PullRequest }) {
+/**
+ * KIN-684: one state and at most three facts, in quiet words: the project, the issue, then the pull requests (where they
+ * have no place of their own) or the agents' time. The rest is under "About the task" and "Details".
+ */
+function Facts({ d, projectName, held, prs }: { d: TaskDetail; projectName: string; held: Blocker[]; prs: boolean }) {
   const { t } = useTranslation();
+  const { task, time } = d;
+  const pulls = prs ? (d.pullRequests ?? []).filter((p) => p.number) : [];
+  const badge = <TaskStateBadge state={task.state} reason={task.blockReason} holds={held} />;
+  // A pause waits for a person: it is the state, unless the task waits for one already or has failed.
+  const state = ownerState(task.state, { reason: task.blockReason, holds: held }).state;
+  const urgent = state === "waiting" || state === "failed";
   return (
-    <li className="task-chip">
-      {p.url ? <ExternalLink href={p.url}>{t("taskPage.pr", { n: p.number ?? 0 })}</ExternalLink> : t("taskPage.pr", { n: p.number ?? 0 })}
-      <PrBadges p={p} />
-    </li>
+    <ul className="plain-list task-facts touch-links" aria-label={t("taskPage.facts")}>
+      <li>
+        {task.paused && !urgent ? <Badge tone="warning">{t("tasks.paused")}</Badge> : badge}
+        {task.paused && urgent && <span>{t("tasks.paused")}</span>}
+      </li>
+      <li>
+        <span className="visually-hidden">{t("tasks.project")}: </span>
+        <Link to={tasksPath(task)}>{projectName}</Link>
+      </li>
+      {task.youtrackIssue ? (
+        <li>
+          <span className="visually-hidden">{t("taskPage.youtrack")}: </span>
+          <span>{task.youtrackIssue}</span>
+        </li>
+      ) : task.issue?.provider === "local" && (
+        <li>
+          <span className="visually-hidden">{t("issue.title")}: </span>
+          <Link to={`/issues/${encodeURIComponent(task.issue.key)}`}>{task.issue.key}</Link>
+        </li>
+      )}
+      {pulls.length > 0 ? (
+        <li>
+          {pulls.map((p) => <PrFact key={`${p.repository}/${p.branch}`} p={p} />)}
+        </li>
+      ) : time.agentStatus !== "none" && (
+        <li>
+          <span>{t("tasks.agentTime")}: <AgentTimeValue ms={time.agentMs} status={time.agentStatus} /></span>
+        </li>
+      )}
+    </ul>
   );
 }
 
-/** The latest review verdict of the execution, or the round in progress. */
-function ReviewChip({ d }: { d: TaskDetail }) {
+/** A pull request's number; what went wrong with it in words, the rest is with the steps. */
+function PrFact({ p }: { p: PullRequest }) {
   const { t } = useTranslation();
-  const loops = (d.execution?.steps ?? []).map((s) => s.review).filter((r) => !!r);
-  if (loops.length === 0) return null;
-  const changes = loops.some((r) => r.verdict?.verdict === "changes_requested" && r.phase !== "publish");
-  const inReview = loops.find((r) => r.phase === "review");
-  const approved = loops.some((r) => r.verdict?.verdict === "approve");
+  const name = t("taskPage.pr", { n: p.number ?? 0 });
+  const wrong = [
+    p.state === "failed" && t("tasks.prState_failed"),
+    p.state === "open" && p.ci === "failed" && t("tasks.ci_failed"),
+    p.merge === "failed" && t("tasks.merge_failed"),
+  ].filter((x) => !!x);
   return (
-    <li className="task-chip">
-      <span className="task-chip-label">{t("taskPage.review")}</span>{" "}
-      {/* Rounds count from 0 (the first review); people count from 1. */}
-      {inReview ? <Badge tone="info">{t("taskPage.reviewRound", { n: inReview.round + 1 })}</Badge>
-        : changes ? <VerdictBadge verdict="changes_requested" />
-        : approved ? <VerdictBadge verdict="approve" />
-        : <Badge>{t("taskPage.reviewPending")}</Badge>}
-    </li>
+    <>
+      {p.url ? <ExternalLink href={p.url}>{name}</ExternalLink> : <span>{name}</span>}
+      {wrong.map((x) => <span key={x as string}>{x}</span>)}
+    </>
   );
 }
 

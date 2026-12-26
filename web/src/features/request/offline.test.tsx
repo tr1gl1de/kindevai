@@ -451,3 +451,47 @@ describe("a file of the plan chat (KIN-581)", () => {
     await waitFor(() => expect(screen.queryByText("notes.md")).not.toBeInTheDocument());
   });
 });
+
+// KIN-684: on the task page the field stands behind "Reply to the plan", but never what is begun, waits or was attached.
+describe("the reply to the plan, on demand", () => {
+  const ui = <DiscussionPanel taskId="t1" currentRevision={1} onDemand />;
+  const reply = () => screen.queryByRole("button", { name: "Reply to the plan" });
+  const field = () => screen.findByRole("textbox", { name: "Message to the agent" });
+  const write = async (text: string) => {
+    await userEvent.click(await screen.findByRole("button", { name: "Reply to the plan" }));
+    await fill(userEvent.setup(), await field(), text);
+  };
+
+  it("opens by itself with the words that were begun", async () => {
+    world();
+    const view = await mount(ui);
+    await write("half a thought");
+    view.show(null);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    view.show(ui);
+    expect(await field()).toHaveValue("half a thought");
+    expect(reply()).toBeNull();
+  });
+
+  it("opens by itself with a file that was attached", async () => {
+    const net = world();
+    net.files = [{ id: "f1", name: "shot.png", size: 10, contentType: "image/png", kind: "image", createdAt: at }];
+    await mount(ui);
+    expect(await field()).toHaveValue("");
+    expect(reply()).toBeNull();
+  });
+
+  it("opens by itself while a message waits for the network", async () => {
+    const net = world();
+    const view = await mount(ui);
+    await write("later");
+    await lose(net);
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(waits()).toBeInTheDocument());
+    net.up = true; // the thread can be read again; nothing was told of it yet
+    view.show(null);
+    view.show(ui);
+    expect(await field()).toHaveValue("");
+    expect(reply()).toBeNull();
+  });
+});

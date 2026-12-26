@@ -46,6 +46,8 @@ export interface DiscussionPanelProps {
   level?: 2 | 3;
   /** KIN-399, the hybrid shell: words only, every piece of code left out (plainText). */
   plain?: boolean;
+  /** KIN-684: beside the task's one chat this is a reply on the plan: its field opens on demand. */
+  onDemand?: boolean;
 }
 
 /**
@@ -55,7 +57,7 @@ export interface DiscussionPanelProps {
  * the AI's thinking folded over the answer being written, Copy on every message and Edit on the last question.
  * Message texts are untrusted: the person's are text, the AI's Markdown through ui/Markdown.
  */
-export function DiscussionPanel({ taskId, currentRevision, canManage, approvals, level = 3, plain }: DiscussionPanelProps) {
+export function DiscussionPanel({ taskId, currentRevision, canManage, approvals, level = 3, plain, onDemand }: DiscussionPanelProps) {
   const { t } = useTranslation();
   const q = useDiscussion(taskId);
   const titleId = useId();
@@ -71,7 +73,7 @@ export function DiscussionPanel({ taskId, currentRevision, canManage, approvals,
         <>
           {/* A failed background poll keeps the thread and the draft; polling goes on and recovers by itself. */}
           {q.isError && <p className="card warn">{t("planDiscussion.refreshFailed")}</p>}
-          <Thread level={level} taskId={taskId} th={q.data} currentRevision={currentRevision} canManage={canManage} approvals={approvals} plain={plain} />
+          <Thread level={level} taskId={taskId} th={q.data} currentRevision={currentRevision} canManage={canManage} approvals={approvals} plain={plain} onDemand={onDemand} />
         </>
       ) : q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
@@ -101,7 +103,7 @@ export function useRefreshOnNews(taskId: string, th: DiscussionThread | undefine
   }, [mark, qc, taskId]);
 }
 
-function Thread({ level, taskId, th, currentRevision, canManage, approvals, plain }: {
+function Thread({ level, taskId, th, currentRevision, canManage, approvals, plain, onDemand = false }: {
   level: 2 | 3;
   taskId: string;
   th: DiscussionThread;
@@ -109,6 +111,7 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals, plai
   canManage?: boolean;
   approvals?: Approval[];
   plain?: boolean;
+  onDemand?: boolean;
 }) {
   const { t } = useTranslation();
   const me = useMe(true);
@@ -153,6 +156,9 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals, plai
   }
   const unsent = usePlanUnsent(taskId, draft, box);
   if (unsent.line) shown.push(unsent.line);
+  // What is begun, waits or can be stopped is never behind the button; once open the field stays.
+  const [replying, setReplying] = useState(!onDemand);
+  if (!replying && (draft.text || th.drafts?.length || th.inFlight || unsent.waiting)) setReplying(true);
   return (
     <div className="chat-column discussion-chat">
       {shown.length === 0 ? (
@@ -161,7 +167,17 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals, plai
       ) : (
         <MessageList label={t("planDiscussion.messages")} messages={shown} />
       )}
-      <ThreadFooter taskId={taskId} th={th} canManage={canManage} draft={draft} unsent={unsent} box={box} thinking={false} />
+      {replying || !th.canWrite ? (
+        <ThreadFooter taskId={taskId} th={th} canManage={canManage} draft={draft} unsent={unsent} box={box} />
+      ) : (
+        <div className="row">
+          <Button onClick={() => {
+            setReplying(true);
+            setEdits((n) => n + 1); // the field takes the focus
+          }}>{t("planDiscussion.reply")}</Button>
+          <span className="muted small">{t("planDiscussion.reapprovalNote")}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -261,9 +277,9 @@ function MessageState({ m }: { m: DiscussionMessage }) {
 
 /**
  * What follows the messages: how many were used, whether the AI is answering, and the composer — or why the viewer
- * cannot write (read-only, closed). Also under the task page's timeline (KIN-159).
+ * cannot write (read-only, closed).
  */
-export function ThreadFooter({ taskId, th, canManage, draft, unsent, box, thinking = true }: {
+function ThreadFooter({ taskId, th, canManage, draft, unsent, box }: {
   taskId: string;
   th: DiscussionThread;
   canManage?: boolean;
@@ -272,8 +288,6 @@ export function ThreadFooter({ taskId, th, canManage, draft, unsent, box, thinki
   /** What waits for the network (usePlanUnsent): the screen's, as its line stands in the screen's list. */
   unsent: ReturnType<typeof usePlanUnsent>;
   box?: RefObject<HTMLTextAreaElement | null>;
-  /** Show what the AI thinks here; off where the list shows it over the answer being written. */
-  thinking?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -286,7 +300,6 @@ export function ThreadFooter({ taskId, th, canManage, draft, unsent, box, thinki
           <Spinner size="sm" /> {t("planDiscussion.inFlight")}
         </p>
       )}
-      {thinking && th.running && <AttemptThinking taskId={taskId} stepId={th.running.stepId} fence={th.running.fence} agent={th.running.agent} live />}
       {th.canWrite ? (
         <PlanComposer taskId={taskId} th={th} draft={draft} unsent={unsent} box={box} canManage={canManage} />
       ) : (
@@ -532,7 +545,7 @@ const FEW = 5;
 const NEAR = 0.8;
 
 /** The words for the plan chat of a task not sent yet (KIN-580), by person. */
-export function usePlanDraft(taskId: string): ChatDraft {
+function usePlanDraft(taskId: string): ChatDraft {
   const me = useMe(true).data?.id;
   return useDraft(taskPlace(me, taskId), "plan");
 }
@@ -541,7 +554,7 @@ export function usePlanDraft(taskId: string): ChatDraft {
 export const taskPlace = (me: string | undefined, taskId: string) => (me ? `${me}/chat/task/${taskId}` : "");
 
 /** The plan chat's message that waits for the network (KIN-581); its files wait with it, out of the field. */
-export function usePlanUnsent(taskId: string, draft: ChatDraft, box: RefObject<HTMLTextAreaElement | null>) {
+function usePlanUnsent(taskId: string, draft: ChatDraft, box: RefObject<HTMLTextAreaElement | null>) {
   const me = useMe(true).data?.id;
   const [returned, setReturned] = useState<{ files: DiscussionAttachment[] }>();
   const unsent = useUnsent(taskPlace(me, taskId), draft, box, useLimitWords(), (m) => m.files && setReturned({ files: m.files }));

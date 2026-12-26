@@ -28,7 +28,7 @@ export function PlanSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean })
       {d.revision ? <Revision taskId={d.task.id} rev={d.revision} execution={d.execution} /> : !d.planning && <p className="muted">{t("tasks.noPlan")}</p>}
       {d.revision && (
         <DiscussionPanel taskId={d.task.id} currentRevision={d.task.planRevision} canManage={canWork(d)}
-          approvals={approvals.data} />
+          approvals={approvals.data} onDemand />
       )}
     </section>
   );
@@ -142,7 +142,7 @@ function PlannerRun({ taskId, run, isOwner }: { taskId: string; run: PlanningRun
     run.articles.length > 0 && t("tasks.plannerArticles", { ids: run.articles.join(", ") }),
   ].filter(Boolean);
   return (
-    <section className={`card planner planner-${run.state.toLowerCase()}`} aria-labelledby="task-planner">
+    <section className={`planner planner-${run.state.toLowerCase()}`} aria-labelledby="task-planner">
       <h3 id="task-planner">{t("tasks.plannerTitle")}</h3>
       <dl className="details">
         <dt>{t("tasks.plannerState")}</dt>

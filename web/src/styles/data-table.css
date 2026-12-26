@@ -7,7 +7,7 @@
 }
 .sort-button {
   font: inherit;
-  font-weight: var(--weight-strong);
+  font-weight: inherit;
   color: inherit;
   background: none;
   border: 0;
@@ -23,7 +23,8 @@
   color: var(--muted);
 }
 /* The column that sorts the table stands out from the ones that could. */
-[aria-sort] .sort-icon {
+[aria-sort] .sort-icon,
+[aria-sort] .sort-button {
   color: var(--text);
 }
 .linked-row {
@@ -90,8 +91,8 @@ td.cell-main .row-link:focus-visible {
   outline-offset: calc(-1 * var(--focus-ring));
 }
 td.cell-main .cell-value > .muted {
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
 }
 /* KIN-268: a row's details (DataTable's details): the toggle at the row's end, the facts on a full line under it. */
 .details-toggle {
@@ -123,14 +124,10 @@ td.cell-main .cell-value > .muted {
   text-align: end;
   white-space: nowrap;
 }
-tr:has(+ .details-row-line) > td {
-  border-bottom: 0;
-}
 .row-details {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--well);
+  border: 1px solid transparent; /* forced colours draw it */
   border-radius: var(--radius);
-  box-shadow: var(--shadow-well);
   padding: var(--space-12);
   overflow-wrap: anywhere;
 }
@@ -146,6 +143,7 @@ tr:has(+ .details-row-line) > td {
   align-items: center;
   gap: var(--space-8);
   margin-bottom: var(--space-8);
+  padding-inline: var(--space-8);
 }
 .table-sort label {
   font-weight: var(--weight-label);
@@ -161,7 +159,6 @@ tr:has(+ .details-row-line) > td {
   list-style: none;
   margin: 0;
   padding: 0;
-  border-top: 1px solid var(--border);
 }
 .data-list-row {
   display: flex;
@@ -170,7 +167,8 @@ tr:has(+ .details-row-line) > td {
   gap: var(--space-4) var(--space-12);
   min-height: var(--control-h);
   padding: var(--row-pad) 0;
-  border-bottom: 1px solid var(--border);
+  padding-inline: var(--space-8); /* the text starts where a table's does, inside the hover veil */
+  border-radius: var(--radius);
 }
 .data-list-main {
   flex: 1 1 12rem; /* wide actions wrap under the text; one button or a toggle stays beside it */
@@ -201,8 +199,8 @@ tr:has(+ .details-row-line) > td {
   align-items: center;
   gap: var(--space-8);
   margin-top: var(--space-4);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
 }
 .data-list-status {
   flex: none;
@@ -298,8 +296,4 @@ tr:has(+ .details-row-line) > td {
 .cell-actions .row-actions {
   flex-wrap: nowrap;
   justify-content: flex-end;
-}
-/* KIN-567: in a card the card's own edge, or the rule above its footer, ends the table: no second line. */
-.card tbody > tr:last-child > td {
-  border-bottom-color: transparent;
 }

@@ -13,8 +13,8 @@
   list-style: none;
   background: var(--surface);
   color: var(--text);
-  /* KIN-676: the shadow alone lifts it; the edge is drawn on dark and by forced colours (below). */
-  border: 1px solid transparent;
+  /* KIN-676: the shadow alone lifts it; the token draws the edge on dark, forced colours in any theme. */
+  border: 1px solid var(--overlay-edge);
   border-radius: var(--radius-lg); /* its items take the small radius: under 4 is left of 8 less the padding */
   box-shadow: var(--shadow-float);
 }
@@ -61,22 +61,10 @@
   /* KIN-573: in the body it would keep the body's size: it takes the one of the density it carries. */
   font-size: var(--size-ui);
   line-height: var(--leading-ui);
-  border: 1px solid transparent;
+  border: 1px solid var(--overlay-edge);
   /* A large surface: the large tier (KIN-470). */
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-float);
-}
-
-/* Shadows do not show on the dark page (KIN-485), so there the edge of a panel is drawn. */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .menu,
-  :root:not([data-theme="light"]) .popover {
-    border-color: var(--float-edge);
-  }
-}
-:root[data-theme="dark"] .menu,
-:root[data-theme="dark"] .popover {
-  border-color: var(--float-edge);
 }
 
 /* A short hint at the pointer and the focus (KIN-432, web/src/ui/Tooltip.tsx). */

@@ -576,13 +576,12 @@ describe("atoms (KIN-485)", () => {
   });
 
   it("edges floating layers only on dark, with --border-strong, where shadows do not show", () => {
-    expect(decl(":root", "--float-edge")).toBe("var(--border)");
+    expect(decl(":root", "--overlay-edge")).toBe("transparent");
     for (const sel of [':root:not([data-theme="light"])', ':root[data-theme="dark"]']) {
       const media = sel.includes("not") ? "@media (prefers-color-scheme: dark)" : "";
-      expect([sel, decl(sel, "--float-edge", media)]).toEqual([sel, "var(--border-strong)"]);
+      expect([sel, decl(sel, "--overlay-edge", media)]).toEqual([sel, "var(--border-strong)"]);
     }
-    // KIN-676: the panel's own frame is transparent; on dark it takes --float-edge (calmOverlays.test.ts).
-    for (const sel of [".menu", ".popover", ".dialog"]) expect([sel, decl(sel, "border")]).toEqual([sel, "1px solid transparent"]);
+    for (const sel of [".menu", ".popover", ".dialog"]) expect([sel, decl(sel, "border")]).toEqual([sel, "1px solid var(--overlay-edge)"]);
     // A transparent frame, which forced colours draw.
     expect(decl(".tooltip", "border")).toBe("1px solid transparent");
   });

@@ -18,7 +18,6 @@ for (const file of ["tabs", "popovers", "dialog", "toast", "feedback"]) {
 const decl = (selector: string, prop: string, media = "") =>
   rules.filter((r) => r.media === media && r.selectors.includes(selector) && r.decls[prop] !== undefined).at(-1)?.decls[prop];
 
-const DARK_OS = "(prefers-color-scheme: dark)";
 const PHONE = "(max-width: 767.98px)";
 
 describe("tabs: no full-width line, a thin mark, words in one row (criterion 1)", () => {
@@ -43,12 +42,22 @@ describe("tabs: no full-width line, a thin mark, words in one row (criterion 1)"
 });
 
 describe("what floats: one soft shadow, no double frame, more room inside (criterion 2)", () => {
-  it.each([".menu", ".popover", ".dialog"])("%s is lifted by its shadow; its edge shows only on dark and in forced colours", (selector) => {
-    expect([decl(selector, "border"), decl(selector, "box-shadow")]).toEqual(["1px solid transparent", "var(--shadow-float)"]);
-    const file = selector === ".dialog" ? read("dialog") : read("popovers");
-    expect(file).toContain(`:root[data-theme="dark"] ${selector}`);
-    expect(decl(`:root:not([data-theme="light"]) ${selector}`, "border-color", DARK_OS)).toBe("var(--float-edge)");
-    expect(decl(`:root[data-theme="dark"] ${selector}`, "border-color")).toBe("var(--float-edge)");
+  it.each([".menu", ".popover", ".dialog"])("%s is lifted by its shadow; one token says when its edge shows", (selector) => {
+    expect([decl(selector, "border"), decl(selector, "box-shadow")]).toEqual(["1px solid var(--overlay-edge)", "var(--shadow-float)"]);
+    expect(rules.filter((r) => r.selectors.some((s) => s.includes(selector)) && r.decls["border-color"] !== undefined)).toEqual([]);
+  });
+
+  it("has --overlay-edge transparent in light and a real edge in both dark blocks", () => {
+    const values = [...read("tokens").matchAll(/--overlay-edge: ([^;]+);/g)].map((m) => m[1]);
+    expect(values).toEqual(["transparent", "var(--border-strong)", "var(--border-strong)"]);
+  });
+
+  it("rings the panel softly on every side, so a menu opened upward over a white card has a top edge", () => {
+    expect(read("tokens")).toMatch(/--shadow-float:\s*0 0 4px color-mix\(in srgb, var\(--shadow-ink\) 16%, transparent\),/);
+  });
+
+  it("draws the quiet button of a dialog's foot in the text colour, so it reads as a button", () => {
+    expect(decl(".dialog-actions .button.ghost", "color")).toBe("var(--text)");
   });
 
   it("gives the menu, the popover, the tooltip and the notice more room, and floating panels the 8 px corner", () => {

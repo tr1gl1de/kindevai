@@ -49,7 +49,7 @@ If two things look glued together, take the next step of space, not a line.
 - Tone parts: the page and a dialog are `--bg`, a panel is `--surface`, a card is `--card-ground` (white on the page, Cream on
   a panel). A container painted `--surface` that holds cards sets `--card-ground: var(--bg)`; a card only reads it.
 - Raw text (code, log, command, chip) lies in a well: `--well`, a veil seen on any ground. Never `--bg` for that.
-- Panels have no shadow and no edge. Only what floats has `--shadow-float`.
+- Panels have no shadow and no edge. Only what floats has `--shadow-float`; its edge is `--overlay-edge` (drawn on dark only).
 - `.card` keeps `1px solid var(--border)`: the tones are close. Only KIN-674 may change that, in `cards.css`; no other task
   adds or removes a card's line.
 - **A card is only** a decision, an input (the composer, a form in its own right) or a separate object that is opened, moved or

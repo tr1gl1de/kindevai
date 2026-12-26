@@ -49,13 +49,17 @@ export function SecurityPage() {
   const telegram = useTelegramLink();
   const pkCount = passkeys.data?.passkeys.length;
   const linked = telegram.data ? !!telegram.data.identity : undefined;
+  // KIN-681: one Honey button in view. It is the passkey's until another form is being filled in; a typed Telegram code,
+  // a step already under way, outranks a new password.
+  const [passwordTyped, setPasswordTyped] = useState(false);
+  const [codeTyped, setCodeTyped] = useState(false);
   return (
     <div className="narrow security-page">
       <PageHeading>{t("security.title")}</PageHeading>
       <p className="security-intro">{t("security.intro")}</p>
-      <PasskeysSection />
-      <TelegramLinkSection />
-      <PasswordSection hasPassword={me?.hasPassword !== false} removal={passwordRemoval(pkCount, linked)} passkeys={pkCount} linked={linked} />
+      <PasskeysSection quiet={passwordTyped || codeTyped} />
+      <TelegramLinkSection onCodeTyped={setCodeTyped} />
+      <PasswordSection hasPassword={me?.hasPassword !== false} removal={passwordRemoval(pkCount, linked)} passkeys={pkCount} linked={linked} outranked={codeTyped} onTyped={setPasswordTyped} />
       <SessionsSection />
     </div>
   );
@@ -92,7 +96,7 @@ function unavailableText(t: SecurityT, reason: string): string {
 
 type Dialog = { kind: "add" } | { kind: "rename"; passkey: OwnPasskey } | { kind: "remove"; passkey: OwnPasskey };
 
-function PasskeysSection() {
+function PasskeysSection({ quiet }: { quiet: boolean }) {
   const { t: tc } = useTranslation();
   const { t } = useTranslation();
   const notify = useNotify();
@@ -191,7 +195,7 @@ function PasskeysSection() {
   const full = !!data && data.passkeys.length >= data.max;
   const addButton =
     data && data.available && canCreate && !full ? (
-      <Button ref={addRef} variant="primary" icon={<PasskeyIcon />} onClick={() => open({ kind: "add" })}>
+      <Button ref={addRef} variant={quiet ? "secondary" : "primary"} icon={<PasskeyIcon />} onClick={() => open({ kind: "add" })}>
         {t("security.passkeys.add")}
       </Button>
     ) : null;
@@ -322,7 +326,7 @@ function PasskeyRow({ passkey: pk, onRename, onRemove }: { passkey: OwnPasskey; 
       <div className="passkey-main">
         <div className="row passkey-title">
           <span className="passkey-name">{pk.name}</span>
-          <Badge>{pk.backedUp ? t("security.passkeys.synced") : t("security.passkeys.deviceBound")}</Badge>
+          <span className="muted">{pk.backedUp ? t("security.passkeys.synced") : t("security.passkeys.deviceBound")}</span>
           {pk.suspectedClone && <Badge tone="danger">{t("security.passkeys.clone")}</Badge>}
         </div>
         <p className="passkey-meta">
@@ -344,11 +348,13 @@ function PasskeyRow({ passkey: pk, onRename, onRemove }: { passkey: OwnPasskey; 
   );
 }
 
-function PasswordSection({ hasPassword, removal, passkeys, linked }: {
+function PasswordSection({ hasPassword, removal, passkeys, linked, outranked, onTyped }: {
   hasPassword: boolean;
   removal: PasswordRemoval;
   passkeys: number | undefined;
   linked: boolean | undefined;
+  outranked: boolean;
+  onTyped: (typed: boolean) => void;
 }) {
   const { t: tc } = useTranslation();
   const { t } = useTranslation();
@@ -412,6 +418,8 @@ function PasswordSection({ hasPassword, removal, passkeys, linked }: {
         key={round}
         temporary={false}
         quiet
+        outranked={outranked}
+        onTyped={onTyped}
         firstPassword={!hasPassword}
         onDone={(wasFirst) => {
           notify(wasFirst ? tc("account.firstSet") : tc("account.changed"));

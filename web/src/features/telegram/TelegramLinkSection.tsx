@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isApiError } from "../../api/client";
@@ -20,7 +20,7 @@ import { TelegramLoginButton } from "./TelegramLoginButton";
 const fields = ["code"] as const;
 
 /** Account page: link this account to Telegram (two-sided confirmation) or unlink it. */
-export function TelegramLinkSection() {
+export function TelegramLinkSection({ onCodeTyped }: { onCodeTyped?: (typed: boolean) => void } = {}) {
   const { t, i18n } = useTranslation();
   const notify = useNotify();
   const status = useTelegramLink();
@@ -38,6 +38,12 @@ export function TelegramLinkSection() {
   const { errors, show, clear, register } = useFieldErrors(fields);
   const data = useShownData(status);
   closeWhenRefused(status, confirmUnlink, () => setConfirmUnlink(false));
+  // KIN-681: the page keeps one main button, and a code being typed takes it.
+  const codeTyped = code !== "" && !data?.identity && data?.request?.state === "awaiting_code";
+  useEffect(() => {
+    onCodeTyped?.(codeTyped);
+    return () => onCodeTyped?.(false);
+  }, [codeTyped, onCodeTyped]);
 
   async function onStart() {
     setFormError(undefined);

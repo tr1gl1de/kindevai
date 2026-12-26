@@ -398,7 +398,8 @@ describe("motion", () => {
   it("lists the settings hub as rows in one column in every density (KIN-681)", () => {
     const rows = all.filter((x) => x.selector.includes(".settings-list"));
     expect(rows.filter((x) => x.decls["grid-template-columns"]?.includes("repeat("))).toEqual([]);
-    expect(rows.filter((x) => x.decls["border"] !== undefined)).toEqual([]);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.flatMap((x) => Object.keys(x.decls).filter((d) => /^border(-(top|bottom|block|block-start|block-end))?(-(width|style|color))?$/.test(d)))).toEqual([]);
   });
 
   it("draws the machine load meters without boxes (KIN-486)", () => {

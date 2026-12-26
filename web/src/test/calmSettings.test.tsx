@@ -38,11 +38,43 @@ describe("criterion 1: sign-in and setup are a narrow, quiet column", () => {
     expect(primaries()).toEqual(["Sign in"]);
   });
 
-  it("keeps the reveal button of a secret quiet too, and one main button in the wizard", async () => {
+  it("keeps the reveal button of a secret quiet too", async () => {
     await renderWithI18n(<SecretField label="Token" />);
     expect(screen.getByRole("button", { name: "Show: Token" })).toHaveClass("ghost");
   });
 });
+
+describe("criterion 1: one main button on each sign-in screen", () => {
+  it("in the setup wizard", async () => {
+    server.use(http.get("/api/setup/status", () => json({ setupRequired: true })));
+    await renderApp("/");
+    await screen.findByRole("button", { name: "Create Owner and finish setup" });
+    expect(primaries()).toEqual(["Create Owner and finish setup"]);
+  });
+
+  it("keeps the password submit main on the forced first sign-in screen, before anything is typed", async () => {
+    signedIn({ mustChangePassword: true });
+    await renderApp("/");
+    await screen.findByRole("button", { name: "Save password" });
+    expect(primaries()).toEqual(["Save password"]);
+  });
+});
+
+/** Account → Security with every action on offer: passkeys can be added and Telegram can be linked. */
+async function security(telegram: object, run: () => Promise<void>) {
+  signedIn();
+  server.use(http.get("/api/telegram/link", () => json({ configured: true, identity: null, request: null, ...telegram })));
+  Object.defineProperty(window, "PublicKeyCredential", { value: function PublicKeyCredential() {}, configurable: true });
+  Object.defineProperty(navigator, "credentials", { value: { create: () => Promise.resolve(null), get: () => Promise.resolve(null) }, configurable: true });
+  try {
+    await renderApp("/account/security");
+    await screen.findByRole("button", { name: "Add a passkey" });
+    await run();
+  } finally {
+    Reflect.deleteProperty(window, "PublicKeyCredential");
+    Reflect.deleteProperty(navigator, "credentials");
+  }
+}
 
 describe("criterion 2: settings are one airy list, one main button in view", () => {
   it("lists the sections as rows without cards, in one column", async () => {
@@ -53,22 +85,76 @@ describe("criterion 2: settings are one airy list, one main button in view", () 
     expect(rule(sheet("features/settings/settingsHub.css"), ".settings-list")).not.toContain("repeat(");
   });
 
-  it("leaves Security with the passkey button alone until the password is being typed", async () => {
-    signedIn();
-    server.use(http.get("/api/telegram/link", () => json({ configured: true, identity: null, request: null })));
-    Object.defineProperty(window, "PublicKeyCredential", { value: function PublicKeyCredential() {}, configurable: true });
-    Object.defineProperty(navigator, "credentials", { value: { create: () => Promise.resolve(null), get: () => Promise.resolve(null) }, configurable: true });
-    try {
-      await renderApp("/account/security");
+  it("leaves Security with the passkey button alone until a new password is typed", async () => {
+    await security({}, async () => {
       await screen.findByRole("button", { name: "Link Telegram" });
-      await screen.findByRole("button", { name: "Add a passkey" });
       expect(primaries()).toEqual(["Add a passkey"]);
-      await fill(userEvent.setup(), screen.getByLabelText("New password"), "a long new password");
-      expect(primaries()).toContain("Save password");
-    } finally {
-      Reflect.deleteProperty(window, "PublicKeyCredential");
-      Reflect.deleteProperty(navigator, "credentials");
-    }
+      const user = userEvent.setup();
+      // A password manager fills the current password on load: that alone moves nothing.
+      await fill(user, screen.getByLabelText("Current password"), "filled by a manager");
+      expect(primaries()).toEqual(["Add a passkey"]);
+      await fill(user, screen.getByLabelText("New password"), "a long new password");
+      expect(primaries()).toEqual(["Save password"]);
+      await user.clear(screen.getByLabelText("New password"));
+      expect(primaries()).toEqual(["Add a passkey"]);
+    });
+  });
+
+  it("gives the one main button to a typed Telegram code, a new password typed beside it or not", async () => {
+    const request = { state: "awaiting_code", expiresAt: "2026-12-24T12:10:00Z", telegramName: "@ann" };
+    await security({ request }, async () => {
+      const code = await screen.findByLabelText("Code from Telegram");
+      expect(primaries()).toEqual(["Add a passkey"]);
+      const user = userEvent.setup();
+      await fill(user, screen.getByLabelText("New password"), "a long new password");
+      await fill(user, code, "123456");
+      expect(primaries()).toEqual(["Link this account"]);
+      await user.clear(code);
+      expect(primaries()).toEqual(["Save password"]);
+    });
+  });
+
+  it("asks nothing loud of the review period", async () => {
+    signedIn();
+    server.use(http.get("/api/audit/review", () => json({ since: "2026-12-01T09:00:00Z", items: [], changes: [], truncated: false })));
+    await renderApp("/audit/review");
+    expect(await screen.findByRole("button", { name: "Show changes" })).not.toHaveClass("primary");
+  });
+
+  it("keeps Done beside a one-time secret quiet", async () => {
+    signedIn();
+    server.use(
+      http.get("/api/users", () => json([{ ...owner, disabled: false }])),
+      http.post("/api/users", () => json({ user: { id: "u2", login: "carol", role: "user", disabled: false, mustChangePassword: true }, temporaryPassword: "Tmp7pass8word9xy" }, 201)),
+    );
+    await renderApp("/users");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "New account" }));
+    const form = screen.getByRole("dialog", { name: "New account" });
+    await fill(user, within(form).getByLabelText("Login"), "carol");
+    await user.click(within(form).getByRole("button", { name: "Create account" }));
+    const secret = await screen.findByRole("region", { name: "Temporary password for carol" });
+    expect(within(secret).getByRole("button", { name: "Done" })).not.toHaveClass("primary");
+  });
+
+  it("says neutral states in plain words", async () => {
+    signedIn();
+    server.use(
+      http.get("/api/users", () => json([{ ...owner, disabled: false }])),
+      http.get("/api/invitations", () => json([{ id: "i1", projectId: "p1", projectName: "Web", role: "member", state: "pending", createdAt: "2026-12-01T10:00:00Z", expiresAt: "2027-01-01T10:00:00Z" }])),
+    );
+    await renderApp("/users");
+    await screen.findByRole("cell", { name: "Web" });
+    expect(document.querySelectorAll("table .badge")).toHaveLength(0);
+  });
+
+  it("writes how a session signed in as part of its meta line", async () => {
+    signedIn();
+    server.use(http.get("/api/auth/sessions", () => json({ sessions: [{ id: "s1", via: "password", browser: "Firefox", os: "Linux", network: "", createdAt: "2026-12-07T08:00:00Z", lastSeenAt: "2026-12-07T09:00:00Z", current: true }] })));
+    await renderApp("/account/security");
+    const row = within(await screen.findByRole("list", { name: "Your sessions" })).getByRole("listitem");
+    expect(row.querySelector(".session-meta")).toHaveTextContent(/password/i);
+    expect(row.querySelector(".badge")).toBeNull();
   });
 
   it("makes updating the maintenance reason the main button only once the reason changes", async () => {
@@ -84,12 +170,26 @@ describe("criterion 2: settings are one airy list, one main button in view", () 
 });
 
 describe("criterion 3: long explanations are folded", () => {
-  it("folds the rest of the maintenance backup text", async () => {
+  it("keeps the warning about the key beside the command and folds the rest of the backup text", async () => {
     signedIn();
     await renderApp("/settings/maintenance");
     await screen.findByRole("heading", { name: "Backup and move" });
-    expect(folding(/keep it apart from the archive/)).toBeInstanceOf(HTMLDetailsElement);
-    expect(folding(/keep it apart from the archive/)).not.toHaveAttribute("open");
+    expect(screen.getByText(/without it the backup cannot be opened/).closest("details")).toBeNull();
+    expect(screen.getByText(/keep it apart from the archive/i).closest("details")).toBeNull();
+    expect(folding(/see the README/)).toBeInstanceOf(HTMLDetailsElement);
+    expect(folding(/see the README/)).not.toHaveAttribute("open");
+  });
+
+  it("folds why a setup step is needed", async () => {
+    signedIn();
+    server.use(
+      http.get("/api/setup/guide", () => json({ dismissed: false, dismissedAt: null, hasRepository: false, repository: null, hasPullRequest: false, sampleTaskId: "", usesYouTrack: false, publicUrl: "" })),
+      http.get("/api/integrations", () => json({ youtrack: null, github: null })),
+    );
+    await renderApp("/setup");
+    await screen.findByRole("button", { name: "Connect GitHub" });
+    expect(folding(/a key of its own/)).toBeInstanceOf(HTMLDetailsElement);
+    expect(folding(/a key of its own/)).not.toHaveAttribute("open");
   });
 
   it("folds what the Owner and a user may see on the Users page", async () => {

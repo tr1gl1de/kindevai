@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
@@ -18,8 +18,15 @@ interface Props {
   temporary: boolean;
   /** Passwordless account (KIN-170): no current password; the server asks for a step-up instead. */
   firstPassword?: boolean;
-  /** On a page with another main button (KIN-681): this one is Honey only once something is typed. */
+  /**
+   * On a page with another main button (KIN-681): this one is Honey only once a new password is typed (the current one
+   * alone may be a password manager's doing).
+   */
   quiet?: boolean;
+  /** Another form of the page holds the main button. */
+  outranked?: boolean;
+  /** Says whether a new password is typed, so the page can quieten its other main button. */
+  onTyped?: (typed: boolean) => void;
   onDone: (firstPassword: boolean) => void;
 }
 
@@ -27,13 +34,19 @@ interface Props {
  * Current + new password form, shared by the forced first-sign-in screen and the account page. A passwordless
  * account sets its first password with the new password only, confirmed in the step-up dialog (Telegram/passkey).
  */
-export function ChangePasswordForm({ temporary, firstPassword = false, quiet = false, onDone }: Props) {
+export function ChangePasswordForm({ temporary, firstPassword = false, quiet = false, outranked = false, onTyped, onDone }: Props) {
   const { t } = useTranslation();
   const change = useChangePassword();
   const qc = useQueryClient();
   const { errors, show, clear, register } = useFieldErrors(fields);
   const [values, setValues] = useState<Record<F, string>>({ current: "", next: "" });
   const [formError, setFormError] = useState<string>();
+  const typed = values.next !== "";
+  useEffect(() => {
+    onTyped?.(typed);
+    return () => onTyped?.(false);
+  }, [typed, onTyped]);
+  const main = !outranked && (!quiet || typed);
   const set = (f: F) => (e: { target: { value: string } }) => {
     setValues((v) => ({ ...v, [f]: e.target.value }));
     clear(f);
@@ -105,7 +118,7 @@ export function ChangePasswordForm({ temporary, firstPassword = false, quiet = f
           onChange={set("next")}
         />
         <div className="form-actions">
-          <Button type="submit" variant={!quiet || values.current || values.next ? "primary" : "secondary"} loading={change.isPending} loadingText={t("form.submitting")}>
+          <Button type="submit" variant={main ? "primary" : "secondary"} loading={change.isPending} loadingText={t("form.submitting")}>
             {t("account.submit")}
           </Button>
         </div>

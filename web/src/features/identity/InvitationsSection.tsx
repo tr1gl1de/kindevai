@@ -4,7 +4,6 @@ import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Invitation, ProjectRole } from "../../api/types";
 import { useProjects } from "../projects/api";
-import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
@@ -62,7 +61,7 @@ export function InvitationsSection({ inviting, onInvited }: { inviting: boolean;
   const columns: Column<Invitation>[] = [
     { key: "project", header: t("invitations.project"), render: projectName },
     { key: "role", inList: "facts", header: t("invitations.role"), render: (inv) => t(`projects.role_${inv.role}`) },
-    { key: "state", inList: "status", header: t("invitations.state"), render: (inv) => <Badge>{t(`invitations.state_${inv.state}`)}</Badge> },
+    { key: "state", inList: "status", header: t("invitations.state"), render: (inv) => <span className="muted">{t(`invitations.state_${inv.state}`)}</span> },
     { key: "expires", inList: "below", header: t("invitations.expires"), render: (inv) => formatDateTime(inv.expiresAt, i18n.language) },
     {
       key: "actions",

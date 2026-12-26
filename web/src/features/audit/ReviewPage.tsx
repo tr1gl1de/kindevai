@@ -230,8 +230,6 @@ function actionLabel(t: T, it: ReviewItem): string {
   return it.type === "account" ? t("review.disable") : t("review.revoke");
 }
 
-const STATE_TONE = { active: "warning", inactive: "neutral", protected: "neutral" } as const;
-
 function itemColumns(t: T, lang: string, projects: Map<string, string>, busy: boolean, onRevoke: (it: ReviewItem) => void, off?: string): Column<ReviewItem>[] {
   return [
     {
@@ -259,7 +257,9 @@ function itemColumns(t: T, lang: string, projects: Map<string, string>, busy: bo
       key: "state",
       inList: "status",
       header: t("review.state"),
-      render: (it) => <Badge tone={STATE_TONE[it.state]}>{t(`review.state_${it.state}`)}</Badge>,
+      render: (it) =>
+        // A badge only for what needs a person; a settled state is a plain word (KIN-681).
+        it.state === "active" ? <Badge tone="warning">{t("review.state_active")}</Badge> : <span className="muted">{t(`review.state_${it.state}`)}</span>,
     },
     {
       key: "action",

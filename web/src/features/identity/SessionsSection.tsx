@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { isApiError } from "../../api/client";
 import type { AccountSession } from "../../api/types";
-import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
@@ -143,10 +142,11 @@ function SessionRow({ session: s, onSignOut }: { session: AccountSession; onSign
       <div className="session-main">
         <div className="row session-title">
           <span className="session-name">{name}</span>
-          {s.current && <Badge>{t("security.sessions.current")}</Badge>}
-          <Badge>{t(`security.sessions.via_${s.via}`)}</Badge>
+          {s.current && <span className="muted">{t("security.sessions.current")}</span>}
         </div>
         <p className="session-meta">
+          {t(`security.sessions.via_${s.via}`)}
+          {" · "}
           {t("security.sessions.signedIn", { date: formatDateTime(s.createdAt, i18n.language) })}
           {" · "}
           {s.current ? (

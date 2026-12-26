@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { Account } from "../../api/types";
-import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
@@ -76,9 +75,9 @@ export function UsersPage() {
       inList: "status",
       header: t("users.status"),
       render: (u) => (
-        <Badge>
+        <span className="muted">
           {u.disabled ? t("users.disabled") : u.mustChangePassword ? t("users.mustChange") : t("users.active")}
-        </Badge>
+        </span>
       ),
     },
     {

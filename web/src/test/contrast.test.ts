@@ -280,9 +280,10 @@ it("tells the Mini App the shares of the fills", () => {
   expect(FILLS).toEqual({ action: share("--action-fill"), press: share("--state-press"), selected: share("--state-selected"), hover: share("--state-hover") });
 });
 
-// KIN-631: a badge in a muted line would take that colour, too faint on its tint.
-it("writes a badge in the text colour wherever it stands", () => {
-  expect(rules(css).find((r) => r.selector === ".badge")!.body).toMatch(/(^|[;\s])color: var\(--text\)/);
+// KIN-631: a muted word on a tint is too faint; a plain badge has no tint and is muted (KIN-675).
+it("writes a tinted badge in the text colour wherever it stands", () => {
+  const toned = rules(css).filter((r) => /\.tone-(warning|danger)/.test(r.selector) && !r.selector.includes(".badge-icon"));
+  expect(toned.some((r) => /(^|[;\s])color: var\(--text\)/.test(r.body) && r.selector.includes(".tone-danger"))).toBe(true);
 });
 
 describe.each(Object.keys(sheets))("%s", (file) => {
@@ -424,6 +425,18 @@ describe.each(Object.entries(TELEGRAM_PALETTES))("warning surfaces with the %s p
   );
   it.each(nested)("%s on a nested %s fill (%s on %s) has at least 4.5:1", (_fg, _fill, fg, bg) => {
     expect(ratio(fg, bg)).toBeGreaterThanOrEqual(TEXT);
+  });
+});
+
+// KIN-675: a plain badge's words are muted, but Telegram's hint colour does not reach 4.5:1: in the Mini App they are --text.
+describe.each(["Telegram light", "Telegram dark"])("a state's words with the %s palette", (name) => {
+  const { theme, params } = TELEGRAM_PALETTES[name]!;
+  const rule = rules(sheets["styles.css"]!).find((r) => r.selector === ":where(:root[data-tg]) .badge");
+
+  it.each(["--bg", "--surface"])("reach 4.5:1 on %s", (ground) => {
+    const colour = declarations(rule!.body).find(([prop]) => prop === "color")![1];
+    const scopes = [rawThemes[theme]];
+    expect(ratio(resolve(colour, scopes, params), resolve(`var(${ground})`, scopes, params))).toBeGreaterThanOrEqual(TEXT);
   });
 });
 

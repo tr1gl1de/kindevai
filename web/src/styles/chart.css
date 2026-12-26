@@ -31,7 +31,8 @@
   transform: translateX(-50%);
   background: var(--bg);
   color: var(--text);
-  border: 1px solid var(--border);
+  border: 1px solid var(--float-edge);
+  box-shadow: var(--shadow-float);
   border-radius: var(--radius-sm);
   padding: var(--hairline) var(--space-8);
   font-size: var(--size-caption);
@@ -55,7 +56,6 @@
 .chart[data-kind="line"] .chart-plot {
   flex: none;
   height: 160px;
-  border-left: 1px solid var(--border-strong);
   border-bottom: 1px solid var(--border-strong);
 }
 .chart[data-kind="line"] :is(.chart-plot, .chart-axis) {

@@ -280,9 +280,10 @@ it("tells the Mini App the shares of the fills", () => {
   expect(FILLS).toEqual({ action: share("--action-fill"), press: share("--state-press"), selected: share("--state-selected"), hover: share("--state-hover") });
 });
 
-// KIN-631: a badge in a muted line would take that colour, too faint on its tint.
-it("writes a badge in the text colour wherever it stands", () => {
-  expect(rules(css).find((r) => r.selector === ".badge")!.body).toMatch(/(^|[;\s])color: var\(--text\)/);
+// KIN-631: a muted word on a tint is too faint; a plain badge has no tint and is muted (KIN-675).
+it("writes a tinted badge in the text colour wherever it stands", () => {
+  const toned = rules(css).filter((r) => /\.tone-(warning|danger)/.test(r.selector) && !r.selector.includes(".badge-icon"));
+  expect(toned.some((r) => /(^|[;\s])color: var\(--text\)/.test(r.body) && r.selector.includes(".tone-danger"))).toBe(true);
 });
 
 describe.each(Object.keys(sheets))("%s", (file) => {

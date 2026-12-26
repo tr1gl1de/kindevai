@@ -1,26 +1,24 @@
-/* KIN-485: a state is a stamp: a small square-cornered label tinted with its tone, the icon in the tone's full colour and
-   the words in the text colour (text + icon + colour, WCAG 1.4.1). Pills stay for tags, people's own labels. */
+/* KIN-675: a state is words with its icon (text + icon + colour, WCAG 1.4.1). Neutral, info and good are plain muted
+   text; only what needs a person (warning) or has failed (danger) is tinted (docs/design/calm-ui.md). */
 .badge {
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
-  padding: var(--hairline) var(--space-8);
+  min-height: calc(var(--leading-compact) + var(--space-4));
+  padding: 0;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  color: var(--text); /* also in a muted line: on its tint the quieter colour is too faint (KIN-631) */
+  color: var(--muted);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
-  font-weight: var(--weight-label);
+  font-weight: var(--weight-text);
   /* KIN-161: a badge that changes state eases into its new tone. */
   transition:
-    border-color var(--motion-base) var(--ease-enter),
     background-color var(--motion-base) var(--ease-enter),
     color var(--motion-base) var(--ease-enter);
 }
 /* KIN-335: the brand's fill (ui/Badge `accent`). */
 .badge-accent {
   padding-inline: var(--space-12);
-  border: 0;
   background: var(--primary);
   color: var(--primary-text);
   font-weight: var(--weight-strong);
@@ -31,22 +29,22 @@
   width: 14px;
   height: 14px;
 }
-.tone-info {
-  border-color: transparent;
-  background-color: color-mix(in srgb, var(--info) var(--tint), transparent);
-}
 .tone-info .badge-icon {
   color: var(--info);
-}
-.tone-success {
-  border-color: transparent;
-  background-color: color-mix(in srgb, var(--success) var(--tint), transparent);
 }
 .tone-success .badge-icon {
   color: var(--success);
 }
+/* The tinted two. The transparent edge is what forced colours draw in place of the lost tint. On a tint the muted
+   colour is too faint (KIN-631): the words take the text colour. */
+.tone-warning,
+.tone-danger {
+  padding-inline: var(--space-8);
+  border: 1px solid transparent;
+  color: var(--text);
+  font-weight: var(--weight-label);
+}
 .tone-warning {
-  border-color: transparent;
   background-color: var(--warn-tint); /* the brand's own warning ground: a tint of the dark amber turns to mud */
   color: var(--warn-text);
   --text: var(--warn-text);
@@ -57,23 +55,23 @@
   color: var(--warn-border);
 }
 .tone-danger {
-  border-color: transparent;
   background-color: color-mix(in srgb, var(--danger) var(--tint), transparent);
 }
 .tone-danger .badge-icon {
   color: var(--danger);
 }
-/* KIN-337: a label people give to a card (ui/Tag). */
+/* KIN-337: a label people give to a card (ui/Tag): its dot and its words, nothing around them. */
 .tag {
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
-  padding: 0 var(--space-8);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
   overflow-wrap: anywhere;
+}
+/* With no frame between them, neighbours are parted by space. */
+.tag + .tag {
+  margin-inline-start: var(--space-8);
 }
 .tag-dot {
   flex: none;

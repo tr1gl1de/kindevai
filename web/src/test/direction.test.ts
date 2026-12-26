@@ -116,9 +116,9 @@ describe("selected is not hovered (criterion 3)", () => {
     expect([decl(".segments input", "position"), decl(".segments input", "inset"), decl(".segments input", "opacity")]).toEqual(["absolute", "0", "0"]);
   });
 
-  it("a toggle that is on: a fill the hover does not have, and a ring", () => {
-    expect(decl('.button[aria-pressed="true"]', "background")).toBe("var(--action-fill)");
-    expect(decl('.button[aria-pressed="true"]', "box-shadow")).toMatch(/^inset 0 0 0 .*var\(--muted\)$/);
+  it("a toggle that is on: a plain sheet and a ring", () => {
+    expect(decl('.button[aria-pressed="true"]', "background")).toBe("var(--surface)");
+    expect(decl('.button[aria-pressed="true"]', "box-shadow")).toMatch(/^inset 0 0 0 .*var\(--field-edge\)$/);
   });
 
   it("no feature sheet draws a selected row of its own in these places", () => {
@@ -140,11 +140,11 @@ describe("selected is not hovered (criterion 3)", () => {
 });
 
 describe("roles of actions and fields (criterion 5)", () => {
-  it("draws a text ghost without a frame, in the link colour and the label weight", () => {
+  it("draws a text ghost without a frame, in muted words and the label weight", () => {
     expect(decl(".button", "border")).toBe("var(--control-border) solid transparent"); // forced colours draw it
     expect(decl(".button.ghost", "border-color")).toBeUndefined();
     expect(decl(".button.ghost", "background")).toBe("transparent");
-    expect(decl(".button.ghost", "color")).toBe("var(--link)");
+    expect(decl(".button.ghost", "color")).toBe("var(--muted)");
     expect(decl(".button", "font-weight")).toBe("var(--weight-label)");
   });
 

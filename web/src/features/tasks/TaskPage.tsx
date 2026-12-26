@@ -8,7 +8,6 @@ import { Tabs } from "../../ui/Tabs";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { ErrorState, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage, useLoadFailed, useShownData } from "../../ui/errors";
-import { activityIcon, chatIcon, infoIcon, planIcon, stepsIcon } from "../../ui/icons";
 import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { page } from "../../app/page";
 import { Skeleton } from "../../ui/Skeleton";
@@ -151,11 +150,10 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
         selected={tab}
         onSelect={select}
         tabs={[
-          { id: "activity", label: t("taskPage.activity"), icon: activityIcon, content: <Timeline d={d} approvals={requests ?? []} isOwner={isOwner} /> },
+          { id: "activity", label: t("taskPage.activity"), content: <Timeline d={d} approvals={requests ?? []} isOwner={isOwner} /> },
           {
             id: "chat",
             label: t("taskFeed.title"),
-            icon: chatIcon,
             content: (
               <ChunkErrorBoundary>
                 <Suspense fallback={<Skeleton variant="card" />}>
@@ -164,11 +162,10 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
               </ChunkErrorBoundary>
             ),
           },
-          { id: "plan", label: t("tasks.planTitle"), icon: planIcon, content: <PlanSection d={d} isOwner={isOwner} /> },
+          { id: "plan", label: t("tasks.planTitle"), content: <PlanSection d={d} isOwner={isOwner} /> },
           {
             id: "steps",
             label: t("tasks.stepsTitle"),
-            icon: stepsIcon,
             content: (
               <>
                 <PullRequestsSection prs={d.pullRequests ?? []} />
@@ -179,7 +176,6 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
           {
             id: "details",
             label: t("tasks.details"),
-            icon: infoIcon,
             content: <DetailsTab d={d} projectName={projectName} />,
           },
         ]}

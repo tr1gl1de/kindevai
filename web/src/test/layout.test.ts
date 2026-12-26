@@ -426,9 +426,9 @@ describe("motion", () => {
   });
 
   it("gives feedback to press, hover, state change, toasts, the drawer, skeletons and new timeline items (KIN-161)", () => {
-    // KIN-485: a key goes down by its lip; cards stay where they are (a hover lift on every card is a template, not feedback).
-    expect(decl(".button:active:not(:disabled)", "transform")).toBe("translateY(var(--lip))");
-    expect(decl(".button", "transition")).toMatch(/transform var\(--motion-fast\)/);
+    // KIN-673: a press is a veil, nothing moves; cards stay where they are (a hover lift on every card is a template, not feedback).
+    expect(decl(".button:active:not(:disabled)", "background-image")).toContain("var(--state-press)");
+    expect(decl(".button", "transition")).toMatch(/background-color var\(--motion-fast\)/);
     expect(find(".cards > .card:hover", "@media (hover: hover)")).toEqual([]);
     expect(decl(".badge", "transition")).toMatch(/background-color var\(--motion-base\)/);
     expect(decl(".notice", "animation")).toMatch(/notice-in var\(--motion-base\)/);
@@ -517,10 +517,9 @@ describe("atoms (KIN-485)", () => {
     }
   });
 
-  it("gives the main key a lip; only floating layers cast a shadow, cards stay flat", () => {
+  it("gives a button no depth; only floating layers cast a shadow, cards stay flat", () => {
     expect(decl(".button", "box-shadow")).toBeUndefined();
-    expect(decl(".button.primary", "box-shadow")).toBe("var(--shadow-lip)");
-    expect(decl(".button:active:not(:disabled)", "box-shadow")).toBe("none");
+    expect(decl(".button.primary", "box-shadow")).toBeUndefined();
     expect(find(".card").some((r) => r.decls["box-shadow"] !== undefined)).toBe(false);
     for (const sel of [".menu", ".popover", ".tooltip", ".dialog"]) expect([sel, decl(sel, "box-shadow")]).toEqual([sel, "var(--shadow-float)"]);
     // Shadows are inked with the brand's darkest colour in both themes, never a new colour.
@@ -568,20 +567,20 @@ describe("atoms (KIN-485)", () => {
   it("keeps the buttons under a list of facts off its last row (KIN-567)", () => {
     expect(decl(".details + .form-actions", "margin-block-start")).toBe("var(--space-12)");
   });
-  // KIN-567: an icon has a shape of its own: no frame and no fill at rest, the text colour; the veil answers the pointer.
-  it("draws an icon ghost in the text colour, without a frame", () => {
-    expect(decl(".button.ghost.icon-button", "color")).toBe("var(--text)");
+  // KIN-567, KIN-673: an icon has a shape of its own: no frame and no fill at rest, as quiet as a ghost's words.
+  it("draws an icon ghost quiet, without a frame", () => {
+    expect(decl(".button.ghost", "color")).toBe("var(--muted)");
     expect(all.filter((r) => r.selector.includes(".button.ghost.icon-button") && (r.decls["border-color"] ?? r.decls.background))).toEqual([]);
     expect(decl(".button.ghost:hover:not(:disabled)", "background-color")).toBe("var(--state-hover)");
   });
 
-  it("edges floating layers with a hairline in light and --border-strong in dark, where shadows do not show", () => {
-    expect(decl(":root", "--float-edge")).toBe("var(--border)");
+  it("edges floating layers only on dark, with --border-strong, where shadows do not show", () => {
+    expect(decl(":root", "--overlay-edge")).toBe("transparent");
     for (const sel of [':root:not([data-theme="light"])', ':root[data-theme="dark"]']) {
       const media = sel.includes("not") ? "@media (prefers-color-scheme: dark)" : "";
-      expect([sel, decl(sel, "--float-edge", media)]).toEqual([sel, "var(--border-strong)"]);
+      expect([sel, decl(sel, "--overlay-edge", media)]).toEqual([sel, "var(--border-strong)"]);
     }
-    for (const sel of [".menu", ".popover", ".dialog"]) expect([sel, decl(sel, "border")]).toEqual([sel, "1px solid var(--float-edge)"]);
+    for (const sel of [".menu", ".popover", ".dialog"]) expect([sel, decl(sel, "border")]).toEqual([sel, "1px solid var(--overlay-edge)"]);
     // A transparent frame, which forced colours draw.
     expect(decl(".tooltip", "border")).toBe("1px solid transparent");
   });

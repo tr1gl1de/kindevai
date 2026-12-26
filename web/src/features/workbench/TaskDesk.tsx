@@ -19,7 +19,6 @@ import { errorMessage, useLoadFailed, useShownData } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { Tabs } from "../../ui/Tabs";
-import { infoIcon, stepsIcon } from "../../ui/icons";
 import { subject } from "../approvals/ApprovalDecision";
 import { useApproval } from "../approvals/api";
 import { OpenDecisions, useFirstDecisionsRead } from "../decisions/AgentDecisions";
@@ -163,7 +162,6 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
           {
             id: "steps",
             label: t("tasks.stepsTitle"),
-            icon: stepsIcon,
             content: (
               <ChunkErrorBoundary>
                 <Suspense fallback={<div className="wb-feed-wait"><Skeleton variant="card" /></div>}>
@@ -175,7 +173,6 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
           {
             id: "about",
             label: t("workbench.deskAbout"),
-            icon: infoIcon,
             content: <About d={d} isOwner={isOwner} />,
           },
         ]}

@@ -4,7 +4,7 @@ import { NavCount } from "../../app/NavLinks";
 import { Tab, Tabs } from "../../app/SectionTabs";
 import { buttonClass } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
-import { blockedIcon, decisionsIcon, errorIcon, inboxIcon, queuesIcon } from "../../ui/icons";
+import { queuesIcon } from "../../ui/icons";
 import { PageHeader } from "../../ui/PageHeader";
 import { useWaiting } from "./useWaiting";
 import { groupApprovals, isOpenFor } from "./waiting";
@@ -34,19 +34,19 @@ export function InboxLayout() {
         />
       </div>
       <Tabs label={t("inbox.filters")}>
-        <Tab to="/inbox" icon={inboxIcon}>
+        <Tab to="/inbox">
           {t("inbox.all")}
           <NavCount count={items.length} />
         </Tab>
-        <Tab to="/approvals" icon={decisionsIcon}>
+        <Tab to="/approvals">
           {t("inbox.decisions")}
           <NavCount count={decisions} />
         </Tab>
-        <Tab to="/blockers" icon={blockedIcon}>
+        <Tab to="/blockers">
           {t("inbox.blockers")}
           <NavCount count={held?.filter((b) => b.actionable).length ?? 0} />
         </Tab>
-        <Tab to="/alerts" icon={errorIcon}>
+        <Tab to="/alerts">
           {t("inbox.failures")}
           <NavCount count={alerts.data?.filter(isOpenFor).length ?? 0} />
         </Tab>

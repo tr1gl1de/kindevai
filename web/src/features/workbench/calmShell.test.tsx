@@ -115,7 +115,7 @@ describe("what waits is counted once (criterion 2)", () => {
     expect(decl(".nav-count", "font-variant-numeric")).toBe("tabular-nums");
     // The app's one "needs you" sign when the left panel is folded or on a phone: a heavier figure, still no fill.
     const shell = ":is(.wb-rail, .tab-link) .nav-count";
-    expect([decl(shell, "color"), decl(shell, "font-weight"), decl(shell, "background")]).toEqual(["var(--warn-text)", "var(--weight-strong)", undefined]);
+    expect([decl(shell, "color"), decl(shell, "font-weight"), decl(shell, "background")]).toEqual(["var(--attention-text)", "var(--weight-strong)", undefined]);
   });
 });
 

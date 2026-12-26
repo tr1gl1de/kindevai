@@ -82,10 +82,11 @@ One small scale for every density. A radius is always a token; a number in a she
 ## Badges, words and icons
 
 - **One badge per object**, for the state that matters most. A neutral state (queued, done, off) is plain muted text with its
-  icon. A tone is only for "a person is needed" (warning) and a failure (danger). A count is a number, not a badge; one exception: what waits for the person, in the rail and the tab bar, is `--warn-text` in `--weight-strong`, with no fill (KIN-678).
+  icon. A tone is only for "a person is needed" (warning) and a failure (danger). A count is a number, not a badge; one exception: what waits for the person, in the rail and the tab bar, is `--attention-text` (the brand's dark amber, its light one on dark) in `--weight-strong`, with no fill, and zero stays plain (KIN-678, KIN-686). Nothing else takes that colour.
 - **One meta line per list row**: 12 px, `--muted` (4.5:1 in the Mini App too: `features/telegram/client.ts` nudges Telegram's hint colour; never on stacked fills), at most three facts. The rest is on the object's own page.
 - **A hint is one line.** Longer help goes under a `Disclosure`. Do not repeat the heading in a sentence.
 - **Icons**: in navigation, states and icon buttons; a tab is its word (KIN-676). Not beside `h1` (`PageHeading` takes none), section or card titles, or on every row of one kind.
+- **Decided, do not reopen** (KIN-686): a row of tabs never wraps, it scrolls and fades (a project's tabs too); the board's last column is cut at the pane's edge, which says there is more; the failure card that asks a person to act is amber ("needs you"), the state badge of a failure is danger; phone lists part facts by a hairline.
 - **One main button per screen** (`primary`), one per dialog. The rest are ordinary or ghost; rare actions go to the menu.
 
 ## Before the PR

@@ -38,6 +38,15 @@ describe("criterion 1: a neutral or good state is an icon and words", () => {
     expect(decl(s, "padding-inline")).toBe("var(--space-8)");
   });
 
+  // KIN-686: the same state was framed on one screen and not on the next.
+  it.each([".level-badge.level-warning", ".level-badge.level-high", ".approval-pending", ".warn-surface"])("%s adds no frame to a stamp", (s) => {
+    expect(lines(s)).toEqual([]);
+  });
+
+  it("fills no risk level that has no tone: the ground lay tight on its two letters (KIN-686)", () => {
+    expect(all.filter((r) => r.selectors.some((s) => /\.risk-L\d/.test(s)))).toEqual([]);
+  });
+
   it.each(["info", "success", "warning", "danger"])("the icon of tone %s keeps its colour", (tone) => {
     expect(decl(`.tone-${tone} .badge-icon`, "color")).toBeDefined();
   });

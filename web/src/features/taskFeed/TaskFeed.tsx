@@ -87,7 +87,8 @@ function Feed({ d, userId, write }: { d: TaskDetail; userId: string; write?: str
   const plan = useShownData(planQ);
   const notes = useShownData(notesQ);
   const decisions = useShownData(decisionsQ);
-  const approvals = useShownData(useTaskApprovals(taskId, manages));
+  const approvalsQ = useTaskApprovals(taskId, manages);
+  const approvals = useShownData(approvalsQ);
   const talk = useShownData(talkQ);
   useRefreshOnNews(taskId, plan);
 
@@ -259,7 +260,7 @@ function Feed({ d, userId, write }: { d: TaskDetail; userId: string; write?: str
   for (const m of [...waiting.map(drawn), hold]) if (m) shown.push({ ...m, tail: true });
 
   // One placeholder for the first reads, so that nothing is put above what is already on screen; not for long, and once.
-  const reading = [chatQ, notesQ, talkQ, ...(d.revision ? [planQ] : []), ...(LIVE.includes(d.task.state) ? [decisionsQ] : [])]
+  const reading = [chatQ, notesQ, talkQ, ...(d.revision ? [planQ] : []), ...(LIVE.includes(d.task.state) ? [decisionsQ] : []), ...(manages ? [approvalsQ] : [])]
     .some((q) => q.isPending && q.errorUpdateCount === 0) || (stopped && !holdKnown);
   const holding = useCappedWait(reading);
   const [open, setOpen] = useState(false);

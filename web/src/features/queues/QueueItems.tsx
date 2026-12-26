@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId } from "react";
+import { lazy, Suspense, useEffect, useId, useState, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { QueueItem, RunnerQueue } from "../../api/types";
@@ -10,14 +10,36 @@ import { pauseIcon, pinIcon } from "../../ui/icons";
 import { Disclosure } from "../../ui/Disclosure";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
+import { useCappedWait } from "../../ui/useCappedWait";
 import { coarse, isHeld, shownPriority, waitDetail } from "./model";
 import { PriorityBadge } from "./PriorityBadge";
 import { waitLabel } from "./waitLabel";
 import "./queues.css";
 
 // The row actions load with the first row that has any (they bring the order, pause and interrupt code with them).
-const loadActions = () => import("./QueueActions").then((m) => ({ default: m.QueueActions }));
-const QueueActions = lazy(loadActions);
+type Actions = ComponentType<{ it: QueueItem }>;
+let loadedActions: Actions | undefined;
+const loadActions = () => import("./QueueActions").then((m) => ({ default: (loadedActions = m.QueueActions) }));
+const LazyActions: Actions = lazy(loadActions);
+
+/**
+ * KIN-686: the actions' code as a first read for useFirstLoad. A page with rows waits for it with the data: a row that got
+ * its buttons a moment later pushed the ones under it down. Not for long: code that hangs must not hide the work.
+ */
+export function useQueueActionsCode(): { isLoading: boolean; failureCount: number } {
+  const [code, setCode] = useState({ isLoading: !loadedActions, failureCount: 0 });
+  useEffect(() => {
+    if (loadedActions) return;
+    let current = true;
+    const settle = (failureCount: number) => current && setCode({ isLoading: false, failureCount });
+    loadActions().then(() => settle(0), () => settle(1)); // a row says it when its code cannot be had
+    return () => {
+      current = false;
+    };
+  }, []);
+  const isLoading = useCappedWait(code.isLoading);
+  return { ...code, isLoading };
+}
 
 /** What the rows need beyond the item: names of projects and runners (a member gets no host names). */
 export interface QueueNames {
@@ -33,11 +55,6 @@ export function QueueItems({ items, names, showRunner = true, side = false }: {
   /** Work that runs at the same time sits side by side where there is room (KIN-544). */
   side?: boolean;
 }) {
-  // Fetch the actions as soon as there are rows, so they appear with the row and do not push the list down later.
-  const any = items.length > 0;
-  useEffect(() => {
-    if (any) void loadActions();
-  }, [any]);
   return (
     <ul className={side && items.length > 1 ? "plain-list queue-items queue-side" : "plain-list queue-items"}>
       {items.map((it) => (
@@ -50,6 +67,8 @@ export function QueueItems({ items, names, showRunner = true, side = false }: {
 function QueueRow({ it, names, showRunner }: { it: QueueItem; names: QueueNames; showRunner: boolean }) {
   const { t, i18n } = useTranslation();
   const title = useId();
+  // Code that is here already is drawn at once: a lazy component would leave the row without buttons for a frame.
+  const [QueueActions] = useState<Actions>(() => loadedActions ?? LazyActions);
   const duration = (ms: number) => formatDuration(coarse(ms), i18n.language);
   const runner = it.runnerId ?? it.pinnedRunner;
   const detail = waitDetail(it);

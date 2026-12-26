@@ -93,7 +93,8 @@ const PAIRS: [string, string[], number][] = [
   ["--field-edge", SURFACES, UI], // KIN-567: the edge of a field and of a box, the fill of a chart and a meter
   ["--success", SURFACES, UI], // success badge icons and borders (KIN-120); the badge text names the state
   ["--info", SURFACES, UI], // info badge icons and borders (KIN-120)
-  ["--warn-text", SURFACES, TEXT], // text on warning surfaces (KIN-114); the count of what waits in the frame (KIN-678)
+  ["--warn-text", SURFACES, TEXT], // text on warning surfaces (KIN-114)
+  ["--attention-text", ["--bg", "--surface"], TEXT], // KIN-686: the count of what waits, in the rail and the tab bar
   ["--warn-muted", ["--warn-bg"], TEXT], // hints on warning surfaces
   ["--warn-link", ["--warn-bg"], TEXT], // links on warning surfaces, e.g. the maintenance banner
   // KIN-140: the runner terminal is a dark screen in both themes; xterm draws its text, ANSI colours and cursor on it.
@@ -461,6 +462,32 @@ describe.each(Object.entries(TELEGRAM_PALETTES))("muted words with the %s palett
   it.each(grounds)("reach 4.5:1 on the resting or pressed ground %s", (_name, ground) => {
     expect(ratio(muted, ground)).toBeGreaterThanOrEqual(TEXT);
   });
+});
+
+// KIN-686: the count of what waits for the person stands on the page (the rail) or the surface (the tab bar), at rest,
+// under the pointer, and on the fill of the current place. It is told from the words beside it by its colour as well.
+describe.each([["light", "light", {}], ["dark", "dark", {}], ...Object.entries(TELEGRAM_PALETTES).map(([name, p]) => [name, p.theme, inMiniApp(p.params)] as const)] as [string, keyof typeof rawThemes, Record<string, string>][])(
+  "the count of what waits, %s (KIN-686)", (_, theme, tg) => {
+    const scopes = [rawThemes[theme]];
+    const attention = resolve("var(--attention-text)", scopes, tg);
+    const grounds = ["--bg", "--surface"].flatMap((name) => {
+      const ground = resolve(`var(${name})`, scopes, tg);
+      const current = mixed("--action-fill", scopes, tg, ground);
+      return [[name, ground], [`${name}, hovered`, mixed("--state-hover", scopes, tg, ground)],
+        [`${name}, current`, current], [`${name}, current and hovered`, mixed("--state-hover", scopes, tg, current)]] as const;
+    });
+    it.each(grounds)("has 4.5:1 on %s", (_name, ground) => {
+      expect(ratio(attention, ground)).toBeGreaterThanOrEqual(TEXT);
+    });
+    it("is a colour of its own, not the text's", () => {
+      expect(attention).not.toBe(resolve("var(--text)", scopes, tg));
+    });
+  });
+
+it("takes the attention colour from the brand's warning, for that count alone (KIN-686)", () => {
+  for (const t of Object.values(themes)) expect(t["--attention-text"]).toBe(t["--warn-link"]);
+  const users = Object.values(sheets).flatMap((sheet) => rules(sheet).filter((r) => /var\(--attention-text\)/.test(r.body)).map((r) => r.selector));
+  expect(users).toEqual([":is(.wb-rail, .tab-link) .nav-count"]);
 });
 
 // KIN-675, KIN-694: a plain badge is muted in the Mini App as everywhere; no sheet works around the hint colour.

@@ -1,10 +1,11 @@
 // @vitest-environment node
 // KIN-676 (docs/design/calm-ui.md): tabs and what floats in the calm language. jsdom has no layout, so the stylesheets
 // are the contract.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parse, type Rule } from "postcss";
 
+const src = fileURLToPath(new URL("../", import.meta.url));
 const read = (f: string) => readFileSync(fileURLToPath(new URL(`../styles/${f}.css`, import.meta.url)), "utf8");
 const rules: { selectors: string[]; media: string; decls: Record<string, string> }[] = [];
 for (const file of ["tabs", "popovers", "dialog", "toast", "feedback"]) {
@@ -34,6 +35,21 @@ describe("tabs: no full-width line, a thin mark, words in one row (criterion 1)"
   it("starts the first word where the page's text starts", () => {
     expect([decl(".tab-list", "margin-inline"), decl(".tab", "padding")]).toEqual(["calc(-1 * var(--space-8))", "var(--control-pad-y) var(--space-8)"]);
     expect(decl(".tab", "min-width")).toBe("var(--control-h)");
+  });
+
+  // KIN-686 replaces what KIN-486 decided for a project: its tabs took a second and a third line.
+  it("wraps no row of tabs on any page: one that does not fit scrolls", () => {
+    const wrapped: string[] = [];
+    for (const file of readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".css") && !f.startsWith("gallery"))) {
+      parse(readFileSync(src + file, "utf8")).walkRules(/\.tab-list/, (r) => r.walkDecls("flex-wrap", (d) => void (d.value !== "nowrap" && wrapped.push(`${file}: ${r.selector}`))));
+    }
+    expect(wrapped).toEqual([]);
+  });
+
+  // KIN-686: min-width takes away a flex item's own minimum, so tabs with no room shrank under their words, which lay on
+  // one another, and the row never scrolled to the current one.
+  it("keeps every tab as wide as its words: a row without room scrolls", () => {
+    expect([decl(".tab", "flex"), decl(".tab-list", "overflow-x")]).toEqual(["none", "auto"]);
   });
 
   it("stacks nothing on a phone: there is no icon to stand over the word", () => {

@@ -123,10 +123,10 @@ function Issue({ issue }: { issue: NonNullable<OrchestratorAction["issue"]> }) {
   if (issue.key === "…") return <p className="chat-plain-text muted small action-issue">{t("projectChat.actions.creating")}</p>;
   const href = safeUrl(issue.url);
   const words = (
-    <>
+    <span>
       <span className="action-issue-key">{issue.key}</span>
       {issue.title && ` ${clip(issue.title, 200)}`}
-    </>
+    </span>
   );
   return <p className="chat-plain-text action-issue">{href ? <ExternalLink className="tap-link chat-task-link" href={href}>{words}</ExternalLink> : words}</p>;
 }

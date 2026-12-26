@@ -19,7 +19,7 @@ import { Skeleton } from "../../ui/Skeleton";
 import { useProjects } from "../projects/api";
 import { useAgentQueues } from "./api";
 import { readView, splitQueue, unplaced, VIEWS, type QueueView } from "./model";
-import { GroupWork, QueueItems, type QueueNames } from "./QueueItems";
+import { GroupWork, QueueItems, useQueueActionsCode, type QueueNames } from "./QueueItems";
 import { runnerName } from "./runnerName";
 import { RunnerSlots } from "./RunnerSlots";
 import "./queues.css";
@@ -31,7 +31,7 @@ import "./queues.css";
 export function QueuesPage() {
   const { t } = useTranslation();
   const q = useAgentQueues();
-  const loading = useFirstLoad(q, useProjects()); // the projects' names are in every row
+  const loading = useFirstLoad(q, useProjects(), useQueueActionsCode()); // the projects' names and the actions are in every row
   return (
     <div className="queues-page">
       <PageHeader back={{ to: "/inbox", label: t("nav.inbox") }} title={t("queues.title")} />

@@ -2,11 +2,10 @@ import type { TFunction } from "i18next";
 import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PlanStep, RiskLevel, StepState, WaitReason } from "../../api/types";
-import { Badge, type Tone } from "../../ui/Badge";
-import type { IconNode } from "../../ui/Icon";
+import { Badge } from "../../ui/Badge";
 import { Markdown } from "../../ui/Markdown";
-import { riskHighIcon, riskLowIcon, riskMediumIcon, riskNoneIcon } from "../../ui/ownIcons";
 import { PathChips } from "../../ui/PathChips";
+import { RISK_LOOK } from "../approvals/riskLook";
 import { StepStateBadge } from "./badges";
 import { Disclosure } from "../../ui/Disclosure";
 import "./planView.css";
@@ -65,20 +64,11 @@ export function orderSteps<S extends PlanStep>(steps: readonly S[]): S[] {
   return [...out, ...left];
 }
 
-const RISK: Record<RiskLevel, { icon: IconNode; tone: Tone }> = {
-  L0: { icon: riskNoneIcon, tone: "neutral" },
-  L1: { icon: riskLowIcon, tone: "neutral" },
-  L2: { icon: riskMediumIcon, tone: "warning" },
-  L3: { icon: riskHighIcon, tone: "danger" },
-};
-
 /** The plan's risk in words with its own icon (never colour alone). */
 export function PlanRiskBadge({ risk }: { risk: RiskLevel }) {
   const { t } = useTranslation();
   return (
-    <Badge tone={RISK[risk].tone} icon={RISK[risk].icon} className={`risk-${risk}`}>
-      {t(`planView.risk_${risk}`)}
-    </Badge>
+    <Badge {...RISK_LOOK[risk]}>{t(`planView.risk_${risk}`)}</Badge>
   );
 }
 

@@ -96,3 +96,19 @@ test("the row returns to its place after the window was narrower for a while", a
   await page.setViewportSize(viewport);
   await expect.poll(() => row(page)).toEqual(before);
 });
+
+// KIN-686: a project's tabs wrapped into two and three lines; now they scroll like a machine's.
+test("a project's tabs stay on one line, and the keyboard brings a hidden one into view", async ({ page }, info) => {
+  phones(info.project.name);
+  await prepare(page, info.project.metadata as Variant, screens.find((s) => s.name === "project")!);
+  await page.goto(screens.find((s) => s.name === "project")!.path(ids()));
+  await settle(page);
+  const lines = await page.getByRole("tab").evaluateAll((all) => new Set(all.map((x) => Math.round(x.getBoundingClientRect().top))).size);
+  expect(lines).toBe(1);
+  expect((await row(page)).fade).toBe("end");
+  await page.getByRole("tab", { selected: true }).focus();
+  await page.keyboard.press("End");
+  await expect(page.getByRole("tab").last()).toHaveAttribute("aria-selected", "true");
+  await expect.poll(async () => (await row(page)).fade).toBe("start");
+  expect((await row(page)).hidden).toBe(0);
+});

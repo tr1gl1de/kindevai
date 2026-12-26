@@ -166,6 +166,30 @@ describe("the machine page's Work tab", () => {
     expect(titles(work)).toEqual(["Add Apple Pay", "3-D Secure challenge", "Alert on lag"]);
     expect(within(work).getByRole("link", { name: "Open the whole queue" })).toHaveAttribute("href", "/queues?view=runners");
   });
+
+  // KIN-686: a project's name is in every row and its role says which buttons a row has: rows drawn before it grew under the reader.
+  it("waits for the projects before it draws the rows", async () => {
+    serve();
+    let answer = () => {};
+    const projectsHeld = new Promise<void>((done) => (answer = done));
+    server.use(
+      http.get("/api/projects", async () => {
+        await projectsHeld;
+        return json([alpha]);
+      }),
+      http.get("/api/runners/:id", () =>
+        json<Runner>({ id: "runner-one", status: "approved", fingerprint: "SHA256:x", publicKey: "k", hostname: "build-01", os: "linux", arch: "amd64",
+          version: "0.1.0", enrolledAt: since, approvedAt: since, disabledAt: null, revokedAt: null, lastSeenAt: since, projects: [],
+          availability: "online", lastHeartbeatAt: since, capabilities: null })),
+    );
+    const { client } = await renderApp("/machines/runner-one?tab=work");
+    await screen.findByRole("tab", { name: "Work", selected: true });
+    await waitFor(() => expect(client.isFetching()).toBe(1)); // only the projects are out
+    expect(screen.queryByText("Add Apple Pay")).toBeNull();
+    answer();
+    const work = await screen.findByRole("region", { name: "Work" });
+    expect(within(work).getAllByText("Alpha").length).toBeGreaterThan(0);
+  });
 });
 
 describe("queue polling", () => {

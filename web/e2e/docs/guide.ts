@@ -141,7 +141,9 @@ export const shots: Shot[] = [
     screen: visual("integrations-github-new"),
     act: async (page, t) => page.getByRole("button", { name: t("githubConnect.connect") }).click(),
     crop: (page, t) => page.getByRole("form", { name: t("githubConnect.form") }),
-    marks: [at("githubConnect.account", (s, t) => s.getByRole("radiogroup", { name: t("githubConnect.account") })), choice("githubConnect.administration"), button("githubConnect.connect")],
+    marks: [at("githubConnect.account", (s, t) => s.getByRole("radiogroup", { name: t("githubConnect.account") })), choice("githubConnect.administration"),
+      // The page behind the dialog has a button of the same name (KIN-686).
+      at("githubConnect.connect", (s, t) => s.getByRole("form", { name: t("githubConnect.form") }).getByRole("button", { name: t("githubConnect.connect"), exact: true }))],
   },
   {
     key: "github-install",

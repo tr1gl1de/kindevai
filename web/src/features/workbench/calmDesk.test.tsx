@@ -176,4 +176,9 @@ describe("criterion 3 (KIN-639): the desk's rules load with the desk", () => {
       .filter((f) => readFileSync(`src/features/workbench/${f}`, "utf8").includes('"./workbench.css"'));
     expect(users).not.toContain("TaskDesk.tsx");
   });
+
+  // KIN-686: the room under a step parts it from the next one; under the last it was a second page end.
+  it("leaves no room for a next step under the last one", () => {
+    expect(css("src/features/tasks/stepFeed.css")).toMatch(/\.feed-step:last-child > \.feed-body \{\s*padding-bottom: 0;/);
+  });
 });

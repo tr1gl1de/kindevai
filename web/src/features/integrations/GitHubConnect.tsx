@@ -13,6 +13,7 @@ import { errorMessage } from "../../ui/errors";
 import { TextField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
 import { useFieldErrors } from "../../ui/form";
+import { successIcon } from "../../ui/icons";
 import { useInMiniApp } from "../telegram/TelegramContext";
 import { useCancelGitHubManifest, useCheckGitHub, useReachableRepositories, useStartGitHubManifest } from "./api";
 import { fieldError } from "./fieldError";
@@ -136,6 +137,9 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
         <Checkbox checked={administration} hint={t("githubConnect.administrationHint")} onCheckedChange={(on) => setAdministration(on)}>
           {t("githubConnect.administration")}
         </Checkbox>
+        <Disclosure className="learn-more" title={t("ui.learnMore")}>
+          <p className="muted">{t("githubConnect.administrationMore")}</p>
+        </Disclosure>
         {manifest.webhook ? (
           <Checkbox checked={webhook} hint={t("githubConnect.webhookHint")} onCheckedChange={(on) => setWebhook(on)}>
             {t("githubConnect.webhook")}
@@ -239,7 +243,7 @@ export function AppInstallations({ app, fold }: { app: GitHubApp; fold?: boolean
             ) : i.missing.length ? (
               <Badge tone="warning">{t("githubConnect.pending")}</Badge>
             ) : (
-              <Badge tone="success">{t("githubConnect.ready")}</Badge>
+              <Badge icon={successIcon}>{t("githubConnect.ready")}</Badge>
             )}
             {i.suspended && <p>{t("githubConnect.suspendedText")}</p>}
             {i.missing.length > 0 && (
@@ -286,7 +290,7 @@ export function AppInstallations({ app, fold }: { app: GitHubApp; fold?: boolean
     );
   }
   return (
-    <Card title={t("githubConnect.installedTitle")} headingLevel={3} className="card-section">
+    <Card flat title={t("githubConnect.installedTitle")} headingLevel={3}>
       {body}
     </Card>
   );

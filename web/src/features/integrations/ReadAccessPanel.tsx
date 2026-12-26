@@ -11,6 +11,7 @@ import { Intro } from "../../ui/Intro";
 import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
+import { successIcon } from "../../ui/icons";
 import { useNotify } from "../../ui/notify";
 import { docsUrl } from "../runners/install";
 import { useReadAccess, useSetReadAccess } from "./readAccessApi";
@@ -41,7 +42,7 @@ export function ReadAccessPanel({ projectId }: { projectId: string }) {
     >
       <Intro text={t("readAccess.intro")} more={t("readAccess.introMore")} />
       <div className="read-access">
-        <Card title={t(a.enabled ? "readAccess.isOn" : "readAccess.isOff")} headingLevel={3}>
+        <Card flat title={t(a.enabled ? "readAccess.isOn" : "readAccess.isOff")} headingLevel={3}>
           <p>{t(a.enabled ? "readAccess.onText" : "readAccess.offText")}</p>
           {a.enabled && a.public.length > 0 && <p>{t("readAccess.public", { repositories: a.public.join(", ") })}</p>}
           {a.setAt && <p className="muted small">{t("readAccess.setBy", { by: a.setBy, at: formatDateTime(a.setAt, i18n.language) })}</p>}
@@ -57,14 +58,14 @@ export function ReadAccessPanel({ projectId }: { projectId: string }) {
 function Enforced({ runners }: { runners: Runner[] }) {
   const { t, i18n } = useTranslation();
   const state = (r: Runner) => (!r.supported ? "old" : r.strict ? "strict" : "open");
-  const tone = { old: "neutral", strict: "success", open: "warning" } as const;
+  const tone = { old: "neutral", strict: "neutral", open: "warning" } as const;
   const columns: Column<Runner>[] = [
     { key: "runner", header: t("readAccess.runner"), render: (r) => r.name },
-    { key: "state", inList: "status", header: t("readAccess.protection"), render: (r) => <Badge tone={tone[state(r)]}>{t(`readAccess.state_${state(r)}`)}</Badge> },
+    { key: "state", inList: "status", header: t("readAccess.protection"), render: (r) => <Badge tone={tone[state(r)]} icon={r.supported && r.strict ? successIcon : undefined}>{t(`readAccess.state_${state(r)}`)}</Badge> },
     { key: "means", inList: "below", header: t("readAccess.means"), render: (r) => t(`readAccess.means_${state(r)}`) },
   ];
   return (
-    <Card title={t("readAccess.enforced")} headingLevel={3}>
+    <Card flat title={t("readAccess.enforced")} headingLevel={3}>
       <p>{t("readAccess.everywhere")}</p>
       {runners.length > 0 ? (
         <DataTable caption={t("readAccess.enforced")} columns={columns} rows={runners} rowKey={(r) => r.id} />

@@ -5,6 +5,8 @@ import { isApiError } from "../../api/client";
 import type { Project } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Checkbox } from "../../ui/Choice";
+import { Disclosure } from "../../ui/Disclosure";
+import { Intro } from "../../ui/Intro";
 import { TextField } from "../../ui/Field";
 import { FormDialog } from "../../ui/FormDialog";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
@@ -298,6 +300,9 @@ function AutoPlan({ project, on, canEdit }: { project: Project; on: boolean; can
       <Checkbox checked={on} busy={save.isPending} hint={t("intake.autoPlanHint")} onCheckedChange={(next) => void toggle(next)}>
         {t("intake.autoPlan")}
       </Checkbox>
+      <Disclosure className="learn-more" title={t("ui.learnMore")}>
+        <p className="muted">{t("intake.autoPlanMore")}</p>
+      </Disclosure>
     </div>
   );
 }
@@ -357,7 +362,7 @@ function StateMap({ project, states, onDone }: { project: Project; states: Recor
       onSubmit={() => void submit()}
       onClose={onDone}
     >
-      <p className="muted">{t("intake.statesHint")}</p>
+      <Intro text={t("intake.statesHint")} more={t("intake.statesMore")} />
       <div className="state-map">
         {TASK_STATES.map((s) => (
           <TextField

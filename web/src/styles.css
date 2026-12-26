@@ -12,6 +12,7 @@
 @import "./styles/context-panel-wide.css";
 @import "./styles/page.css";
 @import "./styles/cards.css";
+@import "./styles/segmented.css";
 @import "./styles/badges.css";
 @import "./styles/meter.css";
 @import "./styles/slider.css";

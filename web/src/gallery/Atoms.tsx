@@ -17,8 +17,10 @@ import { Input, Select, TextArea } from "../ui/Input";
 import { Kibi } from "../ui/Kibi";
 import { Progress } from "../ui/Progress";
 import { RelativeTime } from "../ui/RelativeTime";
+import { RelationCount } from "../ui/RelationCount";
 import { Skeleton } from "../ui/Skeleton";
 import { Spinner } from "../ui/Spinner";
+import { STAGES, StageTrack } from "../ui/StageTrack";
 import { Tag } from "../ui/Tag";
 import { Tooltip } from "../ui/Tooltip";
 import { Group, nothing, Part, Refresh, SHOWN, Specimen } from "./parts";
@@ -313,6 +315,24 @@ export function Atoms({ s }: { s: Strings }) {
       </Group>
 
       <Group title={s.groups.progress}>
+        <Part name="StageTrack">
+          <Specimen wide label={s.working}><StageTrack at="work" /></Specimen>
+          <Specimen wide label={s.states.warning}><StageTrack at="approval" state="needsYou" /></Specimen>
+          <Specimen wide label={s.states.danger}><StageTrack at="work" state="failed" /></Specimen>
+          <Specimen wide label={s.relations.stopped}><StageTrack at="review" state="stopped" /></Specimen>
+          <Specimen wide label={s.done}><StageTrack at="done" /></Specimen>
+          <Specimen label={s.relations.phone}><div className="gallery-phone"><StageTrack at="approval" state="needsYou" /></div></Specimen>
+        </Part>
+        <Part name="StageTrack compact">
+          {STAGES.map((at) => <Specimen key={at} label={s.rest}><StageTrack compact at={at} /></Specimen>)}
+          <Specimen label={s.states.warning}><StageTrack compact at="approval" state="needsYou" /></Specimen>
+          <Specimen label={s.states.danger}><StageTrack compact at="work" state="failed" /></Specimen>
+          <Specimen label={s.relations.stopped}><StageTrack compact at="review" state="stopped" /></Specimen>
+          <Specimen label={s.done}><StageTrack compact at="done" /></Specimen>
+        </Part>
+        <Part name="RelationCount">
+          <Specimen label={s.rest}><RelationCount parent blockedBy={2} blocks={1} subtasks={{ done: 1, total: 3 }} /></Specimen>
+        </Part>
         <Part name="Progress">
           <Specimen wide label={s.working}>
             <Progress aria-label={s.upload} value={0.6} active />

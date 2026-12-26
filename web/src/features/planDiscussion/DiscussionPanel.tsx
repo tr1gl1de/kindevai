@@ -240,7 +240,7 @@ function MessageAbout({ m }: { m: DiscussionMessage }) {
       {m.role === "user" && (
         <>
           {" "}
-          <Badge className={`discussion-status status-${m.status}`}>
+          <Badge tone={m.status === "FAILED" ? "danger" : undefined} className={`discussion-status status-${m.status}`}>
             {isOpen(m) && <Spinner size="sm" />}
             {t(`planDiscussion.status.${m.status}`)}
           </Badge>
@@ -344,7 +344,7 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
         <RelativeTime iso={m.createdAt} className="muted" timeOnly={timeOnly} />
         <Badge>{t("planDiscussion.aboutRevision", { n: m.planRevision })}</Badge>
         {m.role === "user" && (
-          <Badge className={`discussion-status status-${m.status}`}>
+          <Badge tone={m.status === "FAILED" ? "danger" : undefined} className={`discussion-status status-${m.status}`}>
             {isOpen(m) && <Spinner size="sm" />}
             {t(`planDiscussion.status.${m.status}`)}
           </Badge>

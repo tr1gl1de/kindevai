@@ -233,10 +233,6 @@ describe.each(Object.entries(themes))("%s theme, mixed fills (KIN-567)", (theme,
     for (const bg of fg === "--muted" || fg.startsWith("--syntax-") ? [filled] : [filled, hovered]) expect(ratio(t[fg]!, bg)).toBeGreaterThanOrEqual(TEXT);
   });
 
-  it.each(SURFACES)("the ring of a toggle that is on has 3:1, with a margin, on its fill over %s", (ground) => {
-    expect(ratio(t["--muted"]!, over(t["--text"]!, share("--action-fill").part, t[ground]!))).toBeGreaterThanOrEqual(UI * 1.4);
-  });
-
   it.each(WARN_TINT)("%s on a warning badge has 4.5:1", (fg) => {
     const part = Number(/--warn-tint: color-mix\(in srgb, var\(--warn-border\) (\d+)%, var\(--surface\)\)/.exec(css)![1]) / 100;
     const ground = theme === "light" ? t["--warn-bg"]! : over(t["--warn-border"]!, part, t["--surface"]!);
@@ -250,10 +246,9 @@ describe.each(Object.entries(themes))("%s theme, mixed fills (KIN-567)", (theme,
     for (const part of parts) expect(ratio(t[fill]!, over(t[fill]!, part, t["--surface"]!))).toBeGreaterThanOrEqual(UI);
   });
 
-  it("the ring of a switch that is on has 3:1 on its thumb and on the track around it", () => {
-    const raised = over(t["--text"]!, Number(/--thumb-raised: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(css)![1]) / 100, t["--surface"]!);
-    const track = over(t["--text"]!, share("--action-fill").part, t["--bg"]!);
-    for (const bg of [theme === "light" ? t["--surface"]! : raised, track]) expect(ratio(t["--muted"]!, bg)).toBeGreaterThanOrEqual(UI);
+  // KIN-673: a toggle that is on is a --surface sheet with a --field-edge ring (direction.test.ts).
+  it.each(["--bg", "--surface"])("the ring of a toggle that is on has 3:1 on its sheet and on %s around it", (ground) => {
+    for (const bg of [t["--surface"]!, t[ground]!]) expect(ratio(t["--field-edge"]!, bg)).toBeGreaterThanOrEqual(UI);
   });
 
   it("the word on a raised thumb has 4.5:1", () => {
@@ -280,9 +275,10 @@ it("tells the Mini App the shares of the fills", () => {
   expect(FILLS).toEqual({ action: share("--action-fill"), press: share("--state-press"), selected: share("--state-selected"), hover: share("--state-hover") });
 });
 
-// KIN-631: a badge in a muted line would take that colour, too faint on its tint.
-it("writes a badge in the text colour wherever it stands", () => {
-  expect(rules(css).find((r) => r.selector === ".badge")!.body).toMatch(/(^|[;\s])color: var\(--text\)/);
+// KIN-631: a muted word on a tint is too faint; a plain badge has no tint and is muted (KIN-675).
+it("writes a tinted badge in the text colour wherever it stands", () => {
+  const toned = rules(css).filter((r) => /\.tone-(warning|danger)/.test(r.selector) && !r.selector.includes(".badge-icon"));
+  expect(toned.some((r) => /(^|[;\s])color: var\(--text\)/.test(r.body) && r.selector.includes(".tone-danger"))).toBe(true);
 });
 
 describe.each(Object.keys(sheets))("%s", (file) => {
@@ -424,6 +420,18 @@ describe.each(Object.entries(TELEGRAM_PALETTES))("warning surfaces with the %s p
   );
   it.each(nested)("%s on a nested %s fill (%s on %s) has at least 4.5:1", (_fg, _fill, fg, bg) => {
     expect(ratio(fg, bg)).toBeGreaterThanOrEqual(TEXT);
+  });
+});
+
+// KIN-675: a plain badge's words are muted, but Telegram's hint colour does not reach 4.5:1: in the Mini App they are --text.
+describe.each(["Telegram light", "Telegram dark"])("a state's words with the %s palette", (name) => {
+  const { theme, params } = TELEGRAM_PALETTES[name]!;
+  const rule = rules(sheets["styles.css"]!).find((r) => r.selector === ":where(:root[data-tg]) .badge");
+
+  it.each(["--bg", "--surface"])("reach 4.5:1 on %s", (ground) => {
+    const colour = declarations(rule!.body).find(([prop]) => prop === "color")![1];
+    const scopes = [rawThemes[theme]];
+    expect(ratio(resolve(colour, scopes, params), resolve(`var(${ground})`, scopes, params))).toBeGreaterThanOrEqual(TEXT);
   });
 });
 

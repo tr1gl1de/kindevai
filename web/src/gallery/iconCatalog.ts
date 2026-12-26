@@ -56,6 +56,7 @@ export const CATALOG: Record<Theme, readonly (readonly [icon: IconName, en: stri
     ["accessIcon", "Access", "Доступ", "key rights права"],
     ["planIcon", "Plan", "План", "map revision ревизия"],
     ["stepsIcon", "Steps", "Шаги", "tree list список"],
+    ["relationsIcon", "Linked tasks", "Связанные задачи", "relation dependency связь зависимость"],
   ],
   code: [
     ["branchIcon", "Branch", "Ветка", "git"],

@@ -127,6 +127,15 @@ describe("since your last visit (KIN-584)", () => {
     expect(within(card).getByRole("link", { name: "All finished tasks" })).toHaveAttribute("href", "/tasks?state=COMPLETED");
   });
 
+  it("still says what failed when the person has shut the block (KIN-680)", async () => {
+    cameBack();
+    serve({ failed: { tasks: [task("t9", "Broke")], more: false }, finished: { tasks: [task("t4", "Add login")], more: false } });
+    await renderApp("/");
+    const card = await summary();
+    await userEvent.setup().click(within(card).getByRole("button", { name: "Since your last visit" }));
+    expect(card.querySelector(".section-summary")).toHaveTextContent(/Failed: 1.*Finished: 1/);
+  });
+
   it("says 30 days after a long absence", async () => {
     cameBack();
     serve({ clamped: true, finished: { tasks: [task("t4", "Add login")], more: false } });

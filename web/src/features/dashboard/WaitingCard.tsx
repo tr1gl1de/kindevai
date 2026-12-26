@@ -85,8 +85,13 @@ export function WaitingCard({ waiting, owner, alertText, since, primary }: {
           ))}
         </ul>
       )}
-      {items.length > shown.length && (
-        <p><Link to="/inbox" className="touch-link tap-link">{t("overview.waitingAll", { count: items.length })}</Link></p>
+      {/* Always one step from all of it, what others are held up by too. */}
+      {items.length > 0 && (
+        <p>
+          <Link to="/inbox" className="touch-link tap-link">
+            {items.length > shown.length ? t("overview.waitingAll", { count: items.length }) : t("overview.waitingEverything")}
+          </Link>
+        </p>
       )}
     </Section>
   );

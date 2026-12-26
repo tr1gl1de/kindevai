@@ -9,6 +9,9 @@
   gap: var(--space-8);
 }
 /* KIN-680: one meta line, one line of what holds it and what to do. */
+.blocker-head h3 {
+  margin: 0;
+}
 .blocker-todo strong {
   font-weight: var(--weight-label);
 }

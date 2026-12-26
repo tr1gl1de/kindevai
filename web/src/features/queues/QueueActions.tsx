@@ -106,9 +106,12 @@ export function QueueActions({ it }: { it: QueueItem }) {
     (on ? pause : resume).mutate(undefined, settle(on ? t("queues.done_pause", { title: it.taskTitle }) : t("queues.done_resume", { title: it.taskTitle })));
   };
 
-  // KIN-680: one button in sight, what stops or resumes the work first (ux.md: stopping is always in view); the rest in "…".
+  // KIN-680: in sight what stops or resumes the work first (ux.md: stopping is always in view); the rest in "…".
+  // A running task keeps Interrupt in sight too, paused or not.
   const offers = ORDER.filter((id) => can[id]);
-  const [main, ...rest] = offers;
+  const [main, ...others] = offers;
+  const stop = others.find((id) => id === "interrupt");
+  const rest = others.filter((id) => id !== stop);
   const act = (id: keyof RowActions) => {
     if (id === "pause" || id === "resume") toggle(id === "pause");
     else if (id === "interrupt") setInterrupting(true);
@@ -124,6 +127,11 @@ export function QueueActions({ it }: { it: QueueItem }) {
         {main && (
           <Button data-action={main} size="sm" variant="ghost" icon={<Icon of={ICONS[main]} />} disabled={busy} onClick={() => act(main)}>
             {t(`queues.${main}`)}
+          </Button>
+        )}
+        {stop && (
+          <Button data-action={stop} size="sm" variant="ghost" icon={<Icon of={ICONS[stop]} />} disabled={busy} onClick={() => act(stop)}>
+            {t(`queues.${stop}`)}
           </Button>
         )}
         {rest.length > 0 && (

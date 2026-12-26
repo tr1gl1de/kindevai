@@ -76,6 +76,8 @@ function Summary({ news, waiting }: { news: OverviewNews; waiting: readonly Wait
   const failed = { tasks: news.failed.tasks.filter((x) => !asked.has(taskPath(x.taskId))), more: news.failed.more };
   const done = news.finished;
   if (!news.since || (!further && failed.tasks.length === 0 && done.tasks.length === 0)) return null;
+  // A list cut by the server has no true total: "50+" says so.
+  const count = (l: OverviewNewsList) => (l.more ? `${l.tasks.length}+` : l.tasks.length);
   return (
     <Section
       title={t(news.clamped ? "sinceVisit.long" : "sinceVisit.title")}
@@ -83,7 +85,14 @@ function Summary({ news, waiting }: { news: OverviewNews; waiting: readonly Wait
       // KIN-680: a folded row; it opens by itself for what needs a look. No name to remember: each visit is news of its own.
       fold={{
         defaultOpen: further || failed.tasks.length > 0,
-        summary: done.tasks.length > 0 && t("sinceVisit.done", { n: done.more ? `${done.tasks.length}+` : done.tasks.length }),
+        // Shut by hand it still says what failed and what waits further down.
+        summary: (
+          <>
+            {failed.tasks.length > 0 && <span>{t("sinceVisit.failed", { n: count(failed) })}</span>}
+            {further && <span>{t("sinceVisit.waiting", { n: fresh.length })}</span>}
+            {done.tasks.length > 0 && <span>{t("sinceVisit.done", { n: count(done) })}</span>}
+          </>
+        ),
       }}
       actions={!news.clamped && <RelativeTime iso={news.since} className="muted" />}
     >
@@ -110,7 +119,6 @@ function Ended({ list, kind }: { list: OverviewNewsList; kind: "failed" | "done"
   const { tasks, more } = list;
   const rows = useMediaQuery("(max-width: 767.98px)") ? ROWS_PHONE : ROWS;
   if (tasks.length === 0) return null;
-  // A list cut by the server has no true total: "50+" says so.
   const n = more ? `${tasks.length}+` : tasks.length;
   return (
     <div className={`since-${kind}`}>

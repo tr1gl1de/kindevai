@@ -1,6 +1,7 @@
 // KIN-680: the calm Overview and lists. A row is a title, one meta line and one action; no lines between rows.
 import { readFileSync } from "node:fs";
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { parse, type Rule } from "postcss";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -60,6 +61,13 @@ describe("overview: what waits comes first", () => {
     }
   });
 
+  it("keeps one quiet link to everything waiting and blocked under a short list", async () => {
+    server.use(http.get("/api/blockers", () => json(list([blocker(1)]))));
+    await renderApp("/");
+    const card = await screen.findByRole("region", { name: "Waiting for you · 1" });
+    expect(within(card).getByRole("link", { name: "All waiting and blocked" })).toHaveAttribute("href", "/inbox");
+  });
+
   it("puts what runs right after what waits", async () => {
     serveWaiting();
     await renderApp("/");
@@ -79,12 +87,99 @@ describe("overview: what waits comes first", () => {
 });
 
 describe("lists: a title, one meta line, one action", () => {
+  const keyed = { provider: "local" as const, key: "PAY-12" };
+
+  it("names the card's key on a blocker and in Waiting for you", async () => {
+    server.use(http.get("/api/blockers", () => json(list([{ ...blocker(1), issue: keyed, priority: "high" }]))));
+    const first = await renderApp("/blockers");
+    const item = await screen.findByRole("article", { name: "Fix 1" });
+    expect(within(item).getByText("PAY-12").closest("details")).toBeNull();
+    const meta = item.querySelector(".blocker-meta")!;
+    expect(meta.children).toHaveLength(3); // project, who, since: the priority stands with the title
+    expect(within(item).getByText("High").closest(".blocker-meta")).toBeNull();
+    first.unmount();
+    await renderApp("/inbox");
+    expect(within(await screen.findByRole("article", { name: "Fix 1" })).getByText("PAY-12").closest("details")).toBeNull();
+  });
+
+  it("keeps what unblocks a blocker in sight: the commands, the root and the retry time", async () => {
+    server.use(http.get("/api/blockers", () => json(list([
+      { ...blocker(1), kind: "no_runner", action: "install_tool", missingTools: ["node"], lackingRunners: [{ id: "r7", name: "build-box", missing: ["node"], os: "linux" }] },
+      { ...blocker(2), kind: "dependency", action: "finish_issue", blockedBy: { key: "PAY-9", title: "Keys", href: "/issues/PAY-9" }, chain: ["PAY-9", "PAY-8"],
+        chainLength: 2, root: { key: "PAY-8", title: "Upgrade the SDK", href: "/issues/PAY-8", who: { kind: "owner" } } },
+      { ...blocker(3), kind: "cli_limit", action: "wait", retryAt: new Date(Date.now() + 2.5 * 3_600_000).toISOString() },
+    ]))));
+    await renderApp("/blockers");
+    const tool = await screen.findByRole("article", { name: "Fix 1" });
+    expect(tool.querySelector(".cli-command")!.closest("details")).toBeNull();
+    expect(within(tool).getByRole("link", { name: "build-box" }).closest("details")).toBeNull();
+    const held = screen.getByRole("article", { name: "Fix 2" });
+    expect(within(held).getByText("Start with").closest("details")).toBeNull();
+    expect(within(held).getByText("Blocked by").closest("details")).not.toBeNull(); // the whole chain is folded
+    expect(within(screen.getByRole("article", { name: "Fix 3" })).getByText("in 2 hr").closest("details")).toBeNull();
+  });
+
+  it("gives a Waiting for you line at most three facts and folds the rest", async () => {
+    server.use(
+      http.get("/api/approvals", () => json([approval])),
+      http.get("/api/blockers", () => json(list([blocker(1)]))),
+    );
+    await renderApp("/inbox");
+    for (const name of ["Add login", "Fix 1"]) {
+      const item = await screen.findByRole("article", { name });
+      const meta = item.querySelector(".inbox-meta")!;
+      const facts = [...meta.querySelectorAll(":scope > span:not(.inbox-what), .inbox-what > *")];
+      expect(facts).toHaveLength(3);
+    }
+    const decision = screen.getByRole("article", { name: "Add login" });
+    expect(within(decision).getByText(/plan version 1/).closest("details")).not.toBeNull();
+    expect(within(screen.getByRole("article", { name: "Fix 1" })).getByText("Holds up: 3 tasks").closest("details")).not.toBeNull();
+  });
+
+  it("tells a failure's state and time before its project, and the repeats in the row's details", async () => {
+    const width = stubContainerWidth(390);
+    try {
+      const alert: Alert = {
+        id: "A1", kind: "runner_unreachable", severity: "warning", subject: "r1", details: { runnerId: "r1" }, state: "OPEN", occurrences: 3,
+        firstSeenAt: "2026-11-25T10:00:00Z", lastSeenAt: "2026-11-25T10:20:00Z", ackedAt: null, closedAt: null, canManage: true,
+        projectId: "p1", projectName: "A project with a long name",
+      };
+      server.use(http.get("/api/alerts", () => json([alert])));
+      await renderApp("/alerts");
+      const rows = await screen.findByRole("list", { name: "Alerts" });
+      expect([...rows.querySelectorAll(".data-list-fact .visually-hidden")].map((h) => h.textContent)).toEqual(["Last seen: ", "State: ", "Project: "]);
+      expect(within(rows).queryByText("Seen 3 times")).not.toBeInTheDocument();
+      await userEvent.setup().click(within(rows).getByRole("button", { name: /^Details/ }));
+      expect(within(rows).getByText("Seen 3 times")).toBeInTheDocument();
+    } finally {
+      width.restore();
+    }
+  });
+
+  it("keeps Interrupt in sight while the task runs, paused or not", async () => {
+    const since = new Date(Date.now() - 60_000).toISOString();
+    const running: QueueItem = {
+      id: "t4", taskId: "t4", taskTitle: "Paused but running", kind: "step", canStop: true, canWork: true, projectId: "p1", status: "running",
+      position: 0, eligibleRunners: [], since, startedAt: since, elapsedMs: 60_000, eta: null, paused: true,
+    };
+    const q: AgentQueues = { generatedAt: since, paused: false, truncated: false, runners: [], agents: [], running: [running], queue: [] };
+    server.use(
+      http.get("/api/agent-queues", () => json(q)),
+      http.get("/api/projects", () => json([{ id: "p1", slug: "a", name: "Alpha", createdAt: since, myRole: "owner" }])),
+    );
+    await renderApp("/queues");
+    const row = await screen.findByRole("article", { name: "Paused but running" });
+    const bar = await within(row).findByRole("group", { name: "Actions for Paused but running" });
+    expect(within(bar).getByRole("button", { name: "Interrupt" })).toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: "Resume" })).toBeInTheDocument();
+  });
+
   it("tells an inbox entry in one meta line without a state badge of the task", async () => {
     server.use(http.get("/api/blockers", () => json(list([{ ...blocker(1), taskState: "BLOCKED" }]))));
     await renderApp("/inbox");
     const item = await screen.findByRole("article", { name: "Fix 1" });
     expect(item.querySelectorAll(".inbox-meta")).toHaveLength(1);
-    expect(item.querySelector(".inbox-meta")).toHaveTextContent(/The agent's work failed.*Web.*3 tasks/);
+    expect(item.querySelector(".inbox-meta")).toHaveTextContent(/The agent's work failed.*Web/);
     expect(item.querySelectorAll(".badge")).toHaveLength(0);
   });
 

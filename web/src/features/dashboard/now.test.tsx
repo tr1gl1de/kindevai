@@ -67,7 +67,9 @@ describe("waiting for you", () => {
     expect(rows[2]).toHaveTextContent("Machine build-01 is unreachable (no heartbeats)");
     // KIN-680: the most urgent row has the page's one main button; the card lists no other ways to the same things.
     expect([...document.querySelectorAll("main .button.primary")]).toEqual([first]);
-    expect(within(card).getAllByRole("link")).toHaveLength(3);
+    expect(within(card).getAllByRole("link").map((a) => a.textContent)).toEqual(
+      ["Review plan: Add login", "Open: Fix VAT export", "Open: Machine build-01 is unreachable (no heartbeats)", "All waiting and blocked"],
+    );
     await expectAccessible(container);
   });
 

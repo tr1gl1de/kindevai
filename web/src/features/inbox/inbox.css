@@ -4,6 +4,9 @@
 .inbox-head .page-head-title {
   flex-basis: auto;
 }
+.inbox-name :is(h2, h3) {
+  margin: 0;
+}
 .inbox-entries {
   display: grid;
   gap: var(--space-12);

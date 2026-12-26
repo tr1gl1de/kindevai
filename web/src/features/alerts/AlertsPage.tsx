@@ -90,11 +90,9 @@ function AlertTable({ items, off }: { items: Alert[]; off?: string }) {
           <span>
             <NameText>{text(a)}</NameText>
           </span>
-          {a.occurrences > 1 && <div className="muted">{t("alerts.occurrences", { count: a.occurrences })}</div>}
         </>
       ),
     },
-    { key: "project", inList: "facts", header: t("alerts.colProject"), render: (a) => a.projectName ?? t("alerts.platform") },
     {
       key: "seen",
       inList: "facts",
@@ -108,6 +106,10 @@ function AlertTable({ items, off }: { items: Alert[]; off?: string }) {
       header: t("alerts.colState"),
       render: (a) => <Badge>{t(`alerts.state_${a.state}`)}</Badge>,
     },
+    // KIN-680: last of the line's facts, so a long name never pushes the time and the state out of it.
+    { key: "project", inList: "facts", header: t("alerts.colProject"), render: (a) => a.projectName ?? t("alerts.platform") },
+    // Not in the line (three facts): it opens with the row's details.
+    { key: "occurrences", header: t("alerts.colOccurrences"), render: (a) => t("alerts.occurrences", { count: a.occurrences }) },
     {
       key: "actions",
       inList: "actions",

@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import type { Alert, Approval, Blocker } from "../../api/types";
 import { LevelBadge, type Tone } from "../../ui/Badge";
 import { buttonClass } from "../../ui/Button";
+import { Disclosure } from "../../ui/Disclosure";
 import { Icon, type IconNode } from "../../ui/Icon";
 import { blockedIcon, decisionsIcon, errorIcon } from "../../ui/icons";
 import { NameText } from "../../ui/CliText";
@@ -91,12 +92,17 @@ function Item({ item, owner, level, tools, explained }: { item: WaitingItem; own
   // A failure of no task is its own title.
   const lone = item.entries.find((e) => e.type === "alert")?.alert;
   const project = (task ? task.project : lone?.projectName) ?? t("alerts.platform");
+  // The card's key, which messages and the tracker name it by (KIN-340).
+  const key = item.entries.map((e) => (e.type === "blocker" ? e.blocker.issue?.key : undefined)).find(Boolean);
   return (
     <li id={itemId(item.key)} tabIndex={-1} className="card inbox-item">
       <article className="item" aria-labelledby={id}>
-        <Heading id={id} className="inbox-title touch-links">
-          {task ? task.href ? <Link to={task.href}>{task.title}</Link> : task.title : lone && <NameText>{text(lone)}</NameText>}
-        </Heading>
+        <div className="row inbox-name">
+          <Heading id={id} className="inbox-title touch-links">
+            {task ? task.href ? <Link to={task.href}>{task.title}</Link> : task.title : lone && <NameText>{text(lone)}</NameText>}
+          </Heading>
+          {key && <span className="mono muted small">{key}</span>}
+        </div>
         <ul className="inbox-entries">
           {item.entries.map((e, n) => (
             <li key={`${e.type}:${e.id}`} className="inbox-entry">
@@ -119,7 +125,7 @@ function Entry({ e, title, project, owner, tools, explained }: {
   // KIN-628: the alert about the same stop keeps its button and what it counted, under the text of what it joined.
   const a = e.joined;
   const joined: Joined | undefined = a && {
-    // One fact: both kinds it stands for, then how often it happened.
+    // Folded: both kinds it stands for, then how often it happened.
     facts: [
       `${t(e.type === "approval" ? "inbox.kind_approval" : "inbox.kind_blocker")} · ${t("inbox.kind_alert")}`,
       ...(a.occurrences > 1 ? [t("alerts.occurrences", { count: a.occurrences })] : []),
@@ -154,16 +160,13 @@ function Decision({ a, title, project, ready, owner, explained, joined }: {
     <Row
       icon={decisionsIcon}
       tone={ready ? "info" : undefined}
-      what={
-        <>
-          <strong>{request}</strong> <RiskBadge risk={a.risk} />
-          {/* A card may have had several tasks: a request never stands under the name of another one. */}
-          {a.taskTitle !== title && <span>{a.taskTitle}</span>}
-        </>
-      }
+      what={<strong>{request}</strong>}
+      // A card may have had several tasks: a request never stands under the name of another one.
+      other={a.taskTitle !== title ? a.taskTitle : undefined}
       note={note || undefined}
       joined={joined}
-      facts={[project, t("inbox.revision", { number: a.planRevision }), <RelativeTime key="at" iso={a.requestedAt} />]}
+      facts={[project, <RelativeTime key="at" iso={a.requestedAt} />]}
+      more={[t("inbox.revision", { number: a.planRevision }), <RiskBadge key="risk" risk={a.risk} />]}
       action={
         <Link to={`/approvals/${encodeURIComponent(a.id)}`} className={buttonClass(decide ? "secondary" : "ghost")}>
           {t(decide ? "blockers.decide" : "inbox.open")} <span className="visually-hidden">{t("inbox.requestOf", { request, title: a.taskTitle })}</span>
@@ -182,7 +185,8 @@ function Blocked({ b, project, joined }: { b: Blocker; project?: string; joined?
       what={<strong>{t(`blockers.kind_${b.kind}`)}</strong>}
       note={blockerTodo(t, b)}
       joined={joined}
-      facts={[project, b.impact > 1 && `${t("blockers.holdsUp")}: ${t("blockers.impact", { count: b.impact })}`, <RelativeTime key="at" iso={b.since} />]}
+      facts={[project, <RelativeTime key="at" iso={b.since} />]}
+      more={[b.impact > 1 && `${t("blockers.holdsUp")}: ${t("blockers.impact", { count: b.impact })}`]}
       action={
         <Link to={b.where.href} className={buttonClass("secondary")}>
           {blockerAction(t, b)} <span className="visually-hidden">{t("blockers.openFor", { title: b.title })}</span>
@@ -209,7 +213,8 @@ function Failure({ a, titled, project, tools }: { a: Alert; titled: boolean; pro
             {titled && <strong><NameText>{short}</NameText></strong>} <Severity a={a} />
           </>
         }
-        facts={[project, a.occurrences > 1 && t("alerts.occurrences", { count: a.occurrences }), <RelativeTime key="at" iso={a.lastSeenAt} />]}
+        facts={[project, <RelativeTime key="at" iso={a.lastSeenAt} />]}
+        more={[a.occurrences > 1 && t("alerts.occurrences", { count: a.occurrences })]}
         action={<AlertActions alert={a} text={text} {...tools} />}
       />
       {tools.error?.id === a.id && <FormAlert message={tools.error.message} />}
@@ -222,19 +227,28 @@ function Severity({ a }: { a: Alert }) {
   return <LevelBadge level={a.severity}>{t(`alerts.severity_${a.severity}`)}</LevelBadge>;
 }
 
-/** One thing that waits: one line of what it is and its facts, at most one line of what to do, and the way to deal with it. */
-function Row({ icon, tone, what, note, facts, action, joined }: {
+/** One thing that waits: a line of what it is, where and since when, at most one line of what to do, the way to deal with
+ * it, and the rest of its facts folded (KIN-680: at most three in sight). */
+function Row({ icon, tone, what, other, note, facts, more = [], action, joined }: {
   /** The kind of thing, as on its tab (InboxLayout). */
   icon: IconNode;
   tone?: Exclude<Tone, "neutral">;
   what: ReactNode;
+  /** The task it is of, where that is not the one of the title. */
+  other?: string;
   note?: string;
   /** The empty ones leave no dot behind. */
   facts: ReactNode[];
+  more?: ReactNode[];
   action: ReactNode;
   joined?: Joined;
 }) {
-  const shown = [...(joined?.facts ?? []), ...facts].filter(Boolean);
+  const { t } = useTranslation();
+  const dotted = (list: ReactNode[]) => list.filter(Boolean).map((f, i) => (
+    // oxlint-disable-next-line react/no-array-index-key -- a fixed order of facts
+    <span key={i}>{f}</span>
+  ));
+  const folded = dotted([...(joined?.facts ?? []), ...more]);
   return (
     <>
       <div className="inbox-row">
@@ -242,12 +256,15 @@ function Row({ icon, tone, what, note, facts, action, joined }: {
         <div className="item">
           <div className="meta-line inbox-meta muted">
             <span className="inbox-what">{what}</span>
-            {shown.map((f, i) => (
-              // oxlint-disable-next-line react/no-array-index-key -- a fixed order of facts
-              <span key={i}>{f}</span>
-            ))}
+            {dotted(facts)}
           </div>
+          {other && <p className="inbox-note">{other}</p>}
           {note && <p className="inbox-note">{note}</p>}
+          {folded.length > 0 && (
+            <Disclosure title={t("ui.details")}>
+              <p className="meta-line muted">{folded}</p>
+            </Disclosure>
+          )}
         </div>
         <div className={joined ? "inbox-action actions" : "inbox-action"}>
           {action}

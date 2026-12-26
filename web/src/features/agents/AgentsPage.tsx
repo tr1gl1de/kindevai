@@ -6,7 +6,7 @@ import { ApiError } from "../../api/client";
 import type { AgentCli, AgentSettings } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
-import { Card, Section } from "../../ui/Card";
+import { Section } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
@@ -14,6 +14,7 @@ import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { formatDateTime, formatDuration } from "../../ui/format";
 import { Intro } from "../../ui/Intro";
+import { successIcon } from "../../ui/icons";
 import { useNotify } from "../../ui/notify";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { Meter } from "../../ui/Meter";
@@ -86,7 +87,7 @@ function Switches({ settings }: { settings: AgentSettings }) {
       key: "status",
       inList: "status",
       header: t("agents.statusColumn"),
-      render: (s) => <Badge tone={s.enabled ? "success" : "neutral"}>{t(s.enabled ? "agents.enabled" : "agents.disabled")}</Badge>,
+      render: (s) => <Badge icon={s.enabled ? successIcon : undefined}>{t(s.enabled ? "agents.enabled" : "agents.disabled")}</Badge>,
     },
     ...(settings.switches.some((s) => s.set) ? [changed] : []),
     {
@@ -133,9 +134,8 @@ function EmergencyStop({ settings }: { settings: AgentSettings }) {
   }
 
   return (
-    <div className="page-section emergency">
-      <Card title={t("agents.emergencyTitle")}>
-        <p>{t("agents.emergencyText")}</p>
+    <>
+      <Section title={t("agents.emergencyTitle")} description={t("agents.emergencyText")}>
         <FormAlert message={error} />
         <div className="form-actions">
           {settings.switches.map((s) => (
@@ -144,7 +144,7 @@ function EmergencyStop({ settings }: { settings: AgentSettings }) {
             </Button>
           ))}
         </div>
-      </Card>
+      </Section>
       {confirm && (
         <ConfirmDialog
           title={t("agents.stopTitle", { cli: name(confirm) })}
@@ -156,7 +156,7 @@ function EmergencyStop({ settings }: { settings: AgentSettings }) {
           onCancel={() => setConfirm(undefined)}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -195,7 +195,7 @@ function Cooldowns({ settings }: { settings: AgentSettings }) {
         </Link>
       ),
     },
-    { key: "cause", inList: "status", header: t("agents.causeColumn"), render: (c) => <Badge tone="warning">{t(`agents.cause_${c.cause}`)}</Badge> },
+    { key: "cause", inList: "status", header: t("agents.causeColumn"), render: (c) => <Badge tone={c.parked ? "warning" : "neutral"}>{t(`agents.cause_${c.cause}`)}</Badge> },
     {
       key: "until",
       inList: "below",

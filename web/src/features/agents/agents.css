@@ -11,6 +11,3 @@
 .choice > .button {
   justify-self: start;
 }
-.emergency .form-actions {
-  margin-top: var(--space-12);
-}

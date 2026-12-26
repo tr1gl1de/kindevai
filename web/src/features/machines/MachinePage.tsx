@@ -202,6 +202,7 @@ function Storage({ runner: r }: { runner: Runner }) {
   return (
     <div className="stack machine-stack">
       <Card
+        flat
         title={t("machines.disksTitle")}
         actions={
           <Segmented
@@ -235,7 +236,7 @@ function Access({ runner: r, metrics, atTerminal }: { runner: Runner; metrics: M
       {works && (
         <Columns>
           <Projects runner={r} />
-          <EgressCheckSection runner={r} />
+          <EgressCheckSection runner={r} flat />
         </Columns>
       )}
       {r.status === "approved" && <TerminalSection runner={r} />}
@@ -311,7 +312,7 @@ function Lifecycle({ runner: r }: { runner: Runner }) {
   }
 
   return (
-    <Card title={t("runners.accessTitle")}>
+    <Card flat title={t("runners.accessTitle")}>
       <p className="muted">{t("runners.accessHint")}</p>
       <FormAlert message={error} />
       <div className="form-actions">

@@ -19,7 +19,8 @@ const SIGNS: Record<Exclude<StageState, "active">, { icon: IconNode; tone: strin
 /**
  * Where a task is (KIN-689): its five stages on one line, passed, current and ahead. In a narrow place only the name that
  * matters is seen; a screen reader always gets the whole list. `compact` is for a row of a list: five segments and
- * "3/5 · Work". A screen that does not know the stage draws no track rather than a guess.
+ * "3/5 · Work". A stage it does not know (a newer server) draws nothing rather than a guess, an unknown `state` reads as
+ * `active`: a screen may pass what it got.
  */
 export function StageTrack({ at, state = "active", compact = false }: {
   /** The current stage; "done" when all are behind (`state` says nothing then). */
@@ -29,8 +30,9 @@ export function StageTrack({ at, state = "active", compact = false }: {
 }) {
   const { t } = useTranslation();
   const finished = at === "done";
+  if (!finished && !STAGES.includes(at)) return null;
   const current = finished ? STAGES.length : STAGES.indexOf(at);
-  const sign = finished || state === "active" ? undefined : { ...SIGNS[state], word: t(`ui.stages.state_${state}`) };
+  const sign = finished || state === "active" || !Object.hasOwn(SIGNS, state) ? undefined : { ...SIGNS[state], word: t(`ui.stages.state_${state}`) };
   const place = (i: number) => (i < current ? "done" : i === current ? "current" : "ahead");
 
   if (compact) {
@@ -56,13 +58,14 @@ export function StageTrack({ at, state = "active", compact = false }: {
       <ol role="list" aria-label={t("ui.stages.label")} className="plain-list">
         {STAGES.map((s, i) => {
           const is = place(i);
+          const name = t(`ui.stages.${s}`);
           const last = finished && i === STAGES.length - 1;
           const mark = last ? { icon: successIcon, tone: "success" } : is === "current" ? sign : undefined;
           return (
             <li key={s} data-is={is} data-shown={is === "current" || last || undefined} aria-current={is === "current" ? "step" : undefined}>
               {mark ? <Icon of={mark.icon} tone={mark.tone} className="stage-sign" size={16} /> : <i className="stage-mark" aria-hidden="true" />}
-              <span className="stage-name">
-                {t(`ui.stages.${s}`)}
+              <span className="stage-name" title={is === "current" || last ? name : undefined}>
+                {name}
                 {is !== "current" && <span className="visually-hidden">, {t(`ui.stages.${is}`)}</span>}
               </span>
               {is === "current" && sign && <> <span className="stage-word">{sign.word}</span></>}

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { expectAccessible, renderWithI18n } from "../test/render";
 import { RelationCount } from "./RelationCount";
@@ -68,6 +68,35 @@ describe("RelationTree", () => {
     expect(screen.getByRole("button", { name: "Show fewer: Subtasks" })).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(within(list).getAllByRole("listitem")).toHaveLength(5);
+  });
+
+  it("never folds away a task that failed or waits for a person", async () => {
+    const user = userEvent.setup();
+    const tones: Partial<Record<number, Partial<RelationNode>>> = { 20: { tone: "danger", state: "Failed" }, 25: { tone: "warning", state: "Waits for you" } };
+    await show(<RelationTree self={self} subtasks={Array.from({ length: 30 }, (_, i) => node(i + 1, tones[i + 1]))} />);
+    const ids = () => within(screen.getByRole("list", { name: "Subtasks" })).getAllByRole("link").map((a) => a.textContent!.split(" ")[0]);
+    expect(ids()).toEqual(["KIN-1", "KIN-2", "KIN-3", "KIN-20", "KIN-25"]);
+    await user.click(screen.getByRole("button", { name: "25 more: Subtasks" }));
+    expect(ids()).toHaveLength(30);
+  });
+
+  it("shows every loud task though they are more than the fold holds, and counts only the hidden", async () => {
+    await show(<RelationTree self={self} subtasks={Array.from({ length: 10 }, (_, i) => node(i + 1, i < 3 ? {} : { tone: "danger", state: "Failed" }))} />);
+    expect(within(screen.getByRole("list", { name: "Subtasks" })).getAllByRole("link")).toHaveLength(7);
+    expect(screen.getByRole("button", { name: "3 more: Subtasks" })).toBeInTheDocument();
+  });
+
+  it("starts folded for another task in the same place", async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 9 }, (_, i) => node(10 + i));
+    function Place() {
+      const [id, setId] = useState("KIN-5");
+      return <><button type="button" onClick={() => setId("KIN-6")}>next</button><RelationTree self={{ id, title: "T" }} subtasks={many} /></>;
+    }
+    await show(<Place />);
+    await user.click(screen.getByRole("button", { name: "4 more: Subtasks" }));
+    await user.click(screen.getByRole("button", { name: "next" }));
+    expect(screen.getByRole("button", { name: "4 more: Subtasks" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("folds nothing to save one row", async () => {

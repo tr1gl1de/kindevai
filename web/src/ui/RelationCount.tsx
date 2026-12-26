@@ -2,7 +2,10 @@ import { useTranslation } from "react-i18next";
 import { Icon } from "./Icon";
 import { relationsIcon } from "./icons";
 
-/** How many tasks one is linked with, for a row of a list (KIN-689): an icon and a number; the kinds are in its words. */
+/**
+ * How many tasks one is linked with, for a row of a list (KIN-689): an icon and a number; the kinds are in
+ * its words. The props are the API's `relations` of a card or a task as they come: `<RelationCount {...card.relations} />`.
+ */
 export function RelationCount({ parent = false, blockedBy = 0, blocks = 0, subtasks }: {
   parent?: boolean;
   blockedBy?: number;

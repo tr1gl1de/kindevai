@@ -24,9 +24,11 @@ export const OUTPUT_FOLD_LINES = 12;
  * way, so nothing jumps. Everything is text: a title, summary or body is never read as markup. Opening is instant: no
  * height animation to move the list under a streaming answer; the chevron's turn stops with reduced motion (motion.css).
  * `status`: the spinner, a check or a cross, also said in words and with the duration in the button's name. Controlled
- * with `open` + `onOpenChange` when the screen remembers the choice.
+ * with `open` + `onOpenChange` when the screen remembers the choice. `failed`: words on what failed inside ("1 failed"),
+ * with the cross, never cut. `bare`: no row, only the body, always shown: what may become a fold later keeps its place in
+ * the tree, and so its state and the focus.
  */
-export function ActivityFold({ title, summary, kind = "thinking", status, live, durationMs, open, onOpenChange, defaultOpen = false, children }: {
+export function ActivityFold({ title, summary, kind = "thinking", status, live, durationMs, failed, bare, open, onOpenChange, defaultOpen = false, children }: {
   title: string;
   summary?: string;
   kind?: ActivityKind;
@@ -34,6 +36,8 @@ export function ActivityFold({ title, summary, kind = "thinking", status, live, 
   /** Shorthand for `status="running"`. */
   live?: boolean;
   durationMs?: number;
+  failed?: string;
+  bare?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   defaultOpen?: boolean;
@@ -42,26 +46,27 @@ export function ActivityFold({ title, summary, kind = "thinking", status, live, 
   const { t, i18n } = useTranslation();
   const id = useId();
   const [own, setOwn] = useState(defaultOpen);
-  const shown = open ?? own;
+  const shown = bare || (open ?? own);
   const state = status ?? (live ? "running" : undefined);
   return (
-    <div className={`activity-fold activity-fold-${kind}`} data-status={state}>
-      <button type="button" className="activity-fold-head" aria-expanded={shown} aria-controls={`${id}-body`}
+    <div className={`activity-fold activity-fold-${kind}${bare ? " activity-fold-bare" : ""}`} data-status={state}>
+      {!bare && <button type="button" className="activity-fold-head" aria-expanded={shown} aria-controls={`${id}-body`}
         onClick={() => {
           if (open === undefined) setOwn(!shown);
           onOpenChange?.(!shown);
         }}>
         <Icon of={closedIcon} size={16} className="activity-fold-chevron" />
         <span className="activity-fold-title">{title}</span>
-        {state && (
+        {state && !(failed && state === "failed") && (
           <span className="activity-fold-status">
             {state === "running" ? <Spinner size="sm" /> : <Icon of={state === "done" ? doneIcon : agentFailedIcon} size={16} />}
             <span className="visually-hidden">{t(`chat.step.${state}`)}</span>
           </span>
         )}
+        {failed && <span className="activity-fold-failed"><Icon of={agentFailedIcon} size={16} />{failed}</span>}
         {durationMs !== undefined && <span className="activity-fold-time">{formatDuration(durationMs, i18n.language)}</span>}
         {summary && <span className="activity-fold-summary">{summary}</span>}
-      </button>
+      </button>}
       <div id={`${id}-body`} className="activity-fold-body" hidden={!shown}>
         <InFold value={true}>{children}</InFold>
       </div>

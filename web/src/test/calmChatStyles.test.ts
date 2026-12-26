@@ -6,12 +6,12 @@ import { parse, type Rule } from "postcss";
 import { describe, expect, it } from "vitest";
 
 const styles = fileURLToPath(new URL("../styles/", import.meta.url));
-const all: { file: string; selectors: string[]; top: boolean; decls: Record<string, string> }[] = [];
+const all: { file: string; selectors: string[]; top: boolean; media: string; decls: Record<string, string> }[] = [];
 for (const file of ["chat.css", "markdown.css", "attachments.css", "decision-card.css"]) {
   parse(readFileSync(styles + file, "utf8")).walkRules((rule: Rule) => {
     const decls: Record<string, string> = {};
     rule.walkDecls((d) => void (decls[d.prop] = d.value));
-    all.push({ file, selectors: rule.selectors.map((s) => s.replace(/\s+/g, " ")), top: rule.parent?.type === "root", decls });
+    all.push({ file, selectors: rule.selectors.map((s) => s.replace(/\s+/g, " ")), top: rule.parent?.type === "root", media: rule.parent?.type === "atrule" && "params" in rule.parent ? String(rule.parent.params) : "", decls });
   });
 }
 /** Everything the rules with exactly this selector say, outside media queries. */
@@ -44,7 +44,31 @@ describe("activity (criterion 2)", () => {
     expect([said(".activity-fold").color, said(".activity-fold")["font-size"]]).toEqual(["var(--muted)", "var(--size-ui)"]);
     expect(said(".activity-fold-body")["border-inline-start"]).toBeUndefined();
     const toned = all.filter((r) => r.selectors.some((s) => s.includes(".activity-fold-status")) && r.decls.color);
+    expect(said(".activity-fold-failed").color).toBe("var(--danger)");
     expect(toned.map((r) => [r.selectors, r.decls.color])).toEqual([[['.activity-fold[data-status="failed"] .activity-fold-status'], "var(--danger)"]]);
+  });
+});
+
+describe("review of KIN-677", () => {
+  it("never cuts how many calls failed: the title gives way", () => {
+    expect([said(".activity-fold-failed").flex, said(".activity-fold-failed")["white-space"], said(".activity-fold-title").flex]).toEqual(["none", "nowrap", "0 1 auto"]);
+  });
+
+  it("lets a hint wrap where there is no pointer to show its title", () => {
+    const touch = all.filter((r) => r.media === "(max-width: 767.98px), (pointer: coarse)" && r.selectors.includes(".composer-hint"));
+    expect(touch.map((r) => r.decls["white-space"])).toEqual(["normal"]);
+  });
+
+  it("shows the time of a message that goes on at the pointer and the focus, taking no room", () => {
+    expect([said(".message-when").position, said(".message-when").opacity]).toEqual(["absolute", "0"]);
+    const shown = all.find((r) => r.selectors.includes(".message:is(:hover, :focus-within) > .message-when"))!;
+    expect([shown.media, shown.decls.opacity]).toEqual(["(hover: hover) and (pointer: fine)", "1"]);
+  });
+
+  it("centres the reading column on a page of its own, not in the side panel", () => {
+    expect(said(".chat-column")["margin-inline"]).toBeUndefined();
+    for (const s of [".task-feed-tab", ".task-feed-screen", ".project-chat-screen"]) expect([s, said(`.chat-column${s}`)["margin-inline"]]).toEqual([s, "auto"]);
+    expect(said(".chat-column.task-feed-panel")).toEqual({});
   });
 });
 

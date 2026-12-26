@@ -154,7 +154,7 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
       text: notice ? headline(m) : m.text,
       // The agent's words are plain text here too: no Markdown from the model's output until it is checked (KIN-543).
       body: notice ? <Notice message={m} /> : <p className="chat-plain-text">{m.text}</p>,
-      by: { name: name ?? t("projectChat.orchestrator"), at: m.createdAt },
+      by: { id: m.role === "user" ? (m.authorId ?? m.id) : m.role, name: name ?? t("projectChat.orchestrator"), at: m.createdAt },
     };
   });
   // A platform word that already says what to do about the wait stands last: it is not said twice.

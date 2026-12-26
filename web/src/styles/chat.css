@@ -42,10 +42,6 @@
   font-size: var(--size-read);
   line-height: var(--leading-read);
 }
-/* The next words of the one who has just spoken stand closer: they are one turn (ui/MessageList). */
-.message[data-follows] {
-  margin-block-start: calc(-1 * var(--space-8));
-}
 .message {
   display: flex;
   flex-direction: column;
@@ -124,6 +120,28 @@
 .message-user .message-meta {
   justify-content: flex-end;
 }
+/* KIN-677: a message that goes on with a turn says who and when at the pointer and the focus, in the room between two
+   messages: nothing moves. On touch the time over the turn stands for all of it (ui/MessageList TURN_MS). */
+.message[data-follows] {
+  position: relative;
+}
+.message-when {
+  position: absolute;
+  inset-block-end: calc(100% + var(--hairline));
+  inset-inline-start: 0;
+  opacity: 0;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--ease-enter);
+}
+.message-user > .message-when {
+  inset-inline: auto 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .message:is(:hover, :focus-within) > .message-when {
+    opacity: 1;
+  }
+}
 /* The files of the person's message stand under its bubble, on the right. */
 .message-user > .message-attachments {
   width: auto;
@@ -188,6 +206,12 @@
   flex-direction: column;
   gap: var(--space-12);
   min-width: 0;
+}
+/* On a page of its own the column stands in the middle; in the side panel it fills the panel. */
+.chat-column.task-feed-tab,
+.chat-column.task-feed-screen,
+.chat-column.project-chat-screen {
+  margin-inline: auto;
 }
 .chat-column > * {
   flex: none;
@@ -254,7 +278,8 @@
   transform: rotate(90deg);
 }
 .activity-fold-title {
-  flex: none;
+  flex: 0 1 auto;
+  min-inline-size: 0;
   max-inline-size: 60%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -266,6 +291,15 @@
 }
 .activity-fold[data-status="failed"] .activity-fold-status {
   color: var(--danger);
+}
+/* How many failed inside, in words: never cut, the title gives way. */
+.activity-fold-failed {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--danger);
+  white-space: nowrap;
 }
 .activity-fold-time {
   flex: none;
@@ -288,6 +322,9 @@
 }
 .activity-fold-body[hidden] {
   display: none;
+}
+.activity-fold-bare > .activity-fold-body {
+  padding: 0;
 }
 
 /* The output of a tool: an editor-like pane, the first lines when it is long, fading into the ground. */
@@ -485,6 +522,12 @@
 .composer-does {
   color: var(--text);
   white-space: normal;
+}
+/* Without a pointer or on a narrow screen there is no title to read the rest in: the hint takes the lines it needs. */
+@media (max-width: 767.98px), (pointer: coarse) {
+  .composer-hint {
+    white-space: normal;
+  }
 }
 /* KIN-435: how Enter behaves is read with the field; it is in sight where there is room for it, while it helps: with the
    focus in the field, or before anything is typed. */

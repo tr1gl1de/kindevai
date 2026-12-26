@@ -457,6 +457,17 @@ describe("plan discussion as a chat (KIN-430)", () => {
     );
   }
 
+  it("says who, when and which version once per turn, and again for another colleague or another version (KIN-677)", async () => {
+    approvalPage(thread({ messages: [
+      msg({ id: "a", author: "u7", text: "one" }), msg({ id: "b", author: "u7", text: "two" }),
+      msg({ id: "c", author: "u8", text: "three" }), msg({ id: "d", author: "u8", text: "four", planRevision: 2 }),
+    ] }));
+    await renderApp("/approvals/a1");
+    const log = await screen.findByRole("log", { name: "Messages" });
+    const heads = ["one", "two", "three", "four"].map((words) => within(log).getByText(words).closest("article")!.querySelector(".message-meta")?.textContent ?? "");
+    expect(heads.map((h) => /About version (\d)/.exec(h)?.[1])).toEqual(["1", undefined, "1", "2"]);
+  });
+
   it("shows the thread as a chat: the person's words, the answer as Markdown, the new revision as a notice, actions on each", async () => {
     approvalPage(answered);
     const { container } = await renderApp("/approvals/a1");

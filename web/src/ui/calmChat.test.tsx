@@ -2,6 +2,7 @@
 // line of help, a decision card without badges. The look itself (tone, lines, radii) is in test/calmChatStyles.test.ts.
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { I18nextProvider } from "react-i18next";
 import { describe, expect, it } from "vitest";
 import type { ToolCall } from "../api/types";
 import { expectAccessible, renderWithI18n } from "../test/render";
@@ -13,7 +14,7 @@ import { ToolCallList } from "./ToolCalls";
 
 const at = (minute: number) => `2026-12-17T09:${String(minute).padStart(2, "0")}:00Z`;
 const says = (id: string, minute: number, over: Partial<ChatMessage> = {}): ChatMessage =>
-  ({ id, author: "agent", text: `words ${id}`, by: { name: "Agent", at: at(minute) }, ...over });
+  ({ id, author: "agent", text: `words ${id}`, by: { id: "agent", name: "Agent", at: at(minute) }, ...over });
 /** The lines over the messages that are in sight, by message. */
 const lines = () => screen.getAllByRole("article").map((a) => a.querySelector(".message-meta")?.textContent ?? "");
 
@@ -25,12 +26,12 @@ describe("who and when (criterion 2)", () => {
     expect(rest).toEqual(["", ""]);
     const second = screen.getAllByRole("article")[1]!;
     expect(second).toHaveAttribute("data-follows");
-    expect(second.querySelector(".visually-hidden time")).toHaveAttribute("datetime", at(1));
+    expect(second.querySelector(".message-when time")).toHaveAttribute("datetime", at(1));
     await expectAccessible(container);
   });
 
   it("is said again after a pause, for another author, for another person and after an event", async () => {
-    const person = (id: string, minute: number, name: string) => says(id, minute, { author: "user", by: { name, at: at(minute) } });
+    const person = (id: string, minute: number, name: string) => says(id, minute, { author: "user", by: { id: name, name, at: at(minute) } });
     await renderWithI18n(<MessageList label="Chat" messages={[
       says("a", 0), says("b", 5), person("c", 6, "You"), person("d", 6, "A colleague"), says("e", 7),
       { id: "n", author: "notice", text: "A new plan" }, says("f", 8),
@@ -38,11 +39,30 @@ describe("who and when (criterion 2)", () => {
     expect(lines().map((l) => l.split(" · ")[0])).toEqual(["Agent", "Agent", "You", "A colleague", "Agent", "", "Agent"]);
   });
 
-  it("keeps what is new in a message that goes on: what it is about", async () => {
-    const about = (id: string, words: string) => says(id, 1, { by: { name: "You", at: at(1), about: words }, author: "user" });
-    await renderWithI18n(<MessageList label="Chat" messages={[about("a", "question"), about("b", "question"), about("c", "instruction")]} />);
-    expect(lines()[0]).toMatch(/ · question$/);
-    expect(lines().slice(1)).toEqual(["", "instruction"]);
+  it("starts a new turn when a message is about something else, or about nothing any more", async () => {
+    const about = (id: string, words?: string) => says(id, 1, { by: { id: "agent", name: "Agent", at: at(1), about: words } });
+    await renderWithI18n(<MessageList label="Chat" messages={[about("a", "plan 2"), about("b", "plan 2"), about("c", "plan 3"), about("d")]} />);
+    expect(lines()[0]).toMatch(/^Agent · .* · plan 2$/);
+    expect(lines()[1]).toBe("");
+    expect(lines()[2]).toMatch(/^Agent · .* · plan 3$/);
+    expect(lines()[3]).toMatch(/^Agent · [^·]+$/);
+  });
+
+  it("compares a subject drawn as an element by its key", async () => {
+    const about = (id: string, key: string) => says(id, 1, { by: { id: "agent", name: "Agent", at: at(1), about: <b>{key}</b>, aboutKey: key } });
+    await renderWithI18n(<MessageList label="Chat" messages={[about("a", "r2"), about("b", "r2"), about("c", "r3")]} />);
+    expect(lines().map((l) => l !== "")).toEqual([true, false, true]);
+  });
+
+  it("never joins two people who are shown under one name", async () => {
+    const colleague = (id: string, who: string) => says(id, 1, { author: "user", by: { id: who, name: "A colleague", at: at(1) } });
+    await renderWithI18n(<MessageList label="Chat" messages={[colleague("a", "u1"), colleague("b", "u2"), colleague("c", "u2")]} />);
+    expect(lines().map((l) => l !== "")).toEqual([true, true, false]);
+  });
+
+  it("measures a turn from its first message, not from the one before", async () => {
+    await renderWithI18n(<MessageList label="Chat" messages={[says("a", 0), says("b", 3), says("c", 6), says("d", 9)]} />);
+    expect(lines().map((l) => l !== "")).toEqual([true, false, true, false]);
   });
 });
 
@@ -55,9 +75,48 @@ describe("tool calls (criterion 2)", () => {
     expect(screen.getByRole("button", { name: /^Used 2 tools.*Bash run b$/ })).toHaveAttribute("aria-expanded", "false");
   });
 
-  it.each([["en", /^Used 3 tools, 1 failed/], ["ru", /, с ошибкой: 1/]] as const)("say in words how many failed (%s)", async (lng, name) => {
+  it.each([["en", /^Used 3 tools ?1 failed/], ["ru", /с ошибкой: 1/]] as const)("say in words how many failed (%s)", async (lng, name) => {
     await renderWithI18n(<ToolCallList tools={{ calls: [call("a"), call("b", "failed"), call("c")] }} />, lng);
-    expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    const row = screen.getByRole("button", { name });
+    // Its own mark, apart from the title, which may be cut.
+    const mark = row.querySelector(".activity-fold-failed")!;
+    expect(mark).toHaveTextContent(lng === "en" ? "1 failed" : "с ошибкой: 1");
+    expect(mark.querySelector("svg")).not.toBeNull();
+    expect(row.closest(".activity-fold")).toHaveAttribute("data-status", "failed");
+  });
+
+  it("open a group with a failure once nothing runs, and leave it as the reader puts it", async () => {
+    const user = userEvent.setup();
+    const list = (...calls: ToolCall[]) => <I18nextProvider i18n={i18n}><ToolCallList tools={{ calls }} /></I18nextProvider>;
+    const { rerender, i18n } = await renderWithI18n(<ToolCallList tools={{ calls: [call("a", "failed"), call("b", "running")] }} />);
+    const group = () => screen.getByRole("button", { name: /^Used/ });
+    expect(group()).toHaveAttribute("aria-expanded", "false");
+    expect(group()).toHaveAccessibleName(/1 failed/); // told while the next one runs too
+    rerender(list(call("a", "failed"), call("b")));
+    expect(group()).toHaveAttribute("aria-expanded", "true");
+    await user.click(group());
+    rerender(list(call("a", "failed"), call("b"), call("c", "running")));
+    rerender(list(call("a", "failed"), call("b"), call("c")));
+    expect(group()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("keep an open row and the focus in it when a second call makes them a group", async () => {
+    const user = userEvent.setup();
+    const { rerender, i18n } = await renderWithI18n(<ToolCallList tools={{ calls: [call("a", "running")] }} />);
+    const row = screen.getByRole("button", { name: /^Bash/ });
+    await user.click(row);
+    expect(row).toHaveFocus();
+    rerender(<I18nextProvider i18n={i18n}><ToolCallList tools={{ calls: [call("a"), call("b", "running")] }} /></I18nextProvider>);
+    expect(screen.getByRole("button", { name: /^Used 2 tools/ })).toHaveAttribute("aria-expanded", "true");
+    expect(row).toBeVisible();
+    expect(row).toHaveFocus();
+    expect(row).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("become a shut group when the reader was not in the first one", async () => {
+    const { rerender, i18n } = await renderWithI18n(<ToolCallList tools={{ calls: [call("a", "running")] }} />);
+    rerender(<I18nextProvider i18n={i18n}><ToolCallList tools={{ calls: [call("a"), call("b", "running")] }} /></I18nextProvider>);
+    expect(screen.getByRole("button", { name: /^Used 2 tools/ })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("are rows at once inside a fold that names them already", async () => {

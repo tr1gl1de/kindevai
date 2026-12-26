@@ -204,7 +204,7 @@ function chatMessage(t: TFunction, m: DiscussionMessage, o: {
       author: "agent",
       authorName: author,
       text: m.text,
-      by: { name: author, at: m.createdAt, about: <MessageAbout m={m} /> },
+      by: { id: [m.author, m.model].join("/"), name: author, at: m.createdAt, about: <MessageAbout m={m} />, aboutKey: `${m.planRevision}/agent` },
       activity: m.tools && <ToolCallList tools={m.tools} />,
       body: o.plain ? <p className="discussion-text">{words}</p> : <Markdown text={m.text} fold={{ json: t("planDiscussion.planJson") }} />,
       under: files,
@@ -217,7 +217,7 @@ function chatMessage(t: TFunction, m: DiscussionMessage, o: {
     author: "user",
     authorName: author,
     text: m.text,
-    by: { name: author, at: m.createdAt, about: <MessageAbout m={m} /> },
+    by: { id: m.author, name: author, at: m.createdAt, about: <MessageAbout m={m} />, aboutKey: `${m.planRevision}/${m.status}` },
     body: o.plain ? words : undefined,
     under: files,
     error: m.status === "CANCELLED" ? <p className="muted small">{t("planDiscussion.cancelled")}</p> : m.status === "FAILED" && (m.reason || o.retryable) ? (

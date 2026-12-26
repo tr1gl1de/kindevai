@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ToolCall, ToolCalls } from "../api/types";
 import { ActivityFold, FoldedOutput, InFold } from "./ActivityFold";
@@ -18,10 +18,10 @@ function readable(input: string): string {
 }
 
 /** One call: the tool, what it worked on, how it ended and how long it took; its input and output open under it. */
-function ToolCallRow({ call }: { call: ToolCall }) {
+function ToolCallRow({ call, onOpenChange }: { call: ToolCall; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation();
   return (
-    <ActivityFold kind="tool" title={call.tool} summary={call.summary} status={call.status} durationMs={call.durationMs}>
+    <ActivityFold kind="tool" title={call.tool} summary={call.summary} status={call.status} durationMs={call.durationMs} onOpenChange={onOpenChange}>
       {call.input && <FoldedOutput text={readable(call.input)} label={t("chat.tools.input")} />}
       {call.output ? (
         <FoldedOutput text={call.output} label={t("chat.output")} />
@@ -32,14 +32,14 @@ function ToolCallRow({ call }: { call: ToolCall }) {
   );
 }
 
-function Rows({ tools }: { tools: ToolCalls }) {
+function Rows({ tools, onOpenChange }: { tools: ToolCalls; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation();
   return (
     <>
       {tools.earlier && <p className="muted small tool-calls-earlier">{t("chat.tools.earlier")}</p>}
       <ul className="plain-list tool-calls" aria-label={t("chat.tools.list")}>
         {tools.calls.map((c, i) => (
-          <li key={`${c.id ?? ""}-${i}`}><ToolCallRow call={c} /></li>
+          <li key={`${c.id ?? ""}-${i}`}><ToolCallRow call={c} onOpenChange={onOpenChange} /></li>
         ))}
       </ul>
     </>
@@ -50,22 +50,51 @@ function Rows({ tools }: { tools: ToolCalls }) {
  * The tool calls of an agent's turn (KIN-497), as in an IDE's agent panel: a quiet row per call (ActivityFold
  * kind="tool"), what it was given and what it gave back folded under it (FoldedOutput). More than TOOL_CALLS_SHOWN fold
  * under one row naming how many, how many of them failed and the newest, which spins while a call runs; inside a fold that
- * names them already they are rows at once. Every string is the runner's untrusted text: shown as text, never as markup.
+ * names them already they are rows at once. The group opens by itself when a call failed and nothing runs any more, and when
+ * it takes in a row the reader is at; after that it is as the reader puts it. The tree is the same with one call and with
+ * many, so an open row and the focus outlive the second call. Every string is the runner's untrusted text: shown as text,
+ * never as markup.
  */
 export function ToolCallList({ tools }: { tools: ToolCalls | undefined }) {
   const { t } = useTranslation();
   const folded = useContext(InFold);
   const calls = tools?.calls ?? [];
-  if (!tools || calls.length === 0) return null;
-  if (folded || (calls.length <= TOOL_CALLS_SHOWN && !tools.earlier)) return <div className="tool-call-group"><Rows tools={tools} /></div>;
-  const last = calls[calls.length - 1]!;
+  const grouped = !folded && (calls.length > TOOL_CALLS_SHOWN || (calls.length > 0 && !!tools?.earlier));
   const failed = calls.filter((c) => c.status === "failed").length;
+  const running = calls.some((c) => c.status === "running");
+  const warns = grouped && failed > 0 && !running;
+  const [open, setOpen] = useState(warns);
+  const [warned, setWarned] = useState(warns);
+  const [wasGrouped, setWasGrouped] = useState(grouped);
+  // Before there is a group: the reader opened the row, or has the focus in it.
+  const [reading, setReading] = useState({ row: false, focus: false });
+  if (warns && !warned) {
+    setWarned(true);
+    setOpen(true);
+  }
+  if (grouped !== wasGrouped) {
+    setWasGrouped(grouped);
+    if (grouped && (reading.row || reading.focus)) setOpen(true);
+  }
+  if (!tools || calls.length === 0) return null;
+  const last = calls[calls.length - 1]!;
   return (
-    <div className="tool-call-group">
-      <ActivityFold kind="tool" title={[t("chat.tools.used", { count: calls.length }), failed > 0 && t("chat.tools.failed", { n: failed })].filter(Boolean).join(", ")}
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- only notes that the focus is inside
+    <div className="tool-call-group"
+      onFocus={() => {
+        if (!grouped) setReading((r) => ({ ...r, focus: true }));
+      }}
+      onBlur={(e) => {
+        if (!grouped && !e.currentTarget.contains(e.relatedTarget)) setReading((r) => ({ ...r, focus: false }));
+      }}>
+      <ActivityFold kind="tool" bare={!grouped} title={t("chat.tools.used", { count: calls.length })}
+        failed={grouped && failed > 0 ? t("chat.tools.failed", { n: failed }) : undefined}
         summary={[last.tool, last.summary].filter(Boolean).join(" ")}
-        status={calls.some((c) => c.status === "running") ? "running" : undefined}>
-        <Rows tools={tools} />
+        status={!grouped ? undefined : running ? "running" : failed > 0 ? "failed" : undefined}
+        open={open} onOpenChange={setOpen}>
+        <Rows tools={tools} onOpenChange={(row) => {
+          if (!grouped) setReading((r) => ({ ...r, row }));
+        }} />
       </ActivityFold>
     </div>
   );

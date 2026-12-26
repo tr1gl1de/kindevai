@@ -17,7 +17,7 @@ describe("ToolCallList", () => {
   it("shows each call as a row with its tool, summary, status and time; input and output open under it as text", async () => {
     const user = userEvent.setup();
     const { container } = await renderWithI18n(<ToolCallList tools={{ calls: [bash, read] }} />);
-    await user.click(screen.getByRole("button", { name: /^Used 2 tools, 1 failed/ })); // KIN-677: a group is one row
+    expect(screen.getByRole("button", { name: /^Used 2 tools ?1 failed/ })).toHaveAttribute("aria-expanded", "true"); // KIN-677: a group is one row, open for a failure
     const row = screen.getByRole("button", { name: /Bash.*Done.*2 sec.*go test/ });
     expect(screen.getByRole("button", { name: /^Read.*Failed/ })).toBeInTheDocument();
     await user.click(row);

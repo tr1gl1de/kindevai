@@ -24,6 +24,39 @@
 .task-feed-facts {
   margin: 0;
 }
+/* KIN-679 (calm-ui): the events are one quiet run, muted and close together; only what waits for the person stands on a
+   plate of its own. A line is one row: the words, then where it leads and when; what more there is goes under. */
+.feed-event {
+  gap: var(--space-8);
+}
+.feed-event > .chat-notice-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-4) var(--space-12);
+}
+.feed-event .chat-notice-detail {
+  order: 1;
+  flex-basis: 100%;
+}
+.feed-event:not([data-waits]) {
+  color: var(--muted);
+}
+.feed-event:not([data-waits]) .chat-notice-head {
+  font-weight: var(--weight-text);
+}
+/* A failure is not read past: its words keep the text's colour. */
+.feed-event[data-failed] .chat-notice-head {
+  color: var(--text);
+}
+.feed-event[data-waits] {
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--action-fill);
+}
+.message-notice:has(> .feed-event:not([data-waits])) + .message-notice:has(> .feed-event:not([data-waits])) {
+  margin-block-start: calc(var(--space-8) - var(--space-24));
+}
 /* The question an answer belongs to, over the answer in the person's own bubble. */
 .task-feed-asked {
   display: block;
@@ -31,15 +64,22 @@
 .task-feed-earlier {
   align-self: center;
 }
+/* The choice of modes and whatever limits a message share one quiet row; it wraps only where there is no room. */
 .task-feed-effect {
-  display: grid;
-  gap: var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-12);
+}
+.task-feed-effect p > span + span::before {
+  content: "· ";
 }
 .task-feed-effect p {
   margin: 0;
 }
 /* KIN-422: the choice of what a message is spans the composer's head, from its edge to the edge of Send. */
 .task-feed-modes {
+  flex: 1 1 14rem;
   margin: 0 calc(-1 * var(--space-8));
 }
 /* The reason a closed mode was pressed for stands where the mode's line did: stronger, so the change is seen. */

@@ -154,7 +154,7 @@ describe("plan discussion on the task page", () => {
     expect(within(card).getByText("The agent created version 2 of the plan from this answer.")).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "Changes since version 1" })).toHaveAttribute("href", "/tasks/t1/plan/revisions/2");
     expect(within(card).getByText(/needs approval again/i)).toBeInTheDocument();
-    expect(within(panel).getByText("1 of 20 messages used")).toBeInTheDocument();
+    expect(within(panel).queryByText(/messages used/)).not.toBeInTheDocument(); // plenty left (KIN-679)
     await expectAccessible(container);
   });
 
@@ -204,7 +204,7 @@ describe("plan discussion on the task page", () => {
     await renderApp("/tasks/t1");
     const user = userEvent.setup();
     const box = await screen.findByLabelText("Message to the agent");
-    expect(screen.getByText("0 / 20")).toBeInTheDocument();
+    expect(screen.queryByText("0 / 20")).toBeNull(); // counted only near the limit (KIN-679)
     expect(screen.getByText("No messages yet. Ask the agent to change or explain the plan.")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Send" }));
@@ -482,7 +482,7 @@ describe("plan discussion as a chat (KIN-430)", () => {
     expect(within(notice!).getByRole("article", { name: "Version 2" })).toBeInTheDocument();
     expect(within(question!).getByRole("button", { name: "Copy message" })).toBeInTheDocument();
     expect(within(answer!).getByRole("button", { name: "Copy message" })).toBeInTheDocument();
-    expect(within(panel).getByText("1 of 20 messages used")).toBeInTheDocument();
+    expect(within(panel).queryByText(/messages used/)).not.toBeInTheDocument(); // plenty left (KIN-679)
     await expectAccessible(container);
   });
 
@@ -829,20 +829,18 @@ describe("plan discussion composer cue", () => {
     const box = await screen.findByRole("textbox", { name });
     expect(box).toHaveAttribute("placeholder", placeholder);
     const form = box.closest("form")!;
-    const counter = within(form).getByText("0 / 5", { selector: ".composer-counter" });
-    expect(counter).toHaveClass("composer-counter");
-    expect(box.getAttribute("aria-describedby")).toContain(counter.id);
+    expect(form.querySelector(".composer-counter")).toBeNull(); // counted only near the limit (KIN-679)
     const status = within(form).getByRole("status");
     expect(status).toBeEmptyDOMElement();
-    expect(counter).not.toHaveClass("over");
-    expect(counter.closest(".composer-hint")).toBeNull();
-    expect(box.closest("form")!.querySelector(".composer-hint")).not.toContainElement(counter);
     await userEvent.type(box, "abcdefg");
+    const counter = within(form).getByText(/^7 \/ 5/, { selector: ".composer-counter" });
+    expect(box.getAttribute("aria-describedby")).toContain(counter.id);
+    expect(counter.closest(".composer-hint")).toBeNull();
     expect(counter).toHaveClass("over");
     expect(counter).toHaveTextContent(over);
     expect(status).toHaveTextContent(over);
     await userEvent.clear(box);
-    expect(counter).not.toHaveClass("over");
+    expect(form.querySelector(".composer-counter")).toBeNull();
     expect(status).toBeEmptyDOMElement();
   });
 });

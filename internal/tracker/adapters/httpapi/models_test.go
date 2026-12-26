@@ -38,6 +38,7 @@ func sampleCard() IssueCardView {
 func boardCard() IssueCardView {
 	c := sampleCard()
 	c.Blocks = []string{"DEMO-5"}
+	c.Relations = &RelationsView{BlockedBy: 1, Blocks: 1, Subtasks: &SubtasksView{Done: 1, Total: 2}, Parent: true}
 	c.Blockers = []CardBlockerView{{Kind: "runner_offline", Since: at, Who: BlockerWhoView{Kind: "owner"}, Action: "start_runner"},
 		{Kind: "dependency", Since: at, Who: BlockerWhoView{Kind: "user", ID: "u1", Label: "max"}, Action: "finish_issue",
 			BlockedBy: "DEMO-1"}}

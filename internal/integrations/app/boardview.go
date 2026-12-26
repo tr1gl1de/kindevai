@@ -82,6 +82,8 @@ type BoardReader interface {
 	BoardIssueList(ctx context.Context, projectID string, s BoardSelect, offset, limit int) ([]domain.BoardIssue, error)
 	StoredBoardIssue(ctx context.Context, projectID, issueID string) (domain.BoardIssue, error) // domain.ErrNotFound
 	BoardFacets(ctx context.Context, projectID string, restricted bool, limit int) (BoardFacets, error)
+	// LinkStates returns the links of the issues to issues the reader may see (owner: all of the copy).
+	LinkStates(ctx context.Context, keys []domain.IssueKey, owner bool) ([]domain.LinkState, error)
 	// BoardMoves returns the cards whose move is on its way or was refused, by issue id (KIN-381).
 	BoardMoves(ctx context.Context, projectID string) (map[string]domain.IssueMove, error)
 	// HurryBoard has the board read at the next tick, unless YouTrack asked for a pause.
@@ -160,9 +162,10 @@ type BoardPageView struct {
 // BoardCard is an issue with its column and the agents' work.
 type BoardCard struct {
 	domain.BoardIssue
-	ColumnID string
-	Work     *IssueWork
-	Move     *domain.IssueMove
+	ColumnID  string
+	Work      *IssueWork
+	Move      *domain.IssueMove
+	Relations domain.Relations // its links in numbers, on the board and the list
 }
 
 // BoardList is a page of the list.
@@ -404,6 +407,9 @@ func (b *Boards) Board(ctx context.Context, actor auth.Principal, projectID stri
 			v.Issues = append(v.Issues, o.card(i, c.ID))
 		}
 	}
+	if err := b.relate(ctx, o, v.Issues); err != nil {
+		return BoardPageView{}, "", err
+	}
 	v.Facets, err = b.facets(ctx, o)
 	return v, o.version(), err
 }
@@ -433,8 +439,37 @@ func (b *Boards) List(ctx context.Context, actor auth.Principal, projectID strin
 	for _, i := range issues {
 		v.Issues = append(v.Issues, o.card(i, ""))
 	}
+	if err := b.relate(ctx, o, v.Issues); err != nil {
+		return BoardList{}, err
+	}
 	v.Facets, err = b.facets(ctx, o)
 	return v, err
+}
+
+// relate puts the numbers of their links on the cards, with one query.
+func (b *Boards) relate(ctx context.Context, o opened, cards []BoardCard) error {
+	keys := make([]domain.IssueKey, len(cards))
+	for n, c := range cards {
+		keys[n] = domain.IssueKey{ProjectID: o.projectID, IssueID: c.ID}
+	}
+	by, err := b.Relations(ctx, keys, o.owner)
+	for n := range cards {
+		cards[n].Relations = by[keys[n]]
+	}
+	return err
+}
+
+// Relations counts the links of the copies' issues as the reader may see them. Trusted: the caller checked that the reader
+// sees the projects; owner says it is the Owner, who also sees restricted issues and closed boards.
+func (b *Boards) Relations(ctx context.Context, keys []domain.IssueKey, owner bool) (map[domain.IssueKey]domain.Relations, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	states, err := b.Store.LinkStates(ctx, keys, owner)
+	if err != nil {
+		return nil, err
+	}
+	return domain.SummarizeLinks(states), nil
 }
 
 // facets lists the states in the order of the columns.

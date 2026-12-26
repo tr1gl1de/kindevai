@@ -32,7 +32,7 @@ export function MaintenancePage() {
       {st.isError && <ErrorState message={errorMessage(t, st.error)} onRetry={() => void st.refetch()} />}
       {st.data && <MaintenanceForm status={st.data} />}
       <Section title={t("maintenance.backupTitle")}>
-        <p>{t("maintenance.backupText")}</p>
+        <Intro text={t("maintenance.backupText")} more={t("maintenance.backupMore")} tone="plain" />
         <Command command={EXPORT} copyLabel={t("maintenance.copyCommand")} failedHint={t("runners.copyFailed")} />
       </Section>
     </div>
@@ -93,7 +93,7 @@ function MaintenanceForm({ status }: { status: MaintenanceStatus }) {
           }}
         />
         <div className="form-actions">
-          <Button type="submit" variant="primary" disabled={set.isPending}>
+          <Button type="submit" variant={!status.enabled || reason.trim() !== status.reason ? "primary" : "secondary"} disabled={set.isPending}>
             {status.enabled ? t("maintenance.updateReason") : t("maintenance.turnOn")}
           </Button>
           {status.enabled && (

@@ -4967,7 +4967,6 @@ export const en = {
   planDiscussion: {
     codeLeftOut: "a piece of code, left out: it is in the plan and the pull request",
     title: "Plan discussion",
-    intro: "Ask the agent to explain or change the plan. A plan in its answer becomes a new version that needs approval again.",
     loading: "Loading the discussion…",
     messages: "Messages",
     empty: "No messages yet. Ask the agent to change or explain the plan.",
@@ -4989,7 +4988,7 @@ export const en = {
     planLink: "Open version {{n}}",
     composerLabel: "Message to the agent",
     composerPlaceholder: "Write your message to the agent",
-    composerHint: "The agent sees the current plan version and this discussion.",
+    composerHint: "The agent sees this plan and discussion. A changed plan needs approval again.",
     counter: "{{n}} / {{max}}",
     required: "Write a message or attach a file first.",
     attachments: {

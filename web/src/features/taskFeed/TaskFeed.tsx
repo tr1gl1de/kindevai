@@ -183,7 +183,7 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
   };
   const drawn = (l: FeedLine) => lineMessage(l, {
     t, taskId, userId, revision: d.task.planRevision, canAnswer: !!decisions?.canAnswer, canDeleteFiles: plan?.canDeleteAttachments,
-    tellsDecisions: !onPage, retrying: retry.isPending, held: d.task.state === "BLOCKED" || d.task.state === "VERIFYING", retryable: plan && retryableId(plan),
+    tellsDecisions: !onPage, asks: waiting[0]?.key, retrying: retry.isPending, held: d.task.state === "BLOCKED" || d.task.state === "VERIFYING", retryable: plan && retryableId(plan),
     // An edited message is a new one of its kind: offered only while that can be sent.
     onEdit: (key) => (may("question") && idle && key === lastQuestion?.key ? edit("question")
       : may("plan") && !plan?.inFlight && key === lastPlan?.key ? edit("plan") : undefined),
@@ -252,7 +252,7 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
   }
   if (unsentLine) shown.push(unsentLine);
   // Last of all, what waits for the person: a decision, or a task that stands still.
-  const hold = holdKnown ? holdMessage(t, d, blockers, onPage) : undefined;
+  const hold = holdKnown ? holdMessage(t, d, blockers, onPage, waiting.length === 0) : undefined;
   for (const m of [...waiting.map(drawn), hold]) if (m) shown.push({ ...m, tail: true });
 
   // One placeholder for the first reads, so that nothing is put above what is already on screen; not for long, and once.

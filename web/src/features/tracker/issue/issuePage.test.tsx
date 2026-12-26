@@ -89,6 +89,8 @@ function setup({ issue = {}, me = owner, settings, comments = [], history = [], 
       const body = (await request.json()) as AddLinkRequest;
       sent.links.push([method, body]);
       if (body.issueKey === "DEMO-7") return json({ error: "validation", message: "link_cycle", field: "to" }, 422);
+      if (body.issueKey === "DEMO-71") return json({ error: "validation", message: "parent_cycle", field: "to" }, 422);
+      if (body.issueKey === "DEMO-72") return json({ error: "validation", message: "has_parent", field: "issueKey" }, 422);
       if (body.issueKey === "DEMO-8") return apiError(409, "link_exists");
       if (body.issueKey === "DEMO-99") return json({ error: "validation", message: "link_issue_unknown", field: "issueKey" }, 422);
       card = { ...card, links: method === "post" ? [...card.links, blocker] : card.links.filter((l) => l.issue.key !== body.issueKey) };
@@ -495,6 +497,10 @@ describe("links", () => {
     };
     await add("7");
     await waitFor(() => expect(other).toHaveAccessibleDescription(/DEMO-7 and DEMO-5 would wait for each other/));
+    await add("71");
+    await waitFor(() => expect(other).toHaveAccessibleDescription(/DEMO-71 and DEMO-5 would be above each other/));
+    await add("72");
+    await waitFor(() => expect(other).toHaveAccessibleDescription(/The subtask already has a parent card/));
     await add("demo-8");
     await waitFor(() => expect(other).toHaveAccessibleDescription("These cards are already linked this way."));
     await add("DEMO-99");

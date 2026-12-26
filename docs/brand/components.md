@@ -101,6 +101,8 @@ floats over the page casts a shadow; cards lie flat, but for the chat's (`--shad
 | Headings | h1 in Source Serif 4 (`--font-display`); h1–h3 weight 600, h4–h6 the interface's size in 600, tracked by size (`--tracking-h1/h2/h3`). | `--weight-*`, `--tracking-*` |
 | Weight | A role, never a number: stylelint refuses numbers and `bold`. Running text and the ones not chosen 400, labels 500, what is strong and headings 600. | `--weight-text`, `--weight-quiet`, `--weight-label`, `--weight-strong`, `--weight-heading` |
 | Signs | A sort, a change of a figure, a state of a step and a field's error are icons of `ui/icons.ts` with the same meaning in words (seen or for a screen reader), never a typed or CSS symbol. A field's error is `ui/FieldError`. | `ui/icons.ts` |
+| Stages (`ui/StageTrack`) | One line, no card: a full dot for a passed stage, a thick ring and the name in the label weight for the current one, an empty dot and a dashed line ahead. “Needs you”, a failure and a stop take the state's own icon and a word. In a narrow place only the current name is seen. In a list row (`compact`): five segments and “3/5 · Work”. | `--accent`, `--field-edge` |
+| Links (`ui/RelationTree`, `ui/RelationCount`) | One hairline down the left with this task on it: parent and blockers above, what it blocks, subtasks and related ones below. A task is one dot (empty, half, full), its id and a short name; the state is written out only for a warning or a failure. More than six of a kind fold to five. In a list row: an icon and a number. | `--field-edge`, `--control-h` |
 
 Rules:
 - Shadows are inked with `--shadow-ink` (= `--terminal-bg`, the brand's darkest colour in both themes): no new colour.

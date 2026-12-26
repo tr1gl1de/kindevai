@@ -1,4 +1,4 @@
-// KIN-375: "what is where": a section has one icon, the same in the menu, over its page, on its tab and in the links to it.
+// KIN-375: "what is where": a section has one icon, the same in the menu, over its page and in the links to it.
 import { screen, within } from "@testing-library/react";
 import { http } from "msw";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -41,11 +41,11 @@ describe("wayfinding", () => {
     expect(placeIcon(path)).toBe(boardIcon);
   });
 
-  it("marks each filter of Waiting for you with a shape of its own beside its name", async () => {
+  it("names each filter of Waiting for you by its words alone (KIN-676: tabs have no icons)", async () => {
     await renderApp("/inbox");
     const tabs = within(await screen.findByRole("navigation", { name: "Show what waits" })).getAllByRole("link");
-    expect(tabs.map((x) => x.firstElementChild?.tagName)).toEqual(tabs.map(() => "svg"));
-    expect(new Set(tabs.map(shape)).size).toBe(4);
+    expect(tabs).toHaveLength(4);
+    expect(tabs.map(shape)).toEqual(tabs.map(() => undefined));
     expect(tabs.map((x) => x.textContent?.trim())).not.toContain("");
   });
 });

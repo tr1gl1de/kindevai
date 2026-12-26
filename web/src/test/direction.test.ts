@@ -116,9 +116,9 @@ describe("selected is not hovered (criterion 3)", () => {
     expect([decl(".segments input", "position"), decl(".segments input", "inset"), decl(".segments input", "opacity")]).toEqual(["absolute", "0", "0"]);
   });
 
-  it("a toggle that is on: a fill the hover does not have, and a ring", () => {
-    expect(decl('.button[aria-pressed="true"]', "background")).toBe("var(--action-fill)");
-    expect(decl('.button[aria-pressed="true"]', "box-shadow")).toMatch(/^inset 0 0 0 .*var\(--muted\)$/);
+  it("a toggle that is on: a plain sheet and a ring", () => {
+    expect(decl('.button[aria-pressed="true"]', "background")).toBe("var(--surface)");
+    expect(decl('.button[aria-pressed="true"]', "box-shadow")).toMatch(/^inset 0 0 0 .*var\(--field-edge\)$/);
   });
 
   it("no feature sheet draws a selected row of its own in these places", () => {
@@ -140,11 +140,11 @@ describe("selected is not hovered (criterion 3)", () => {
 });
 
 describe("roles of actions and fields (criterion 5)", () => {
-  it("draws a text ghost without a frame, in the link colour and the label weight", () => {
+  it("draws a text ghost without a frame, in muted words and the label weight", () => {
     expect(decl(".button", "border")).toBe("var(--control-border) solid transparent"); // forced colours draw it
     expect(decl(".button.ghost", "border-color")).toBeUndefined();
     expect(decl(".button.ghost", "background")).toBe("transparent");
-    expect(decl(".button.ghost", "color")).toBe("var(--link)");
+    expect(decl(".button.ghost", "color")).toBe("var(--muted)");
     expect(decl(".button", "font-weight")).toBe("var(--weight-label)");
   });
 
@@ -292,10 +292,11 @@ describe("calm foundation (KIN-672)", () => {
     const display = files.filter((f) => f.endsWith(".css") && !f.startsWith("gallery/") && f !== "styles/tokens.css")
       .flatMap((f) => {
         const out: string[] = [];
-        parse(read(f)).walkDecls("font-family", (d) => void (d.value === "var(--font-display)" && out.push((d.parent as Rule).selector)));
+        parse(read(f)).walkDecls("font-family", (d) => void (d.value === "var(--font-display)" && out.push(...(d.parent as Rule).selectors)));
         return out;
       });
-    expect(display.sort()).toEqual([".message-agent > .message-answer .md :is(p, ul, ol, blockquote)", "h1"]);
+    expect(display.sort()).toEqual([
+      ".message-agent > .message-answer .md :is(p, ul, ol, blockquote)", ".message-agent > .message-answer > :is(.chat-plain-text, .discussion-text)", "h1"]);
   });
 
   it("lets reading text have its 26 px, and never sets a heading in it smaller than the text", () => {

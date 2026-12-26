@@ -14,7 +14,7 @@ screen was more important than anything else; the chosen row looked like the hov
 page and Honey in a dialog.
 
 **The idea: the outline belongs to what you fill in.** A field is drawn with a line. An action is a filled shape. A quiet
-action is a coloured word. A choice is a marked place on a track. The eye tells the four apart before it reads.
+action is a muted word. A choice is a marked place on a track. The eye tells the four apart before it reads.
 Honey is spent on two things only: the main action, as a full fill, and "you are here", as a light tint, in one place on a
 screen. If everything chosen on a screen were Honey, nothing would be.
 
@@ -24,19 +24,19 @@ shell skeleton, WCAG 2.2 AA, 44 px on touch, Telegram's colours in the Mini App.
 | Role | Rule | Tokens |
 |---|---|---|
 | Ground | The page behind everything. Nothing is written on it but the header and the status line. | `--bg` |
-| Panel | A pane of the shell, a card, a menu. Panes and cards are flat and told apart by tone (KIN-672): a card is the surface on the page and Cream on a pane; only what floats casts a shadow. One exception (owner, 18.12.2026): the cards of a chat (a message, the composer, a suggestion) have a soft lift. | `--surface`, `--card-ground`, `--radius-surface`, `--shadow-lift` |
+| Panel | A pane of the shell, a card, a menu. Panes and cards are flat and told apart by tone (KIN-672): a card is the surface on the page and Cream on a pane; only what floats casts a shadow. One exception (owner, 18.12.2026): a chat's composer has a soft lift (its messages and suggestions are flat since KIN-677). | `--surface`, `--card-ground`, `--radius-surface`, `--shadow-lift` |
 | Well | What holds raw text: code, a log. A veil, so it is seen on any ground, a card included (KIN-672). | `--well` |
 | Field | A clean sheet: the surface's own ground and the lightest edge that keeps 3:1; the edge is stronger under the pointer and takes the focus colour in the focus. Disabled is a flat grey shape without an edge, its text muted. | `--surface`, `--field-edge`, `--action-fill` |
 | Main action | One per page and one per dialog, Honey in both. No sheet but `tokens.css` sets `--primary*` (`direction.test.ts`). | `--primary*` |
 | Ordinary action | A tonal shape, no outline: its words name it, so it needs no 3:1 edge (WCAG 1.4.11). | `--action-fill` |
-| Quiet action (ghost) | A word in the link colour and the label weight: no fill, no frame. A veil under the pointer, the ring at the focus. Never inside a sentence: that is a link. | `--link`, `--state-hover` |
+| Quiet action (ghost) | A muted word in the label weight, the text colour under the pointer: no fill, no frame. A veil under the pointer, the ring at the focus. Never inside a sentence: that is a link. | `--muted`, `--state-hover` |
 | Dangerous action | The only outlined action, in the danger colour; filled only where a dialog confirms it. | `--danger` |
 | Radius | An action, a field and a segmented track have the corner of a control (6 px), a surface the next one (8 px). No pills (KIN-672). | `--radius-action`, `--radius-field`, `--radius-surface` |
 | Interface text | 14 px in compact density, 16 px on touch and in the Mini App: names, facts, rows, hints. | `--size-ui`, `--leading-ui` |
 | Reading text | 16/26 px in every density: chat, plans, Markdown, what a person writes to the agent. | `--size-read`, `--leading-read` |
 | Hover | A light veil of the text colour. It says "this answers", the same on a button, a row, a folded line or a menu item. A control fades to one strength when it is disabled. | `--state-hover`, `--disabled-opacity` |
 | Selected: the row a person is on | The one strong place on a screen: a Honey tint **and** a bar at the leading edge (a list, the menu, the project tree, search results). | `--state-selected`, `--accent` |
-| Selected: what stands around that row | Neutral. The rail and an open task's tab: the ordinary fill and the name in strong. A page's tab: a bar in the text colour. A segment and the header's switches: a raised thumb. In forced colours each gets a `Highlight` line. | `--action-fill`, `--weight-strong`, `--thumb`, `--shadow-thumb` |
+| Selected: what stands around that row | Neutral. The rail and an open task's tab: the ordinary fill and the name in strong. A page's tab: a bar in the text colour. A segment: a raised thumb; a toggle that is on: a plain sheet with a thin ring. In forced colours each gets a `Highlight` line. | `--action-fill`, `--weight-strong`, `--thumb`, `--shadow-thumb` |
 | Link | In a sentence: the link colour, underlined. The title of a thing in a list or a table: the text colour in the label weight, underlined under the pointer and in the focus. A way on ("Show all"): the link colour without a line. The way back: muted. All in `base.css`. | `--link`, `--weight-label` |
 | Amount | A column, a line, a share, a meter in its limits: calm grey, with 3:1 on its own pale track, which ends in a hairline of the same tone so that it is seen on the cream of a page or a dialog. Stale data is a hollow bar. Without data there is no bar, only the words (a dash in a table); a real 0 % is an empty track. Colour only when the value asks for a look (warning, danger) or the caption names it (the peak). | `--chart` |
 | Rhythm | A section, a heading and what it heads, sentences and rows. A stack is parted by its gap alone; a card that only folds is one row tall. | `--gap-section`, `--gap-head`, `--gap-text` |
@@ -49,7 +49,7 @@ icon and words; a quote or a group is indented by a neutral hairline of 2 px at 
 **The blocks of a page are sections** (KIN-486): a heading over its own hairline, `--gap-section` between them, no box.
 One main thing per page comes first; what is read only now and then is folded. An empty list inside a
 section is `EmptyState` with `mood="none"`: no frame, one line, one next step. A decision (a question, a plan, a merge)
-wears `DecisionShell`; the pull request card of the chat still has its own shell.
+wears `DecisionShell`: a quiet card, whose icon alone has the warning colour while it waits (KIN-677); the pull request card of the chat still has its own shell.
 
 **Blocks of a busy page (KIN-643, `Section` of `ui/Card`).** Where a page gathers many topics (the Overview), the
 sections are told apart by surface, not by more lines: `block` gives a section a surface of its own (a card's), and the
@@ -83,21 +83,21 @@ space. The one part held at the bottom is a chat's composer, because the convers
 
 ## Atoms
 
-**Depth tells what a thing is.** The Honey key stands on a lip and goes down when pressed; a field is a clean sheet with a light edge; what is on lies raised on its track; only what
-floats over the page casts a shadow; cards lie flat, but for the chat's (`--shadow-lift`).
+**Depth tells what a thing is.** A button is flat (KIN-673); a field is a clean sheet with a light edge; what is on lies raised on its track; only what
+floats over the page casts a shadow; cards lie flat, but for the chat's composer (`--shadow-lift`).
 
 | Atom | Look | Tokens |
 |---|---|---|
-| Button | The corner of a control. Primary: Honey on a 1 px lip (`--shadow-lip`). Secondary: a tonal fill, no outline; the actions of a list's rows are all secondary, the order says what comes first. Ghost: a word in the link colour; an icon-only ghost keeps the text colour. Danger: an outline. Hover lays a veil of the text colour over the fill; a press moves it down by its lip. A toggle that is on (`aria-pressed`) has the tonal fill and a ring in `--muted`; switches side by side share a track (`.button-track`), where the one that is on is the raised thumb with the same ring, since an icon has no word to turn heavier; off is muted. | `--radius-action`, `--action-fill`, `--shadow-lip`, `--lip`, `--thumb`, `--state-*` |
+| Button | The corner of a control, flat. Primary: Honey. Secondary: a tonal fill, no outline; the actions of a list's rows are all secondary, the order says what comes first. Ghost: a muted word, the text colour under the pointer, an icon alone the same. Danger: an outline. Hover lays a veil of the text colour over the fill, a press a stronger one; nothing moves. A toggle that is on (`aria-pressed`) is a plain `--surface` sheet with a thin ring in `--field-edge`; switches side by side (`.button-track`) have no track, and the ring is what marks the one that is on, since an icon has no word to turn heavier; off is muted. | `--radius-action`, `--action-fill`, `--field-edge`, `--state-*` |
 | Input, select, textarea, combobox | A clean sheet with a light edge and the corner of a control (`--radius-field`). A one-line select draws its own arrow (in forced colours the browser's comes back); the edge darkens under the pointer; an invalid field gets an inner ring in the danger colour, so its size does not jump, and a `CanvasText` outline in forced colours. A textarea or a multi-line select keeps 8 px above its first line in any density; a one-line select sits on the `--control-h` floor with no padding (no fixed height that could cut its text). The chat composer keeps the body text size. | `--field-edge`, `--control-pad-y`, `--size-control` |
-| Checkbox, radio, switch | The field's ground and edge; the mark and the dot scale in with the click (off with reduced motion); the switch thumb is raised. | `--field-edge`, `--shadow-thumb` |
+| Checkbox, radio, switch | The field's ground and thin edge; on is `--control`, never Honey; the mark and the dot scale in with the click (off with reduced motion); the switch thumb is raised. | `--field-edge`, `--shadow-thumb` |
 | Badge | A state stamp: `--radius-sm` corners, a tint of its tone (`--tint`; the warning has a ground of its own, `--warn-tint`) and no border, the icon in the full tone, the words in the text colour. Neutral keeps a hairline outline. Tags still have the full radius until KIN-675. | `--tint`, `--warn-tint`, `--radius-sm` |
 | Tabs | One weight in every state; the current tab's mark is a 3 px rounded bar in the text colour drawn by `::after`, grown from the middle, so a tab never changes size. The workbench's task tabs: the ordinary fill and the name in strong. | `--weight-label`, `--motion-base`, `--action-fill` |
 | List rows | Hover is the state veil, visible on a card too; the current row takes the selected tint and the bar at its leading edge (`nav.css`: the menu, the work list, the project tree). Facts part at a hairline, the next fact's own start edge (it wraps with it), not at a middle dot. | `--state-hover`, `--state-selected`, `--accent` |
-| Card | Flat: no shadow and no hover lift (a chat's cards: `--shadow-lift`). | `--shadow-lift` |
+| Card | Flat: no shadow and no hover lift (a chat's composer: `--shadow-lift`). | `--shadow-lift` |
 | Menu, popover, dialog | The floating shadow and a frame in `--float-edge`: the hairline `--border` in light, `--border-strong` in dark, where shadows do not show. While a dialog has more below, its foot has a border and a soft shade. | `--shadow-float`, `--float-edge` |
 | Tooltip, notice (toast) | In reverse: the page colour on the text colour (14:1), a transparent frame that forced colours draw. The notice line under the header is part of the frame: a hairline, no shadow. | `--shadow-float` |
-| Segmented | One track with the corner of a field; the chosen place is a raised thumb with its word in strong, the others are muted. A radio group for the keyboard and a screen reader; the dots are not drawn. A place that is closed for now can still be reached and says why. `fill` spans the row with tight places: three words fit a phone 320 px wide, and with enlarged text they take more lines. | `--action-fill`, `--thumb`, `--shadow-thumb`, `--radius-field` |
+| Segmented | A faint well with the corner of a field and tight places; the chosen place is a raised thumb with its word in strong, the others are muted. A radio group for the keyboard and a screen reader; the dots are not drawn. A place that is closed for now can still be reached and says why. `fill` spans the row with tight places: three words fit a phone 320 px wide, and with enlarged text they take more lines. | `--well`, `--thumb`, `--shadow-thumb`, `--radius-field` |
 | Headings | h1 in Source Serif 4 (`--font-display`); h1–h3 weight 600, h4–h6 the interface's size in 600, tracked by size (`--tracking-h1/h2/h3`). | `--weight-*`, `--tracking-*` |
 | Weight | A role, never a number: stylelint refuses numbers and `bold`. Running text and the ones not chosen 400, labels 500, what is strong and headings 600. | `--weight-text`, `--weight-quiet`, `--weight-label`, `--weight-strong`, `--weight-heading` |
 | Signs | A sort, a change of a figure, a state of a step and a field's error are icons of `ui/icons.ts` with the same meaning in words (seen or for a screen reader), never a typed or CSS symbol. A field's error is `ui/FieldError`. | `ui/icons.ts` |

@@ -54,11 +54,11 @@ export interface LineContext {
 /** A line of the feed as a message of the shared chat list. Undefined: nothing of it is left to show. */
 export function lineMessage(l: FeedLine, c: LineContext): ChatMessage | undefined {
   const { t } = c;
-  const person = (author: string, iso: string, about: string, text: string): Pick<ChatMessage, "author" | "authorName" | "other" | "say" | "meta"> => {
+  const person = (author: string, iso: string, about: string, text: string): Pick<ChatMessage, "author" | "authorName" | "other" | "say" | "by"> => {
     const mine = author === c.userId;
     const name = mine ? t("chat.you") : t("taskFeed.someone");
     return {
-      author: "user", authorName: name, other: !mine, meta: <Meta name={name} iso={iso} about={about} />,
+      author: "user", authorName: name, other: !mine, by: { id: author, name, at: iso, about },
       say: mine ? undefined : t("taskFeed.saidBy", { name, text: short(text, 100) }),
     };
   };
@@ -74,7 +74,7 @@ export function lineMessage(l: FeedLine, c: LineContext): ChatMessage | undefine
     }
     case "answer":
       return {
-        id: l.key, author: "agent", text: l.m.text, meta: <Meta name={t("chat.agent")} iso={l.m.createdAt} />,
+        id: l.key, author: "agent", text: l.m.text, by: { id: agentId("chat", l.m), name: t("chat.agent"), at: l.m.createdAt },
         activity: l.m.tools ? <ToolCallList tools={l.m.tools} /> : undefined,
         actions: <><AnswerFacts m={l.m} /><MessageActions text={l.m.text} onRetry={c.onRetry(l.key)} /></>,
       };
@@ -142,10 +142,6 @@ export function holdMessage(t: TFunction, d: TaskDetail, blockers: Blocker[] | u
     <Link className="tap-link" to={elsewhere ? elsewhere.where.href : page + holdHash}>{elsewhere ? blockerAction(t, elsewhere) : t("taskFeed.toHold")}</Link>, "warning", silent);
 }
 
-function Meta({ name, iso, about }: { name: string; iso: string; about?: string }) {
-  return <span>{name} · <RelativeTime iso={iso} />{about && <> · {about}</>}</span>;
-}
-
 /** What happened, in a line: a mark, the words, the way to where it stands on the page. */
 function event(id: string, iso: string, icon: IconNode, words: string, detail?: string, link?: ReactNode, tone?: "success" | "danger" | "warning", silent = false): ChatMessage {
   return {
@@ -166,8 +162,11 @@ function event(id: string, iso: string, icon: IconNode, words: string, detail?: 
   };
 }
 
+/** Which agent spoke: all are "Agent" by name. */
+const agentId = (role: "chat" | "plan", m: { agent?: string; model?: string }) => [role, m.agent, m.model].join("/");
+
 function planMessage(m: DiscussionMessage, answers: AgentDecision | undefined, id: string, c: LineContext,
-  person: (author: string, iso: string, about: string, text: string) => Pick<ChatMessage, "author" | "authorName" | "other" | "say" | "meta">, code: string): ChatMessage | undefined {
+  person: (author: string, iso: string, about: string, text: string) => Pick<ChatMessage, "author" | "authorName" | "other" | "say" | "by">, code: string): ChatMessage | undefined {
   const { t } = c;
   const files = (m.attachments?.length ?? 0) + (m.artifacts?.length ?? 0) > 0 && (
     <>
@@ -178,7 +177,7 @@ function planMessage(m: DiscussionMessage, answers: AgentDecision | undefined, i
   const words = answers ? (answers.answerText || optionLabel(t, answers, answers.answer ?? "")) : plainText(m.text, code);
   if (m.role === "assistant") {
     return {
-      id, author: "agent", text: words, meta: <Meta name={t("chat.agent")} iso={m.createdAt} about={t("taskFeed.aboutPlan", { n: m.planRevision })} />,
+      id, author: "agent", text: words, by: { id: agentId("plan", m), name: t("chat.agent"), at: m.createdAt, about: t("taskFeed.aboutPlan", { n: m.planRevision }) },
       activity: m.tools && <ToolCallList tools={m.tools} />,
       body: <p className="chat-plain-text">{words}</p>, under: files || undefined,
       actions: words ? <MessageActions text={m.text} /> : undefined,

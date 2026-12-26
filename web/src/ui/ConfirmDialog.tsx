@@ -46,7 +46,7 @@ export function ConfirmDialog({
       onClose={onCancel}
       footer={
         <>
-          <Button ref={cancelRef} onClick={onCancel}>
+          <Button ref={cancelRef} variant="ghost" onClick={onCancel}>
             {cancelLabel}
           </Button>
           <Button variant={tone} disabled={busy || confirmDisabled} onClick={onConfirm}>

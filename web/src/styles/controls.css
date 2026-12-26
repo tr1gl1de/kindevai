@@ -18,7 +18,7 @@ input:where([type="checkbox"], [type="radio"]) {
   margin: 0;
   padding: 0;
   font: inherit;
-  border: 2px solid var(--field-edge);
+  border: var(--control-border) solid var(--field-edge);
   background: var(--surface);
   color: var(--surface);
   cursor: inherit;
@@ -162,7 +162,7 @@ input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-v
   max-width: 100%;
   font-weight: var(--weight-label);
 }
-/* A pill: the full radius at any size. */
+/* Round by nature (docs/design/calm-ui.md): on, it takes the checkbox's colour, never Honey. */
 .switch-track {
   width: 44px;
   height: 24px;
@@ -183,11 +183,11 @@ input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-v
   transition: transform var(--motion-fast) var(--ease-move);
 }
 .switch-track[data-state="checked"] {
-  background: var(--primary);
+  background: var(--control);
 }
 .switch-thumb[data-state="checked"] {
   transform: translateX(20px);
-  background: var(--primary-text);
+  background: var(--surface);
 }
 @media (forced-colors: active) {
   .switch-track {
@@ -254,4 +254,12 @@ input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-v
   to {
     transform: translateX(100%);
   }
+}
+/* KIN-673: Segmented (ui/Segmented) without a heavy track: a faint well, tight places.
+   KIN-693: an override of cards.css by import order; move these values there once KIN-674 is merged. */
+.segments {
+  background: var(--well);
+}
+.segments label {
+  padding: 0 var(--space-12);
 }

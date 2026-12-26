@@ -4,6 +4,7 @@ import { BareButton, IconButton } from "./Button";
 import { Icon, type IconNode } from "./Icon";
 import { moveDownIcon } from "./icons";
 import { Markdown } from "./Markdown";
+import { RelativeTime } from "./RelativeTime";
 import { Tooltip } from "./Tooltip";
 
 /** One message of a chat with the agent. */
@@ -17,7 +18,13 @@ export interface ChatMessage {
   text: string;
   /** Shown instead of `text`: words a screen made of it (code left out), a notice's card. */
   body?: ReactNode;
-  /** One quiet line above the words: who exactly, when, about what, its state. */
+  /**
+   * One quiet line above the words: who, when, about what. The next message of the same author about the same thing soon
+   * after goes on without it (KIN-677): the list decides. `id` tells authors apart who are shown under one name ("A
+   * colleague", "Agent"). `aboutKey`: what `about` says, for one drawn as an element.
+   */
+  by?: { id: string; name: string; at: string; about?: ReactNode; aboutKey?: string };
+  /** That line made by the screen itself, when it is not who and when; always shown. */
   meta?: ReactNode;
   /** Under the words: the files the message carries, what became of it (read by the agent). */
   under?: ReactNode;
@@ -51,6 +58,23 @@ const ACT_MS = 500;
 const READ_CHARS = 100;
 /** The status is emptied this long before it speaks, so the same words are read again (a retried answer). */
 const SAY_MS = 100;
+
+/** A turn is no longer than this: the time over its first message holds for all of it. */
+const TURN_MS = 5 * 60_000;
+
+/** The messages that go on with the turn of the one right above: the same author, about the same, soon after its start. */
+function continued(messages: ChatMessage[]): ReadonlySet<string> {
+  const found = new Set<string>();
+  let start: ChatMessage | undefined;
+  for (const m of messages) {
+    const a = start?.by;
+    const b = m.by;
+    const apart = a && b ? Date.parse(b.at) - Date.parse(a.at) : Number.NaN;
+    if (a && b && m.author === start!.author && a.id === b.id && (a.aboutKey ?? a.about) === (b.aboutKey ?? b.about) && apart >= 0 && apart < TURN_MS) found.add(m.id);
+    else start = b && m;
+  }
+  return found;
+}
 
 /** The words of an answer without Markdown's marks, for the screen reader's announcement. */
 function plain(text: string): string {
@@ -268,6 +292,7 @@ export function MessageList({ label, messages, before: above }: { label: string;
     if (words.length > 0) say(words.join(" "));
   }, [messages, t]);
 
+  const goesOn = continued(messages);
   return (
     <div className="message-list-frame" data-away={away || undefined}>
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the handlers only note that the reader is at it; they add no interaction of their own */}
@@ -297,7 +322,7 @@ export function MessageList({ label, messages, before: above }: { label: string;
         <div ref={content} className="message-list-content">
           {above}
           {messages.map((m) => (
-            <Message key={m.id} message={m} authorId={`${id}-${m.id}`} />
+            <Message key={m.id} message={m} goesOn={goesOn.has(m.id)} authorId={`${id}-${m.id}`} />
           ))}
         </div>
       </div>
@@ -324,13 +349,14 @@ export function MessageList({ label, messages, before: above }: { label: string;
   );
 }
 
-function Message({ message: m, authorId }: { message: ChatMessage; authorId: string }) {
+function Message({ message: m, goesOn, authorId }: { message: ChatMessage; goesOn: boolean; authorId: string }) {
   const { t } = useTranslation();
   const user = m.author === "user";
   const name = m.authorName ?? (user ? t("chat.you") : m.author === "notice" ? t("chat.notice") : t("chat.agent"));
   return (
-    <article className={`message message-${m.author}`} aria-labelledby={authorId} aria-busy={m.streaming || undefined} data-pending={m.pending || undefined}>
+    <article className={`message message-${m.author}`} aria-labelledby={authorId} aria-busy={m.streaming || undefined} data-pending={m.pending || undefined} data-follows={goesOn || undefined}>
       <span id={authorId} className="visually-hidden">{name}</span>
+      {m.by && <By by={m.by} goesOn={goesOn} />}
       {m.meta && <div className="message-meta muted small">{m.meta}</div>}
       {m.activity}
       {m.author === "notice" ? (
@@ -349,6 +375,13 @@ function Message({ message: m, authorId }: { message: ChatMessage; authorId: str
       {m.actions}
     </article>
   );
+}
+
+/** Who and when, as one line of text; a message that goes on shows it at the pointer and the focus (chat.css). */
+function By({ by: { name, at, about }, goesOn }: { by: NonNullable<ChatMessage["by"]>; goesOn: boolean }) {
+  const who = <>{name} · <RelativeTime iso={at} /></>;
+  if (goesOn) return <span className="message-when muted small">{who}</span>;
+  return <div className="message-meta muted small"><span>{who}{about && <> · {about}</>}</span></div>;
 }
 
 /** A question the empty chat offers to start with: a title, the words it puts into the composer, an icon. */

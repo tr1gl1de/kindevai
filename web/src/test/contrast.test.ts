@@ -233,10 +233,6 @@ describe.each(Object.entries(themes))("%s theme, mixed fills (KIN-567)", (theme,
     for (const bg of fg === "--muted" || fg.startsWith("--syntax-") ? [filled] : [filled, hovered]) expect(ratio(t[fg]!, bg)).toBeGreaterThanOrEqual(TEXT);
   });
 
-  it.each(SURFACES)("the ring of a toggle that is on has 3:1, with a margin, on its fill over %s", (ground) => {
-    expect(ratio(t["--muted"]!, over(t["--text"]!, share("--action-fill").part, t[ground]!))).toBeGreaterThanOrEqual(UI * 1.4);
-  });
-
   it.each(WARN_TINT)("%s on a warning badge has 4.5:1", (fg) => {
     const part = Number(/--warn-tint: color-mix\(in srgb, var\(--warn-border\) (\d+)%, var\(--surface\)\)/.exec(css)![1]) / 100;
     const ground = theme === "light" ? t["--warn-bg"]! : over(t["--warn-border"]!, part, t["--surface"]!);
@@ -250,10 +246,9 @@ describe.each(Object.entries(themes))("%s theme, mixed fills (KIN-567)", (theme,
     for (const part of parts) expect(ratio(t[fill]!, over(t[fill]!, part, t["--surface"]!))).toBeGreaterThanOrEqual(UI);
   });
 
-  it("the ring of a switch that is on has 3:1 on its thumb and on the track around it", () => {
-    const raised = over(t["--text"]!, Number(/--thumb-raised: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(css)![1]) / 100, t["--surface"]!);
-    const track = over(t["--text"]!, share("--action-fill").part, t["--bg"]!);
-    for (const bg of [theme === "light" ? t["--surface"]! : raised, track]) expect(ratio(t["--muted"]!, bg)).toBeGreaterThanOrEqual(UI);
+  // KIN-673: a toggle that is on is a --surface sheet with a --field-edge ring (direction.test.ts).
+  it.each(["--bg", "--surface"])("the ring of a toggle that is on has 3:1 on its sheet and on %s around it", (ground) => {
+    for (const bg of [t["--surface"]!, t[ground]!]) expect(ratio(t["--field-edge"]!, bg)).toBeGreaterThanOrEqual(UI);
   });
 
   it("the word on a raised thumb has 4.5:1", () => {

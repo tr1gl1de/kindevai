@@ -11,7 +11,6 @@ import { errorMessage, useShownData } from "../../ui/errors";
 import { ChatWelcome, MessageList, type ChatMessage } from "../../ui/MessageList";
 import { Icon } from "../../ui/Icon";
 import { addIcon, backIcon, queuesIcon, stepsIcon, tasksIcon } from "../../ui/icons";
-import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { useCappedWait } from "../../ui/useCappedWait";
 import { useFirstLoad } from "../../ui/useFirstLoad";
@@ -155,7 +154,7 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
       text: notice ? headline(m) : m.text,
       // The agent's words are plain text here too: no Markdown from the model's output until it is checked (KIN-543).
       body: notice ? <Notice message={m} /> : <p className="chat-plain-text">{m.text}</p>,
-      meta: <span>{name ?? t("projectChat.orchestrator")} · <RelativeTime iso={m.createdAt} /></span>,
+      by: { name: name ?? t("projectChat.orchestrator"), at: m.createdAt },
     };
   });
   // A platform word that already says what to do about the wait stands last: it is not said twice.

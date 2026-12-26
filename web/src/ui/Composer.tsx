@@ -79,7 +79,7 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
   onStop?: () => void;
   streaming?: boolean;
   placeholder?: string;
-  /** One short sentence under the text: what the agent can see, what it cannot do. */
+  /** One short sentence under the text, on one line: what the agent can see, what it cannot do. It takes the keys' line. */
   hint?: ReactNode;
   /** The length against its limit ("12 / 4000"), its own element beside the hint; `over`: the limit is passed. */
   counter?: string;
@@ -268,7 +268,14 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
             {actions}
           </div>
         )}
-        <span id={`${id}-hint`} className={hint ? `composer-hint ${sendLabel ? "composer-does" : "muted"}` : "composer-hint composer-keys muted"}><span className="composer-keys">{t(keys)}</span>{hint && <> {hint}</>}</span>
+        {hint ? (
+          // One line, one thing: beside a hint how Enter behaves is only read out with the field.
+          <span id={`${id}-hint`} className={`composer-hint ${sendLabel ? "composer-does" : "muted"}`} title={!sendLabel && typeof hint === "string" ? hint : undefined}>
+            <span className="visually-hidden">{t(keys)}</span> {hint}
+          </span>
+        ) : (
+          <span id={`${id}-hint`} className="composer-hint composer-keys muted">{t(keys)}</span>
+        )}
         {counter && (
           <span id={`${id}-counter`} className={overLimit ? "composer-counter over" : "composer-counter"}>
             {counter}

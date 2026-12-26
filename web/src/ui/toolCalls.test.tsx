@@ -17,14 +17,15 @@ describe("ToolCallList", () => {
   it("shows each call as a row with its tool, summary, status and time; input and output open under it as text", async () => {
     const user = userEvent.setup();
     const { container } = await renderWithI18n(<ToolCallList tools={{ calls: [bash, read] }} />);
+    await user.click(screen.getByRole("button", { name: /^Used 2 tools, 1 failed/ })); // KIN-677: a group is one row
     const row = screen.getByRole("button", { name: /Bash.*Done.*2 sec.*go test/ });
-    expect(screen.getByRole("button", { name: /Read.*Failed/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Read.*Failed/ })).toBeInTheDocument();
     await user.click(row);
     const input = screen.getAllByLabelText("Input")[0]!;
     expect(input).toBeVisible();
     expect(input.textContent).toBe('{\n  "command": "go test ./..."\n}');
     expect(screen.getAllByLabelText("Output")[0]).toHaveTextContent("ok pkg 0.1s");
-    await user.click(screen.getByRole("button", { name: /Read/ }));
+    await user.click(screen.getByRole("button", { name: /^Read/ }));
     // Untrusted text stays text: no element is made of it.
     expect(container.querySelector("script, b")).toBeNull();
     expect(screen.getAllByLabelText("Output")[1]!.textContent).toBe("<script>alert(1)</script>");

@@ -204,7 +204,7 @@ function chatMessage(t: TFunction, m: DiscussionMessage, o: {
       author: "agent",
       authorName: author,
       text: m.text,
-      meta: <MessageMeta author={author} m={m} />,
+      by: { name: author, at: m.createdAt, about: <MessageAbout m={m} /> },
       activity: m.tools && <ToolCallList tools={m.tools} />,
       body: o.plain ? <p className="discussion-text">{words}</p> : <Markdown text={m.text} fold={{ json: t("planDiscussion.planJson") }} />,
       under: files,
@@ -217,7 +217,7 @@ function chatMessage(t: TFunction, m: DiscussionMessage, o: {
     author: "user",
     authorName: author,
     text: m.text,
-    meta: <MessageMeta author={author} m={m} />,
+    by: { name: author, at: m.createdAt, about: <MessageAbout m={m} /> },
     body: o.plain ? words : undefined,
     under: files,
     error: m.status === "CANCELLED" ? <p className="muted small">{t("planDiscussion.cancelled")}</p> : m.status === "FAILED" && (m.reason || o.retryable) ? (
@@ -231,19 +231,20 @@ function chatMessage(t: TFunction, m: DiscussionMessage, o: {
   };
 }
 
-/** Over a message: who wrote it and when, the revision it is about, and a question's state. */
-function MessageMeta({ author, m }: { author: string; m: DiscussionMessage }) {
+/** Over a message, after who wrote it and when: the revision it is about, and a question's state. */
+function MessageAbout({ m }: { m: DiscussionMessage }) {
   const { t } = useTranslation();
   return (
     <>
-      <strong>{author}</strong>
-      <RelativeTime iso={m.createdAt} className="muted" />
       <Badge>{t("planDiscussion.aboutRevision", { n: m.planRevision })}</Badge>
       {m.role === "user" && (
-        <Badge className={`discussion-status status-${m.status}`}>
-          {isOpen(m) && <Spinner size="sm" />}
-          {t(`planDiscussion.status.${m.status}`)}
-        </Badge>
+        <>
+          {" "}
+          <Badge className={`discussion-status status-${m.status}`}>
+            {isOpen(m) && <Spinner size="sm" />}
+            {t(`planDiscussion.status.${m.status}`)}
+          </Badge>
+        </>
       )}
     </>
   );

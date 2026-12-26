@@ -1,23 +1,24 @@
-import { useId, useState, type ReactNode } from "react";
+import { createContext, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { formatDuration } from "./format";
 import { Icon } from "./Icon";
-import { agentDoneIcon, agentFailedIcon, agentThinkingIcon, planStepIcon } from "./ownIcons";
-import { closedIcon, terminalIcon } from "./icons";
+import { agentFailedIcon } from "./ownIcons";
+import { closedIcon, doneIcon } from "./icons";
 import { Spinner } from "./Spinner";
 
 /** What kind of work a row is: the agent's thinking, a tool it called (a command, a file edit), or a step of its plan. */
 export type ActivityKind = "thinking" | "tool" | "step";
 export type ActivityStatus = "running" | "done" | "failed";
 
-const KIND_ICON = { thinking: agentThinkingIcon, tool: terminalIcon, step: planStepIcon } as const;
+/** Inside the body of a fold: what is there is folded already, so a group in it (ui/ToolCalls) adds no fold of its own. */
+export const InFold = createContext(false);
 /** Plain output longer than this many lines is folded under a button (as `--code-fold-height` is this many lines high). */
 export const OUTPUT_FOLD_LINES = 12;
 
 /**
  * One row of what the agent did on its way to an answer — its thinking, a tool call, a step (KIN-429, KIN-484) — as in
- * an IDE's agent panel: one quiet line (kind, title, the latest line, status, duration), its body shut until opened.
+ * an IDE's agent panel: one quiet line (title, status, duration, the latest line; KIN-677: no icon of its kind, the title says it), its body shut until opened.
  * A disclosure button (APG): `aria-expanded`/`aria-controls`, Enter and Space; the state lives here, so a row the reader
  * opened stays open while its content streams in. The body stays mounted (`hidden`), the row's height is one line either
  * way, so nothing jumps. Everything is text: a title, summary or body is never read as markup. Opening is instant: no
@@ -51,18 +52,19 @@ export function ActivityFold({ title, summary, kind = "thinking", status, live, 
           onOpenChange?.(!shown);
         }}>
         <Icon of={closedIcon} size={16} className="activity-fold-chevron" />
-        <Icon of={KIND_ICON[kind]} size={16} className="activity-fold-kind" />
         <span className="activity-fold-title">{title}</span>
         {state && (
           <span className="activity-fold-status">
-            {state === "running" ? <Spinner size="sm" /> : <Icon of={state === "done" ? agentDoneIcon : agentFailedIcon} size={16} />}
+            {state === "running" ? <Spinner size="sm" /> : <Icon of={state === "done" ? doneIcon : agentFailedIcon} size={16} />}
             <span className="visually-hidden">{t(`chat.step.${state}`)}</span>
           </span>
         )}
         {durationMs !== undefined && <span className="activity-fold-time">{formatDuration(durationMs, i18n.language)}</span>}
         {summary && <span className="activity-fold-summary">{summary}</span>}
       </button>
-      <div id={`${id}-body`} className="activity-fold-body" hidden={!shown}>{children}</div>
+      <div id={`${id}-body`} className="activity-fold-body" hidden={!shown}>
+        <InFold value={true}>{children}</InFold>
+      </div>
     </div>
   );
 }

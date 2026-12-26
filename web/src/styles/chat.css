@@ -1,6 +1,6 @@
 /* KIN-429: the shared chat parts (ui/Composer, ui/MessageList, ui/CodeBlock, ui/MessageActions, ui/ActivityFold), as in
-   Claude and Cursor: the person's words in a bubble on the right, the agent's as plain full-width text, the composer at
-   the bottom of the column.
+   Claude and Cursor: the person's words on a soft plate at the right, the agent's as plain text, the composer at the bottom
+   of the column. KIN-677 (docs/design/calm-ui.md): the words carry it; tone and space part things, not lines or shadows.
    Radius by size: a small control --radius-sm, a control --radius, a message --radius-lg, the composer --radius-xl; a corner inside another is the outer radius less the gap between them, so both stay concentric.
    KIN-431 (compact density tokens) replaces the radii and gaps marked "KIN-431" with its own tokens. */
 
@@ -42,6 +42,10 @@
   font-size: var(--size-read);
   line-height: var(--leading-read);
 }
+/* The next words of the one who has just spoken stand closer: they are one turn (ui/MessageList). */
+.message[data-follows] {
+  margin-block-start: calc(-1 * var(--space-8));
+}
 .message {
   display: flex;
   flex-direction: column;
@@ -51,41 +55,32 @@
 .message-user {
   align-items: flex-end;
 }
-/* Soft cards (owner, 18.12.2026): no drawn line, a faint lift; the corner by the edge a message comes from is the small
-   one — bottom-right for the person's bubble, bottom-left for the agent's answer. The transparent border is what forced
-   colours draw. */
+/* The person's words: a plate told from any ground by tone alone. The transparent border is what forced colours draw. */
 .message-bubble {
   max-width: min(85%, var(--width-text));
   padding: var(--space-8) var(--space-16);
-  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg); /* KIN-431: the message surface */
-  /* A tint of the ink: it shows on the ground and on a surface (the workbench panel), in both themes. */
-  background: color-mix(in srgb, var(--text) 6%, var(--surface));
+  border-radius: var(--radius-lg);
+  background: var(--action-fill);
   border: 1px solid transparent;
-  box-shadow: var(--shadow-lift);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  line-height: 1.5;
 }
 /* KIN-581: not in the conversation yet: an outline where a message will be. */
 .message[data-pending] > .message-bubble {
   background: none;
   border: 1px dashed var(--border-strong);
-  box-shadow: none;
 }
 .message-answer {
   min-width: 0;
 }
-/* The agent's answer: a full-width card on the panel's surface, its corner mirrored to the bubble's. */
-.message-agent > .message-answer {
-  padding: var(--space-12) var(--space-16);
-  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-sm);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-lift);
-}
-/* KIN-672: the agent's prose is read, so it is in the display face; its headings, tables and code keep theirs. */
-.message-agent > .message-answer .md :is(p, ul, ol, blockquote) {
+/* KIN-672: the agent's prose is read, so it is in the display face; its headings, tables and code keep theirs. Words a
+   screen shows as they are (no Markdown) are the same prose. */
+.message-agent > .message-answer .md :is(p, ul, ol, blockquote),
+.message-agent > .message-answer > :is(.chat-plain-text, .discussion-text) {
   font-family: var(--font-display);
+}
+.message-agent > .message-answer > :is(.chat-plain-text, .discussion-text) {
+  max-width: var(--width-text);
 }
 /* The cursor of an answer still being written: a still block, nothing blinks beside the reading. */
 .message-caret {
@@ -184,8 +179,11 @@
 /* KIN-430: a chat inside a page (the plan discussion, the workbench talk): the list and the composer in one column, as
    tall as what it holds. The list is at most the view's height less the composer's room, then scrolls inside; never
    less than a few lines. Nothing is clipped: what stands under the list (the composer, an alert, the files being sent,
-   the room the phone's keyboard takes, --keyboard-inset) only makes the page longer, and the page scrolls to it. */
+   the room the phone's keyboard takes, --keyboard-inset) only makes the page longer, and the page scrolls to it.
+   KIN-677: on a wide page it is a column to read, not the page's width: the person's words stay near the answer to them. */
 .chat-column {
+  inline-size: 100%;
+  max-inline-size: var(--width-form);
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
@@ -218,17 +216,16 @@
 .message-user .message-actions {
   justify-content: flex-end;
 }
-/* Pills, as the composer's actions (owner, 18.12.2026). */
-.message-actions .button {
-  border-radius: var(--radius-full);
-}
 
 /* Folded activity (KIN-429, KIN-484): a row of what the agent did — one quiet line until opened, as in an IDE's agent
    panel. The row is one line high whether it is shut or open and whatever streams into it, so nothing under it jumps.
+   KIN-677: in the size of the interface, not of what is read; only a failure has a colour. What opens is set in, no rail.
    Colours from tokens only: the muted ink, a status in the success / danger tokens. */
 .activity-fold {
   min-width: 0;
   color: var(--muted);
+  font-size: var(--size-ui);
+  line-height: var(--leading-ui);
 }
 .activity-fold-head {
   display: flex;
@@ -256,23 +253,16 @@
 .activity-fold-head[aria-expanded="true"] .activity-fold-chevron {
   transform: rotate(90deg);
 }
-.activity-fold-kind {
-  flex: none;
-}
 .activity-fold-title {
   flex: none;
   max-inline-size: 60%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: var(--weight-label);
 }
 .activity-fold-status {
   flex: none;
   display: inline-flex;
-}
-.activity-fold[data-status="done"] .activity-fold-status {
-  color: var(--success);
 }
 .activity-fold[data-status="failed"] .activity-fold-status {
   color: var(--danger);
@@ -280,8 +270,8 @@
 .activity-fold-time {
   flex: none;
   font-variant-numeric: tabular-nums;
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
 }
 /* No width of its own: the cut line never widens the column (a phone would scroll sideways). */
 .activity-fold-summary {
@@ -293,9 +283,7 @@
 }
 .activity-fold-body {
   padding-block: var(--space-4) var(--space-8);
-  padding-inline: var(--space-24) 0;
-  border-inline-start: 2px solid var(--border);
-  margin-inline-start: var(--space-12);
+  padding-inline-start: calc(var(--space-24) + var(--space-4)); /* under the title: the row's padding, the chevron, the gap */
   min-width: 0;
 }
 .activity-fold-body[hidden] {
@@ -309,8 +297,8 @@
 .folded-output pre {
   margin: 0;
   padding: var(--space-8) var(--space-12);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border: 1px solid transparent; /* forced colours draw it */
+  border-radius: var(--radius-lg);
   background: var(--well);
   color: var(--text);
   font-family: var(--font-mono);
@@ -327,12 +315,12 @@
   mask-image: linear-gradient(var(--text) calc(100% - var(--scroll-fade) * 2), transparent calc(100% - var(--space-8)));
 }
 
-/* A code block of the agent's Markdown (KIN-429, KIN-483): an editor pane as in an IDE's agent panel. The head is a quiet
+/* A code block of the agent's Markdown (KIN-429, KIN-483): one well, no lines in it. The head is a quiet
    strip (the language, Copy); the code below it in syntax colours; code over FOLD_LINES shows its first lines, fading
    into the pane's ground, with the button that opens the rest under it. Colours only from the --syntax-* tokens. */
 .code-block {
   margin: 0 0 var(--space-16);
-  border: 1px solid var(--border);
+  border: 1px solid transparent; /* forced colours draw it */
   border-radius: var(--radius-lg);
   background: var(--well);
   min-width: 0;
@@ -343,22 +331,20 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8);
-  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-16);
-  border-bottom: 1px solid var(--border);
+  padding: var(--space-4) var(--space-4) 0 var(--space-16);
 }
 .code-block-language {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-  font-weight: var(--weight-label);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
   color: var(--muted);
 }
 .md .code-block pre {
   margin: 0;
-  padding: var(--space-12) var(--space-16);
+  padding: var(--space-4) var(--space-16) var(--space-12);
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -369,7 +355,7 @@
 }
 /* Folded: the first lines, then the fade; the whole code stays in the page for search, copy and screen readers. */
 .code-block-folded pre {
-  max-height: calc(var(--code-fold-height) + 2 * var(--space-12));
+  max-height: calc(var(--code-fold-height) + var(--space-4) + var(--space-12));
   overflow-y: hidden;
   /* Only the alpha of the mask counts: any opaque token draws the code. The fade is clear before the bottom padding,
      where the first hidden line is cut, so no half line shows. */
@@ -379,7 +365,6 @@
   display: flex;
   justify-content: center;
   padding: var(--space-4);
-  border-top: 1px solid var(--border);
 }
 
 /* Syntax colours (ui/syntax: lowlight's classes with the prefix tok-). One colour per kind of word, never the only cue:
@@ -484,18 +469,22 @@
 .composer-actions > .button {
   border-radius: calc(var(--radius-xl) - var(--space-8));
 }
+/* One line, whatever its length (KIN-677); the whole of it is the field's description and the pointer's title. */
 .composer-hint {
   flex: 1 1 10rem;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding-inline-start: var(--space-8); /* in line with the text above (KIN-577) */
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
 }
-/* KIN-422: what the message will do, beside the key that sends it. */
+/* KIN-422: what the message will do, beside the key that sends it. A consequence is never cut: where it has no room for one
+   line it takes a second. */
 .composer-does {
   color: var(--text);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
+  white-space: normal;
 }
 /* KIN-435: how Enter behaves is read with the field; it is in sight where there is room for it, while it helps: with the
    focus in the field, or before anything is typed. */
@@ -625,16 +614,15 @@
   block-size: 100%;
   min-block-size: var(--control-h);
   padding: var(--space-12) var(--space-16);
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  background: var(--action-fill); /* an ordinary action: a filled shape without an outline */
   color: var(--text);
-  box-shadow: var(--shadow-lift);
   cursor: pointer;
-  transition: border-color var(--motion-fast) var(--ease-move);
+  transition: background-color var(--motion-fast) var(--ease-move);
 }
 .chat-suggestion:hover {
-  border-color: var(--border-strong);
+  background-image: var(--state-hover-layer);
 }
 .chat-suggestion:focus-visible {
   outline: var(--focus-ring) solid var(--focus);
@@ -642,11 +630,11 @@
 }
 .chat-suggestion-icon {
   display: inline-flex;
-  color: var(--accent);
+  color: var(--muted);
   margin-block-end: var(--space-4);
 }
 .chat-suggestion-title {
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-label);
 }
 .chat-suggestion-text {
   font-size: var(--size-compact);
@@ -654,7 +642,7 @@
 }
 
 /* An agent turn's tool calls (KIN-497): the trail of what it ran, read like a run log — the tool's name in the text face,
-   what it worked on (a command, a path) in the code face, so a row reads as the command it was. Rows sit flush (a .plain-list); the trail hangs on the fold's rail. Colours from tokens only. */
+   what it worked on (a command, a path) in the code face, so a row reads as the command it was. Rows sit flush (a .plain-list), set in under the row that folds them. Colours from tokens only. */
 .tool-call-group {
   min-width: 0;
   margin-block-end: var(--space-8);
@@ -662,11 +650,11 @@
 .tool-calls {
   min-width: 0;
 }
-/* The code face runs wider than the text face: one step down keeps the row's two faces at one optical size. */
+/* The code face runs wider than the text face: the code step keeps the row's two faces at one optical size. */
 .tool-call-group .activity-fold-summary {
   font-family: var(--font-mono);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
+  font-size: var(--size-code);
+  line-height: var(--leading-code);
 }
 .tool-call-group .folded-output + .folded-output {
   margin-top: var(--space-8);

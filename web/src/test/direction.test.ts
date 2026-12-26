@@ -292,10 +292,11 @@ describe("calm foundation (KIN-672)", () => {
     const display = files.filter((f) => f.endsWith(".css") && !f.startsWith("gallery/") && f !== "styles/tokens.css")
       .flatMap((f) => {
         const out: string[] = [];
-        parse(read(f)).walkDecls("font-family", (d) => void (d.value === "var(--font-display)" && out.push((d.parent as Rule).selector)));
+        parse(read(f)).walkDecls("font-family", (d) => void (d.value === "var(--font-display)" && out.push(...(d.parent as Rule).selectors)));
         return out;
       });
-    expect(display.sort()).toEqual([".message-agent > .message-answer .md :is(p, ul, ol, blockquote)", "h1"]);
+    expect(display.sort()).toEqual([
+      ".message-agent > .message-answer .md :is(p, ul, ol, blockquote)", ".message-agent > .message-answer > :is(.chat-plain-text, .discussion-text)", "h1"]);
   });
 
   it("lets reading text have its 26 px, and never sets a heading in it smaller than the text", () => {

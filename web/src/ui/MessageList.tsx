@@ -4,6 +4,7 @@ import { BareButton, IconButton } from "./Button";
 import { Icon, type IconNode } from "./Icon";
 import { moveDownIcon } from "./icons";
 import { Markdown } from "./Markdown";
+import { RelativeTime } from "./RelativeTime";
 import { Tooltip } from "./Tooltip";
 
 /** One message of a chat with the agent. */
@@ -17,7 +18,12 @@ export interface ChatMessage {
   text: string;
   /** Shown instead of `text`: words a screen made of it (code left out), a notice's card. */
   body?: ReactNode;
-  /** One quiet line above the words: who exactly, when, about what, its state. */
+  /**
+   * One quiet line above the words: who, when, about what. The next message of the same author soon after says only what
+   * is new in it (KIN-677): the list decides.
+   */
+  by?: { name: string; at: string; about?: ReactNode };
+  /** That line made by the screen itself, when it is not who and when; always shown. */
   meta?: ReactNode;
   /** Under the words: the files the message carries, what became of it (read by the agent). */
   under?: ReactNode;
@@ -51,6 +57,16 @@ const ACT_MS = 500;
 const READ_CHARS = 100;
 /** The status is emptied this long before it speaks, so the same words are read again (a retried answer). */
 const SAY_MS = 100;
+
+/** Messages of one author closer than this are one turn: who and when is said over the first. */
+const TURN_MS = 5 * 60_000;
+
+/** Does `m` go on from the message right above it: the same author, soon after? */
+function follows(m: ChatMessage, above: ChatMessage | undefined): boolean {
+  if (!m.by || !above?.by || m.author !== above.author || m.by.name !== above.by.name) return false;
+  const apart = Date.parse(m.by.at) - Date.parse(above.by.at);
+  return apart >= 0 && apart < TURN_MS;
+}
 
 /** The words of an answer without Markdown's marks, for the screen reader's announcement. */
 function plain(text: string): string {
@@ -296,8 +312,8 @@ export function MessageList({ label, messages, before: above }: { label: string;
       >
         <div ref={content} className="message-list-content">
           {above}
-          {messages.map((m) => (
-            <Message key={m.id} message={m} authorId={`${id}-${m.id}`} />
+          {messages.map((m, i) => (
+            <Message key={m.id} message={m} above={messages[i - 1]} authorId={`${id}-${m.id}`} />
           ))}
         </div>
       </div>
@@ -324,13 +340,15 @@ export function MessageList({ label, messages, before: above }: { label: string;
   );
 }
 
-function Message({ message: m, authorId }: { message: ChatMessage; authorId: string }) {
+function Message({ message: m, above, authorId }: { message: ChatMessage; above?: ChatMessage; authorId: string }) {
   const { t } = useTranslation();
   const user = m.author === "user";
+  const goesOn = follows(m, above);
   const name = m.authorName ?? (user ? t("chat.you") : m.author === "notice" ? t("chat.notice") : t("chat.agent"));
   return (
-    <article className={`message message-${m.author}`} aria-labelledby={authorId} aria-busy={m.streaming || undefined} data-pending={m.pending || undefined}>
+    <article className={`message message-${m.author}`} aria-labelledby={authorId} aria-busy={m.streaming || undefined} data-pending={m.pending || undefined} data-follows={goesOn || undefined}>
       <span id={authorId} className="visually-hidden">{name}</span>
+      {m.by && <By by={m.by} goesOn={goesOn} said={goesOn ? above?.by?.about : undefined} />}
       {m.meta && <div className="message-meta muted small">{m.meta}</div>}
       {m.activity}
       {m.author === "notice" ? (
@@ -348,6 +366,18 @@ function Message({ message: m, authorId }: { message: ChatMessage; authorId: str
       {m.error && <div className="message-error">{m.error}</div>}
       {m.actions}
     </article>
+  );
+}
+
+/** Who and when, as one line of text; what follows shows only what is new (the time stays for a screen reader). */
+function By({ by: { name, at, about }, goesOn, said }: { by: NonNullable<ChatMessage["by"]>; goesOn: boolean; said?: ReactNode }) {
+  const who = <>{name} · <RelativeTime iso={at} /></>;
+  if (!goesOn) return <div className="message-meta muted small"><span>{who}{about && <> · {about}</>}</span></div>;
+  return (
+    <>
+      <span className="visually-hidden">{who}</span>
+      {about && about !== said && <div className="message-meta muted small"><span>{about}</span></div>}
+    </>
   );
 }
 

@@ -345,7 +345,7 @@ describe("overview dashboard", () => {
       await tile("Tasks done");
       const names = screen.getAllByRole("region").map((r) => r.querySelector("h2")?.textContent);
       expect(names.filter((n) => n && n !== "Notifications")).toEqual([
-        "Waiting for you", "Finish setup 1/6", "Working now", "Capacity", "Key metrics", "Agent hours per day", "Tasks by state", "Integrations",
+        "Waiting for you", "Working now", "Finish setup 1/6", "Capacity", "Key metrics", "Agent hours per day", "Tasks by state", "Integrations",
         "Recent activity",
       ]);
     } finally {

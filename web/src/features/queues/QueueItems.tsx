@@ -7,10 +7,10 @@ import { Name } from "../../ui/CliText";
 import { formatDuration } from "../../ui/format";
 import { agentLabel } from "../../ui/labels";
 import { pauseIcon, pinIcon } from "../../ui/icons";
-import { ItemAbout } from "../../ui/ItemAbout";
+import { Disclosure } from "../../ui/Disclosure";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
-import { coarse, isHeld, waitDetail } from "./model";
+import { coarse, isHeld, shownPriority, waitDetail } from "./model";
 import { PriorityBadge } from "./PriorityBadge";
 import { waitLabel } from "./waitLabel";
 import "./queues.css";
@@ -54,6 +54,8 @@ function QueueRow({ it, names, showRunner }: { it: QueueItem; names: QueueNames;
   const runner = it.runnerId ?? it.pinnedRunner;
   const detail = waitDetail(it);
   const project = names.project(it.projectId);
+  const flagged = it.pinned || shownPriority(it.priority) !== undefined;
+  const folded = !!(it.issue || it.phase || it.agent || (showRunner && runner) || detail);
   return (
     <li className="queue-item">
       <article aria-labelledby={title}>
@@ -66,20 +68,30 @@ function QueueRow({ it, names, showRunner }: { it: QueueItem; names: QueueNames;
         <div className="item">
           <p className="row item-about">
             <Link id={title} className="queue-item-title touch-link" to={`/tasks/${encodeURIComponent(it.taskId)}`}>{it.taskTitle}</Link>
-            <PriorityBadge priority={it.priority} />
-            {it.pinned && <Badge tone="info" icon={pinIcon}>{t("queues.pinned")}</Badge>}
           </p>
-          <ItemAbout itemKey={it.issue?.key}>
-            {project && <span>{project}</span>}
-            {it.phase && <span>{t(`queues.phase_${it.phase}`)}{it.stepTitle ? `: ${it.stepTitle}` : ""}</span>}
-            {it.agent && <span>{agentLabel(t, it.agent)}</span>}
-            {showRunner && runner && <Name>{names.runner(runner)}</Name>}
-          </ItemAbout>
-          <p className="row item-about">
+          {/* KIN-680: one meta line: where it stands, whose it is and when. The rest is folded. */}
+          <div className="meta-line queue-meta muted">
             <State it={it} duration={duration} />
-          </p>
-          {detail && <TechnicalDetails>{detail}</TechnicalDetails>}
-          {(it.status === "running" || !isHeld(it)) && !it.paused && <Eta it={it} duration={duration} />}
+            {project && <span>{project}</span>}
+            {(it.status === "running" || !isHeld(it)) && !it.paused && <Eta it={it} duration={duration} />}
+          </div>
+          {(flagged || folded) && (
+            <div className="row queue-extra small">
+              <PriorityBadge priority={it.priority} />
+              {it.pinned && <Badge icon={pinIcon}>{t("queues.pinned")}</Badge>}
+              {folded && (
+                <Disclosure title={t("ui.details")}>
+                  <p className="row item-about muted">
+                    {it.issue && <span className="mono">{it.issue.key}</span>}
+                    {it.phase && <span>{t(`queues.phase_${it.phase}`)}{it.stepTitle ? `: ${it.stepTitle}` : ""}</span>}
+                    {it.agent && <span>{agentLabel(t, it.agent)}</span>}
+                    {showRunner && runner && <Name>{names.runner(runner)}</Name>}
+                  </p>
+                  {detail && <TechnicalDetails>{detail}</TechnicalDetails>}
+                </Disclosure>
+              )}
+            </div>
+          )}
           <Suspense fallback={null}><QueueActions it={it} /></Suspense>
         </div>
       </article>
@@ -94,26 +106,26 @@ function State({ it, duration }: { it: QueueItem; duration: (ms: number) => stri
     return (
       <>
         <Badge tone="neutral" icon={pauseIcon}>{t("queues.paused_task")}</Badge>
-        <span className="muted small">{t(it.status === "running" ? "queues.pausedRunning" : "queues.pausedHint")}</span>
+        <span>{t(it.status === "running" ? "queues.pausedRunning" : "queues.pausedHint")}</span>
       </>
     );
   }
   if (it.status === "running") {
     return (
       <>
-        <Badge tone={it.waitReason ? "warning" : "info"}>
+        <Badge tone={it.waitReason ? "warning" : "neutral"}>
           {it.waitReason ? waitLabel(t, it.waitReason) : it.startedAt ? t("queues.elapsed", { duration: duration(it.elapsedMs) }) : t("queues.starting")}
         </Badge>
-        {it.waitReason && it.startedAt && <span className="muted small">{t("queues.elapsed", { duration: duration(it.elapsedMs) })}</span>}
+        {it.waitReason && it.startedAt && <span>{t("queues.elapsed", { duration: duration(it.elapsedMs) })}</span>}
       </>
     );
   }
   return (
     <>
-      <Badge tone={it.status === "next" ? "success" : isHeld(it) ? "warning" : "neutral"}>
+      <Badge tone={isHeld(it) ? "warning" : "neutral"}>
         {it.status === "next" || !it.waitReason ? t("queues.startsNext") : waitLabel(t, it.waitReason)}
       </Badge>
-      <span className="muted small">
+      <span>
         {t(isHeld(it) ? "queues.heldSince" : "queues.queuedSince")} <RelativeTime iso={it.since} />
       </span>
     </>
@@ -125,9 +137,9 @@ function Eta({ it, duration }: { it: QueueItem; duration: (ms: number) => string
   const { t } = useTranslation();
   if (!it.eta) {
     return (
-      <p className="muted small queue-eta" title={t("queues.etaNoneHint")}>
+      <span className="queue-eta" title={t("queues.etaNoneHint")}>
         {t("queues.etaNone")}
-      </p>
+      </span>
     );
   }
   const { startInMs, finishInMs, medianMs, samples } = it.eta;
@@ -138,9 +150,9 @@ function Eta({ it, duration }: { it: QueueItem; duration: (ms: number) => string
         ? t("queues.etaStart", { start: duration(startInMs), finish: duration(finishInMs) })
         : t("queues.etaFinish", { finish: duration(finishInMs) });
   return (
-    <p className="small queue-eta" title={t("queues.etaBasis", { count: samples, median: duration(medianMs) })}>
-      <span className="muted">{t("queues.etaLabel")}</span> {text}
-    </p>
+    <span className="queue-eta" title={t("queues.etaBasis", { count: samples, median: duration(medianMs) })}>
+      {t("queues.etaLabel")} {text}
+    </span>
   );
 }
 

@@ -135,7 +135,7 @@ export function CapacityCard({ onSettled, optional, fold }: { onSettled?: () => 
   ) : queries.some((q) => q.isPending) ? undefined : (
     <>
       {/* No machine at all is a problem of its own: the same words, as a warning. */}
-      {none && <Badge tone="warning">{t("overview.machinesOnline", { online: 0, total: 0 })}</Badge>}
+      {none && lines.length === 0 && <Badge tone="warning">{t("overview.machinesOnline", { online: 0, total: 0 })}</Badge>}
       {approved.length > 0 && <span>{t("overview.machinesOnline", { online, total: approved.length })}</span>}{" "}
       {lines.length > 0 && <Badge tone={lines[0]!.urgency === 0 ? "danger" : "warning"}>{t("overview.attention")}: {lines.length}</Badge>}
     </>
@@ -202,6 +202,7 @@ function useProblems(approved: Runner[], limits: Row[], s: StorageOverview | und
     if (v.level !== "ok") return { short: t("overview.shortDisk", { name, percent: Math.round(v.usedPercent) }), urgency: DISK_URGENCY[v.level] };
     return { short: t(m.kind === "runner" && !m.diskHeavyAllowed ? "overview.shortPaused" : "overview.shortStale", { name }), urgency: 3 };
   };
+  /** `away`: the row already has its badge, so the disk's level is plain words (one badge per object). */
   const diskNotes = (m: StorageMachine | undefined, away: boolean) => {
     const v = m && fullest(m);
     if (!m || !v) return null;
@@ -210,7 +211,7 @@ function useProblems(approved: Runner[], limits: Row[], s: StorageOverview | und
       <>
         {v.level !== "ok" && (
           <>
-            <LevelBadge level={v.level}>{t(`storage.level_${v.level}`)}</LevelBadge>
+            {away ? <span>{t(`storage.level_${v.level}`)}</span> : <LevelBadge level={v.level}>{t(`storage.level_${v.level}`)}</LevelBadge>}
             <span>{t("storage.fullest", { role: t(`storage.role_${v.role}`), percent })}</span>
           </>
         )}

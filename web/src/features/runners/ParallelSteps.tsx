@@ -6,6 +6,7 @@ import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { CliText } from "../../ui/CliText";
 import { DescriptionList } from "../../ui/DescriptionList";
+import { Disclosure } from "../../ui/Disclosure";
 import { errorMessage } from "../../ui/errors";
 import { LimitGauge } from "../../ui/LimitGauge";
 import { useNotify } from "../../ui/notify";
@@ -73,28 +74,23 @@ export function ParallelSteps({ runner }: { runner: Runner }) {
     enqueue(job);
   };
 
+  const flagRow = {
+    label: t("runners.parallelFlag"),
+    value:
+      flag === undefined ? (
+        t("runners.parallelFlagUnknown")
+      ) : flag > 0 ? (
+        <code className="cli-flag">{`--max-parallel-steps ${flag}`}</code>
+      ) : (
+        t("runners.parallelNoLimit")
+      ),
+  };
+  // The machine's flag holds the limit below what the slider says: that is why, so it is not folded.
+  const capped = flag !== undefined && flag > 0 && flag < value;
+
   return (
-    <Card title={t("runners.parallelTitle")} className="page-section">
-      <p className="muted">
-        <CliText>{t("runners.parallelHint")}</CliText>
-      </p>
+    <Card flat title={t("runners.parallelTitle")} className="page-section">
       <LimitGauge label={t("runners.parallelRunning")} value={busy} limit={effective} format={steps} />
-      <DescriptionList
-        items={[
-          {
-            label: t("runners.parallelFlag"),
-            value:
-              flag === undefined ? (
-                t("runners.parallelFlagUnknown")
-              ) : flag > 0 ? (
-                <code className="cli-flag">{`--max-parallel-steps ${flag}`}</code>
-              ) : (
-                t("runners.parallelNoLimit")
-              ),
-          },
-          { label: t("runners.parallelEffective"), value: steps(effective) },
-        ]}
-      />
       <div className="parallel-form">
         <Slider
           label={t("runners.parallelLabel")}
@@ -131,6 +127,13 @@ export function ParallelSteps({ runner }: { runner: Runner }) {
           )}
         </div>
       </div>
+      {capped && <DescriptionList items={[flagRow]} />}
+      <Disclosure title={t("runners.parallelMore")}>
+        <p className="muted">
+          <CliText>{t("runners.parallelHint")}</CliText>
+        </p>
+        <DescriptionList items={[...(capped ? [] : [flagRow]), { label: t("runners.parallelEffective"), value: steps(effective) }]} />
+      </Disclosure>
     </Card>
   );
 }

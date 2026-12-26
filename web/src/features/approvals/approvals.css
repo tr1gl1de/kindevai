@@ -64,18 +64,15 @@
     grid-template-columns: minmax(0, 36rem) minmax(0, 1fr);
   }
 }
-/* KIN-486: the request alone is framed; what it rests on are sections, and the plan's steps rows between hairlines. */
+/* KIN-486, KIN-680: the request alone is framed; what it rests on are sections, and the plan's steps rows without lines. */
 .approval-columns .approval-evidence {
   gap: var(--gap-section);
 }
 .approval-evidence .plan-step {
-  border-width: 1px 0 0;
+  border: 0;
   border-radius: 0;
   background: transparent;
   padding-inline: 0;
-}
-.approval-evidence .plan-step:first-child {
-  border-top: 0;
 }
 /* KIN-486: under the head of the decision shell. */
 .approval-decision-body {

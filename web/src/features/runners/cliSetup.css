@@ -29,8 +29,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-8);
-  padding-block: calc(var(--space-16) * 0.75);
-  border-top: 1px solid var(--border);
+  padding-block: var(--row-pad);
 }
 .cli-setup-list > li:last-child {
   padding-bottom: 0;

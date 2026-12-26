@@ -463,6 +463,25 @@ describe("the head of the card (KIN-278)", () => {
 });
 
 describe("links", () => {
+  // KIN-687: a parent and its subtasks are links of the card like the others, read from its side.
+  it("shows a parent and a subtask and takes them off by their kind", async () => {
+    const user = userEvent.setup();
+    const { sent } = setup({
+      issue: {
+        links: [
+          { kind: "subtask", issue: { id: "i1", key: "DEMO-1", title: "Sign-in epic", done: false } },
+          { kind: "parent", issue: { id: "i8", key: "DEMO-8", title: "Form", done: true } },
+        ],
+      },
+    });
+    await open();
+    const links = await region("Links");
+    expect(within(links).getByRole("region", { name: "Subtask of" })).toHaveTextContent("DEMO-1 Sign-in epic");
+    expect(within(links).getByRole("region", { name: "Parent of" })).toHaveTextContent("DEMO-8 Form");
+    await user.click(within(links).getByRole("button", { name: "Remove link to DEMO-1" }));
+    await waitFor(() => expect(sent.links.at(-1)).toEqual(["delete", { kind: "subtask", issueKey: "DEMO-1" }]));
+  });
+
   it("adds and removes links and explains a refused one", async () => {
     const user = userEvent.setup();
     const { sent } = setup();

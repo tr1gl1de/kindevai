@@ -67,6 +67,8 @@ func TestWireModelsGolden(t *testing.T) {
 			Source:          &IssueRefView{Provider: "youtrack", Key: "SHOP-12", Href: "https://youtrack.example/issue/SHOP-12"}, Links: []LinkView{
 				{Kind: "blocked_by", Issue: LinkedIssueView{ID: "i-1", Key: "DEMO-1", Title: "Design", Done: false}},
 				{Kind: "relates", Issue: LinkedIssueView{ID: "i-3", Key: "DEMO-3", Title: "Docs", Done: true}},
+				{Kind: "subtask", Issue: LinkedIssueView{ID: "i-4", Key: "DEMO-4", Title: "Accounts", Done: false}},
+				{Kind: "parent", Issue: LinkedIssueView{ID: "i-5", Key: "DEMO-5", Title: "Form", Done: true}},
 			}},
 		"comments": []CommentView{
 			{ID: "m1", AuthorKind: "user", AuthorID: "u1", AuthorName: "Max", Body: "Please add SSO.", CreatedAt: at,

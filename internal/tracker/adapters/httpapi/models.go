@@ -99,9 +99,10 @@ type LinkedIssueView struct {
 	Done  bool   `json:"done"`
 }
 
-// LinkView is a link seen from the card: it blocks the other card, is blocked by it, or relates to it.
+// LinkView is a link seen from the card: it blocks the other card, is blocked by it, is its parent, is its subtask, or
+// relates to it.
 type LinkView struct {
-	Kind  string          `json:"kind"` // blocks | blocked_by | relates
+	Kind  string          `json:"kind"` // blocks | blocked_by | parent | subtask | relates
 	Issue LinkedIssueView `json:"issue"`
 }
 
@@ -231,7 +232,7 @@ type RunIssueResponse struct {
 
 // AddLinkRequest is POST /api/issues/{key}/links (DELETE takes the same body).
 type AddLinkRequest struct {
-	Kind     string `json:"kind"` // blocks | blocked_by | relates
+	Kind     string `json:"kind"` // blocks | blocked_by | parent | subtask | relates
 	IssueKey string `json:"issueKey"`
 }
 

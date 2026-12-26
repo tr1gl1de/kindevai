@@ -15,7 +15,7 @@ import { estimateText } from "./model";
 
 const SHOWN = 8;
 const PRIORITIES: readonly string[] = ["critical", "high", "normal", "low"] satisfies IssuePriority[];
-const LINKS: readonly string[] = ["blocks", "blocked_by", "relates"] satisfies IssueLinkKind[];
+const LINKS: readonly string[] = ["blocks", "blocked_by", "parent", "subtask", "relates"] satisfies IssueLinkKind[];
 
 /** One history event as a sentence; unknown fields and values (a newer server) still read. */
 export function eventText(t: TFunction, lng: string, ev: IssueEvent, columns: readonly BoardColumn[]): string {

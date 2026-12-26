@@ -85,9 +85,10 @@ func (c *Client) IssueDetail(ctx context.Context, baseURL string, token domain.S
 		if relation == "" {
 			relation = l.LinkType.Name
 		}
+		kind := domain.LinkKindOf(l.LinkType.Name, l.Direction)
 		for _, to := range l.Issues {
-			out.Links = append(out.Links, domain.DetailLink{Relation: relation, IssueID: to.ID, Summary: to.Summary, Resolved: to.Resolved != nil,
-				Restricted: to.Visibility.limited()})
+			out.Links = append(out.Links, domain.DetailLink{Relation: relation, Kind: kind, IssueID: to.ID, Summary: to.Summary,
+				Resolved: to.Resolved != nil, Restricted: to.Visibility.limited()})
 		}
 	}
 	if out.Moved || len(j.Comments) == 0 {

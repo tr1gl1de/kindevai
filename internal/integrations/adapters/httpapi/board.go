@@ -216,7 +216,8 @@ type YouTrackAttachment struct {
 
 // YouTrackLink is a link to another issue; Summary is empty when the reader need not see it.
 type YouTrackLink struct {
-	Relation string `json:"relation"`
+	Relation string `json:"relation"` // YouTrack's wording, in the language of the instance
+	Kind     string `json:"kind"`     // parent | subtask | blocks | blocked_by | relates, as seen from this issue
 	IssueID  string `json:"issueId"`
 	Summary  string `json:"summary,omitempty"`
 	Resolved bool   `json:"resolved"`
@@ -402,7 +403,7 @@ func detailView(s app.BoardStatus, d *domain.IssueDetail) *YouTrackIssueDetail {
 		out.Attachments = append(out.Attachments, YouTrackAttachment{Name: a.Name, Mime: a.Mime, Size: a.Size})
 	}
 	for _, l := range d.Links {
-		out.Links = append(out.Links, YouTrackLink{Relation: l.Relation, IssueID: l.IssueID, Summary: l.Summary, Resolved: l.Resolved,
+		out.Links = append(out.Links, YouTrackLink{Relation: l.Relation, Kind: string(l.Kind), IssueID: l.IssueID, Summary: l.Summary, Resolved: l.Resolved,
 			Href: issueHref(s, l.IssueID), Here: strings.HasPrefix(l.IssueID, s.ShortName+"-")})
 	}
 	return out

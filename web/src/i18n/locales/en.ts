@@ -6268,8 +6268,6 @@ export const en = {
     blockedNote: "Blocked: {{note}}",
     queueNext: "Next in the queue",
     queuePosition: "No. {{n}} in the queue",
-    blocks: "Blocks {{keys}}",
-    blocksMore: "Blocks {{keys}} and {{count}} more",
     refused: "Not moved: {{reason}}",
     refusedConflict: "Not moved: someone else changed the card first.",
     showing: "Showing {{shown}} of {{count}} cards.",

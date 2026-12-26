@@ -6264,8 +6264,6 @@ export const ru: Messages = {
     blockedNote: "Заблокирована: {{note}}",
     queueNext: "Следующая в очереди",
     queuePosition: "№ {{n}} в очереди",
-    blocks: "Держит {{keys}}",
-    blocksMore: "Держит {{keys}} и ещё {{count}}",
     refused: "Не перенесена: {{reason}}",
     refusedConflict: "Не перенесена: карточку успел изменить кто-то другой.",
     showing: "Показано карточек: {{shown}} из {{count}}.",

@@ -1,6 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
-import type { YouTrackIssueDetail, YouTrackIssuePage } from "../../../api/types";
+import type { YouTrackIssue, YouTrackIssueDetail, YouTrackIssuePage } from "../../../api/types";
 import { Badge } from "../../../ui/Badge";
 import { Button } from "../../../ui/Button";
 import { Card, Section } from "../../../ui/Card";
@@ -10,6 +9,7 @@ import { errorMessage } from "../../../ui/errors";
 import { ExternalLink } from "../../../ui/ExternalLink";
 import { ErrorState, FormAlert } from "../../../ui/feedback";
 import { formatBytes } from "../../../ui/format";
+import { RelationTree, type RelationNode } from "../../../ui/RelationTree";
 import { RelativeTime } from "../../../ui/RelativeTime";
 import { Skeleton } from "../../../ui/Skeleton";
 import { Tag } from "../../../ui/Tag";
@@ -18,6 +18,9 @@ import { useReadAgain } from "./api";
 import { issueHref } from "./model";
 import { RunAgent } from "./RunAgent";
 import "../styles";
+
+/** YouTrack's link kind is the shown issue's own role; the tree names what the other one is to it. */
+const PLACE = { parent: "subtasks", subtask: "parent", blocked_by: "blockedBy", blocks: "blocks", relates: "related" } as const;
 
 /**
  * An issue of the project's YouTrack: what the panel knows at once, the rest when YouTrack has answered, and the agent
@@ -63,7 +66,7 @@ export function YouTrackIssueView({ projectId, page }: { projectId: string; page
           />
         </Card>
       </div>
-      {detail && <Rest projectId={projectId} detail={detail} href={page.href} />}
+      {detail && <Rest projectId={projectId} issue={issue} detail={detail} href={page.href} />}
     </div>
   );
 }
@@ -99,7 +102,45 @@ function ReadAt({ projectId, page }: { projectId: string; page: YouTrackIssuePag
   );
 }
 
-function Rest({ projectId, detail, href }: { projectId: string; detail: YouTrackIssueDetail; href: string }) {
+/**
+ * The issue among the issues YouTrack says it is linked with (ui/RelationTree); only what the answer holds, nothing is
+ * read to fill it in. The kinds are the panel's; a relation that has none keeps YouTrack's own word beside its title.
+ */
+function IssueRelations({ projectId, issue, links }: { projectId: string; issue: YouTrackIssue; links: YouTrackIssueDetail["links"] }) {
+  const { t } = useTranslation();
+  const tree: Record<"parent" | "blockedBy" | "blocks" | "subtasks" | "related", Map<string, RelationNode>> =
+    { parent: new Map(), blockedBy: new Map(), blocks: new Map(), subtasks: new Map(), related: new Map() };
+  for (const l of links) {
+    const kind = Object.hasOwn(PLACE, l.kind) ? PLACE[l.kind] : "related";
+    const word = kind === "related" && l.relation.toLowerCase() !== "relates to" ? l.relation : "";
+    // Two relations with one issue of one kind are one row.
+    const before = tree[kind].get(l.issueId);
+    if (before) {
+      if (word) before.title = [before.title, word].filter(Boolean).join(" · ");
+      continue;
+    }
+    tree[kind].set(l.issueId, {
+      id: l.issueId,
+      title: [l.summary, word].filter(Boolean).join(" · "),
+      ...(l.here ? { to: issueHref(projectId, l.issueId) } : { href: l.href }),
+      tone: l.resolved ? "success" : "neutral",
+      state: t(l.resolved ? "youtrackIssues.resolved" : "issue.linkOpen"),
+    });
+  }
+  const [parent, ...more] = tree.parent.values();
+  return (
+    <RelationTree
+      self={{ id: issue.id, title: issue.summary }}
+      parent={parent}
+      blockedBy={[...tree.blockedBy.values()]}
+      blocks={[...tree.blocks.values()]}
+      subtasks={[...tree.subtasks.values()]}
+      related={[...tree.related.values(), ...more]}
+    />
+  );
+}
+
+function Rest({ projectId, issue, detail, href }: { projectId: string; issue: YouTrackIssue; detail: YouTrackIssueDetail; href: string }) {
   const { t, i18n } = useTranslation();
   const me = useMe(false).data;
   // KIN-643: what is only listed here folds, with how much there is in its row.
@@ -126,23 +167,7 @@ function Rest({ projectId, detail, href }: { projectId: string; detail: YouTrack
       )}
       {detail.links.length > 0 && (
         <Section block title={t("issue.links")} fold={fold("links", detail.links.length)}>
-          <ul className="plain-list touch-links">
-            {detail.links.map((l) => (
-              <li key={`${l.relation} ${l.issueId}`}>
-                <span className="muted">{l.relation}</span>{" "}
-                {l.here ? (
-                  <Link to={issueHref(projectId, l.issueId)}>
-                    {l.issueId} {l.summary}
-                  </Link>
-                ) : (
-                  <ExternalLink href={l.href}>
-                    {l.issueId} {l.summary}
-                  </ExternalLink>
-                )}
-                {l.resolved && <> <Badge tone="success">{t("youtrackIssues.resolved")}</Badge></>}
-              </li>
-            ))}
-          </ul>
+          <IssueRelations projectId={projectId} issue={issue} links={detail.links} />
         </Section>
       )}
       <Card title={t("issue.comments")} className="issue-comments" flat>

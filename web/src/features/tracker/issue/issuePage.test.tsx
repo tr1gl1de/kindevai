@@ -478,8 +478,9 @@ describe("links", () => {
     });
     await open();
     const links = await region("Links");
-    expect(within(links).getByRole("region", { name: "Subtask of" })).toHaveTextContent("DEMO-1 Sign-in epic");
-    expect(within(links).getByRole("region", { name: "Parent of" })).toHaveTextContent("DEMO-8 Form");
+    // The kind is this card's own role: a "subtask" link leads to its parent, a "parent" link to a subtask (KIN-689).
+    expect(within(links).getByRole("list", { name: "Parent" })).toHaveTextContent("DEMO-1 Sign-in epic");
+    expect(within(links).getByRole("list", { name: "Subtasks" })).toHaveTextContent("DEMO-8 Form");
     await user.click(within(links).getByRole("button", { name: "Remove link to DEMO-1" }));
     await waitFor(() => expect(sent.links.at(-1)).toEqual(["delete", { kind: "subtask", issueKey: "DEMO-1" }]));
   });
@@ -511,6 +512,50 @@ describe("links", () => {
     await user.click(within(links).getByRole("button", { name: "Remove link to DEMO-9" }));
     await waitFor(() => expect(within(links).getByText("No linked cards.")).toBeInTheDocument());
     expect(sent.links.at(-1)).toEqual(["delete", { kind: "blocked_by", issueKey: "DEMO-9" }]);
+  });
+});
+
+describe("links and stages on the card (KIN-691)", () => {
+  it("draws the links as a tree around the card, with the state in words", async () => {
+    setup({
+      issue: {
+        links: [
+          { kind: "blocked_by", issue: { id: "i9", key: "DEMO-9", title: "Idempotency keys", done: false } },
+          { kind: "blocks", issue: { id: "i2", key: "DEMO-2", title: "Release", done: true } },
+          { kind: "relates", issue: { id: "i3", key: "DEMO-3", title: "Docs", done: false } },
+        ],
+      },
+    });
+    const { container } = await open();
+    const links = await region("Links");
+    const tree = within(links).getByRole("list", { name: "Links of DEMO-5" });
+    expect(tree).toHaveTextContent("This task: DEMO-5 Show refund status");
+    expect(within(links).getByRole("list", { name: "Blocked by" })).toHaveTextContent("DEMO-9 Idempotency keysOpen");
+    expect(within(links).getByRole("list", { name: "Blocks" })).toHaveTextContent("DEMO-2 ReleaseDone");
+    expect(within(links).getByRole("list", { name: "Related" })).toHaveTextContent("DEMO-3 Docs");
+    await expectAccessible(container);
+  });
+
+  it("offers no removal on an archived card", async () => {
+    setup({ issue: { provider: "youtrack", youtrackProject: { key: "SHOP", href: "https://yt.example/issues/SHOP" }, links: [{ kind: "relates", issue: { id: "i3", key: "DEMO-3", title: "Docs", done: false } }] }, settings: { provider: "youtrack" } });
+    await open();
+    await region("This card is read-only");
+    const links = await region("Links");
+    expect(within(links).queryByRole("button", { name: /Remove link/ })).not.toBeInTheDocument();
+  });
+
+  it("shows where the agent's task is, under the card's name", async () => {
+    setup({ issue: { task: { id: "t3", state: "VERIFYING" } } });
+    await open();
+    const stages = screen.getByRole("list", { name: "Stages" });
+    expect(within(stages).getByRole("listitem", { current: "step" })).toHaveTextContent("Review");
+    expect(within(stages).getAllByRole("listitem")).toHaveLength(5);
+  });
+
+  it("draws no stages for a card without a task or with a stage nobody knows", async () => {
+    setup({ issue: { task: { id: "t3", state: "FAILED" } } });
+    await open();
+    expect(screen.queryByRole("list", { name: "Stages" })).not.toBeInTheDocument();
   });
 });
 

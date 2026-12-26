@@ -2,16 +2,17 @@ import { useQuery } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
 import { isApiError } from "../../../api/client";
 import type { IssueDetail, IssueLinkKind } from "../../../api/types";
-import { Badge } from "../../../ui/Badge";
-import { Button } from "../../../ui/Button";
+import { Button, IconButton } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
 import { errorMessage } from "../../../ui/errors";
 import { SelectField, TextField } from "../../../ui/Field";
 import { FormAlert } from "../../../ui/feedback";
+import { Icon } from "../../../ui/Icon";
+import { closeIcon } from "../../../ui/icons";
 import { useNotify } from "../../../ui/notify";
+import { RelationTree, type RelationNode } from "../../../ui/RelationTree";
 import { boardViewKey, fetchBoard } from "../board/api";
 import { boardPath, NO_FILTERS } from "../board/model";
 import { useChangeLink } from "./api";
@@ -32,7 +33,10 @@ function linkError(t: TFunction, e: unknown, key: string, other: string): string
   return errorMessage(t, e);
 }
 
-/** The card's links by kind, with add and remove. */
+/** The API's link kind is the card's own role; the tree names what the other card is to it (ui/RelationTree). */
+const PLACE = { parent: "subtasks", subtask: "parent", blocked_by: "blockedBy", blocks: "blocks", relates: "related" } as const;
+
+/** The card among the cards it is linked with, with add and remove. */
 export function Links({ issue }: { issue: IssueDetail }) {
   const { t } = useTranslation();
   const notify = useNotify();
@@ -40,53 +44,60 @@ export function Links({ issue }: { issue: IssueDetail }) {
   const [error, setError] = useState<string>();
   const heading = useRef<HTMLDivElement>(null);
   const archived = isArchived(issue);
+  const tree: Record<(typeof PLACE)[IssueLinkKind], RelationNode[]> = { parent: [], blockedBy: [], blocks: [], subtasks: [], related: [] };
+  const kinds = new Map<RelationNode, IssueLinkKind>();
+  for (const { kind, issue: o } of issue.links) {
+    const node: RelationNode = {
+      id: o.key,
+      title: o.title,
+      to: `/issues/${encodeURIComponent(o.key)}`,
+      tone: o.done ? "success" : "neutral",
+      state: t(o.done ? "issue.linkDone" : "issue.linkOpen"),
+    };
+    kinds.set(node, kind);
+    // A kind a newer server knows and this screen does not is still a link.
+    tree[Object.hasOwn(PLACE, kind) ? PLACE[kind] : "related"].push(node);
+  }
+  // A card has one parent; were there ever more, none is dropped.
+  const [parent, ...more] = tree.parent;
+  const remove = (node: RelationNode) => {
+    const kind = kinds.get(node)!;
+    return (
+      <IconButton
+        size="sm"
+        icon={<Icon of={closeIcon} size={14} />}
+        label={t("issue.removeLink", { key: node.id })}
+        disabled={change.isPending}
+        onClick={() => {
+          setError(undefined);
+          change.mutate(
+            { add: false, link: { kind, issueKey: node.id } },
+            {
+              onSuccess: () => {
+                notify(t("issue.linkRemoved", { key: node.id }));
+                heading.current?.focus(); // the button goes away with its link
+              },
+              // Someone removed it first: that is what was asked for; the list reloads.
+              onError: (e) => !isApiError(e, "not_found") && setError(linkError(t, e, issue.key, node.id)),
+            },
+          );
+        }}
+      />
+    );
+  };
   return (
-    <Card title={t("issue.links")} className="issue-links" flat>
+    <Card title={t("issue.links")} flat>
       <div ref={heading} tabIndex={-1} className="issue-links-list">
         {issue.links.length === 0 && <p className="muted">{t("issue.noLinks")}</p>}
-        {KINDS.map((kind) => {
-          const links = issue.links.filter((l) => l.kind === kind);
-          if (links.length === 0) return null;
-          return (
-            <section key={kind} aria-label={t(`issue.link_${kind}`)}>
-              <h3>{t(`issue.link_${kind}`)}</h3>
-              <ul className="plain-list touch-links">
-                {links.map(({ issue: o }) => (
-                  <li key={o.id}>
-                    <Link to={`/issues/${encodeURIComponent(o.key)}`}>
-                      {o.key} {o.title}
-                    </Link>
-                    <Badge tone={o.done ? "success" : "neutral"}>{t(o.done ? "issue.linkDone" : "issue.linkOpen")}</Badge>
-                    {!archived && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={change.isPending}
-                        aria-label={t("issue.removeLink", { key: o.key })}
-                        onClick={() => {
-                          setError(undefined);
-                          change.mutate(
-                            { add: false, link: { kind, issueKey: o.key } },
-                            {
-                              onSuccess: () => {
-                                notify(t("issue.linkRemoved", { key: o.key }));
-                                heading.current?.focus(); // the button goes away with its link
-                              },
-                              // Someone removed it first: that is what was asked for; the list reloads.
-                              onError: (e) => !isApiError(e, "not_found") && setError(linkError(t, e, issue.key, o.key)),
-                            },
-                          );
-                        }}
-                      >
-                        {t("issue.removeLinkShort")}
-                      </Button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          );
-        })}
+        <RelationTree
+          self={{ id: issue.key, title: issue.title }}
+          parent={parent}
+          blockedBy={tree.blockedBy}
+          blocks={tree.blocks}
+          subtasks={tree.subtasks}
+          related={[...tree.related, ...more]}
+          action={archived ? undefined : remove}
+        />
       </div>
       <FormAlert message={error} />
       {!archived && <AddLink issue={issue} />}

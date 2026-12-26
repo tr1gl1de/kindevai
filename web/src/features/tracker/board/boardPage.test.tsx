@@ -454,7 +454,7 @@ describe("what a card says about agents and blockers (KIN-278)", () => {
     b.issues[0] = { ...b.issues[0]!, task: { id: "t1", state: "READY" } };
     b.issues[1] = { ...b.issues[1]!, task: { id: "t2", state: "READY" } };
     b.issues[2] = { ...b.issues[2]!, blockedBy: undefined, task: { id: "t3", state: "AWAITING_APPROVAL" } };
-    b.issues[3] = { ...b.issues[3]!, blocks: ["DEMO-3", "DEMO-7", "DEMO-8", "DEMO-9"] };
+    b.issues[3] = { ...b.issues[3]!, blocks: ["DEMO-3", "DEMO-7", "DEMO-8", "DEMO-9"], relations: { blocks: 4 } };
     return b;
   };
   const queued = [
@@ -481,14 +481,14 @@ describe("what a card says about agents and blockers (KIN-278)", () => {
     await renderApp("/projects/p1/board", "ru");
     await screen.findByRole("region", { name: "К выполнению" });
     expect(within(cardsOf("К выполнению")[1]!).getByText("№ 4 в очереди")).toBeInTheDocument();
-    expect(within(cardsOf("В работе")[0]!).getByText("Держит DEMO-3, DEMO-7, DEMO-8 и ещё 1")).toBeInTheDocument();
+    expect(cardsOf("В работе")[0]!).toHaveTextContent("Связи: блокирует задач: 4");
   });
 
-  it("names the cards that wait for this one", async () => {
+  it("counts the cards that wait for this one", async () => {
     setup({ board: busy() });
     await renderApp("/projects/p1/board");
     await screen.findByRole("region", { name: "In progress" });
-    expect(within(cardsOf("In progress")[0]!).getByText("Blocks DEMO-3, DEMO-7, DEMO-8 and 1 more")).toBeInTheDocument();
+    expect(cardsOf("In progress")[0]!).toHaveTextContent("Links: blocks 4");
   });
 
   it("shows the board with the task's state alone when the queue cannot be read", async () => {

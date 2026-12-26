@@ -67,6 +67,7 @@ function toCard(i: YouTrackIssue): IssueCard {
     labelIds: i.restricted ? [RESTRICTED, ...i.tags] : i.tags,
     task: i.task,
     blockers: i.blockers,
+    relations: i.relations,
     updatedAt: i.updatedAt,
     version: at,
   };

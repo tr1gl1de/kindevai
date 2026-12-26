@@ -353,6 +353,10 @@
 .issue-meta {
   margin: var(--space-4) 0 var(--space-16);
 }
+/* KIN-691: where the agent's task is, between the card's name and its text. */
+.issue-page > .stage-track {
+  margin-bottom: var(--space-16);
+}
 .issue-key {
   display: block;
   width: fit-content;
@@ -532,19 +536,6 @@
 /* links */
 .issue-links-list {
   outline: none;
-}
-.issue-links-list li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4) var(--space-8);
-  padding: var(--space-4) 0;
-}
-.issue-links-list li > a {
-  flex: 1;
-  min-width: 0;
-}
-.issue-links-list li > :not(a) {
-  flex: none;
 }
 .issue-add-link {
   display: flex;

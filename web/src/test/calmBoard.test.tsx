@@ -87,11 +87,11 @@ describe("criterion 1: a card is its title, one sign and one short meta line", (
   });
 
   it("holds at most three facts in the meta line: the key and two more", async () => {
-    const [full, quiet] = await cards([everything, card({ id: "c2", columnId: "todo", blocks: ["DEMO-9"] })]);
+    const [full, quiet] = await cards([everything, card({ id: "c2", columnId: "todo", blocks: ["DEMO-9"], relations: { blocks: 1 } })]);
     expect(full!.querySelector(".board-card-meta")!.children).toHaveLength(3);
     expect(within(full!).getByText("High")).toBeInTheDocument();
     expect(within(full!).getByText("Assigned to anna.k")).toBeInTheDocument();
-    expect(quiet).toHaveTextContent("Blocks DEMO-9");
+    expect(quiet).toHaveTextContent("Links: blocks 1");
   });
 
   it("keeps the title to two lines", () => {

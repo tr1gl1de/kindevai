@@ -7,10 +7,12 @@ import { EmptyState, PageSkeleton } from "../../../ui/feedback";
 import { ExternalLink } from "../../../ui/ExternalLink";
 import { PageHeader } from "../../../ui/PageHeader";
 import { RelativeTime } from "../../../ui/RelativeTime";
+import { StageTrack } from "../../../ui/StageTrack";
 import { useProject } from "../../projects/api";
 import { NotFoundPage } from "../../projects/NotFoundPage";
 import { TaskStateBadge } from "../../tasks/badges";
 import { rememberBoard } from "../board/lastBoard";
+import { stageOf } from "../stage";
 import { useYouTrackIssue } from "./api";
 import { Refused } from "./YouTrackIssues";
 import { YouTrackIssueView } from "./YouTrackIssueView";
@@ -44,6 +46,7 @@ export function YouTrackIssuePage() {
     );
   }
   const d = page.data!;
+  const stage = d.issue.task && stageOf(d.issue.task, d.issue.blockers);
   return (
     <article className="issue-page">
       <PageHeader
@@ -66,6 +69,7 @@ export function YouTrackIssuePage() {
           {t("youtrackIssues.open")}
         </ExternalLink>
       </p>
+      {stage && <StageTrack at={stage} />}
       <YouTrackIssueView projectId={id} page={d} />
     </article>
   );

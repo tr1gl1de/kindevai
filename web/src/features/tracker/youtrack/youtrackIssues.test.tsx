@@ -391,6 +391,41 @@ describe("the page of a YouTrack issue", () => {
   });
 });
 
+describe("links and stages of a YouTrack issue (KIN-691)", () => {
+  it("counts links quietly on a card and in the list, only what the server sent", async () => {
+    const board = youtrackBoard();
+    board.issues[0] = { ...board.issues[0]!, relations: { blocks: 2, parent: true } };
+    setup({ board });
+    await renderApp("/projects/p1/board");
+    await screen.findByRole("region", { name: "Open" });
+    expect(grid().querySelectorAll(".relation-count")).toHaveLength(1);
+    expect(grid()).toHaveTextContent("Links: has a parent, blocks 2");
+    await userEvent.click(screen.getByRole("radio", { name: "List" }));
+    const list = await screen.findByRole("table", { name: "YouTrack issues" });
+    expect(list).toHaveTextContent("Links: has a parent, blocks 2");
+    expect(list.querySelectorAll(".relation-count")).toHaveLength(1);
+  });
+
+  it("draws the issue's links as a tree and keeps the word of a relation nobody has a kind for", async () => {
+    const page = issuePage();
+    page.issue = { ...page.issue, task: { id: "t1", state: "VERIFYING" } };
+    page.detail!.links = [
+      ...page.detail!.links,
+      { kind: "relates", relation: "duplicates", issueId: "SHOP-5", summary: "Old one", resolved: false, href: "https://yt.example/issue/SHOP-5", here: true },
+    ];
+    setup({ page });
+    await renderApp("/projects/p1/youtrack/SHOP-1");
+    const stages = await screen.findByRole("list", { name: "Stages" });
+    expect(within(stages).getByRole("listitem", { current: "step" })).toHaveTextContent("Review");
+    const fold = screen.getByRole("button", { name: "Links" });
+    if (fold.getAttribute("aria-expanded") === "false") await userEvent.click(fold);
+    expect(screen.getByRole("list", { name: "Blocked by" })).toHaveTextContent("SHOP-2 Issue 2Resolved");
+    const related = screen.getByRole("list", { name: "Related" });
+    expect(related).toHaveTextContent("OPS-9");
+    expect(related).toHaveTextContent("SHOP-5 Old one · duplicates");
+  });
+});
+
 describe("the model", () => {
   it("keeps the filters in the address and other parameters as they are", () => {
     const sp = writeIssueFilters({ assignee: "none", priority: "", tag: "a b", state: "", agent: true, q: " x " }, new URLSearchParams("view=list&priority=old"));

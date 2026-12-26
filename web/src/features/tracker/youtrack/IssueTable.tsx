@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { YouTrackIssue } from "../../../api/types";
 import { Badge } from "../../../ui/Badge";
 import { DataTable, DENSE_LIST_BELOW, type Column } from "../../../ui/DataTable";
+import { RelationCount } from "../../../ui/RelationCount";
 import { RelativeTime } from "../../../ui/RelativeTime";
 import { cardBlockerLine } from "../../blockers/who";
 import { TaskStateBadge } from "../../tasks/badges";
@@ -19,6 +20,7 @@ export function IssueTable({ issues, href }: { issues: YouTrackIssue[]; href: (i
         <div className="muted">
           {i.id}
           {i.restricted && <> <Badge>{t("youtrackIssues.restricted")}</Badge></>}
+          {i.relations && <> <RelationCount {...i.relations} /></>}
         </div>
       ),
     },

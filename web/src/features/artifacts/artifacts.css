@@ -2,15 +2,13 @@
 .discussion-msg .file-cards {
   margin-top: var(--space-8);
 }
+/* KIN-685: a file is a row of a list, parted by space: no box in the panel or in the message that holds it. */
 .file-card {
   display: flex;
   gap: var(--space-12);
   align-items: flex-start;
   min-width: 0;
-  padding: var(--space-12);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+  padding: var(--space-4) 0;
 }
 .file-card-icon {
   flex: none;
@@ -74,9 +72,9 @@
 .artifact-text {
   margin: 0;
   padding: var(--space-12);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  background: var(--well);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
   font-family: var(--font-mono);
   font-size: var(--size-code);
   line-height: var(--leading-code);
@@ -128,11 +126,7 @@
   overflow-wrap: anywhere;
 }
 .share-links {
-  margin-bottom: var(--space-16);
-  padding: var(--space-12);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+  margin-bottom: var(--gap-section);
 }
 .share-links-title {
   margin: 0 0 var(--space-4);

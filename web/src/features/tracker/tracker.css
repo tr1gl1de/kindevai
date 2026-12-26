@@ -68,10 +68,6 @@
   justify-content: flex-start;
   margin: 0;
 }
-/* A column over its WIP limit (also said in words): the heading's line grows. */
-.page-section[data-wip="over"] > .board-column-head {
-  border-bottom: 2px solid var(--warn-border);
-}
 /* A card dragged over the column: a faint ground around its cards, seen also when the heading is scrolled away. No
    border, so nothing moves. The outline is for forced colours, which drop grounds. */
 .board-column[data-over] .board-cards {
@@ -86,10 +82,9 @@
   line-height: var(--leading-compact);
   font-variant-numeric: tabular-nums;
 }
+/* Over the limit (said in words below): the figure alone turns, no fill and no frame. */
 .board-column-count[data-wip="over"] {
-  padding: 0 var(--space-8);
-  border: 1px solid var(--warn-border);
-  border-radius: var(--radius-full);
+  color: var(--warn-text);
   font-weight: var(--weight-strong);
 }
 .board-wip-warning {
@@ -97,7 +92,7 @@
   padding: var(--space-8) var(--space-12);
   border-radius: var(--radius);
   background: var(--warn-bg);
-  border: 1px solid var(--warn-border);
+  border: 1px solid transparent;
   color: var(--warn-text);
   --text: var(--warn-text);
   --muted: var(--warn-muted);
@@ -123,35 +118,22 @@
   min-height: 8px; /* an empty column still takes a drop */
 }
 
-/* ---- cards: calm at rest. Each part has a line of its own, the quiet facts share one. */
+/* ---- cards (KIN-685): the title, what holds it, the agent's state, one meta line with the move controls. */
 .board-card {
   position: relative;
   display: flex;
-  flex-flow: row wrap;
-  align-items: center;
+  flex-direction: column;
   gap: var(--space-8);
-  padding: var(--space-8) var(--space-12) var(--space-12);
-  background: var(--surface);
-  color: var(--text);
+  padding: var(--space-12);
+  background: var(--card-ground);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   touch-action: manipulation;
   -webkit-touch-callout: none; /* a long press drags the card: no preview of its link */
   cursor: grab;
 }
 .board-card > * {
-  flex: 1 0 100%;
   min-width: 0;
-}
-.board-card > .board-card-labels,
-.board-card > .board-card-fact {
-  flex: 0 1 auto;
-}
-/* A person with no agent task needs no line of their own: they close the quiet one. */
-.board-card > .board-card-meta:not(:has(.board-card-task)) {
-  order: 1;
-  flex: 0 0 auto;
-  margin-inline-start: auto;
 }
 /* KIN-586: only a card that waits for a person stands out: the ground, and in words with an icon below the title. */
 .board-card[data-waits] {
@@ -168,7 +150,7 @@
 }
 @keyframes fresh-card {
   from {
-    background-color: color-mix(in srgb, var(--primary) 30%, var(--surface));
+    background-color: color-mix(in srgb, var(--primary) 30%, var(--card-ground));
   }
 }
 .board-card[data-picked] {
@@ -182,46 +164,39 @@
   cursor: grabbing;
   box-shadow: var(--shadow-float);
 }
-.board-card-top {
+/* One line of facts; a long key or a list of blocked cards goes to the next line whole. */
+.board-card-meta {
   display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-height: 32px;
-}
-/* A long key or priority name goes to a second line as a whole; neither breaks inside. */
-.board-card-ids {
-  display: flex;
+  flex: 1;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 var(--space-8);
+  gap: var(--space-4) var(--space-8);
   min-width: 0;
-}
-.board-card-key {
-  margin: 0;
-  white-space: nowrap;
-  font-family: var(--font-mono);
+  color: var(--muted);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
-  color: var(--muted);
+}
+.board-card-key {
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+.board-card-fact {
+  overflow-wrap: anywhere;
 }
 .board-priority {
   display: inline-flex;
   align-items: center;
   gap: var(--hairline);
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
-  font-weight: var(--weight-strong);
 }
 .board-priority[data-priority="critical"] {
-  color: var(--danger);
-}
-.board-priority[data-priority="low"] {
-  color: var(--muted);
+  color: var(--text);
+  font-weight: var(--weight-strong);
 }
 .board-card-actions {
   display: flex;
+  flex: none;
   align-items: center;
-  margin-inline: auto calc(-1 * var(--space-8)); /* to the card's edge: room for the priority beside the key */
+  margin-inline: 0 calc(-1 * var(--space-8));
   margin-block: calc(-1 * var(--space-8));
 }
 .board-move-handle {
@@ -252,7 +227,14 @@
   margin: 0;
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-label);
+}
+/* Two lines in a narrow column; the whole title is the link's name and on the card's page. */
+.board-card-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow-wrap: anywhere;
 }
 /* The title is the card's link: a 44 px tall hit area around one line of text, without the space. */
@@ -295,9 +277,9 @@
 .board-card-refused {
   margin: 0;
   padding: var(--space-4) var(--space-8);
-  border: 1px solid var(--danger);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) var(--tint), transparent);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
   font-weight: var(--weight-strong);
@@ -325,38 +307,14 @@
   color: var(--muted);
   font-weight: var(--weight-text);
 }
-.board-card-fact {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
-  overflow-wrap: anywhere;
-}
-.board-card-labels li {
-  display: flex; /* no line of text around the tag, so the row is as tall as the tag */
-  min-width: 0;
-}
-.board-card .board-card-labels .tag {
-  padding: 0;
-  border: 0;
-  color: var(--muted);
-}
-.board-card-meta {
+.board-card-task {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-8);
+  gap: var(--space-4) var(--space-8);
+  margin: 0;
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
-}
-.board-card-task {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4) var(--space-8);
-}
-.board-assignee {
-  margin-inline-start: auto;
 }
 
 /* ---- a new card */
@@ -406,14 +364,14 @@
 }
 .issue-layout {
   display: grid;
-  gap: var(--space-16);
+  gap: var(--gap-section) var(--space-32);
   align-items: start;
   grid-template-columns: minmax(0, 1fr);
 }
 .issue-side,
 .issue-rest {
   display: grid;
-  gap: var(--space-16);
+  gap: var(--gap-section);
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
@@ -438,6 +396,8 @@
 }
 .issue-page .card-attachments h2 {
   margin-top: 0;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
 }
 .issue-page .card ul,
 .issue-page .card ol {
@@ -460,8 +420,8 @@
 .issue-preview {
   min-height: 120px;
   padding: var(--space-12);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
   background: var(--well);
 }
 .issue-conflict {
@@ -512,6 +472,10 @@
 }
 
 /* details */
+.issue-labels li {
+  display: flex; /* no line of text around the tag, so the row is as tall as the tag */
+  min-width: 0;
+}
 .issue-details > .card-body {
   display: grid;
   gap: var(--space-16);
@@ -597,16 +561,14 @@
   flex-basis: 100%;
 }
 
-/* comments: the agent's have a stripe, a tinted surface and an "Agent" badge (never colour alone) */
+/* comments: parted by space; the agent's lie in a well and carry the "Agent" badge (never colour alone) */
 .issue-comment {
-  padding: var(--space-12) 0;
-  border-bottom: 1px solid var(--border);
+  padding: var(--row-pad) 0;
 }
 .issue-comment[data-author="agent"] {
-  margin: var(--space-12) 0;
   padding: var(--space-12);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
   background: var(--well);
 }
 .issue-comment-head {
@@ -634,8 +596,7 @@
 
 /* history */
 .issue-history li {
-  padding: var(--space-8) 0 var(--space-8) var(--space-12);
-  border-inline-start: 2px solid var(--border);
+  padding: var(--space-4) 0;
 }
 .issue-history li p {
   margin: 0;
@@ -660,10 +621,12 @@
 .youtrack-note {
   display: flex;
   gap: var(--space-8);
+}
+/* A problem keeps its warning surface (and room in it); who may see the issues is words alone. */
+.youtrack-note.warn-surface {
   padding: var(--space-12);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius-lg);
 }
 .youtrack-note .button {
   margin-top: var(--space-8);

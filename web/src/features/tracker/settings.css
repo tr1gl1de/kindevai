@@ -40,9 +40,6 @@
   gap: var(--space-8);
   justify-items: start;
 }
-.tracker-columns {
-  border-block: 1px solid var(--border);
-}
 /* The row's buttons stand beside its summary; what opens below takes the whole width. */
 .tracker-column {
   display: grid;
@@ -51,7 +48,7 @@
   grid-area: 1 / 1;
 }
 .tracker-column + .tracker-column {
-  border-top: 1px solid var(--border);
+  margin-top: var(--space-4);
 }
 .tracker-column > .disclosure > summary {
   margin-inline-end: calc(3 * var(--tap) + var(--space-16));

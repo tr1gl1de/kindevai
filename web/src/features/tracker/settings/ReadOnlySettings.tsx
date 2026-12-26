@@ -23,7 +23,7 @@ export function ReadOnlySettings({ settings: s, note }: { settings: TrackerSetti
   return (
     <>
       {note && <p className="muted">{t("trackerSettings.readOnly")}</p>}
-      <Card title={t("trackerSettings.boardTitle")} headingLevel={3}>
+      <Card title={t("trackerSettings.boardTitle")} headingLevel={3} flat>
         <DescriptionList
           items={[
             { key: "key", label: t("trackerSettings.key"), value: s.key },
@@ -32,7 +32,7 @@ export function ReadOnlySettings({ settings: s, note }: { settings: TrackerSetti
         />
       </Card>
       <DataTable caption={t("trackerSettings.columnsTable")} showCaption columns={columns} rows={s.columns} rowKey={(c) => c.id} listBelow={480} />
-      <Card title={t("trackerSettings.statesTitle")} headingLevel={3}>
+      <Card title={t("trackerSettings.statesTitle")} headingLevel={3} flat>
         <DescriptionList
           items={TASK_STATES.map((st) => ({
             key: st,

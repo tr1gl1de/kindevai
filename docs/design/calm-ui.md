@@ -75,8 +75,7 @@ One small scale for every density. A radius is always a token; a number in a she
 | `--radius-xl` | 12 | Dialog, sheet, workbench panel, composer |
 | `--radius-full` | round | Round by nature: avatar, any dot, radio, switch, spinner, chart mark; thin bars: track and fill of a meter, slider or progress, the mark of the current tab or row; a step's round mark or number, a stamp with one icon |
 
-- No pills: anything that holds words or a count, and any button. Still to change: `.tag` (KIN-675),
-  `.board-column-count`. Leave every other `--radius-full` as it is.
+- No pills: anything that holds words or a count, and any button. Leave every other `--radius-full` as it is.
 - Nested corners are concentric: inner = outer − the gap, `calc(var(--radius-xl) - var(--space-8))`. If that is under 4, use
   `--radius-sm`.
 

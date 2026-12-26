@@ -8,12 +8,16 @@
   max-height: 14rem;
   overflow: auto;
   overscroll-behavior: contain; /* at the end of the text the page stays where it is */
-  padding: var(--space-8) var(--space-12);
-  border-inline-start: 2px solid var(--border);
+  padding-block: var(--space-8);
+  padding-inline-start: var(--space-24); /* under the fold's title, muted: what is secondary needs no frame */
+  color: var(--muted);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.thinking-text strong {
+  color: var(--text);
 }
 @container thinking (min-width: 600px) {
   .thinking-text {

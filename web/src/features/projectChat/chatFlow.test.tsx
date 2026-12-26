@@ -219,6 +219,12 @@ describe("task cards (KIN-582)", () => {
     expect(meta.textContent).toMatch(/^Orchestrator · /);
   });
 
+  it("keeps two colleagues who write one after another apart (KIN-677)", async () => {
+    await show({ messages: [msg("m1", 1, { role: "user", authorId: "u7", text: "one" }), msg("m2", 2, { role: "user", authorId: "u8", text: "two" }), msg("m3", 3, { role: "user", authorId: "u8", text: "three" })] });
+    await screen.findByText("three");
+    expect(["one", "two", "three"].map((words) => !!screen.getByText(words).closest("article")!.querySelector(".message-meta"))).toEqual([true, true, false]);
+  });
+
   it("gives the main button to a card that is on screen", async () => {
     await show({ actions: [
       act("a0", { cursor: 0, type: "create_task", status: "pending_confirmation", messageId: "far-back", proposal: { title: "Hidden" } }),

@@ -24,7 +24,7 @@ shell skeleton, WCAG 2.2 AA, 44 px on touch, Telegram's colours in the Mini App.
 | Role | Rule | Tokens |
 |---|---|---|
 | Ground | The page behind everything. Nothing is written on it but the header and the status line. | `--bg` |
-| Panel | A pane of the shell, a card, a menu. Panes and cards are flat and told apart by tone (KIN-672): a card is the surface on the page and Cream on a pane; only what floats casts a shadow. One exception (owner, 18.12.2026): the cards of a chat (a message, the composer, a suggestion) have a soft lift. | `--surface`, `--card-ground`, `--radius-surface`, `--shadow-lift` |
+| Panel | A pane of the shell, a card, a menu. Panes and cards are flat and told apart by tone (KIN-672): a card is the surface on the page and Cream on a pane; only what floats casts a shadow. One exception (owner, 18.12.2026): a chat's composer has a soft lift (its messages and suggestions are flat since KIN-677). | `--surface`, `--card-ground`, `--radius-surface`, `--shadow-lift` |
 | Well | What holds raw text: code, a log. A veil, so it is seen on any ground, a card included (KIN-672). | `--well` |
 | Field | A clean sheet: the surface's own ground and the lightest edge that keeps 3:1; the edge is stronger under the pointer and takes the focus colour in the focus. Disabled is a flat grey shape without an edge, its text muted. | `--surface`, `--field-edge`, `--action-fill` |
 | Main action | One per page and one per dialog, Honey in both. No sheet but `tokens.css` sets `--primary*` (`direction.test.ts`). | `--primary*` |
@@ -49,7 +49,7 @@ icon and words; a quote or a group is indented by a neutral hairline of 2 px at 
 **The blocks of a page are sections** (KIN-486): a heading over its own hairline, `--gap-section` between them, no box.
 One main thing per page comes first; what is read only now and then is folded. An empty list inside a
 section is `EmptyState` with `mood="none"`: no frame, one line, one next step. A decision (a question, a plan, a merge)
-wears `DecisionShell`; the pull request card of the chat still has its own shell.
+wears `DecisionShell`: a quiet card, whose icon alone has the warning colour while it waits (KIN-677); the pull request card of the chat still has its own shell.
 
 **Blocks of a busy page (KIN-643, `Section` of `ui/Card`).** Where a page gathers many topics (the Overview), the
 sections are told apart by surface, not by more lines: `block` gives a section a surface of its own (a card's), and the
@@ -84,7 +84,7 @@ space. The one part held at the bottom is a chat's composer, because the convers
 ## Atoms
 
 **Depth tells what a thing is.** A button is flat (KIN-673); a field is a clean sheet with a light edge; what is on lies raised on its track; only what
-floats over the page casts a shadow; cards lie flat, but for the chat's (`--shadow-lift`).
+floats over the page casts a shadow; cards lie flat, but for the chat's composer (`--shadow-lift`).
 
 | Atom | Look | Tokens |
 |---|---|---|
@@ -94,7 +94,7 @@ floats over the page casts a shadow; cards lie flat, but for the chat's (`--shad
 | Badge | A state stamp: `--radius-sm` corners, a tint of its tone (`--tint`; the warning has a ground of its own, `--warn-tint`) and no border, the icon in the full tone, the words in the text colour. Neutral keeps a hairline outline. Tags still have the full radius until KIN-675. | `--tint`, `--warn-tint`, `--radius-sm` |
 | Tabs | One weight in every state; the current tab's mark is a 3 px rounded bar in the text colour drawn by `::after`, grown from the middle, so a tab never changes size. The workbench's task tabs: the ordinary fill and the name in strong. | `--weight-label`, `--motion-base`, `--action-fill` |
 | List rows | Hover is the state veil, visible on a card too; the current row takes the selected tint and the bar at its leading edge (`nav.css`: the menu, the work list, the project tree). Facts part at a hairline, the next fact's own start edge (it wraps with it), not at a middle dot. | `--state-hover`, `--state-selected`, `--accent` |
-| Card | Flat: no shadow and no hover lift (a chat's cards: `--shadow-lift`). | `--shadow-lift` |
+| Card | Flat: no shadow and no hover lift (a chat's composer: `--shadow-lift`). | `--shadow-lift` |
 | Menu, popover, dialog | The floating shadow and a frame in `--float-edge`: the hairline `--border` in light, `--border-strong` in dark, where shadows do not show. While a dialog has more below, its foot has a border and a soft shade. | `--shadow-float`, `--float-edge` |
 | Tooltip, notice (toast) | In reverse: the page colour on the text colour (14:1), a transparent frame that forced colours draw. The notice line under the header is part of the frame: a hairline, no shadow. | `--shadow-float` |
 | Segmented | A faint well with the corner of a field and tight places; the chosen place is a raised thumb with its word in strong, the others are muted. A radio group for the keyboard and a screen reader; the dots are not drawn. A place that is closed for now can still be reached and says why. `fill` spans the row with tight places: three words fit a phone 320 px wide, and with enlarged text they take more lines. | `--well`, `--thumb`, `--shadow-thumb`, `--radius-field` |

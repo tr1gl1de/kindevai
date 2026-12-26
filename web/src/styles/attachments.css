@@ -7,8 +7,8 @@
   gap: var(--space-8);
   margin-top: var(--space-8);
   padding: var(--space-8);
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius);
+  border: 1px dashed var(--field-edge);
+  border-radius: var(--radius-lg);
 }
 .attachment-picker.drag-over {
   border-color: var(--accent);
@@ -19,7 +19,7 @@
 }
 .attachment-input:focus-visible + .attachment-button {
   outline: var(--focus-ring) solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: var(--hairline);
 }
 .attachment-input:disabled + .attachment-button {
   opacity: var(--disabled-opacity);

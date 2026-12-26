@@ -91,7 +91,7 @@ export function PasswordField({ label, hint, error, keepHint, measure, id, ref, 
       {(c) => (
         <div className="secret-input">
           <Input {...c} {...input} ref={attach} type={shown ? "text" : "password"} />
-          <Button aria-pressed={shown} aria-controls={c.id} onClick={() => setShown(!shown)}>
+          <Button variant="ghost" aria-pressed={shown} aria-controls={c.id} onClick={() => setShown(!shown)}>
             {t(shown ? "ui.hidePassword" : "ui.showPassword")}
           </Button>
         </div>

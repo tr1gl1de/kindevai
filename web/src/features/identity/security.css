@@ -4,34 +4,24 @@
   margin: 0 0 var(--space-16);
 }
 .security-page > .card + .card {
-  margin-top: var(--space-16);
+  margin-top: var(--gap-section);
 }
 .passkey-list,
 .session-list {
-  margin: var(--space-16) 0 0;
+  margin: var(--space-8) 0 0;
   display: grid;
-  gap: var(--space-12);
 }
+/* KIN-681: rows are parted by their padding, never by a line or a box. */
 .passkey-item,
 .session-item {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-12);
   align-items: start;
-  padding: var(--space-12);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+  padding: var(--row-pad) 0;
 }
-.passkey-glyph {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-full);
-  background: var(--primary);
-  color: var(--primary-text);
+.session-item {
+  grid-template-columns: auto minmax(0, 1fr) auto;
 }
 .passkey-main,
 .session-main {
@@ -39,15 +29,18 @@
 }
 .passkey-name,
 .session-name {
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-label);
   overflow-wrap: anywhere;
+}
+.session-item.is-current .session-name {
+  font-weight: var(--weight-strong);
 }
 .passkey-meta,
 .session-meta {
   margin: var(--space-4) 0 0;
   color: var(--muted);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
 }
 .passkey-warning {
   margin: var(--space-8) 0 0;
@@ -62,28 +55,17 @@
   justify-content: flex-end;
 }
 .security-remove {
-  margin-top: var(--space-16);
-  padding-top: var(--space-16);
-  border-top: 1px solid var(--border);
+  margin-top: var(--gap-section);
 }
 /* KIN-176: active sessions are the passkeys' rows above, with a quiet glyph (one Honey per view stays on passkeys). */
 .session-list:focus-visible {
   outline: var(--focus-ring) solid var(--focus);
   outline-offset: 4px;
 }
-.session-item.is-current {
-  border-color: var(--border-strong);
-}
 .session-glyph {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border);
-  background: var(--well);
-  color: var(--text);
+  padding-top: var(--hairline);
+  color: var(--muted);
 }
 .session-network {
   font-family: var(--font-mono);
@@ -99,9 +81,11 @@
 }
 /* Phones: the actions move under the passkey, full width of the row. */
 @media (max-width: 560px) {
-  .passkey-item,
+  .passkey-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .session-item {
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
   }
   .passkey-actions,
   .session-actions {

@@ -395,17 +395,10 @@ describe("motion", () => {
     expect(rowRules.some((r) => r.decls.transform === "none" && r.decls["border-radius"] === "0")).toBe(true);
   });
 
-  it("stacks the settings hub as rows only in compact density, behind the gate (KIN-469)", () => {
-    const r = all.find((x) => x.selector.includes(".settings-list.card-rows"));
-    expect(r?.media).toContain("(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))");
-    expect(r?.selector).toContain(":root:not([data-tg]) [data-density=\"compact\"]");
-    expect(r?.decls["grid-template-columns"]).toBe("1fr");
-  });
-
-  it("keeps the compact settings row divider on hover (KIN-469)", () => {
-    const r = all.find((x) => x.selector.includes(".settings-list.card-rows > li:hover"));
-    expect(r?.media).toContain("(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))");
-    expect(r?.decls["border-color"]).toBe("var(--border)");
+  it("lists the settings hub as rows in one column in every density (KIN-681)", () => {
+    const rows = all.filter((x) => x.selector.includes(".settings-list"));
+    expect(rows.filter((x) => x.decls["grid-template-columns"]?.includes("repeat("))).toEqual([]);
+    expect(rows.filter((x) => x.decls["border"] !== undefined)).toEqual([]);
   });
 
   it("draws the machine load meters without boxes (KIN-486)", () => {

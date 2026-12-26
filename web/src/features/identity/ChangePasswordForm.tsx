@@ -18,6 +18,8 @@ interface Props {
   temporary: boolean;
   /** Passwordless account (KIN-170): no current password; the server asks for a step-up instead. */
   firstPassword?: boolean;
+  /** On a page with another main button (KIN-681): this one is Honey only once something is typed. */
+  quiet?: boolean;
   onDone: (firstPassword: boolean) => void;
 }
 
@@ -25,7 +27,7 @@ interface Props {
  * Current + new password form, shared by the forced first-sign-in screen and the account page. A passwordless
  * account sets its first password with the new password only, confirmed in the step-up dialog (Telegram/passkey).
  */
-export function ChangePasswordForm({ temporary, firstPassword = false, onDone }: Props) {
+export function ChangePasswordForm({ temporary, firstPassword = false, quiet = false, onDone }: Props) {
   const { t } = useTranslation();
   const change = useChangePassword();
   const qc = useQueryClient();
@@ -103,7 +105,7 @@ export function ChangePasswordForm({ temporary, firstPassword = false, onDone }:
           onChange={set("next")}
         />
         <div className="form-actions">
-          <Button type="submit" variant="primary" loading={change.isPending} loadingText={t("form.submitting")}>
+          <Button type="submit" variant={!quiet || values.current || values.next ? "primary" : "secondary"} loading={change.isPending} loadingText={t("form.submitting")}>
             {t("account.submit")}
           </Button>
         </div>

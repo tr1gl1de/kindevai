@@ -14,6 +14,7 @@ import { errorMessage, useShownData, validationMessage } from "../../ui/errors";
 import { closeWhenRefused, isRefused } from "../../ui/refusal";
 import { useFieldErrors } from "../../ui/form";
 import { FormDialog } from "../../ui/FormDialog";
+import { Intro } from "../../ui/Intro";
 import { useNotify } from "../../ui/notify";
 import { PageHeader } from "../../ui/PageHeader";
 import { useCreateUser, useResetPassword, useSetDisabled, useUsers } from "./accountsApi";
@@ -75,7 +76,7 @@ export function UsersPage() {
       inList: "status",
       header: t("users.status"),
       render: (u) => (
-        <Badge tone={u.disabled || u.mustChangePassword ? "neutral" : "success"}>
+        <Badge>
           {u.disabled ? t("users.disabled") : u.mustChangePassword ? t("users.mustChange") : t("users.active")}
         </Badge>
       ),
@@ -125,7 +126,7 @@ export function UsersPage() {
         }
         action={!gone && data?.length !== 1 && invite}
       />
-      <p className="muted">{t("users.intro")}</p>
+      <Intro text={t("users.intro")} more={t("users.introMore")} />
       {secret && <TemporaryPassword key={secret.password} {...secret} onDone={() => setSecret(null)} />}
       <FormAlert message={actionError} />
       <DataTable
@@ -230,7 +231,7 @@ function TemporaryPassword({ login, password, onDone }: { login: string; passwor
       </p>
       <div className="form-actions">
         <CopyButton text={password} failedHint={t("users.copyFailed")} />
-        <Button variant="primary" onClick={onDone}>
+        <Button onClick={onDone}>
           {t("users.done")}
         </Button>
       </div>

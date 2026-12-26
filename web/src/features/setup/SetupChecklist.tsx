@@ -44,7 +44,7 @@ export function SetupChecklist({ onSettled, primary, fallback }: { onSettled?: (
         {steps.map((s) => (
           <li key={s.id}>
             {s.id === "owner" ? <span>{t("setupGuide.step_owner")}</span> : <Link to={`/setup?step=${s.id}`}>{t(`setupGuide.step_${s.id}`)}</Link>}
-            <Badge tone={s.done ? "success" : "neutral"}>{t(s.done ? "setupGuide.status_done" : "setupGuide.status_todo")}</Badge>
+            <Badge>{t(s.done ? "setupGuide.status_done" : "setupGuide.status_todo")}</Badge>
           </li>
         ))}
       </ol>

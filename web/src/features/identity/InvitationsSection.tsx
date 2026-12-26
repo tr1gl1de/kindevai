@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Invitation, ProjectRole } from "../../api/types";
 import { useProjects } from "../projects/api";
-import { Badge, type Tone } from "../../ui/Badge";
+import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
@@ -23,7 +23,6 @@ import { useNotify } from "../../ui/notify";
 import { invitationLink, useCreateInvitation, useInvitations, useRevokeInvitation } from "./invitationsApi";
 
 const ttlOptions = [24, 72, 168] as const;
-const TONE: Record<Invitation["state"], Tone> = { pending: "info", used: "success", revoked: "neutral", expired: "neutral" };
 
 /**
  * Owner-only: one-time invitation links that let someone create their own account with a project role. The page's button
@@ -63,7 +62,7 @@ export function InvitationsSection({ inviting, onInvited }: { inviting: boolean;
   const columns: Column<Invitation>[] = [
     { key: "project", header: t("invitations.project"), render: projectName },
     { key: "role", inList: "facts", header: t("invitations.role"), render: (inv) => t(`projects.role_${inv.role}`) },
-    { key: "state", inList: "status", header: t("invitations.state"), render: (inv) => <Badge tone={TONE[inv.state]}>{t(`invitations.state_${inv.state}`)}</Badge> },
+    { key: "state", inList: "status", header: t("invitations.state"), render: (inv) => <Badge>{t(`invitations.state_${inv.state}`)}</Badge> },
     { key: "expires", inList: "below", header: t("invitations.expires"), render: (inv) => formatDateTime(inv.expiresAt, i18n.language) },
     {
       key: "actions",
@@ -223,7 +222,7 @@ function InvitationLink({ url, project, expiresAt, onDone }: { url: string; proj
       </p>
       <div className="form-actions">
         <CopyButton text={url} label={t("invitations.copyLink")} failedHint={t("invitations.copyFailed")} />
-        <Button variant="primary" onClick={onDone}>
+        <Button onClick={onDone}>
           {t("users.done")}
         </Button>
       </div>

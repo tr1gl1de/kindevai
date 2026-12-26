@@ -81,14 +81,14 @@ export function TelegramLinkSection() {
   );
   if (status.isPending)
     return (
-      <section className="card" aria-labelledby="tg-section">
+      <section className="card flat" aria-labelledby="tg-section">
         {heading}
         <Loading />
       </section>
     );
   if (!data)
     return (
-      <section className="card" aria-labelledby="tg-section">
+      <section className="card flat" aria-labelledby="tg-section">
         {heading}
         <ErrorState message={errorMessage(t, status.error)} onRetry={() => void status.refetch()} />
       </section>
@@ -97,7 +97,7 @@ export function TelegramLinkSection() {
   const state = request?.state;
 
   return (
-    <section className="card" aria-labelledby="tg-section">
+    <section className="card flat" aria-labelledby="tg-section">
       {heading}
       <FormAlert message={formError} />
       {identity ? (
@@ -159,7 +159,7 @@ export function TelegramLinkSection() {
               }}
             />
             <div className="form-actions">
-              <Button type="submit" variant="primary" loading={complete.isPending} loadingText={t("form.submitting")}>
+              <Button type="submit" variant={code ? "primary" : "secondary"} loading={complete.isPending} loadingText={t("form.submitting")}>
                 {t("telegram.finishLink")}
               </Button>
               <Button disabled={cancel.isPending} onClick={() => onCancel()}>
@@ -186,7 +186,7 @@ export function TelegramLinkSection() {
         <>
           <p>{state === "expired" || state === "cancelled" ? t(`telegram.request_${state}`) : t("telegram.intro")}</p>
           <div className="form-actions">
-            <Button variant="primary" loading={start.isPending} loadingText={t("form.submitting")} onClick={() => void onStart()}>
+            <Button loading={start.isPending} loadingText={t("form.submitting")} onClick={() => void onStart()}>
               {t("telegram.startLink")}
             </Button>
           </div>

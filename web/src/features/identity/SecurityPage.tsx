@@ -9,6 +9,7 @@ import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { PasswordField, TextField } from "../../ui/Field";
+import { Intro } from "../../ui/Intro";
 import { Input } from "../../ui/Input";
 import { EmptyState, ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -252,8 +253,8 @@ function PasskeysSection() {
   );
 
   return (
-    <Card title={t("security.passkeys.title")} actions={addButton} className="security-section">
-      <p className="muted">{t("security.passkeys.intro")}</p>
+    <Card flat title={t("security.passkeys.title")} actions={addButton} className="security-section">
+      <Intro text={t("security.passkeys.intro")} more={t("security.passkeys.introMore")} />
       <FormAlert message={error} />
       {body}
       {dialog?.kind === "add" && (
@@ -318,13 +319,10 @@ function PasskeyRow({ passkey: pk, onRename, onRemove }: { passkey: OwnPasskey; 
   const lng = i18n.language;
   return (
     <li className="passkey-item">
-      <span className="passkey-glyph" aria-hidden="true">
-        <PasskeyIcon />
-      </span>
       <div className="passkey-main">
         <div className="row passkey-title">
           <span className="passkey-name">{pk.name}</span>
-          <Badge tone={pk.backedUp ? "info" : "neutral"}>{pk.backedUp ? t("security.passkeys.synced") : t("security.passkeys.deviceBound")}</Badge>
+          <Badge>{pk.backedUp ? t("security.passkeys.synced") : t("security.passkeys.deviceBound")}</Badge>
           {pk.suspectedClone && <Badge tone="danger">{t("security.passkeys.clone")}</Badge>}
         </div>
         <p className="passkey-meta">
@@ -405,7 +403,7 @@ function PasswordSection({ hasPassword, removal, passkeys, linked }: {
   }
 
   return (
-    <Card title={hasPassword ? tc("account.title") : tc("account.firstTitle")} className="security-section">
+    <Card flat title={hasPassword ? tc("account.title") : tc("account.firstTitle")} className="security-section">
       {passkeyOnlyNow && <p>{t("security.password.passkeyOnlyStatus")}</p>}
       {passkeyOnlyNow && passkeys === 1 && <p className="warning">{t("security.password.onlyOnePasskey")}</p>}
       {!hasPassword && <p>{tc("account.firstIntro")}</p>}
@@ -413,6 +411,7 @@ function PasswordSection({ hasPassword, removal, passkeys, linked }: {
       <ChangePasswordForm
         key={round}
         temporary={false}
+        quiet
         firstPassword={!hasPassword}
         onDone={(wasFirst) => {
           notify(wasFirst ? tc("account.firstSet") : tc("account.changed"));

@@ -106,7 +106,8 @@ export function McpPage() {
               <ConnectTabs url={data.serverUrl} token={TOKEN_PLACEHOLDER} />
             </Disclosure>
           )}
-          <Card title={t("mcp.limits.title")}>
+          <section className="mcp-limits-part" aria-labelledby="mcp-limits-title">
+          <Disclosure title={t("mcp.limits.title")} titleId="mcp-limits-title" variant="section" headingLevel={2}>
             <dl className="mcp-limits">
               {LIMITS.map(([title, items]) => (
                 <Fragment key={title}>
@@ -124,7 +125,8 @@ export function McpPage() {
             <p>
               <ExternalLink className="tap-link" href={docsUrl(i18n.language, "mcp/")}>{t("mcp.limits.docs")}</ExternalLink>
             </p>
-          </Card>
+          </Disclosure>
+          </section>
         </>
       )}
     </div>
@@ -163,7 +165,7 @@ function TokenList({ list, tokens, language, onRevoked }: {
   }
 
   return (
-    <Card title={t("mcp.list.title")}>
+    <Card flat title={t("mcp.list.title")}>
       <FormAlert message={error} />
       <FieldGroup ref={area} legend={t("mcp.list.title")} hideLegend className="mcp-list-area">
         {tokens.length === 0 ? (

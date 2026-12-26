@@ -23,7 +23,8 @@ import { clip, EXCERPT, flags, own, safeUrl } from "./text";
 /** How many tasks of one action stand open: the rest are folded (a reorder names up to a hundred). */
 const SHOWN_TASKS = 5;
 
-const TONE: Record<OrchestratorAction["status"], Tone> = { accepted: "info", applied: "success", rejected: "warning", failed: "danger", pending_confirmation: "warning", dismissed: "neutral" };
+/** Only what needs the person or went wrong has a tone; a state that is merely so is plain words (calm-ui). */
+const TONE: Partial<Record<OrchestratorAction["status"], Tone>> = { rejected: "warning", failed: "danger", pending_confirmation: "warning" };
 const TYPE_KEY = {
   create_task: "projectChat.actions.type_create_task",
   cancel_task: "projectChat.actions.type_cancel_task",
@@ -133,6 +134,10 @@ function Issue({ issue }: { issue: NonNullable<OrchestratorAction["issue"]> }) {
 function Stage({ name }: { name?: string }) {
   const { t } = useTranslation();
   return name ? <p className="chat-plain-text small">{t("projectChat.actions.newStage", { stage: clip(name) })}</p> : null;
+}
+
+function State({ tone, children }: { tone?: Tone; children: ReactNode }) {
+  return tone ? <Badge tone={tone}>{children}</Badge> : <span className="muted small">{children}</span>;
 }
 
 /** Steps that cannot be undone by a second tap: no main button, and words that cannot be mixed up (KIN-582). */
@@ -367,9 +372,9 @@ export function ActionCard({ action: a, projectId, project, primary = false, sta
       <>
         <div className="action-card-head">
           <span className="action-card-type">{pending && type ? t("projectChat.actions.proposes", { action: label.toLowerCase() }) : label}</span>
-          <Badge tone={TONE[a.status] ?? "neutral"}>
+          <State tone={TONE[a.status]}>
             {tracker && a.status === "accepted" ? t("projectChat.actions.status_queued") : status ? t(STATUS_KEY[status]) : t("projectChat.actions.type_unknown")}
-          </Badge>
+          </State>
         </div>
         {issue}
         {tasks.length > 0 && <Tasks tasks={tasks} numbered={type === "reorder"} />}
@@ -408,7 +413,7 @@ export function ActionCard({ action: a, projectId, project, primary = false, sta
   const tile = made || filed;
   const line = !tile && !!type && a.status === "applied";
   return (
-    <li ref={card} data-action={a.id} tabIndex={-1} className={tile ? "stack action-tile" : line ? "stack action-line" : `stack action-card status-${a.status}`}>
+    <li ref={card} data-action={a.id} data-decides={(!tile && !line && pending) || undefined} tabIndex={-1} className={tile ? "stack action-tile" : line ? "stack action-line" : `stack action-card status-${a.status}`}>
       {body}
     </li>
   );
@@ -458,7 +463,7 @@ function Choice({ actions, projectId, projects, stale, onSaid, onGone }: {
     }
   };
   return (
-    <li ref={box} tabIndex={-1} className="action-card">
+    <li ref={box} data-decides tabIndex={-1} className="action-card">
       <FieldGroup className="stack action-choice" legend={t(creating ? "projectChat.actions.pickProject" : "projectChat.actions.pickOne")}>
       {creating && title && <p className="chat-plain-text action-card-title">{title}</p>}
       {text && <Words text={text} />}

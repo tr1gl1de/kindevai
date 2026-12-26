@@ -63,11 +63,10 @@ export function DiscussionPanel({ taskId, currentRevision, canManage, approvals,
   useRefreshOnNews(taskId, q.data);
 
   return (
-    <section aria-labelledby={titleId} className={`discussion ${level === 2 ? "page-section" : "card"}`}>
+    <section aria-labelledby={titleId} className={level === 2 ? "discussion page-section" : "discussion"}>
       <H id={titleId} tabIndex={-1}>
         {t("planDiscussion.title")}
       </H>
-      <p className="muted">{t("planDiscussion.intro")}</p>
       {q.data ? (
         <>
           {/* A failed background poll keeps the thread and the draft; polling goes on and recovers by itself. */}
@@ -217,7 +216,8 @@ function chatMessage(t: TFunction, m: DiscussionMessage, o: {
     author: "user",
     authorName: author,
     text: m.text,
-    by: { id: m.author, name: author, at: m.createdAt, about: <MessageAbout m={m} />, aboutKey: `${m.planRevision}/${m.status}` },
+    by: { id: m.author, name: author, at: m.createdAt, about: <MessageAbout m={m} />, // A failure never goes on a turn: its words stand over it, whatever stands above.
+      aboutKey: m.status === "FAILED" ? m.id : `${m.planRevision}/${m.status}` },
     body: o.plain ? words : undefined,
     under: files,
     error: m.status === "CANCELLED" ? <p className="muted small">{t("planDiscussion.cancelled")}</p> : m.status === "FAILED" && (m.reason || o.retryable) ? (
@@ -231,22 +231,31 @@ function chatMessage(t: TFunction, m: DiscussionMessage, o: {
   };
 }
 
-/** Over a message, after who wrote it and when: the revision it is about, and a question's state. */
+/** Over a message, after who wrote it and when: the revision it is about, and a question's state — plain words. */
 function MessageAbout({ m }: { m: DiscussionMessage }) {
   const { t } = useTranslation();
   return (
     <>
-      <Badge>{t("planDiscussion.aboutRevision", { n: m.planRevision })}</Badge>
+      <span>{t("planDiscussion.aboutRevision", { n: m.planRevision })}</span>
       {m.role === "user" && (
         <>
-          {" "}
-          <Badge tone={m.status === "FAILED" ? "danger" : undefined} className={`discussion-status status-${m.status}`}>
-            {isOpen(m) && <Spinner size="sm" />}
-            {t(`planDiscussion.status.${m.status}`)}
-          </Badge>
+          {" · "}
+          <MessageState m={m} />
         </>
       )}
     </>
+  );
+}
+
+/** Where a question stands. A failure has the one badge; a question on its way shows a spinner and reads in the text's colour. */
+function MessageState({ m }: { m: DiscussionMessage }) {
+  const { t } = useTranslation();
+  const words = t(`planDiscussion.status.${m.status}`);
+  return (
+    <span className={`discussion-status status-${m.status}`}>
+      {isOpen(m) && <Spinner size="sm" />}
+      {m.status === "FAILED" ? <Badge tone="danger">{words}</Badge> : words}
+    </span>
   );
 }
 
@@ -269,7 +278,9 @@ export function ThreadFooter({ taskId, th, canManage, draft, unsent, box, thinki
   const { t } = useTranslation();
   return (
     <>
-      {th.canWrite && <p className="muted">{t("planDiscussion.used", { used: th.used, max: th.limits.maxMessagesPerPlan })}</p>}
+      {th.canWrite && th.limits.maxMessagesPerPlan - th.used <= FEW && (
+        <p className="muted small">{t("planDiscussion.used", { used: th.used, max: th.limits.maxMessagesPerPlan })}</p>
+      )}
       {th.inFlight && (
         <p className="line" aria-live="polite">
           <Spinner size="sm" /> {t("planDiscussion.inFlight")}
@@ -342,13 +353,8 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
       <div className="discussion-meta">
         <strong>{author}</strong>
         <RelativeTime iso={m.createdAt} className="muted" timeOnly={timeOnly} />
-        <Badge>{t("planDiscussion.aboutRevision", { n: m.planRevision })}</Badge>
-        {m.role === "user" && (
-          <Badge tone={m.status === "FAILED" ? "danger" : undefined} className={`discussion-status status-${m.status}`}>
-            {isOpen(m) && <Spinner size="sm" />}
-            {t(`planDiscussion.status.${m.status}`)}
-          </Badge>
-        )}
+        <span className="muted small">{t("planDiscussion.aboutRevision", { n: m.planRevision })}</span>
+        {m.role === "user" && <MessageState m={m} />}
       </div>
       {plain ? (
         m.text && <p className="discussion-text">{plainText(m.text, t("planDiscussion.codeLeftOut"))}</p>
@@ -386,7 +392,7 @@ export function ConflictNotice({ m }: { m: DiscussionMessage }) {
   const branch = d.branch ?? "";
   const resolved = m.notice === "conflict_resolved";
   return (
-    <div className={resolved ? "card" : "card warn"}>
+    <div className={resolved ? "stack" : "card warn"}>
       {resolved ? (
         <>
           <p>{t("planDiscussion.notices.conflict_resolved", { base, count: Number(d.count) || files.length, pr })}</p>
@@ -467,7 +473,7 @@ function RevisionCard({ level, taskId, revision, currentRevision, approvals, at,
   const replaced = revision < currentRevision;
   const H = level === 2 ? "h3" : "h4";
   return (
-    <article aria-labelledby={titleId} className={`card discussion-revision${replaced ? "" : " discussion-revision-current"}${level === 3 && replaced ? " card-section" : ""}`}>
+    <article aria-labelledby={titleId} className={replaced ? "discussion-revision" : "card discussion-revision discussion-revision-current"}>
       <H id={titleId}>{t("planDiscussion.revisionTitle", { n: revision })}</H>
       <p>{t("planDiscussion.revisionCreated", { n: revision })}</p>
       {replaced ? (
@@ -521,6 +527,9 @@ function LimitAlert({ hit }: { hit: LimitHit }) {
 }
 
 const chars = (s: string) => [...s].length;
+/** As the task's chat (FeedComposer): the messages used are told when this few are left, the length from this share on. */
+const FEW = 5;
+const NEAR = 0.8;
 
 /** The words for the plan chat of a task not sent yet (KIN-580), by person. */
 export function usePlanDraft(taskId: string): ChatDraft {
@@ -619,6 +628,8 @@ function PlanComposer({ taskId, th, draft, unsent, box, canManage }: { taskId: s
     <div className="stack">
       {typeof error === "object" ? <LimitAlert hit={error} /> : <FormAlert message={error} />}
       {unsent.status}
+      {/* Its own line, which wraps: the composer's hint is cut at one. */}
+      <p className="muted small">{t("planDiscussion.reapprovalNote")}</p>
       <DraftNotice draft={draft} files={!!th.attachmentLimits} onDiscard={() => ref.current?.focus()} />
       <Composer
         ref={ref}
@@ -635,7 +646,8 @@ function PlanComposer({ taskId, th, draft, unsent, box, canManage }: { taskId: s
         sendEmpty
         quiet // KIN-277: the page's one main button is its next step (or the decision)
         placeholder={t("planDiscussion.composerPlaceholder")}
-        counter={t("planDiscussion.counter", { n: count, max })}
+        counter={count > max * NEAR ? t("planDiscussion.counter", { n: count, max }) : undefined}
+        near={count > max * NEAR}
         over={count > max}
         hint={t("planDiscussion.composerHint")}
         attachments={th.attachmentLimits ? {

@@ -235,11 +235,15 @@ describe("disclosure", () => {
 
 // KIN-693: the segmented control has one owner; no import order decides what it looks like.
 describe("the segmented control's base rules", () => {
-  const own: { sheet: string; key: string }[] = []; // a place that only arranges it starts with its own class
-  for (const sheet of baseParts) {
+  // Every sheet, not the base alone. A rule is the control's own when it names the control and does not start with the
+  // class of a place that arranges it (`.home-views .segments`); `:root .segments` or `:where(.segments)` is own too.
+  const CONTROL = /\.segment(s|ed|ed-fill)(?![\w-])/;
+  const PLACED = /^\.(?!segment(s|ed|ed-fill)(?![\w-]))[\w-]+/;
+  const own: { sheet: string; key: string }[] = [];
+  for (const sheet of all.filter((f) => f.endsWith(".css"))) {
     parse(readFileSync(join(src, sheet), "utf8")).walkRules((rule) => {
       const media = rule.parent?.type === "atrule" && "params" in rule.parent ? String(rule.parent.params) : "";
-      for (const selector of rule.selectors.filter((s) => /^\.segment(s|ed)\b/.test(s)))
+      for (const selector of rule.selectors.filter((s) => CONTROL.test(s) && !PLACED.test(s)))
         rule.walkDecls((d) => void own.push({ sheet, key: `${media} ${selector.replace(/\s+/g, " ")} ${d.prop}` }));
     });
   }

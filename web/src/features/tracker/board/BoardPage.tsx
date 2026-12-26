@@ -70,6 +70,8 @@ function ProjectBoard({ me, project }: { me: Me; project: Project }) {
   // The line about the agent changes a card's height: the board, and the note above it, wait for it once, not for a queue that fails.
   const queue = useAgentQueues(BOARD_POLL_MS, (archive || read?.provider !== "youtrack") && hasAgentWork(read));
   const loading = useFirstLoad(board, queue);
+  // KIN-685: cards carry no labels, so the one filtered by is said above the board.
+  const label = read?.labels.find((l) => l.id === filters.label)?.name;
   if (!archive && read?.provider === "youtrack") return <YouTrackBoardPage project={project} isOwner={me.role === "owner"} />;
 
   return (
@@ -84,6 +86,7 @@ function ProjectBoard({ me, project }: { me: Me; project: Project }) {
         !editable && <p className="muted board-intro">{t("board.readOnly")}</p>
       )}
       <BoardFilterBar filters={filters} onChange={setFilters} members={members.data ?? []} labels={read?.labels ?? []} />
+      {label && <p className="muted small">{t("board.label")}: {label}</p>}
       <BoardData project={project} board={board} queue={queue.data} loading={loading} filters={filters} editable={editable} onHold={setHolding} onClear={() => setFilters(NO_FILTERS)} />
     </div>
   );

@@ -82,9 +82,7 @@ function IssueView({ issue, me, stale }: { issue: IssueDetail; me: Me; stale: Re
           )}
         </div>
         <div className="issue-rest">
-          <div className="card">
-            <CardAttachments issueKey={issue.key} headingLevel={2} />
-          </div>
+          <CardAttachments issueKey={issue.key} headingLevel={2} />
           <Links issue={issue} />
           <Comments issue={issue} me={me} />
           <History issue={issue} columns={settings.data?.columns ?? []} />

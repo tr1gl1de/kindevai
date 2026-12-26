@@ -65,7 +65,7 @@ export function Details({ issue, settings, me }: { issue: IssueDetail; settings:
   const { t } = useTranslation();
   const column = settings.columns.find((c) => c.id === issue.columnId);
   return (
-    <Card title={t("issue.details")} className="issue-details">
+    <Card title={t("issue.details")} className="issue-details" flat>
       <ColumnField issue={issue} settings={settings} column={column} />
       {(column?.category === "blocked" || issue.blockedNote) && <BlockedNote issue={issue} />}
       <Priority issue={issue} />
@@ -397,7 +397,7 @@ function LabelChips({ issue, labels }: { issue: IssueDetail; labels?: IssueLabel
   const shown = issue.labelIds.map((id) => labels?.find((l) => l.id === id)).filter((l) => l !== undefined);
   if (shown.length === 0) return <p className="muted">{t("issue.noLabels")}</p>;
   return (
-    <ul className="plain-list tags board-card-labels">
+    <ul className="plain-list tags issue-labels">
       {shown.map((l) => (
         <li key={l.id}>
           <Tag color={safeColor(l.color)}>{l.name}</Tag>

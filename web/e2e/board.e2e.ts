@@ -36,6 +36,9 @@ test("a finger scrolls the board from a card, and drags the card only after a lo
   await page.getByRole("radio", { name: /To do/ }).check({ force: true });
   const before = await keys(page);
   expect(before.length).toBeGreaterThan(2);
+  // KIN-685: a calm card is short, so the demo's column fits a tall phone; the swipe needs a page that can scroll.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: 560 });
   const cdp = await page.context().newCDPSession(page);
   const card = page.locator(".board-card").first();
   const top = async () => Math.round((await card.boundingBox())!.y);

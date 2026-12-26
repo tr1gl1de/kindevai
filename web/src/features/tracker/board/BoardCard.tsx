@@ -2,15 +2,14 @@ import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { Board, BoardColumn, IssueCard, IssuePriority, QueueItem } from "../../../api/types";
-import { Tag } from "../../../ui/Tag";
+import type { BoardColumn, IssueCard, IssuePriority, QueueItem } from "../../../api/types";
 import { TechnicalDetails } from "../../../ui/TechnicalDetails";
-import { formatDuration } from "../../../ui/format";
 import { waitsFor, whatHolds } from "../../blockers/who";
 import { TaskStateBadge } from "../../tasks/badges";
 import { ownerState } from "../../tasks/ownerState";
 import { hasDefaultName, needsPerson, personBlocker } from "./model";
 import { workLine } from "./work";
+import { RESTRICTED } from "../youtrack/model";
 import { BareButton } from "../../../ui/Button";
 import { Avatar } from "../../../ui/Avatar";
 import { Icon } from "../../../ui/Icon";
@@ -25,12 +24,13 @@ export function columnTitle(t: TFunction, c: Pick<BoardColumn, "name" | "categor
 export const safeColor = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : undefined);
 
 /**
- * What a card shows on the board: key, priority (not "normal"), title, what holds it, the agent task's state with the
- * agent and its place in the queue, the assignee; then, quietly, labels, estimate and the cards it blocks. Text only — card fields are untrusted input. Everything coloured also has text.
+ * What a card shows on the board (KIN-685): the title, what holds it, the agent task's state with its place in the queue,
+ * and one meta line of at most three facts (the key, then priority, assignee and the cards it blocks, the first two that
+ * there are; an issue's restricted visibility leads, as it says who may see it). Labels, estimate and the rest are on
+ * the card's page. Text only — card fields are untrusted input.
  */
-export function BoardCardBody({ card, boardLabels, work, refused, mine, link, href, actions, onDismiss }: {
+export function BoardCardBody({ card, work, refused, mine, link, href, actions, onDismiss }: {
   card: IssueCard;
-  boardLabels: Board["labels"];
   /** The queue's items of the card's task (KIN-278). */
   work?: QueueItem[];
   /** Why the server refused the card's last move (KIN-278). */
@@ -45,8 +45,7 @@ export function BoardCardBody({ card, boardLabels, work, refused, mine, link, hr
   /** Closes the note of the card's refused move (KIN-641). */
   onDismiss?: () => void;
 }) {
-  const { t, i18n } = useTranslation();
-  const labels = card.labelIds.map((id) => boardLabels.find((l) => l.id === id)).filter((l) => l !== undefined);
+  const { t } = useTranslation();
   // KIN-586: what waits for a person leads the line; a wait nobody has to act on is told quietly.
   const waiting = personBlocker(card);
   const waits = needsPerson(card);
@@ -66,23 +65,24 @@ export function BoardCardBody({ card, boardLabels, work, refused, mine, link, hr
   const shown = card.task && ownerState(card.task.state, { reason: card.task.blockReason, holds }).state;
   const badge = !own || (shown !== "waiting" && shown !== "failed");
   const agentWork = workLine(t, work, !!blocked || !!card.task?.blockReason);
+  // At most two facts beside the key, the first that there are. KIN-691: RelationCount replaces the "Blocks" text and
+  // moves ahead of the assignee (restricted, relations, priority, assignee); the compact stage goes into the agent's line.
+  const facts = [
+    card.labelIds.includes(RESTRICTED) && <span key="restricted" className="board-card-fact">{t("youtrackIssues.restricted")}</span>,
+    card.priority !== "normal" && <Priority key="priority" priority={card.priority} name={card.priorityName} />,
+    card.assignee && <Assignee key="assignee" card={card} />,
+    card.blocks && <span key="blocks" className="board-card-fact">{blocksLine(t, card.blocks)}</span>,
+  ].filter(Boolean).slice(0, 2);
   return (
     <>
-      <div className="board-card-top">
-        <span className="board-card-ids">
-          <span className="board-card-key">{card.key}</span>
-          {card.priority !== "normal" && <Priority priority={card.priority} name={card.priorityName} />}
-        </span>
-        {actions}
-      </div>
       <h3 className="board-card-title">
         {link ? (
           // Not draggable itself: the browser's own link drag would take over the card's.
           <Link to={href ?? `/issues/${encodeURIComponent(card.key)}`} className="board-card-open" draggable={false}>
-            {card.title}
+            <span className="board-card-name">{card.title}</span>
           </Link>
         ) : (
-          card.title
+          <span className="board-card-name">{card.title}</span>
         )}
       </h3>
       {(refused ?? card.moveRefused) && (
@@ -113,33 +113,21 @@ export function BoardCardBody({ card, boardLabels, work, refused, mine, link, hr
           <span>{blocked}</span>
         </p>
       )}
-      {((card.task && (badge || agentWork)) || card.assignee) && (
+      {card.task && (badge || agentWork) && (
+        <p className="board-card-task">
+          <span className="visually-hidden">{t("board.agentTask")}: </span>
+          {badge && <TaskStateBadge state={card.task.state} reason={card.task.blockReason} holds={holds} />}
+          {card.task.blockReason && !own && <span className="muted">{t(`tasks.block_${card.task.blockReason}`)}</span>}
+          {agentWork && <span>{agentWork}</span>}
+        </p>
+      )}
+      <div className="line">
         <div className="board-card-meta">
-          {card.task && (badge || agentWork) && (
-            <span className="board-card-task">
-              <span className="visually-hidden">{t("board.agentTask")}: </span>
-              {badge && <TaskStateBadge state={card.task.state} reason={card.task.blockReason} holds={holds} />}
-              {card.task.blockReason && !own && <span className="muted small">{t(`tasks.block_${card.task.blockReason}`)}</span>}
-              {agentWork && <span>{agentWork}</span>}
-            </span>
-          )}
-          {card.assignee && <Assignee card={card} />}
+          <span className="board-card-key">{card.key}</span>
+          {facts}
         </div>
-      )}
-      {/* What is read now and then: one quiet line. */}
-      {labels.length > 0 && (
-        <ul className="plain-list tags board-card-labels" aria-label={t("board.labels")}>
-          {labels.map((l) => (
-            <li key={l.id}>
-              <Tag color={safeColor(l.color)}>{l.name}</Tag>
-            </li>
-          ))}
-        </ul>
-      )}
-      {card.estimateMinutes !== undefined && (
-        <p className="board-card-fact">{t("board.estimate", { duration: formatDuration(card.estimateMinutes * 60_000, i18n.language) })}</p>
-      )}
-      {card.blocks && <p className="board-card-fact">{blocksLine(t, card.blocks)}</p>}
+        {actions}
+      </div>
     </>
   );
 }

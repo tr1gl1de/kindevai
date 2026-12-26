@@ -99,6 +99,8 @@ type Repository interface {
 	IssuesByIDs(ctx context.Context, ids []string) ([]domain.Issue, error)
 	// BlocksGraph is a project's blocks links: card id -> the cards it blocks (cycle check).
 	BlocksGraph(ctx context.Context, projectID string) (map[string][]string, error)
+	// LinkEnds lists the blocks and parent links of the cards, each as it reads from the card it was asked for.
+	LinkEnds(ctx context.Context, issueIDs []string) ([]domain.LinkEnd, error)
 	// Parents is a project's parent links: subtask id -> its parent's id.
 	Parents(ctx context.Context, projectID string) (map[string]string, error)
 	Comment(ctx context.Context, id string) (domain.Comment, error)

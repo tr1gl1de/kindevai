@@ -989,3 +989,71 @@ func TestProviderSwitch(t *testing.T) {
 		t.Fatalf("switched back = %+v", s)
 	}
 }
+
+// KIN-688: a card says what it is linked with in numbers, and nothing when it is linked with nothing that counts.
+func TestBoardCardsCarryTheRelationSummary(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	for _, title := range []string{"A", "B", "C", "D", "E", "F"} {
+		e.create("alice", "p1", CreateIssueRequest{Title: title})
+	}
+	link := func(from, kind, to string) {
+		t.Helper()
+		e.ok(e.do("alice", "POST", "/api/issues/"+from+"/links", AddLinkRequest{Kind: kind, IssueKey: to}), http.StatusNoContent, nil)
+	}
+	link("DEMO-1", "parent", "DEMO-2")
+	link("DEMO-1", "parent", "DEMO-3")
+	link("DEMO-1", "blocks", "DEMO-4")
+	link("DEMO-5", "blocks", "DEMO-1")
+	link("DEMO-1", "relates", "DEMO-6")
+	done := func(key string) {
+		t.Helper()
+		var v IssueView
+		e.ok(e.do("alice", "GET", "/api/issues/"+key, nil), http.StatusOK, &v)
+		e.ok(e.do("alice", "POST", "/api/issues/"+key+"/move", MoveIssueRequest{ColumnID: e.column("p1", domain.CategoryDone),
+			Version: v.Version}), http.StatusOK, nil)
+	}
+	board := func(query string) (map[string]string, string) {
+		t.Helper()
+		w := e.do("alice", "GET", "/api/projects/p1/board"+query, nil)
+		var b struct {
+			Issues []struct {
+				Key       string          `json:"key"`
+				Relations json.RawMessage `json:"relations"`
+			} `json:"issues"`
+		}
+		e.ok(w, http.StatusOK, &b)
+		out := map[string]string{}
+		for _, c := range b.Issues {
+			out[c.Key] = string(c.Relations)
+		}
+		return out, w.Header().Get("ETag")
+	}
+	got, etag := board("")
+	for key, want := range map[string]string{
+		"DEMO-1": `{"blockedBy":1,"blocks":1,"subtasks":{"done":0,"total":2}}`,
+		"DEMO-2": `{"parent":true}`,
+		"DEMO-4": `{"blockedBy":1}`,
+		"DEMO-5": `{"blocks":1}`,
+		"DEMO-6": "", // relates is not counted
+	} {
+		if got[key] != want {
+			t.Errorf("%s: relations %s, want %s", key, got[key], want)
+		}
+	}
+
+	done("DEMO-2")
+	done("DEMO-5")
+	got, after := board("")
+	if after == etag {
+		t.Error("a finished subtask keeps the board's tag")
+	}
+	// A done subtask counts as done, a done blocker holds nothing and a done card blocks nothing.
+	if got["DEMO-1"] != `{"blocks":1,"subtasks":{"done":1,"total":2}}` || got["DEMO-5"] != "" {
+		t.Errorf("after done: DEMO-1 %s, DEMO-5 %s", got["DEMO-1"], got["DEMO-5"])
+	}
+	// The other end counts even when the filter hides it.
+	if got, _ := board("?q=DEMO-1"); got["DEMO-1"] != `{"blocks":1,"subtasks":{"done":1,"total":2}}` {
+		t.Errorf("a filtered board: %s", got["DEMO-1"])
+	}
+}

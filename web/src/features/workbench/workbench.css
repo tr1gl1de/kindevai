@@ -320,6 +320,15 @@ html:has(.workbench) body {
   line-height: var(--leading-caption);
 }
 
+/* The way to the agents' queue, always there under the groups: a target of its own, 44 px on touch. */
+.wb-worklist > .wb-more {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: var(--control-h);
+  margin-top: 0;
+}
+
 /* KIN-393: the task in the centre. */
 .wb-plan-summary {
   white-space: pre-line;

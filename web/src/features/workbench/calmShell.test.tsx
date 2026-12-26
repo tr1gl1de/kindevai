@@ -113,10 +113,32 @@ describe("what waits is counted once (criterion 2)", () => {
   it("draws the count as a figure, not a tinted badge", () => {
     expect([decl(".nav-count", "background"), decl(".nav-count", "color")]).toEqual([undefined, "var(--text)"]);
     expect(decl(".nav-count", "font-variant-numeric")).toBe("tabular-nums");
+    // The app's one "needs you" sign when the left panel is folded or on a phone: a heavier figure, still no fill.
+    const shell = ":is(.wb-rail, .tab-link) .nav-count";
+    expect([decl(shell, "color"), decl(shell, "font-weight"), decl(shell, "background")]).toEqual(["var(--warn-text)", "var(--weight-strong)", undefined]);
   });
 });
 
 describe("a row of the left list (criterion 3)", () => {
+  it("says the project first, so a long step is what is cut, and has all of it at the pointer", async () => {
+    restore = stubViewport(1440);
+    serve();
+    await renderApp("/");
+    const working = await screen.findByRole("region", { name: "Agents at work" });
+    const row = within(working).getByRole("link", { name: /Apple Pay/ });
+    expect(row.querySelector(".wb-row-note")).toHaveTextContent(/^Alpha · Button$/);
+    expect(row).toHaveAttribute("title", "Apple Pay\nAlpha · Button");
+  });
+
+  it("leads to the agents' queue under the groups, with nothing at work and nothing next too", async () => {
+    restore = stubViewport(1440);
+    serve();
+    server.use(http.get("/api/agent-queues", () => json({ ...queues, running: [] })));
+    await renderApp("/");
+    const left = await screen.findByRole("complementary", { name: "Projects and tasks" });
+    expect(await within(left).findByRole("link", { name: "Agents' queue" })).toHaveAttribute("href", "/queues");
+  });
+
   it("is a title and one meta line; its kind is a sign with a hidden word", async () => {
     restore = stubViewport(1440);
     serve();
@@ -127,7 +149,7 @@ describe("a row of the left list (criterion 3)", () => {
     expect(row.querySelectorAll("svg")).toHaveLength(1);
     expect(row.querySelectorAll(".wb-row-title, .wb-row-note")).toHaveLength(2);
     expect(row.children).toHaveLength(3); // the title, the sign, the meta line
-    expect(row).toHaveAttribute("title", "Decision: Add billing tables"); // a cut title is whole at the pointer
+    expect(row).toHaveAttribute("title", "Decision: Add billing tables\nAlpha"); // a cut title is whole at the pointer
     for (const line of [".wb-row-title", ".wb-row-note"]) expect([line, decl(line, "white-space"), decl(line, "text-overflow")]).toEqual([line, "nowrap", "ellipsis"]);
     // A heading of a group is its words.
     for (const h of within(left).getAllByRole("heading", { level: 2 })) expect(h.querySelector("svg")).toBeNull();

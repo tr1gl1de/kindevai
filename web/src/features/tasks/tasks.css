@@ -1,19 +1,36 @@
 /* Tasks & Executions (KIN-25) */
-/* KIN-182: the filter's agent time is a summary line above the list, not a card that pushes the list down. */
-.task-total {
+/* KIN-684: the filters, and at the end of their row the time they add up to; under them on a phone. */
+.task-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-8) var(--space-24);
   margin: var(--space-16) 0;
+}
+.task-filters > .filter-bar {
+  flex: 1 1 20rem;
+  margin: 0;
+  max-width: 32rem;
+}
+/* What an incomplete total means is a sentence: it wraps beside the filters. */
+.task-total {
+  max-width: 26rem;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+@media (max-width: 767.98px) {
+  .task-total {
+    margin-inline-start: 0;
+  }
 }
 .task-total p {
   margin: 0;
 }
-.task-total-label {
-  color: var(--muted);
-}
-.task-total-value {
-  font-weight: var(--weight-label);
-}
-.agent-time .badge {
-  margin-inline-start: var(--space-8);
+.task-total-value,
+.agent-time {
+  font-variant-numeric: tabular-nums;
 }
 .stages {
   list-style: none;
@@ -30,12 +47,14 @@
   line-height: var(--leading-body);
   overflow-wrap: anywhere;
 }
+/* The steps of a stage, the pull requests: rows parted by air, not boxes (calm-ui). */
+.step-rows {
+  display: grid;
+  gap: var(--space-24);
+}
 .pr-card {
   min-width: 0;
   overflow-wrap: anywhere; /* a branch name has no place to break */
-}
-.attempt-list > li + li {
-  border-top: 1px solid var(--border);
 }
 /* KIN-277: an attempt is one line: what ran, how long, how it went. */
 .attempt-line {
@@ -74,8 +93,7 @@
   padding: var(--space-8);
   margin: 0;
   background: var(--well);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   font-size: var(--size-code);
   line-height: var(--leading-code);
   white-space: pre-wrap;
@@ -89,7 +107,7 @@
 }
 /* grid items default to min-width: auto; the attempts table must scroll inside its card, not widen the page */
 .stages > li,
-.stages .card-list,
+.stages .step-rows,
 .step-card {
   min-width: 0;
 }
@@ -117,7 +135,7 @@ td.ws-path {
 
 /* KIN-34: the plan's steps and the AI planner's run */
 .planner {
-  margin-bottom: var(--space-16);
+  margin-bottom: var(--gap-section);
 }
 .planner h3 {
   margin-top: 0;
@@ -129,8 +147,6 @@ td.ws-path {
 /* Implementation and review loop (KIN-35) */
 .review-loop {
   margin: var(--space-8) 0;
-  padding: var(--space-8) var(--space-12);
-  border-inline-start: 2px solid var(--border);
 }
 .review-loop h5,
 .review-loop h6 {
@@ -191,8 +207,14 @@ td.ws-path {
 /* Task page (KIN-159): header with the next action, activity timeline. Brand tokens only. */
 .task-header {
   display: grid;
-  gap: var(--space-12);
-  margin-bottom: var(--space-16);
+  gap: var(--space-24);
+  margin-bottom: var(--space-24);
+}
+/* KIN-684: the title and what stands right under it as one: the line about the task (and the stages, KIN-690). */
+.task-name {
+  display: grid;
+  gap: var(--space-8);
+  min-width: 0;
 }
 .task-title-row {
   gap: var(--space-8) var(--space-12);
@@ -201,23 +223,29 @@ td.ws-path {
   margin: 0;
   overflow-wrap: anywhere;
 }
-.task-chip {
+/* One meta line (calm-ui): the state, then at most three facts in quiet words, parted by air. */
+.task-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-16);
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.task-facts > li {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-8);
-  min-height: var(--leading-ui);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
+  gap: 0 var(--space-8);
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-/* KIN-567: facts are a line of words, not a row of boxes; the room between them parts them. */
-.actions:has(> .task-chip) {
-  gap: var(--space-4) var(--space-24);
+.task-facts a {
+  color: inherit;
 }
-.task-chip-label {
-  color: var(--muted);
+.task-facts a:hover {
+  color: var(--text);
 }
 /* KIN-277: what happens now and the one next step, side by side; under each other on a phone. */
 .task-now {
@@ -307,8 +335,6 @@ td.ws-path {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--hairline);
-  padding-inline-start: var(--space-16);
-  border-inline-start: 2px solid var(--border);
   overflow-wrap: anywhere;
 }
 .timeline-item p {
@@ -322,20 +348,10 @@ td.ws-path {
   display: block;
   color: var(--muted);
 }
-.timeline-composer {
-  margin-block: var(--space-16); /* on a phone the files follow */
-}
 
 @media (max-width: 767.98px) {
   .task-actions-bar {
     max-width: none;
-  }
-}
-
-/* KIN-155: a chip's link (project, YouTrack issue) is a 44 px touch target; the chip drops its own padding for it. */
-@media (pointer: coarse), (max-width: 767.98px) {
-  .task-chip:has(a) {
-    padding-block: 0;
   }
 }
 
@@ -415,11 +431,9 @@ td.ws-path {
   gap: var(--space-4);
   margin: 0;
 }
-.desk-head .task-chip a {
-  justify-content: center;
-}
 @media (pointer: coarse), (max-width: 767.98px) {
-  .desk-head .task-chip a {
+  .task-facts a {
+    justify-content: center;
     min-width: var(--tap); /* a card's key, "PAY-3", is shorter than a finger */
   }
 }

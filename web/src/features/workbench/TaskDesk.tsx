@@ -12,6 +12,7 @@ import { isApiError } from "../../api/client";
 import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { page } from "../../app/page";
 import type { Approval, TaskDetail, Project } from "../../api/types";
+import { AgentTimeValue, CalendarValue } from "../tasks/badges";
 import { Button, buttonClass } from "../../ui/Button";
 import { plainText } from "../planDiscussion/plainText";
 import { ErrorState, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
@@ -145,13 +146,9 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
             {unknown && (
               <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, approvals.error)} onRetry={() => void approvals.refetch()} />
             )}
-            {talkScreen && (
-              <p className="row">
-                <Link to={talkPath(task.id, true)} className={buttonClass("secondary")}>{t("taskFeed.title")}</Link>
-              </p>
-            )}
-            <ChatWays project={projects.data?.find((p) => p.id === task.projectId)} any={!!projects.data?.some(canChat)} />
             <DeskPullRequests d={d} prs={prs} carded={carded} refused={refused} />
+            <ChatWays own={talkScreen ? talkPath(task.id, true) : undefined} project={projects.data?.find((p) => p.id === task.projectId)}
+              any={!!projects.data?.some(canChat)} />
           </>
         } />
       <Tabs
@@ -185,16 +182,20 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   );
 }
 
-/** KIN-658: from a task back to the chats above it, for who has them. */
-function ChatWays({ project, any }: { project?: Project; any: boolean }) {
+/**
+ * The ways to the chats, a quiet row of links that no button competes with: the task's own (`own`, where it is a screen
+ * and not the panel beside the page) and, for who has them, the chats above it (KIN-658).
+ */
+function ChatWays({ own, project, any }: { own?: string; project?: Project; any: boolean }) {
   const { t } = useTranslation();
-  if (!any) return null;
+  if (!any && !own) return null;
   return (
-    <nav className="row small" aria-label={t("projectChat.level.label")}>
+    <nav className="wb-chat-ways" aria-label={t("projectChat.level.label")}>
+      {own && <Link className="tap-link" to={own}>{t("taskFeed.title")}</Link>}
       {project && canChat(project) && (
         <Link className="tap-link" to={`/projects/${encodeURIComponent(project.id)}/chat`}>{t("projectChat.level.project")}</Link>
       )}
-      <Link className="tap-link" to="/" state={{ view: "chat" }}>{t("projectChat.level.main")}</Link>
+      {any && <Link className="tap-link" to="/" state={{ view: "chat" }}>{t("projectChat.level.main")}</Link>}
     </nav>
   );
 }
@@ -211,6 +212,12 @@ function About({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
       <dl className="details">
         <dt>{t("tasks.exactState")}</dt>
         <dd>{t(`tasks.state_${task.state}`)}</dd>
+        {d.startedBy && (
+          <>
+            <dt>{t(d.planning ? "taskPage.startedBy" : "taskPage.createdBy")}</dt>
+            <dd>{d.startedBy}</dd>
+          </>
+        )}
         <dt>{t("tasks.createdAt")}</dt>
         <dd><RelativeTime iso={task.createdAt} /></dd>
         <dt>{t("tasks.updatedAt")}</dt>
@@ -221,6 +228,10 @@ function About({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
             <dd>{t("tasks.executionValue", { state: t(`tasks.step_${e.state}`), revision: e.planRevision })}</dd>
           </>
         )}
+        <dt>{t("tasks.agentTime")}</dt>
+        <dd><AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} /></dd>
+        <dt>{t("tasks.calendar")}</dt>
+        <dd><CalendarValue time={d.time} /></dd>
         {e?.usage && (
           <>
             <dt>{t("tasks.usage")}</dt>

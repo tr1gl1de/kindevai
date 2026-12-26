@@ -204,10 +204,13 @@ describe("task desk (KIN-393)", () => {
     await renderApp("/tasks/t1", "ru");
     await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
     const facts = await screen.findByRole("list", { name: /Факты|сведения/i });
-    expect(facts).toHaveTextContent("Проект Alpha");
-    expect(facts).toHaveTextContent("Автор demo"); // "Кто запустил" once a planner ran; no gender brackets either way
-    expect(facts).toHaveTextContent("YouTrack ATLAS-105");
-    expect(facts.textContent).not.toMatch(/\(а\)/);
+    expect(facts).toHaveTextContent("Проект: Alpha");
+    expect(facts).toHaveTextContent("YouTrack: ATLAS-105");
+    // KIN-684: who started it is among the details; "Кто запустил" once a planner ran, no gender brackets either way.
+    await userEvent.click(screen.getByRole("tab", { name: "О задаче" }));
+    const author = (await screen.findByText("Автор")).closest("dl")!;
+    expect(author).toHaveTextContent("Авторdemo");
+    expect(author.textContent).not.toMatch(/\(а\)/);
   });
 
   // KIN-564: attempts, steps and the interrupt states are reachable in the workbench, not only on the classic page.

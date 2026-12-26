@@ -142,6 +142,7 @@ func (r *Repository) boardIssues(ctx context.Context, query string, args ...any)
 
 // LinkStates implements app.BoardReader (KIN-688): the links of the issues to issues of the same copy, in one query. Unless
 // owner, restricted issues count for nothing, and neither does a board that is closed to the project's members.
+// CROSS JOIN keeps the order as written: SQLite would otherwise search o by the project alone, for every issue asked for.
 func (r *Repository) LinkStates(ctx context.Context, keys []domain.IssueKey, owner bool) ([]domain.LinkState, error) {
 	pairs := make([][2]string, 0, len(keys))
 	for _, k := range keys {
@@ -153,9 +154,9 @@ func (r *Repository) LinkStates(ctx context.Context, keys []domain.IssueKey, own
 	}
 	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT s.project_id, s.issue_id, json_extract(l.value, '$.k'), s.resolved, o.resolved
 		FROM json_each(?1) w
-		JOIN youtrack_issues s ON s.project_id = json_extract(w.value, '$[0]') AND s.issue_id = json_extract(w.value, '$[1]')
-		JOIN json_each(s.links) l
-		JOIN youtrack_issues o ON o.project_id = s.project_id AND o.issue_id = json_extract(l.value, '$.id')
+		CROSS JOIN youtrack_issues s ON s.project_id = json_extract(w.value, '$[0]') AND s.issue_id = json_extract(w.value, '$[1]')
+		CROSS JOIN json_each(s.links) l
+		CROSS JOIN youtrack_issues o ON o.project_id = s.project_id AND o.issue_id = json_extract(l.value, '$.id')
 		WHERE ?2 OR (s.restricted = 0 AND o.restricted = 0 AND EXISTS (SELECT 1 FROM project_youtrack p
 			WHERE p.project_id = s.project_id AND p.board_access = 'members'))`, string(wanted), owner)
 	if err != nil {

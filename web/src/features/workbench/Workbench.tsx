@@ -30,7 +30,6 @@ import { useShellKeys } from "./keys";
 import { OpenTabs } from "./OpenTabs";
 import { TalkSwitch, useKeptPlaces, useRightTalk } from "./RightTalk";
 import { Splitter } from "./Splitter";
-import { StatusBar } from "./StatusBar";
 import { isBoolean, isWidthIn, useKept } from "./useKept";
 import { WorkList } from "./WorkList";
 import "./workbench.css";
@@ -55,7 +54,8 @@ const RIGHT = { first: 360, min: 300, max: 640 };
 
 /**
  * The hybrid shell (KIN-372, owner's choice 15.12.2026, RFC KIN-A-35 §36), from 1024 px: a rail of sections, the left
- * panel, the open tasks as tabs over the centre, the right panel and a status line. Panels change their width and fold;
+ * panel, the open tasks as tabs over the centre and the right panel. The centre alone has a surface; what stands around it
+ * lies on the page (KIN-678). Panels change their width and fold;
  * both are remembered per person. Below 1280 px only one side panel shows at a time. Its content grows in KIN-392…394;
  * phones and the Mini App keep the classic shell (KIN-395).
  */
@@ -175,15 +175,15 @@ function Frame({ me, children }: { me: Me; children: ReactNode }) {
         <div className="wb-top-end">
           <Search owner={owner} />
           <div className="wb-toggles button-track">
-            <IconButton id="wb-toggle-left" label={t("workbench.toggleLeft")} size="sm" aria-pressed={showLeft} aria-controls={showLeft ? "wb-left" : undefined}
+            <IconButton id="wb-toggle-left" label={t("workbench.toggleLeft")} size="sm" aria-expanded={showLeft} aria-controls={showLeft ? "wb-left" : undefined}
               icon={<Icon of={leftPanelIcon} size={16} />} onClick={() => openLeft(!showLeft)} />
-            <IconButton id="wb-toggle-right" label={t("workbench.toggleRight")} size="sm" aria-pressed={showRight} aria-controls={showRight ? "wb-right" : undefined}
+            <IconButton id="wb-toggle-right" label={t("workbench.toggleRight")} size="sm" aria-expanded={showRight} aria-controls={showRight ? "wb-right" : undefined}
               icon={<Icon of={sidePanelIcon} size={16} />} onClick={() => openRight(!showRight)} />
           </div>
-          <UserMenu me={me} themeChoice />
+          <UserMenu me={me} themeChoice queue />
         </div>
       </header>
-      <nav id="main-nav" className="wb-rail wb-float" aria-label={t("nav.label")}>
+      <nav id="main-nav" className="wb-rail" aria-label={t("nav.label")}>
         <ul>
           {navSections(owner).flatMap((s) => s.pages).map((p) => (
             <li key={p}>
@@ -197,7 +197,7 @@ function Frame({ me, children }: { me: Me; children: ReactNode }) {
         </ul>
       </nav>
       {showLeft && (
-        <aside id="wb-left" className="wb-left wb-float" style={{ width: left }} aria-label={t("workbench.left")}>
+        <aside id="wb-left" className="wb-left" style={{ width: left }} aria-label={t("workbench.left")}>
           <div className="wb-panel-body">
             {owner && <SetupReminder />}
             <Segmented hideLegend label={t("workbench.view")} className="wb-views" value={view} onChange={setView}
@@ -227,7 +227,7 @@ function Frame({ me, children }: { me: Me; children: ReactNode }) {
         </main>
       </div>
       {showRight && (
-        <aside id="wb-right" className="wb-right wb-float" style={{ width: right }} aria-label={t("workbench.right")}>
+        <aside id="wb-right" className="wb-right" style={{ width: right }} aria-label={t("workbench.right")}>
           <Splitter label={t("workbench.rightWidth")} controls="wb-right" side="right" size={right} {...RIGHT}
             onSize={setRight} onClose={() => openRight(false)} />
           {/* Both conversations stay mounted beside a task (KIN-579): the one not chosen is only hidden. */}
@@ -277,15 +277,13 @@ function Frame({ me, children }: { me: Me; children: ReactNode }) {
           </div>
         </aside>
       )}
-      <StatusBar />
     </div>
   );
 }
 
 /**
  * KIN-421: the height of the centre's scrolling area inside its padding, as --wb-main-block on the workbench, so a part
- * that wants the view's height (the task chat's column) takes exactly what is visible: no fixed sizes of the tabs or the
- * status line in CSS.
+ * that wants the view's height (the task chat's column) takes exactly what is visible: no fixed size of the tabs in CSS.
  */
 function useMainHeight(frame: RefObject<HTMLDivElement | null>, main: RefObject<HTMLElement | null>) {
   useEffect(() => {

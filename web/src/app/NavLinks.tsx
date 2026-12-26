@@ -2,7 +2,6 @@ import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { useWaiting } from "../features/inbox/useWaiting";
-import { Badge } from "../ui/Badge";
 import { NavIcon } from "./NavIcon";
 import { navPath, type NavPage } from "./navigation";
 
@@ -13,10 +12,10 @@ export function NavCount({ count }: { count: number }) {
   return (
     <>
       {" "}
-      <Badge tone="warning" className="nav-count">
+      <span className="nav-count">
         <span aria-hidden="true">{count}</span>
         <span className="visually-hidden">{t("nav.items", { count })}</span>
-      </Badge>
+      </span>
     </>
   );
 }

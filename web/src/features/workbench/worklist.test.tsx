@@ -126,7 +126,7 @@ describe("work list (KIN-392)", () => {
     await renderApp("/");
     const p = await panel();
     const needs = await within(p).findByRole("region", { name: /Waiting for you/ });
-    const row = await within(needs).findByRole("link", { name: /Decision.*Move invoices.*Waiting for your answer.*Beta/ });
+    const row = await within(needs).findByRole("link", { name: /Decision.*Move invoices.*Beta.*Waiting for your answer/ });
     expect(row).toHaveAttribute("href", "/tasks/t4");
     expect(within(needs).getAllByRole("link", { name: /Move invoices/ })).toHaveLength(1);
     expect(needs).not.toHaveTextContent(/Blocked|machine/);

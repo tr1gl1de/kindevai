@@ -1,7 +1,7 @@
-/* KIN-391: the hybrid shell (RFC KIN-A-35 §36). Rail, left panel, centre with the open tasks, right panel, status line.
+/* KIN-391: the hybrid shell (RFC KIN-A-35 §36). Rail, left panel, centre with the open tasks, right panel.
    The page scrolls inside the centre, each panel inside itself; the frame is one screen tall.
-   The floating skeleton: the rail, the side panels and the centre are rounded panels lying on the page with a gap
-   between them, never divider lines; the top bar and the status line sit on the page itself. */
+   KIN-678: the centre is the one surface; the top bar, the rail and the side panels lie on the page, parted by space,
+   never by lines. */
 /* The window has nothing to scroll in this view: no rubber band on the page, and a pane scrolled to its end keeps the
    wheel to itself instead of handing it on to the window. */
 html:has(.workbench),
@@ -21,15 +21,15 @@ html:has(.workbench) body {
   overflow: hidden;
   display: grid;
   grid-template-columns: 88px auto minmax(0, 1fr) auto;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  grid-template-areas: "top top top top" "rail left centre right" "status status status status";
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: "top top top top" "rail left centre right";
   gap: var(--frame-gap);
   box-sizing: border-box;
   height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
   padding: 0 var(--frame-gap) var(--frame-gap);
   background: var(--bg);
 }
-/* A panel: the largest radius, told from the page by tone (KIN-672); the clear edge is what forced colours draw. Its content is
+/* The centre: the largest radius, told from the page by tone (KIN-672); the clear edge is what forced colours draw. Its content is
    clipped to the corners; what scrolls inside scrolls in its own body. */
 .wb-float {
   --card-ground: var(--bg);
@@ -75,7 +75,7 @@ html:has(.workbench) body {
   gap: var(--space-4);
   min-height: var(--tap);
   padding: var(--space-8) var(--space-4);
-  border-radius: calc(var(--radius-xl) - var(--space-8)); /* concentric inside the panel (ux.md, KIN-470) */
+  border-radius: var(--radius);
   color: var(--muted);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
@@ -92,12 +92,12 @@ html:has(.workbench) body {
   hyphens: none;
 }
 .wb-rail .nav-count {
-  /* On the icon's shoulder, not over it: the icon says which section this is. */
+  /* Beside the icon, not on it: the icon says which section this is. */
   position: absolute;
   top: var(--space-4);
-  left: calc(50% + var(--space-4));
+  left: calc(50% + var(--space-12));
+  min-width: 0;
   margin: 0;
-  padding: 0 var(--space-4);
 }
 
 .wb-left,
@@ -105,11 +105,6 @@ html:has(.workbench) body {
   position: relative;
   display: flex;
   min-width: 0;
-}
-/* The splitter stands in the gap beside the panel, so the panel does not clip it. */
-.wb-left.wb-float,
-.wb-right.wb-float {
-  overflow: visible;
 }
 .wb-left {
   grid-area: left;
@@ -124,10 +119,13 @@ html:has(.workbench) body {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--space-16);
-  border-radius: inherit; /* the panel itself does not clip (the splitter), so its body keeps the corners */
+}
+/* The rows carry their own padding, as in the rail. */
+.wb-left .wb-panel-body {
+  padding-inline: var(--space-8);
 }
 
-/* WAI-ARIA window splitter: 8 px to grab, a visible line on hover and focus. */
+/* WAI-ARIA window splitter, in the gap beside its panel: 8 px to grab, a visible line on hover and focus. */
 .wb-split {
   position: absolute;
   top: 0;
@@ -223,9 +221,17 @@ html:has(.workbench) body {
   width: 28px;
   height: 28px;
   margin-right: var(--space-4);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-sm);
   color: var(--muted);
-  transition: background-color var(--motion-fast) var(--ease-enter);
+  transition:
+    background-color var(--motion-fast) var(--ease-enter),
+    opacity var(--motion-fast) var(--ease-enter);
+}
+/* One cross in the row, not one per tab: the others come at the pointer and the focus. A finger has no pointer: all stay. */
+@media (hover: hover) and (pointer: fine) {
+  .wb-tab:not([data-current], :hover, :focus-within) .wb-tab-close {
+    opacity: 0;
+  }
 }
 .wb-tab-close:hover {
   background: var(--state-hover);
@@ -238,26 +244,6 @@ html:has(.workbench) body {
   }
 }
 
-.wb-status {
-  grid-area: status;
-  display: flex;
-  gap: var(--space-24);
-  padding: 0 var(--space-8);
-  color: var(--muted);
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
-}
-.wb-status a {
-  color: inherit;
-}
-.wb-status a:not(:hover, :focus-visible) {
-  text-decoration: none;
-}
-/* KIN-401: the way back to the old view, apart from the status links. */
-.wb-status a.wb-status-back {
-  margin-inline-start: auto;
-}
-
 /* KIN-392: the list of what goes on, variant B's groups. */
 .wb-views {
   margin: 0 0 var(--space-16);
@@ -268,43 +254,60 @@ html:has(.workbench) body {
 .wb-views .segments {
   width: 100%; /* the panel's width: a head over the list */
 }
-/* The tree is the whole view here, not a part under the menu: no line over it. */
+/* The setup reminder: a thing of its own on the page, so a card (KIN-678). */
+.wb-left .setup-menu {
+  display: grid;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+}
+/* The tree is the whole view here, not a part under the menu. */
 .wb-panel-body .project-tree-wrap {
   margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
 }
 .wb-worklist {
-  gap: var(--space-16);
+  gap: var(--space-24);
 }
 .wb-group-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-  margin: 0 0 var(--space-8);
-  font-size: var(--size-ui);
-  line-height: var(--leading-ui);
+  margin: 0 0 var(--space-4);
+  padding: 0 var(--space-12);
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: var(--weight-label);
 }
+.wb-group > p {
+  margin: 0;
+  padding: 0 var(--space-12);
+}
+/* KIN-678: a title and one meta line; what the row is stands at its end as a sign. */
 .wb-rows a {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: center;
+  column-gap: var(--space-8);
   min-height: var(--tap);
-  justify-content: center;
   padding: var(--space-8) var(--space-12);
   border-radius: var(--radius-field);
   color: var(--text);
   text-decoration: none;
 }
 .wb-row-kind {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
+  color: var(--muted);
 }
-.wb-row-title {
-  overflow-wrap: anywhere;
+.wb-row-title,
+.wb-row-note {
+  grid-column: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-row-kind + .wb-row-note {
+  grid-column: 1 / -1;
 }
 .wb-row-note {
   font-size: var(--size-caption);
@@ -312,9 +315,18 @@ html:has(.workbench) body {
 }
 .wb-more {
   display: inline-block;
-  margin-top: var(--space-4);
+  margin: var(--space-4) var(--space-12) 0;
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
+}
+
+/* The way to the agents' queue, always there under the groups: a target of its own, 44 px on touch. */
+.wb-worklist > .wb-more {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: var(--control-h);
+  margin-top: 0;
 }
 
 /* KIN-393: the task in the centre. */
@@ -347,8 +359,7 @@ html:has(.workbench) body {
 }
 .wb-talk-head {
   flex: none;
-  padding: var(--space-16) var(--space-16) var(--space-12);
-  border-bottom: 1px solid var(--border);
+  padding: var(--space-16) var(--space-16) var(--space-8);
 }
 .wb-talk-head .segmented {
   margin: 0;
@@ -403,10 +414,6 @@ html:has(.workbench) body {
 .wb-desk > section > h2:first-child {
   margin-top: 0;
 }
-/* The count stays one piece after the name ("3 дела"), never a column of its own. */
-.wb-group-title > .muted {
-  white-space: nowrap;
-}
 
 /* KIN-399: the tab list's "…" stands at the row's end, always in reach; a task tab's mark before its name. */
 .wb-tabs-more {
@@ -426,20 +433,19 @@ html:has(.workbench) body {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--header) minmax(0, 1fr) auto;
   grid-template-areas: "top" "centre" "rail";
-  gap: 0; /* no room to spare: the panels go flat again, only the sections bar keeps its line above */
+  gap: 0; /* no room to spare: the centre goes flat, only the sections bar keeps its line above, as the phone's tab bar */
   padding: 0;
 }
-.workbench[data-narrow] .wb-toggles,
-.workbench[data-narrow] .wb-status {
+.workbench[data-narrow] .wb-toggles {
   display: none;
 }
 .workbench[data-narrow] .wb-float {
   border: 0;
   border-radius: 0;
-  box-shadow: none;
 }
 .workbench[data-narrow] .wb-rail {
   border-top: 1px solid var(--border);
+  background: var(--surface);
 }
 .workbench[data-narrow] .wb-rail ul {
   flex-direction: row;
@@ -478,8 +484,7 @@ html:has(.workbench) body {
   .wb-rail,
   .wb-left,
   .wb-right,
-  .wb-tabs,
-  .wb-status {
+  .wb-tabs {
     display: none;
   }
 }

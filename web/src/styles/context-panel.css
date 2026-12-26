@@ -27,7 +27,8 @@
   z-index: var(--z-drawer);
   width: var(--context-panel);
   max-width: 100%;
-  border-left: 1px solid var(--border-strong);
+  border: 1px solid var(--overlay-edge);
+  box-shadow: var(--shadow-float);
   animation: panel-in var(--motion-slow) var(--ease-enter);
 }
 @media (max-width: 1023.98px) {
@@ -44,7 +45,7 @@
 @media (max-width: 767.98px) {
   .shell[data-panel="drawer"] .context-panel {
     width: 100%;
-    border-left: 0;
+    border: 0;
   }
 }
 .context-panel:focus {
@@ -79,9 +80,6 @@
   align-items: center;
   gap: var(--space-4) var(--space-8);
   padding: var(--space-8) 0;
-}
-.runner-list li + li {
-  border-top: 1px solid var(--border);
 }
 .runner-name {
   min-width: 0;

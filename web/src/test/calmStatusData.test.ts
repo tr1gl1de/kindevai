@@ -44,10 +44,9 @@ describe("criterion 1: a neutral or good state is an icon and words", () => {
 });
 
 describe("badges beside other uses (review of #747)", () => {
-  // The count of nav-count is round: a taller box would make an oval of it (its own sheet is not this task's).
-  it("gives the badge's height to every badge but a count", () => {
-    expect(decl(".badge", "min-height")).toBeUndefined();
-    expect(decl(".badge:not(.nav-count)", "min-height")).toBe("calc(var(--leading-compact) + var(--space-4))");
+  // A count is a figure of its own, not a badge (KIN-678).
+  it("gives every badge one height, tinted or not", () => {
+    expect(decl(".badge", "min-height")).toBe("calc(var(--leading-compact) + var(--space-4))");
   });
 
   it("does not add a margin to tags their container already spaces", () => {

@@ -41,17 +41,12 @@
     grid-template-rows: auto minmax(0, 1fr);
     grid-template-columns: var(--sidebar) minmax(0, 1fr);
     grid-template-areas: "header header" "sidebar main";
-    background-image: linear-gradient(
-      to right,
-      var(--surface) calc(var(--sidebar) - 1px),
-      var(--border) calc(var(--sidebar) - 1px) var(--sidebar),
-      transparent var(--sidebar)
-    );
   }
   .topbar {
     z-index: var(--z-header);
     flex-wrap: nowrap;
     padding: 0 var(--space-32) 0 var(--space-16);
+    background: var(--bg); /* KIN-678: the frame lies on the page, its columns are parted by space */
   }
   .brand {
     width: calc(var(--sidebar) - 2 * var(--space-16));
@@ -61,7 +56,6 @@
     overflow-y: auto;
     align-self: stretch;
     padding: var(--space-16) var(--space-12);
-    border-right: 1px solid var(--border);
   }
   /* The whole centre scrolls (the wheel works over its margins, the scrollbar sits at its edge); the padding keeps the
      same column of at most --width-list. */
@@ -108,6 +102,9 @@
   height: var(--scroll-fade);
   background: linear-gradient(to bottom, transparent, var(--surface));
   pointer-events: none;
+}
+.sidebar::after {
+  background: linear-gradient(to bottom, transparent, var(--bg));
 }
 .content:focus {
   outline: none;

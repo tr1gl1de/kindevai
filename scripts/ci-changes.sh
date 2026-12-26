@@ -12,7 +12,7 @@ while IFS= read -r f; do
   case "$f" in
     *.go | web/dist/*) go=true ;;
     web/*) web=true code=true ;;
-    README.md | README.ru.md | docs/demo/* | docs/brand/* | docs/site/*) web=true ;;
+    README.md | README.ru.md | docs/demo/* | docs/brand/* | docs/design/* | docs/site/*) web=true ;;
     docs/* | .claude/*.md | CLAUDE.md) ;;
     *) go=true ;;
   esac

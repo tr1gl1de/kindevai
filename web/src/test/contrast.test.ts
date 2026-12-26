@@ -131,6 +131,14 @@ describe.each(Object.entries(themes))("%s theme", (_, t) => {
     expect(ratio(t[fg]!, t[bg]!)).toBeGreaterThanOrEqual(min);
   });
 
+  // KIN-672: tone parts, a line only whispers; it is still there where it is the last sign (a table's rows).
+  it("keeps the decorative line quiet on every ground: seen, at most 1.45:1", () => {
+    for (const bg of ["--bg", "--surface"]) {
+      expect(ratio(t["--border"]!, t[bg]!)).toBeGreaterThan(1.15);
+      expect(ratio(t["--border"]!, t[bg]!)).toBeLessThanOrEqual(1.45);
+    }
+  });
+
   it("checks or exempts every colour token it declares", () => {
     const covered = new Set([...PAIRS.flatMap(([fg, bgs]) => [fg, ...bgs]), ...Object.keys(DECORATIVE)]);
     expect(Object.keys(t).filter((name) => !covered.has(name))).toEqual([]);
@@ -195,6 +203,8 @@ const MIXES: Record<string, { of: string; text: string[] }> = {
   "--action-fill": { of: "--text", text: ["--text", "--muted", "--link"] },
   "--state-selected": { of: "--primary", text: ["--text", "--muted"] },
   "--state-hover": { of: "--text", text: ["--text", "--muted", "--control"] }, // --control: the edge of a hovered option
+  // KIN-672: raw text on a well: code in its syntax colours, a log's errors, a file's icon.
+  "--well": { of: "--text", text: ["--text", "--muted", "--link", "--accent", "--danger", "--syntax-keyword", "--syntax-string", "--syntax-number", "--syntax-comment", "--syntax-title", "--syntax-deleted"] },
   "--state-press": { of: "--text", text: ["--text"] },
 };
 
@@ -219,7 +229,8 @@ describe.each(Object.entries(themes))("%s theme, mixed fills (KIN-567)", (theme,
     const filled = over(t[of]!, mix.part, t[ground]!);
     const hovered = over(t["--text"]!, share("--state-hover").part, filled);
     // Muted words on a track (a segment not chosen) turn to --text under the pointer, so only --text meets the veil.
-    for (const bg of fg === "--muted" ? [filled] : [filled, hovered]) expect(ratio(t[fg]!, bg)).toBeGreaterThanOrEqual(TEXT);
+    // Code is never a target itself, so its syntax colours do not meet the veil either.
+    for (const bg of fg === "--muted" || fg.startsWith("--syntax-") ? [filled] : [filled, hovered]) expect(ratio(t[fg]!, bg)).toBeGreaterThanOrEqual(TEXT);
   });
 
   it.each(SURFACES)("the ring of a toggle that is on has 3:1, with a margin, on its fill over %s", (ground) => {

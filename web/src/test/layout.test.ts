@@ -297,7 +297,7 @@ describe("business IDE layout", () => {
   });
 });
 
-// Brandbook §04: h1 32/40, h2 24/32, h3 20/28, body 16/24, compact 14/20, caption 12/18, code 13/21.
+// Comfortable (touch, Mini App): h1 32/40 (28/36 on a phone), h2 24/32, h3 20/28, interface 16/24. Compact: direction.test.ts.
 const SCALE: Record<string, [string, string]> = {
   h1: ["32px", "40px"],
   h2: ["24px", "32px"],
@@ -310,7 +310,7 @@ const SCALE: Record<string, [string, string]> = {
   control: ["16px", "24px"],
   // KIN-567: text by role; compact density sets the interface to the compact step (direction.test.ts).
   ui: ["16px", "24px"],
-  read: ["16px", "24px"],
+  read: ["16px", "26px"],
 };
 
 describe("type scale", () => {
@@ -322,7 +322,7 @@ describe("type scale", () => {
   // KIN-353: WCAG 1.4.8 (line height) and HIG (no text under 11 pt); headings are short and sit tighter.
   it("keeps running text at 1.5 and nothing under 12 px", () => {
     const px = (v: string) => Number.parseInt(v, 10);
-    for (const step of ["body", "caption", "code"]) expect(px(SCALE[step]![1]) / px(SCALE[step]![0])).toBeGreaterThanOrEqual(1.5);
+    for (const step of ["body", "caption", "code", "read"]) expect(px(SCALE[step]![1]) / px(SCALE[step]![0])).toBeGreaterThanOrEqual(1.5);
     for (const sentence of ["p.small", "p.field-hint", "p.field-error"]) expect(decl(sentence, "line-height")).toBe("1.5"); // the compact step
     expect(Math.min(...Object.values(SCALE).map(([size]) => px(size)))).toBe(12);
   });

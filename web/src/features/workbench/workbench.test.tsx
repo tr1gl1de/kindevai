@@ -389,18 +389,15 @@ describe("workbench skeleton: floating panels and pills", () => {
     expect(rule(wb, ".workbench")).toMatch(/padding:[^;]*var\(--frame-gap\)/);
     const float = rule(wb, ".wb-float");
     expect(float).toMatch(/border-radius:\s*var\(--radius-xl\)/);
-    expect(float).toMatch(/box-shadow:\s*var\(--shadow-panel\)/);
+    expect(float).not.toMatch(/box-shadow/); // KIN-672: panels part by tone
     expect(float).toMatch(/overflow:\s*hidden/);
     for (const sel of [".wb-rail", ".wb-left", ".wb-right", ".wb-top", ".wb-status", ".wb-tabs"]) {
       expect([sel, rule(wb, sel)]).not.toEqual([sel, expect.stringMatching(/border-(right|left|top|bottom):\s*1px/)]);
     }
     expect(tokens).toMatch(/--frame-gap:\s*var\(--space-8\)/);
-    expect(tokens).toMatch(/--shadow-panel:/);
   });
 
-  it("keeps the radii a little smaller than before: dialogs and panels at 20 px, 16 px in compact", () => {
-    const comfy = tokens.split("@media")[0]!;
-    expect(comfy).toMatch(/--radius-xl:\s*20px/);
-    expect(tokens).toMatch(/\[data-density="compact"\][^{]*\{[^}]*--radius-xl:\s*16px/);
+  it("rounds dialogs and panels at 12 px (KIN-672)", () => {
+    expect(tokens).toMatch(/--radius-xl:\s*12px/);
   });
 });

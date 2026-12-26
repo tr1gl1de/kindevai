@@ -231,7 +231,7 @@
   line-height: var(--leading-caption);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  background: var(--bg);
+  background: var(--well);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
@@ -398,7 +398,7 @@
   overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg);
+  background: var(--well);
   font-family: var(--font-mono);
   font-size: var(--size-code);
   line-height: var(--leading-code);
@@ -409,7 +409,7 @@
   padding: var(--space-8) var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg);
+  background: var(--well);
 }
 .gh-progress-done {
   border-color: var(--success);

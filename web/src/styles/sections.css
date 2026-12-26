@@ -82,7 +82,7 @@
    (`section-stack`), parted by a rule. The surface is a card's: parts inside it stay flat. */
 .section-block,
 .section-stack {
-  background: var(--surface);
+  background: var(--card-ground);
   border: 1px solid var(--border);
   border-radius: var(--radius-surface);
 }

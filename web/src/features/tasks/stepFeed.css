@@ -21,7 +21,7 @@
 }
 /* The line from a mark to the next one belongs to the step it leaves; the last step has none. */
 .feed-step:not(:last-child) {
-  background: linear-gradient(var(--border), var(--border)) no-repeat calc(var(--feed-mark) / 2 - 1px) calc(var(--feed-mark) + var(--space-4)) / 2px
+  background: linear-gradient(var(--field-edge), var(--field-edge)) no-repeat calc(var(--feed-mark) / 2 - 1px) calc(var(--feed-mark) + var(--space-4)) / 2px
     calc(100% - var(--feed-mark) - var(--space-8));
 }
 /* :where, so the tone of a state (badges.css) paints over the neutral ground. */

@@ -5,6 +5,11 @@
   color-scheme: light dark;
   --bg: var(--tg-theme-bg-color, #f9f6ec); /* brand Cream */
   --surface: var(--tg-theme-secondary-bg-color, #ffffff);
+  /* KIN-672: the ground of a card, told from what it lies on by tone: the surface on the page, the page's tone on a panel
+     (what is painted with --surface and holds cards redeclares it: .wb-float, .context-panel, .popover). */
+  --card-ground: var(--surface);
+  /* What holds raw text (code, a log, a command, a chip): a step darker than whatever it lies on, a card included. */
+  --well: color-mix(in srgb, var(--text) 5%, transparent);
   --text: var(--tg-theme-text-color, #242420); /* brand Charcoal: 14.4:1 */
   --muted: var(--tg-theme-hint-color, #5c6056); /* 6.0 / 6.4 / 5.6:1 */
   /* Honey fill of primary buttons and the skip link; Charcoal text on it (9.1:1), never white. */
@@ -16,7 +21,7 @@
   /* KIN-186: checked checkboxes, radios, range thumbs (accent-color): dark amber, as Honey on Cream is 1.6:1;
      Telegram's own button colour in the Mini App. */
   --control: var(--tg-theme-button-color, #805300);
-  --border: #d9d5c9; /* decorative dividers and outlines only */
+  --border: #e6e2d7; /* decorative dividers and outlines only; quiet (KIN-672): 1.2 / 1.3:1 */
   --border-strong: #817f74; /* control boundaries, chart axes: 3.7 / 4.0 / 3.5:1 (KIN-111) */
   --field-edge: #8a887c; /* KIN-567: the lightest edge of a field, and fill of a chart, that keeps 3:1: 3.3 / 3.5 / 3.1:1 */
   --danger: #b42335; /* 6.0:1 */
@@ -33,17 +38,16 @@
   --success: #28734d; /* 5.3 / 5.7 / 5.0:1 */
   --info: #255a91; /* 6.6 / 7.1 / 6.2:1 */
   /* KIN-269: the scales. A sheet names a token, never a number (stylelint.config.mjs). */
-  /* KIN-470 (KIN-431): the radius follows the size of the element; Material's shape scale and Apple's concentric corners
-     are the sources (.claude/rules/ux.md). A corner inside another is the outer radius less the gap between them. */
-  --radius-xs: 4px; /* the smallest: checkbox, chip */
-  --radius-sm: 6px; /* inside a control: menu items, tooltips, inline code */
-  --radius: 10px; /* controls (the medium tier) */
-  --radius-lg: 16px; /* cards, popovers, messages */
-  --radius-xl: 20px; /* the largest: dialogs, sheets and the workbench's floating panels (a little rounder looked toy-like) */
-  --radius-full: 999px; /* pills, dots, avatars */
-  /* KIN-567: the radius by role (docs/brand/components.md, "Direction"): an action is a pill, a field and a segmented track
-     have the corner of a control, a surface the large one. Redeclared in the compact block, where the tiers change. */
-  --radius-action: var(--radius-full);
+  /* KIN-672: one restrained radius scale for every density (docs/design/calm-ui.md): the bigger the element, the bigger
+     the corner, none of them bubbly. A corner inside another is the outer radius less the gap between them. */
+  --radius-sm: 4px; /* inside a control: badge, chip, checkbox, menu item, tooltip, inline code */
+  --radius-xs: var(--radius-sm); /* the old name of the smallest step */
+  --radius: 6px; /* controls: button, field, tab, segmented track, a row that is a target */
+  --radius-lg: 8px; /* cards, popovers, menus, messages */
+  --radius-xl: 12px; /* dialogs, sheets, the workbench's panels, the composer */
+  --radius-full: 999px; /* round by nature only: avatar, status dot, switch, meter and slider track */
+  /* The radius by role: an action and a field share the corner of a control, a surface has the next one. */
+  --radius-action: var(--radius);
   --radius-field: var(--radius);
   --radius-surface: var(--radius-lg);
   --space-4: 4px;
@@ -54,9 +58,10 @@
   --space-32: 32px;
   --space-48: 48px;
   /* KIN-567: vertical rhythm by role. Parts of a page or panel, a heading and what it heads, sentences and rows. */
-  --gap-section: var(--space-24);
+  --gap-section: var(--space-32);
   --gap-head: var(--space-8);
   --gap-text: var(--space-12);
+  --row-pad: var(--space-12); /* KIN-672: over and under a row of a list; rows are parted by it, not by a line */
   --focus-ring: 3px; /* KIN-635: the width of every focus ring (never thinner) */
   --hairline: 2px; /* optical gap inside one control (a badge's padding, stacked nav rows), not layout spacing */
   --tap: 44px;
@@ -100,14 +105,8 @@
   /* The soft lift of the chat's cards (a message, the composer, a suggestion), the one exception to "cards lie flat"
      (owner, 18.12.2026): the ink at a low alpha, both themes. */
   --shadow-lift: 0 1px 2px color-mix(in srgb, var(--shadow-ink) 8%, transparent), 0 4px 16px -8px color-mix(in srgb, var(--shadow-ink) 16%, transparent);
-  /* The workbench's floating skeleton: panels lie on the page apart by --frame-gap and lift off it by a soft shadow
-     (they stay in place, unlike a menu: a low, wide shadow, not --shadow-float); in dark, where shadows fade, the panel's
-     hairline edge carries it. */
+  /* The workbench's skeleton: panels lie on the page apart by --frame-gap, told from it by tone alone (KIN-672). */
   --frame-gap: var(--space-8);
-  --panel-edge: color-mix(in srgb, var(--border) 60%, transparent);
-  --shadow-panel:
-    0 1px 2px color-mix(in srgb, var(--shadow-ink) 5%, transparent),
-    0 6px 24px -12px color-mix(in srgb, var(--shadow-ink) 18%, transparent);
   /* State layers (Material): a veil of the text colour over whatever fill a control has, so hover and selection work on
      any surface and in any theme, Telegram's included. --tint: how much of a tone a badge or a chosen segment takes. */
   --state-hover: color-mix(in srgb, var(--text) 6%, transparent);
@@ -125,13 +124,13 @@
   --disabled-opacity: 0.55;
   /* Type: weights by role and optical tracking (large sizes set a little tighter, The Elements of Typographic Style). */
   --weight-text: 400; /* running text, and what is set back to it */
-  --weight-quiet: 500; /* the ones not chosen, beside the chosen one in strong */
-  --weight-label: 600;
-  --weight-strong: 700;
-  --weight-heading: 800;
-  --tracking-h1: -0.02em;
-  --tracking-h2: -0.015em;
-  --tracking-h3: -0.01em;
+  --weight-quiet: 400; /* the ones not chosen, beside the chosen one in strong */
+  --weight-label: 500;
+  --weight-strong: 600;
+  --weight-heading: 600;
+  --tracking-h1: -0.01em; /* the serif */
+  --tracking-h2: -0.011em; /* Inter's own tracking at 16 and 14 px */
+  --tracking-h3: -0.006em;
   /* KIN-163: safe areas — the device's (notch, home indicator; Telegram full screen sends its own) plus the area
      under Telegram's controls in full screen (webapp.ts followSafeArea). */
   --safe-top: calc(max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px)) + var(--tg-content-safe-area-inset-top, 0px));
@@ -158,7 +157,7 @@
   --context-panel: 360px;
   --bottom-bar: 0px; /* KIN-271: the height of the tab bar where there is one (tab-bar.css) */
   --scroll-fade: 32px; /* KIN-179: the fade at the bottom of a column that scrolls on its own */
-  /* Brandbook type scale: size/line height pairs, always set together. */
+  /* Type scale: size/line height pairs, always set together. Here for touch and the Mini App; compact below. */
   --size-h1: 32px;
   --leading-h1: 40px;
   --size-h2: 24px;
@@ -172,7 +171,7 @@
   --size-ui: 16px;
   --leading-ui: 24px;
   --size-read: 16px;
-  --leading-read: 24px;
+  --leading-read: 26px;
   --size-compact: 14px;
   --leading-compact: 20px; /* labels, facts, rows; sentences in this step take 1.5 (base.css) */
   --size-caption: 12px;
@@ -215,7 +214,9 @@
   --syntax-deleted: #b42335;
   /* Folded code shows this much of itself (ui/CodeBlock, FOLD_LINES). */
   --code-fold-height: calc(12 * var(--leading-code));
-  --font-ui: "Nunito Sans Variable", "Nunito Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* KIN-672: Inter for the interface; Source Serif 4 for h1 and the agent's prose, what is read rather than operated. */
+  --font-display: "Source Serif 4 Variable", "Source Serif 4", Charter, Georgia, "Times New Roman", serif;
+  --font-ui: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   /* KIN-631: until JetBrains Mono is there a letter takes the same 0.6 em, so a line with code in it does not wrap anew when
      it comes: Menlo, Liberation and DejaVu are that wide, Consolas is scaled to it (base.css). */
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", Menlo, "Kindevai Consolas", "Liberation Mono", "DejaVu Sans Mono", ui-monospace, monospace;
@@ -237,7 +238,7 @@
     --accent: var(--tg-theme-link-color, #ffb928);
     --link: var(--tg-theme-link-color, #ffd16a);
     --control: var(--tg-theme-button-color, #ffb928);
-    --border: #46463c;
+    --border: #363630;
     --border-strong: #88887b; /* 4.9 / 4.3 / 4.1:1 */
     --field-edge: #74746a; /* 3.7 / 3.3 / 3.1:1 */
     --thumb: var(--thumb-raised);
@@ -282,7 +283,7 @@
   --accent: var(--tg-theme-link-color, #ffb928);
   --link: var(--tg-theme-link-color, #ffd16a);
   --control: var(--tg-theme-button-color, #ffb928);
-  --border: #46463c;
+  --border: #363630;
   --border-strong: #88887b;
   --field-edge: #74746a;
   --thumb: var(--thumb-raised);
@@ -348,21 +349,14 @@
     --control-pad-icon: calc((var(--control-h) - var(--icon-control)) / 2 - var(--control-border));
     --control-h-sm: 28px;
     --control-pad-y-sm: calc((var(--control-h-sm) - var(--leading-compact)) / 2 - var(--control-border));
-    --radius-xs: 3px;
-    --radius-sm: 5px;
-    --radius: 8px;
-    --radius-lg: 12px;
-    --radius-xl: 16px;
-    --radius-field: var(--radius);
-    --radius-surface: var(--radius-lg);
     --control-pad: var(--space-12);
     --card-pad: var(--space-12);
     --stack-gap: var(--space-8);
     --size-h1: 24px;
     --leading-h1: 32px;
-    --size-h2: 20px;
-    --leading-h2: 28px;
-    --size-h3: 16px;
-    --leading-h3: 24px;
+    --size-h2: 16px;
+    --leading-h2: 24px;
+    --size-h3: 14px;
+    --leading-h3: 20px;
   }
 }

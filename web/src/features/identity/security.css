@@ -82,7 +82,7 @@
   height: 40px;
   border-radius: var(--radius-full);
   border: 1px solid var(--border);
-  background: var(--bg);
+  background: var(--well);
   color: var(--text);
 }
 .session-network {

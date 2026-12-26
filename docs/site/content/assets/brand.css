@@ -1,7 +1,7 @@
 /* Kindevai Brand System v1.0 (docs/brand): Honey #FFB928 (main action), Charcoal #242420 (text),
    Cream #F9F6EC (background), Sage #899680 (supporting graphics). Fonts are never loaded from a CDN. */
 :root {
-  --md-text-font: "Nunito Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --md-text-font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --md-code-font: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 [data-md-color-scheme="default"] {

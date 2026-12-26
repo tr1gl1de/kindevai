@@ -23,7 +23,7 @@
   line-height: var(--leading-h3);
   letter-spacing: 0.05em;
   padding: var(--space-8) var(--space-12);
-  background: var(--bg);
+  background: var(--well);
   border: 1px dashed var(--border);
   border-radius: var(--radius);
   user-select: all;
@@ -52,7 +52,7 @@
 .command {
   margin: var(--space-8) 0;
   padding: var(--space-8) var(--space-12);
-  background: var(--bg);
+  background: var(--well);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   overflow-x: auto;

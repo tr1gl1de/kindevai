@@ -154,10 +154,8 @@ describe("roles of actions and fields (criterion 5)", () => {
     expect(all.filter((r) => r.selectors.some((s) => s.startsWith(".button")) && /none|^0/.test(r.decls.outline ?? ""))).toEqual([]);
   });
 
-  it("gives an action, a field and a surface radius roles of their own, in both densities", () => {
-    expect(["--radius-action", "--radius-field", "--radius-surface"].map((t) => decl(":root", t))).toEqual(["var(--radius-full)", "var(--radius)", "var(--radius-lg)"]);
-    // A var() resolves where it is declared, so the compact block repeats the two whose tier changes there.
-    expect([compact["--radius-field"], compact["--radius-surface"]]).toEqual(["var(--radius)", "var(--radius-lg)"]);
+  it("gives an action and a field the corner of a control, a surface the next one (KIN-672: no pills)", () => {
+    expect(["--radius-action", "--radius-field", "--radius-surface"].map((t) => decl(":root", t))).toEqual(["var(--radius)", "var(--radius)", "var(--radius-lg)"]);
     expect(decl(".button", "border-radius")).toBe("var(--radius-action)");
     for (const field of ["input", "select", "textarea", ".combobox-trigger"]) expect([field, decl(field, "border-radius")]).toEqual([field, "var(--radius-field)"]);
     expect(decl(".card", "border-radius")).toBe("var(--radius-surface)");
@@ -200,7 +198,7 @@ describe("roles of text (criterion 6)", () => {
   it("sets the interface at 14 px in compact density and 16 px elsewhere, reading at 16 px always", () => {
     expect([decl(":root", "--size-ui"), decl(":root", "--leading-ui")]).toEqual(["16px", "24px"]);
     expect([compact["--size-ui"], compact["--leading-ui"]]).toEqual(["var(--size-compact)", "var(--leading-compact)"]);
-    expect([decl(":root", "--size-read"), decl(":root", "--leading-read")]).toEqual(["16px", "24px"]);
+    expect([decl(":root", "--size-read"), decl(":root", "--leading-read")]).toEqual(["16px", "26px"]);
     expect([compact["--size-read"], compact["--leading-read"]]).toEqual([undefined, undefined]);
   });
 
@@ -271,5 +269,79 @@ describe("one language of states (KIN-635)", () => {
 
   it("rings a tag's dot, so any stored colour is seen on either theme", () => {
     expect(decl(".tag-dot", "box-shadow")).toBe("0 0 0 1px var(--field-edge)");
+  });
+});
+
+// KIN-672: docs/design/calm-ui.md as a contract: type, space, tone instead of lines.
+describe("calm foundation (KIN-672)", () => {
+  it("sets the compact scale: h1 24/32, h2 16/24, h3 14/20, caption 12/18", () => {
+    expect(["h1", "h2", "h3"].map((h) => [compact[`--size-${h}`], compact[`--leading-${h}`]])).toEqual([["24px", "32px"], ["16px", "24px"], ["14px", "20px"]]);
+    expect([decl(":root", "--size-caption"), decl(":root", "--leading-caption")]).toEqual(["12px", "18px"]);
+  });
+
+  it("keeps touch and the Mini App at 16/24 and a phone's h1 at 28 px", () => {
+    expect([decl(":root", "--size-ui"), decl(":root", "--leading-ui")]).toEqual(["16px", "24px"]);
+    expect(decl(":root", "--size-h1", "(max-width: 767.98px)")).toBe("28px");
+  });
+
+  it("knows three weights under the old role names", () => {
+    expect(["text", "quiet", "label", "strong", "heading"].map((w) => decl(":root", `--weight-${w}`))).toEqual(["400", "400", "500", "600", "600"]);
+  });
+
+  it("sets h1 and the agent's prose in the display face, and nothing else", () => {
+    const display = files.filter((f) => f.endsWith(".css") && !f.startsWith("gallery/") && f !== "styles/tokens.css")
+      .flatMap((f) => {
+        const out: string[] = [];
+        parse(read(f)).walkDecls("font-family", (d) => void (d.value === "var(--font-display)" && out.push((d.parent as Rule).selector)));
+        return out;
+      });
+    expect(display.sort()).toEqual([".message-agent > .message-answer .md :is(p, ul, ol, blockquote)", "h1"]);
+  });
+
+  it("lets reading text have its 26 px, and never sets a heading in it smaller than the text", () => {
+    expect(decl(".md p", "line-height")).toBe("var(--leading-read)");
+    for (const h of ["h3", "h4", "h5", "h6"]) expect([h, decl(`.md ${h}`, "font-size")]).toEqual([h, "var(--size-read)"]);
+  });
+
+  it("spaces by 4/8/12/16/24/32/48, sections by 32, and a list row by its own token", () => {
+    expect([4, 8, 12, 16, 24, 32, 48].map((n) => decl(":root", `--space-${n}`))).toEqual(["4px", "8px", "12px", "16px", "24px", "32px", "48px"]);
+    expect(["--gap-section", "--gap-head", "--gap-text", "--row-pad"].map((t) => decl(":root", t))).toEqual(["var(--space-32)", "var(--space-8)", "var(--space-12)", "var(--space-12)"]);
+    expect(decl(".data-list-row", "padding")).toBe("var(--row-pad) 0");
+  });
+
+  it("parts panels and cards by tone: no panel shadow or edge, a card takes the ground its place gives it", () => {
+    expect(files.filter((f) => f.endsWith(".css")).filter((f) => /--shadow-panel|--panel-edge/.test(read(f)))).toEqual([]);
+    expect([decl(".wb-float", "border"), decl(".wb-float", "box-shadow")]).toEqual(["1px solid transparent", undefined]);
+    expect([decl(":root", "--card-ground"), decl(".wb-float", "--card-ground"), decl(".card", "background")]).toEqual(["var(--surface)", "var(--bg)", "var(--card-ground)"]);
+  });
+
+  it("draws a well by a veil, so it is seen on a card of any ground, and a block of code with a surface's corner", () => {
+    const wells = [".chip", ".md pre", ".md :not(pre, .chip) > code", ".code-block", ".folded-output pre", ".command", ".secret-value"];
+    for (const s of wells) expect([s, decl(s, "background")]).toEqual([s, "var(--well)"]);
+    expect(decl(":root", "--well")).toBe("color-mix(in srgb, var(--text) 5%, transparent)");
+    for (const s of [".md pre", ".code-block"]) expect([s, decl(s, "border-radius")]).toEqual([s, "var(--radius-lg)"]);
+  });
+
+  it("gives every surface that holds cards the card's other tone, and a block of a page the card's ground", () => {
+    for (const s of [".wb-float", ".context-panel", ".popover"]) expect([s, decl(s, "background"), decl(s, "--card-ground")]).toEqual([s, "var(--surface)", "var(--bg)"]);
+    for (const s of [".section-block", ".section-stack", ".card .form-footer.sticky"]) expect([s, decl(s, "background")]).toEqual([s, "var(--card-ground)"]);
+  });
+
+  // The quiet --border is a line between things; what has a meaning of its own (how far, what follows what) keeps 3:1.
+  it("draws a slider's track and the line between the steps of a task in --field-edge", () => {
+    expect(decl(".slider-track > input::-moz-range-track", "background")).toBe("var(--field-edge)");
+    expect(decl(".slider-track > input::-webkit-slider-runnable-track", "background")).toContain("var(--field-edge)");
+    expect(read("features/tasks/stepFeed.css")).toContain("linear-gradient(var(--field-edge), var(--field-edge))");
+  });
+
+  // Criterion 5: the how-to the next tasks follow stays short, in both languages, and names the real radii.
+  it.each(["calm-ui.md", "calm-ui.ru.md"])("docs/design/%s is at most 100 lines and its table of corners is the tokens'", (name) => {
+    const doc = read(`../../docs/design/${name}`);
+    expect(doc.split("\n").length).toBeLessThanOrEqual(100);
+    for (const t of ["--radius-sm", "--radius", "--radius-lg", "--radius-xl"]) {
+      const row = doc.split("\n").find((l) => l.startsWith(`| \`${t}\``))!;
+      expect([t, `${row.split("|")[2]!.trim()}px`]).toEqual([t, decl(":root", t)]);
+    }
+    expect(doc).toContain("`--radius-full`");
   });
 });

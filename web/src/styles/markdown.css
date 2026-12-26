@@ -27,7 +27,7 @@
 }
 .md p,
 .md li {
-  line-height: 1.5;
+  line-height: var(--leading-read); /* over the 1.5 of WCAG 1.4.8 */
 }
 .md ul,
 .md ol {
@@ -41,17 +41,19 @@
 .md h5,
 .md h6 {
   margin: var(--space-16) 0 var(--space-8);
+  /* The text's own size: a heading in what is read is told by its weight and the room over it, in any density. */
+  font-size: var(--size-read);
+  line-height: var(--leading-read);
 }
 .md h4,
 .md h5,
 .md h6 {
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
+  font-weight: var(--weight-label);
 }
 .md :not(pre, .chip) > code {
   padding: 0 var(--space-4);
   border-radius: var(--radius-sm);
-  background: var(--bg);
+  background: var(--well);
   border: 1px solid var(--border);
 }
 /* KIN-483: a file path is a chip in the line (ui/Chip), an issue key a link to its card. */
@@ -70,8 +72,8 @@
 .md pre {
   padding: var(--space-12);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg);
+  border-radius: var(--radius-lg);
+  background: var(--well);
   overflow-x: auto;
 }
 .md blockquote {

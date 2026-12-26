@@ -73,7 +73,7 @@
   overflow: auto;
   padding: var(--space-8);
   margin: 0;
-  background: var(--bg);
+  background: var(--well);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   font-size: var(--size-code);

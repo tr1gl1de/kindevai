@@ -58,7 +58,7 @@ export function CliUsageSection({ runner }: { runner: Runner }) {
   );
 
   return (
-    <Card title={t("cliUsage.title")} actions={actions} className="page-section cli-usage">
+    <Card flat title={t("cliUsage.title")} actions={actions} className="page-section cli-usage">
       {runner.status === "approved" && (
         <p id="cli-usage-refresh-note" className="muted small">
           {coolingDown

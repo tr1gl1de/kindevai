@@ -34,12 +34,12 @@ const spaced = (list: string) => list.split(",").join(", ");
  * The public IPv4 a runner's AI CLIs may leave from (KIN-289, Owner): what the machine has now and the address to confirm.
  * The check is optional (KIN-513): while it is off, the card says why one would turn it on and offers to.
  */
-export function EgressCheckSection({ runner, headingLevel }: { runner: Runner; headingLevel?: 2 | 3 }) {
+export function EgressCheckSection({ runner, headingLevel, flat }: { runner: Runner; headingLevel?: 2 | 3; flat?: boolean }) {
   const { t } = useTranslation();
   const checks = useRunnerChecks(5_000);
   const check = checks.data?.find((c) => c.runnerId === runner.id);
   return (
-    <Card title={t("egressCheck.title")} headingLevel={headingLevel} id="machine-ipv4" className="page-section">
+    <Card title={t("egressCheck.title")} headingLevel={headingLevel} flat={flat} id="machine-ipv4" className="page-section">
       {check?.mode !== "undecided" && <p className="muted">{t("egressCheck.hint")}</p>}
       {checks.isPending ? (
         <Loading />

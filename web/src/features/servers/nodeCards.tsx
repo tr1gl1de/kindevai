@@ -10,6 +10,7 @@ import { useMe } from "../identity/api";
 import { Name } from "../../ui/CliText";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { DescriptionList } from "../../ui/DescriptionList";
+import { Disclosure } from "../../ui/Disclosure";
 import { EmptyState, ErrorState } from "../../ui/feedback";
 import { errorMessage, useShownData } from "../../ui/errors";
 import { formatBytes, formatDuration } from "../../ui/format";
@@ -47,7 +48,7 @@ export function UsageCard({ q, headingLevel }: { q: MetricsQuery; headingLevel?:
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   return (
-    <Card title={t("servers.usageTitle")} headingLevel={headingLevel} className="server-usage">
+    <Card flat title={t("servers.usageTitle")} headingLevel={headingLevel} className="server-usage">
       <MetricsGate q={q}>
         {(d) => {
           const m = d.metrics;
@@ -94,6 +95,7 @@ export function UsageCard({ q, headingLevel }: { q: MetricsQuery; headingLevel?:
                 />
               ))}
               {m && (
+                <Disclosure variant="technical" title={t("servers.moreReadings")}>
                 <DescriptionList
                   className="server-live"
                   items={[
@@ -116,6 +118,7 @@ export function UsageCard({ q, headingLevel }: { q: MetricsQuery; headingLevel?:
                     },
                   ]}
                 />
+                </Disclosure>
               )}
             </>
           );
@@ -147,7 +150,7 @@ export function AllocationCard({ id, metrics, headingLevel }: { id: string; metr
   const q = useNodeBudget(id);
   const data = useShownData(q);
   return (
-    <Card title={t("servers.allocationTitle")} headingLevel={headingLevel} className="server-allocation">
+    <Card flat title={t("servers.allocationTitle")} headingLevel={headingLevel} className="server-allocation">
       <p className="muted">{t("servers.allocationHint")}</p>
       {q.isPending ? (
         <Skeleton variant="card" lines={3} />
@@ -313,6 +316,7 @@ export function WorkloadsCard({ runner }: { runner: Runner }) {
   ];
   return (
     <Card
+      flat
       title={t("servers.workloadsTitle")}
       className="server-workloads"
       actions={
@@ -349,7 +353,7 @@ export function PolicyCard({ id }: { id: string }) {
   const q = useNodePolicy(id);
   const data = useShownData(q);
   return (
-    <Card title={t("servers.policyTitle")} className="server-policy">
+    <Card flat title={t("servers.policyTitle")} className="server-policy">
       {q.isPending ? (
         <Skeleton variant="card" lines={4} />
       ) : !data ? (
@@ -386,7 +390,7 @@ function PolicyBody({ id, v }: { id: string; v: NodePolicy }) {
     <>
       <p className="server-badges">
         <Badge tone={paused ? "success" : "neutral"}>{paused ? t("servers.policyOn") : t("servers.policyOff")}</Badge>
-        <Badge>{v.default ? t("servers.policyDefault") : t("servers.policyCustom")}</Badge>
+        <span className="muted">{v.default ? t("servers.policyDefault") : t("servers.policyCustom")}</span>
       </p>
       <DescriptionList
         items={[

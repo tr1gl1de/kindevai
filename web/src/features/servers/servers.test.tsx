@@ -123,7 +123,7 @@ function serveNode(m: NodeMetrics = metrics) {
 }
 
 describe("machines list: load, agent and additions", () => {
-  it("lists each server with its connection, live load and agent, unknown values as —", async () => {
+  it("lists each server with its connection and live load, unknown values as —", async () => {
     serveNode();
     const { container } = await renderApp("/machines");
     expect(await screen.findByRole("heading", { level: 1, name: "Machines" })).toBeInTheDocument();
@@ -133,7 +133,7 @@ describe("machines list: load, agent and additions", () => {
     expect(within(row).getByText("Online")).toBeInTheDocument();
     expect(await within(row).findByRole("progressbar", { name: "CPU" })).toHaveAttribute("aria-valuetext", "37%");
     expect(within(row).getByRole("progressbar", { name: "Memory" })).toHaveAttribute("aria-valuetext", expect.stringMatching(/^38%/));
-    expect(within(row).getByText("v0.9.0")).toBeInTheDocument();
+    expect(within(row).queryByText("v0.9.0")).not.toBeInTheDocument(); // the program's version is on the machine's page (KIN-682)
     const other = within(main).getByRole("link", { name: "anna-macbook" }).closest("tr")!;
     // No data: the dash and its words, no gauge (KIN-573).
     expect(await within(other).findByText("CPU: —")).toHaveClass("visually-hidden");
@@ -148,7 +148,6 @@ describe("machines list: load, agent and additions", () => {
     const { container } = await renderApp("/machines");
     await screen.findByRole("heading", { level: 1, name: "Machines" });
     const row = (await within(screen.getByRole("main")).findByRole("link", { name: "build-01" })).closest("tr")!;
-    expect(within(row).getByText("0.9.0")).toBeInTheDocument();
     expect(within(row).getByText("The Kindevai program needs an update")).toHaveAttribute("title", "The panel runs 1.0.0. Update the Kindevai program on this machine.");
     const other = within(screen.getByRole("main")).getByRole("link", { name: "anna-macbook" }).closest("tr")!;
     expect(within(other).queryByText("The Kindevai program needs an update")).not.toBeInTheDocument();

@@ -17,7 +17,7 @@ export function OutputStorageSection({ o, machines }: { o: RunnerOutputStorage; 
   const lng = i18n.language;
   const names = new Map(machines.map((m) => [m.id, m.name]));
   return (
-    <section className="card volume" aria-labelledby="storage-output">
+    <section className="card flat volume" aria-labelledby="storage-output">
       <h2 id="storage-output">{t("storageOutput.title")}</h2>
       <Intro text={t("storageOutput.intro")} more={t("storageOutput.introMore")} />
       <Usage o={o} />
@@ -93,7 +93,7 @@ export function AgentArtifactsSection({ a }: { a: AgentArtifactsStorage }) {
   const pct = a.quotaBytes > 0 ? Math.min(100, Math.round((a.usedBytes / a.quotaBytes) * 100)) : 0;
   const used = formatBytes(a.usedBytes, lng);
   return (
-    <section className="card volume" aria-labelledby="storage-artifacts">
+    <section className="card flat volume" aria-labelledby="storage-artifacts">
       <h2 id="storage-artifacts">{t("storageArtifacts.title")}</h2>
       <p className="muted">{t("storageArtifacts.intro")}</p>
       {a.quotaBytes > 0 && (

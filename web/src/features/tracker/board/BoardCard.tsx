@@ -9,7 +9,7 @@ import { TaskStateBadge } from "../../tasks/badges";
 import { ownerState } from "../../tasks/ownerState";
 import { hasDefaultName, needsPerson, personBlocker } from "./model";
 import { workLine } from "./work";
-import { stageOf } from "../stage";
+import { stageOf } from "../../tasks/stage";
 import { RESTRICTED } from "../youtrack/model";
 import { BareButton } from "../../../ui/Button";
 import { RelationCount } from "../../../ui/RelationCount";

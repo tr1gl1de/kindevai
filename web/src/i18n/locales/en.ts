@@ -6428,7 +6428,6 @@ export const en = {
     adding: "Adding…",
     linkAdded: "Linked with {{key}}.",
     removeLink: "Remove link to {{key}}",
-    removeLinkShort: "Remove",
     linkRemoved: "Link to {{key}} removed.",
     linkRequired: "Enter a card's key.",
     linkCycle: "{{other}} and {{key}} would wait for each other, directly or through other cards, and neither could start. Remove a link in between first, or use “relates to”.",

@@ -1,4 +1,4 @@
-// KIN-691: the stage a tracker card's agent task is at, from what the card itself knows; never guessed.
+// KIN-691: the stage an agent task is at, from its state, wait reason and holds; never guessed.
 import { describe, expect, it } from "vitest";
 import type { BlockerKind, TaskState, WaitReason } from "../../api/types";
 import { stageOf } from "./stage";
@@ -33,7 +33,7 @@ describe("the stage of a card's task", () => {
 
   it.each<[BlockerKind, string]>([
     ["approval_plan", "approval"],
-    ["approval_scope", "approval"],
+    ["approval_scope", "work"],
     ["approval_merge", "merge"],
     ["merge_failed", "merge"],
     ["ci_failing", "review"],

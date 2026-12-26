@@ -1,7 +1,7 @@
 import type { BlockerKind, TaskState, WaitReason } from "../../api/types";
 import type { Stage } from "../../ui/StageTrack";
 
-// KIN-691: the stage of a card's agent task, for ui/StageTrack, from what a card and its page know. A stage that cannot
+// KIN-691: the stage of an agent task, for ui/StageTrack, from its state, wait reason and holds. A stage that cannot
 // be told is not guessed: a finished-badly task, or one waiting for a machine before or during the work, draws no track.
 
 /** A hold that names a place on the way; the others (a machine, a limit, a link, a note) do not. */
@@ -9,7 +9,7 @@ const BY_HOLD: Partial<Record<BlockerKind, Stage>> = {
   planning_queued: "plan",
   plan_needed: "plan",
   approval_plan: "approval",
-  approval_scope: "approval",
+  approval_scope: "work", // raised mid-work, by a step: the "approval" stage is the plan's
   decision: "work",
   ci_failing: "review",
   ci_no_checks: "review",
@@ -40,7 +40,7 @@ export function stageOf(
   if (state === "COMPLETED") return "done";
   if (state === "FAILED" || state === "CANCELLED") return undefined;
   for (const h of holds) {
-    // A hold read before the task's last change no longer holds (features/tasks/ownerState).
+    // A hold read before the task's last change no longer holds (ownerState.ts).
     const stage = (!h.taskState || h.taskState === state) && BY_HOLD[h.kind];
     if (stage) return stage;
   }

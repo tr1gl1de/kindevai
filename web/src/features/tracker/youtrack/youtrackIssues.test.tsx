@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
-import type { Me, Project, YouTrackBoard, YouTrackIssuePage, YouTrackRunChoices } from "../../../api/types";
+import type { IssueLinkKind, Me, Project, YouTrackBoard, YouTrackIssuePage, YouTrackRunChoices } from "../../../api/types";
 import { apiError, heldAnswer, json, owner, server } from "../../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../../test/render";
 import { boardFixture } from "../board/fixtures";
@@ -409,9 +409,14 @@ describe("links and stages of a YouTrack issue (KIN-691)", () => {
   it("draws the issue's links as a tree and keeps the word of a relation nobody has a kind for", async () => {
     const page = issuePage();
     page.issue = { ...page.issue, task: { id: "t1", state: "VERIFYING" } };
+    const link = (kind: IssueLinkKind, n: number, summary: string, relation: string) =>
+      ({ kind, relation, issueId: `SHOP-${n}`, summary, resolved: false, href: `https://yt.example/issue/SHOP-${n}`, here: true });
     page.detail!.links = [
       ...page.detail!.links,
-      { kind: "relates", relation: "duplicates", issueId: "SHOP-5", summary: "Old one", resolved: false, href: "https://yt.example/issue/SHOP-5", here: true },
+      link("relates", 5, "Old one", "duplicates"),
+      link("parent", 6, "A step of it", "parent for"),
+      link("subtask", 7, "The epic", "subtask of"),
+      link("blocks", 8, "Waits for it", "is required for"),
     ];
     setup({ page });
     await renderApp("/projects/p1/youtrack/SHOP-1");
@@ -422,7 +427,12 @@ describe("links and stages of a YouTrack issue (KIN-691)", () => {
     expect(screen.getByRole("list", { name: "Blocked by" })).toHaveTextContent("SHOP-2 Issue 2Resolved");
     const related = screen.getByRole("list", { name: "Related" });
     expect(related).toHaveTextContent("OPS-9");
-    expect(related).toHaveTextContent("SHOP-5 Old one · duplicates");
+    // YouTrack's word leads, so a cut title does not lose it (in whatever language YouTrack says it).
+    expect(related).toHaveTextContent("SHOP-5 duplicates · Old one");
+    // The kind is this issue's own role: the other one is what the tree names.
+    expect(screen.getByRole("list", { name: "Subtasks" })).toHaveTextContent("SHOP-6 A step of it");
+    expect(screen.getByRole("list", { name: "Parent" })).toHaveTextContent("SHOP-7 The epic");
+    expect(screen.getByRole("list", { name: "Blocks" })).toHaveTextContent("SHOP-8 Waits for it");
   });
 });
 

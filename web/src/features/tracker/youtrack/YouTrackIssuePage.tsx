@@ -12,7 +12,7 @@ import { useProject } from "../../projects/api";
 import { NotFoundPage } from "../../projects/NotFoundPage";
 import { TaskStateBadge } from "../../tasks/badges";
 import { rememberBoard } from "../board/lastBoard";
-import { stageOf } from "../stage";
+import { stageOf } from "../../tasks/stage";
 import { useYouTrackIssue } from "./api";
 import { Refused } from "./YouTrackIssues";
 import { YouTrackIssueView } from "./YouTrackIssueView";

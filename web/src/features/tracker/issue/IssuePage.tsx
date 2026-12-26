@@ -27,7 +27,7 @@ import { History } from "./History";
 import { IssueText } from "./IssueText";
 import { Links } from "./Links";
 import { isArchived } from "./model";
-import { stageOf } from "../stage";
+import { stageOf } from "../../tasks/stage";
 import "../styles";
 
 // KIN-246: a card of the local tracker, /issues/:key (RFC KB KIN-A-34 §6).

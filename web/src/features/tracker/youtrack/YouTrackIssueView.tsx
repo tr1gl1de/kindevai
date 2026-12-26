@@ -9,18 +9,16 @@ import { errorMessage } from "../../../ui/errors";
 import { ExternalLink } from "../../../ui/ExternalLink";
 import { ErrorState, FormAlert } from "../../../ui/feedback";
 import { formatBytes } from "../../../ui/format";
-import { RelationTree, type RelationNode } from "../../../ui/RelationTree";
+import { RelationTree, type RelationKind, type RelationNode } from "../../../ui/RelationTree";
 import { RelativeTime } from "../../../ui/RelativeTime";
 import { Skeleton } from "../../../ui/Skeleton";
 import { Tag } from "../../../ui/Tag";
 import { Markdown } from "../../../ui/Markdown";
+import { relationOf } from "../../tasks/relationKind";
 import { useReadAgain } from "./api";
 import { issueHref } from "./model";
 import { RunAgent } from "./RunAgent";
 import "../styles";
-
-/** YouTrack's link kind is the shown issue's own role; the tree names what the other one is to it. */
-const PLACE = { parent: "subtasks", subtask: "parent", blocked_by: "blockedBy", blocks: "blocks", relates: "related" } as const;
 
 /**
  * An issue of the project's YouTrack: what the panel knows at once, the rest when YouTrack has answered, and the agent
@@ -104,24 +102,26 @@ function ReadAt({ projectId, page }: { projectId: string; page: YouTrackIssuePag
 
 /**
  * The issue among the issues YouTrack says it is linked with (ui/RelationTree); only what the answer holds, nothing is
- * read to fill it in. The kinds are the panel's; a relation that has none keeps YouTrack's own word beside its title.
+ * read to fill it in. The kinds are the panel's; a related one keeps YouTrack's own word before its title.
  */
 function IssueRelations({ projectId, issue, links }: { projectId: string; issue: YouTrackIssue; links: YouTrackIssueDetail["links"] }) {
   const { t } = useTranslation();
-  const tree: Record<"parent" | "blockedBy" | "blocks" | "subtasks" | "related", Map<string, RelationNode>> =
+  const tree: Record<RelationKind, Map<string, RelationNode>> =
     { parent: new Map(), blockedBy: new Map(), blocks: new Map(), subtasks: new Map(), related: new Map() };
+  // Two relations with one issue in one place are one row, with both words.
+  const rows = new Map<string, { kind: RelationKind; words: string[]; link: (typeof links)[number] }>();
   for (const l of links) {
-    const kind = Object.hasOwn(PLACE, l.kind) ? PLACE[l.kind] : "related";
-    const word = kind === "related" && l.relation.toLowerCase() !== "relates to" ? l.relation : "";
-    // Two relations with one issue of one kind are one row.
-    const before = tree[kind].get(l.issueId);
-    if (before) {
-      if (word) before.title = [before.title, word].filter(Boolean).join(" · ");
-      continue;
-    }
+    const kind = relationOf(l.kind);
+    const key = `${kind} ${l.issueId}`;
+    const row = rows.get(key) ?? { kind, words: [], link: l };
+    // "Related" says nothing of how: YouTrack's word does, and it leads, where a cut title keeps it.
+    if (kind === "related" && !row.words.includes(l.relation)) row.words.push(l.relation);
+    rows.set(key, row);
+  }
+  for (const { kind, words, link: l } of rows.values()) {
     tree[kind].set(l.issueId, {
       id: l.issueId,
-      title: [l.summary, word].filter(Boolean).join(" · "),
+      title: [...words, l.summary].filter(Boolean).join(" · "),
       ...(l.here ? { to: issueHref(projectId, l.issueId) } : { href: l.href }),
       tone: l.resolved ? "success" : "neutral",
       state: t(l.resolved ? "youtrackIssues.resolved" : "issue.linkOpen"),

@@ -12,7 +12,8 @@ import { FormAlert } from "../../../ui/feedback";
 import { Icon } from "../../../ui/Icon";
 import { closeIcon } from "../../../ui/icons";
 import { useNotify } from "../../../ui/notify";
-import { RelationTree, type RelationNode } from "../../../ui/RelationTree";
+import { RelationTree, type RelationKind, type RelationNode } from "../../../ui/RelationTree";
+import { relationOf } from "../../tasks/relationKind";
 import { boardViewKey, fetchBoard } from "../board/api";
 import { boardPath, NO_FILTERS } from "../board/model";
 import { useChangeLink } from "./api";
@@ -33,9 +34,6 @@ function linkError(t: TFunction, e: unknown, key: string, other: string): string
   return errorMessage(t, e);
 }
 
-/** The API's link kind is the card's own role; the tree names what the other card is to it (ui/RelationTree). */
-const PLACE = { parent: "subtasks", subtask: "parent", blocked_by: "blockedBy", blocks: "blocks", relates: "related" } as const;
-
 /** The card among the cards it is linked with, with add and remove. */
 export function Links({ issue }: { issue: IssueDetail }) {
   const { t } = useTranslation();
@@ -44,7 +42,7 @@ export function Links({ issue }: { issue: IssueDetail }) {
   const [error, setError] = useState<string>();
   const heading = useRef<HTMLDivElement>(null);
   const archived = isArchived(issue);
-  const tree: Record<(typeof PLACE)[IssueLinkKind], RelationNode[]> = { parent: [], blockedBy: [], blocks: [], subtasks: [], related: [] };
+  const tree: Record<RelationKind, RelationNode[]> = { parent: [], blockedBy: [], blocks: [], subtasks: [], related: [] };
   const kinds = new Map<RelationNode, IssueLinkKind>();
   for (const { kind, issue: o } of issue.links) {
     const node: RelationNode = {
@@ -55,8 +53,7 @@ export function Links({ issue }: { issue: IssueDetail }) {
       state: t(o.done ? "issue.linkDone" : "issue.linkOpen"),
     };
     kinds.set(node, kind);
-    // A kind a newer server knows and this screen does not is still a link.
-    tree[Object.hasOwn(PLACE, kind) ? PLACE[kind] : "related"].push(node);
+    tree[relationOf(kind)].push(node);
   }
   // A card has one parent; were there ever more, none is dropped.
   const [parent, ...more] = tree.parent;

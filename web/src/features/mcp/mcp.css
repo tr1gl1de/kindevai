@@ -1,7 +1,8 @@
-/* KIN-645: Account → MCP access. The cards are the page's blocks; the ready text is what stands out. */
+/* KIN-645: Account → MCP access. Sections parted by space; the cards are the form and the ready text (KIN-681). */
 .mcp-page > .card,
-.mcp-page > .disclosure {
-  margin-top: var(--space-16);
+.mcp-page > .disclosure,
+.mcp-limits-part {
+  margin-top: var(--gap-section);
 }
 .mcp-create > * + *,
 .mcp-create .disclosure-body > * + * {
@@ -47,7 +48,6 @@
 }
 .mcp-list {
   display: grid;
-  gap: var(--space-12);
 }
 .mcp-item {
   display: flex;
@@ -55,9 +55,7 @@
   gap: var(--space-12);
   justify-content: space-between;
   align-items: start;
-  padding: var(--space-12);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  padding: var(--row-pad) 0;
 }
 .mcp-item-main {
   flex: 1 1 16rem;
@@ -65,7 +63,7 @@
   overflow-wrap: anywhere;
 }
 .mcp-name {
-  font-weight: var(--weight-strong);
+  font-weight: var(--weight-label);
 }
 .mcp-meta {
   margin: var(--space-4) 0 0;

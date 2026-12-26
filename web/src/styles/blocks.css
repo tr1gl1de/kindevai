@@ -233,18 +233,17 @@ textarea {
 .card.warn,
 .level-badge.level-warning,
 .level-badge.level-high,
-.risk-L2,
-.risk-L3,
 .approval-pending {
-  border-color: var(--warn-border);
   background: var(--warn-bg);
   color: var(--warn-text);
   --text: var(--warn-text);
   --muted: var(--warn-muted);
   --link: var(--warn-link);
 }
-.approval-rejected {
-  border-color: var(--danger);
+/* KIN-686: a stamp has its tint and no frame (docs/brand/components.md); a surface keeps its edge. */
+.warn-surface:not(.badge),
+.card.warn {
+  border-color: var(--warn-border);
 }
 .paths {
   margin: 0;
@@ -288,7 +287,7 @@ textarea {
 /* KIN-585 (ui/Disclosure): a quiet row that opens. A chevron that turns, the title, a short summary on the right; the
    whole row is the target. The browser's own triangle goes. */
 .disclosure {
-  min-width: 0;
+  min-width: min(100%, 12rem); /* KIN-686: room for the chevron and the title's 10rem, or a short title falls under the chevron */
 }
 .disclosure > summary {
   display: flex;

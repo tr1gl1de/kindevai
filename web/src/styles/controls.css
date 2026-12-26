@@ -231,6 +231,7 @@ input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-v
   color: var(--primary-text);
 }
 .external-icon {
+  flex: none; /* in a link that is a row (`a.tap-link`) long words do not squeeze it */
   margin-inline-start: var(--hairline);
   vertical-align: calc(0.35em - 7px); /* the middle of the 14 px icon at the middle of a capital, in text of any size */
 }

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isApiError } from "../../api/client";
@@ -20,7 +20,7 @@ import { TelegramLoginButton } from "./TelegramLoginButton";
 const fields = ["code"] as const;
 
 /** Account page: link this account to Telegram (two-sided confirmation) or unlink it. */
-export function TelegramLinkSection() {
+export function TelegramLinkSection({ onCodeTyped }: { onCodeTyped?: (typed: boolean) => void } = {}) {
   const { t, i18n } = useTranslation();
   const notify = useNotify();
   const status = useTelegramLink();
@@ -38,6 +38,12 @@ export function TelegramLinkSection() {
   const { errors, show, clear, register } = useFieldErrors(fields);
   const data = useShownData(status);
   closeWhenRefused(status, confirmUnlink, () => setConfirmUnlink(false));
+  // KIN-681: the page keeps one main button, and a code being typed takes it.
+  const codeTyped = code !== "" && !data?.identity && data?.request?.state === "awaiting_code";
+  useEffect(() => {
+    onCodeTyped?.(codeTyped);
+    return () => onCodeTyped?.(false);
+  }, [codeTyped, onCodeTyped]);
 
   async function onStart() {
     setFormError(undefined);
@@ -81,14 +87,14 @@ export function TelegramLinkSection() {
   );
   if (status.isPending)
     return (
-      <section className="card" aria-labelledby="tg-section">
+      <section className="card flat" aria-labelledby="tg-section">
         {heading}
         <Loading />
       </section>
     );
   if (!data)
     return (
-      <section className="card" aria-labelledby="tg-section">
+      <section className="card flat" aria-labelledby="tg-section">
         {heading}
         <ErrorState message={errorMessage(t, status.error)} onRetry={() => void status.refetch()} />
       </section>
@@ -97,7 +103,7 @@ export function TelegramLinkSection() {
   const state = request?.state;
 
   return (
-    <section className="card" aria-labelledby="tg-section">
+    <section className="card flat" aria-labelledby="tg-section">
       {heading}
       <FormAlert message={formError} />
       {identity ? (
@@ -159,7 +165,7 @@ export function TelegramLinkSection() {
               }}
             />
             <div className="form-actions">
-              <Button type="submit" variant="primary" loading={complete.isPending} loadingText={t("form.submitting")}>
+              <Button type="submit" variant={code ? "primary" : "secondary"} loading={complete.isPending} loadingText={t("form.submitting")}>
                 {t("telegram.finishLink")}
               </Button>
               <Button disabled={cancel.isPending} onClick={() => onCancel()}>
@@ -186,7 +192,7 @@ export function TelegramLinkSection() {
         <>
           <p>{state === "expired" || state === "cancelled" ? t(`telegram.request_${state}`) : t("telegram.intro")}</p>
           <div className="form-actions">
-            <Button variant="primary" loading={start.isPending} loadingText={t("form.submitting")} onClick={() => void onStart()}>
+            <Button loading={start.isPending} loadingText={t("form.submitting")} onClick={() => void onStart()}>
               {t("telegram.startLink")}
             </Button>
           </div>

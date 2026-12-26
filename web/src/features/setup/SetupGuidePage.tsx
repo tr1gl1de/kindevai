@@ -7,6 +7,7 @@ import { ExternalLink } from "../../ui/ExternalLink";
 import { errorMessage } from "../../ui/errors";
 import { FormAlert, Loading, PageError, PageHeading } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
+import { Intro } from "../../ui/Intro";
 import { boardIcon, doneIcon } from "../../ui/icons";
 import { Kibi } from "../../ui/Kibi";
 import { DURATION, play } from "../../ui/motion/motion";
@@ -83,7 +84,7 @@ export function SetupGuidePage() {
         </div>
       </div>
       {finished && <AllSet guide={guide} />}
-      <section className="card setup-card" aria-labelledby="setup-count">
+      <section className="card flat setup-card" aria-labelledby="setup-count">
         <p id="setup-count" className="setup-count" aria-live="polite">
           {t("setupGuide.progress", { done: doneCount(steps), total: steps.length })}
         </p>
@@ -97,7 +98,7 @@ export function SetupGuidePage() {
               onToggle={() => setOpen(open === s.id ? undefined : s.id)}
               fact={<Fact step={s} github={github} guide={guide} machine={progress.machine} />}
             >
-              {!s.done && <p className="muted">{t(`setupGuide.why_${s.id as Exclude<StepId, "owner">}`)}</p>}
+              {!s.done && <Why step={s.id as Exclude<StepId, "owner">} />}
               <StepBody enrollment={enrollment} step={s} steps={steps} github={github} guide={guide} machine={progress.machine} onOpen={go} />
               <Next steps={steps} step={s} onGo={go} />
             </StepRow>
@@ -108,6 +109,13 @@ export function SetupGuidePage() {
       {!finished && !guide.dismissed && <DismissGuide />}
     </div>
   );
+}
+
+/** What a step is for, in a sentence; the longer explanation is behind "Learn more" (KIN-681). */
+function Why({ step }: { step: Exclude<StepId, "owner"> }) {
+  const { t } = useTranslation();
+  const more = step === "github" || step === "machine" || step === "cli" ? t(`setupGuide.why_${step}More`) : undefined;
+  return <Intro text={t(`setupGuide.why_${step}`)} more={more} />;
 }
 
 /** One step: its mark, its name with what is known about it, and its content while it is open. */

@@ -21,9 +21,8 @@ const PATIENCE_MS = 3000;
 const loadDetails = () => import("./details");
 
 /**
- * Home (KIN-158, KIN-273), in blocks told apart by surface (KIN-643). Open, what is needed at once: what waits for me,
- * what failed or finished since my last visit, the notices and what runs now. Folded into one stack, each with its
- * summary in the heading: the Owner's capacity (open by itself while something is wrong), the period's metrics, agent
+ * Home (KIN-158, KIN-273, KIN-680). Open, what is needed at once: what waits for me, what runs now and the notices.
+ * Folded into one stack, each with its summary in the heading: what failed or finished since my last visit, the Owner's capacity (open by itself while something is wrong), the period's metrics, agent
  * hours, tasks by state, the integrations that are fine (Owner) and recent activity. The choice is remembered per
  * person. An installation without projects shows the setup checklist instead of a grid of zeros.
  */
@@ -96,11 +95,11 @@ export function OverviewPage() {
       {!ready && <OverviewSkeleton owner={owner} />}
       <div className="overview" hidden={!ready}>
         {firstRun && (owner ? setup : <NoProjects />)}
-        {(!firstRun || waiting.items.length > 0) && <WaitingCard waiting={waiting} owner={owner} alertText={alertText} since={since} />}
-        {!firstRun && me && details.got && (
-          <details.got.SinceVisit userId={me.id} waiting={waiting} shown={ready} onSince={setSince} onSettled={onNews} />
+        {(!firstRun || waiting.items.length > 0) && (
+          <WaitingCard waiting={waiting} owner={owner} alertText={alertText} since={since} primary={!firstRun} />
         )}
-        {/* The checklist and the notices come after what waits for the user, on every screen. */}
+        {!firstRun && <WorkingCard />}
+        {/* The checklist and the notices come after what waits and runs, on every screen. */}
         {!firstRun && owner && setup}
         {!firstRun && owner && details.got && <details.got.IntegrationsCard part="attention" onSettled={onIntegrations} />}
         {me && details.got && <details.got.FirstMergeCard userId={me.id} onSettled={onFirstMerge} />}
@@ -115,9 +114,11 @@ export function OverviewPage() {
           )
         ) : (
           <>
-            <WorkingCard />
             {/* KIN-643: what is read now and then; each block says in its heading whether it is worth opening. */}
             <div className="section-stack">
+              {me && details.got && (
+                <details.got.SinceVisit userId={me.id} waiting={waiting} shown={ready} onSince={setSince} onSettled={onNews} />
+              )}
               {owner && details.got && <details.got.CapacityCard onSettled={onCapacity} fold={fold("capacity")} />}
               {details.got && (
                 <details.got.KpiCard period={period} onPeriod={setPeriod} busy={q.isFetching && q.isPlaceholderData} o={q.data} failed={q.isError} fold={fold("metrics")}>

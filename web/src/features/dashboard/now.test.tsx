@@ -52,7 +52,7 @@ describe("waiting for you", () => {
       http.get("/api/alerts", () => json([alert()])),
     );
 
-  it("lists approvals, blocked tasks and alerts, each with the same quiet button", async () => {
+  it("lists approvals, blocked tasks and alerts, the first with the page's main button", async () => {
     serve();
     const { container } = await renderApp("/");
     const card = await region("Waiting for you · 3");
@@ -65,13 +65,9 @@ describe("waiting for you", () => {
     expect(rows[1]).toHaveTextContent(/^Fix VAT exportThe agent's work failed · Web · /);
     expect(within(rows[1]!).getByRole("link", { name: "Open: Fix VAT export" })).toHaveAttribute("href", "/tasks/t2");
     expect(rows[2]).toHaveTextContent("Machine build-01 is unreachable (no heartbeats)");
-    // KIN-567: the order says what comes first, not a louder button.
-    expect(document.querySelectorAll("main .button.primary")).toHaveLength(0);
-    expect(within(card).getAllByRole("link").filter((a) => a.classList.contains("button")).map((a) => a.className)).toEqual(Array(3).fill(first.className));
-    // The lists behind it, with what waits in each (one task with two requests is one decision).
-    expect(within(card).getByRole("link", { name: "Decisions: 1" })).toHaveAttribute("href", "/approvals");
-    expect(within(card).getByRole("link", { name: "Blockers: 4, waiting for you: 1" })).toHaveAttribute("href", "/blockers?mine=1");
-    expect(within(card).getByRole("link", { name: "Alerts: 1" })).toHaveAttribute("href", "/alerts");
+    // KIN-680: the most urgent row has the page's one main button; the card lists no other ways to the same things.
+    expect([...document.querySelectorAll("main .button.primary")]).toEqual([first]);
+    expect(within(card).getAllByRole("link")).toHaveLength(3);
     await expectAccessible(container);
   });
 
@@ -80,11 +76,10 @@ describe("waiting for you", () => {
     await renderApp("/", "ru");
     const card = await region("Ждут вас · 3");
     expect(within(card).getByRole("link", { name: "Проверить план: Add login" })).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "Задержки: 4, из них ждут вас: 1" })).toBeInTheDocument();
     await waitFor(() => expect(card).toHaveTextContent(/Машина build-01 недоступна/));
   });
 
-  it.each([[1440, 5], [390, 3]])("shows at %i px at most %i and counts all", async (width, shown) => {
+  it.each([[1440, 3], [390, 3]])("shows at %i px at most %i and counts all", async (width, shown) => {
     const restore = stubViewport(width);
     try {
       server.use(http.get("/api/blockers", () => json(blockers(Array.from({ length: 8 }, (_, i) => blocker({ id: `b${i}`, taskId: `x${i}` }))))));
@@ -139,7 +134,7 @@ describe("waiting for you", () => {
     server.use(broken(false));
     await renderApp("/");
     const card = await region("Waiting for you · 4");
-    expect(within(card).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(card).getByRole("link", { name: "Show all 4" })).toBeInTheDocument();
   });
 
   it("counter equals row count with inbox entries plus broken connections", async () => {
@@ -147,7 +142,7 @@ describe("waiting for you", () => {
     server.use(broken(true));
     await renderApp("/");
     const card = await region("Waiting for you · 5");
-    expect(within(card).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(card).getByRole("link", { name: "Show all 5" })).toBeInTheDocument();
   });
 
   it("the sidebar badge and the status bar show the same number as the card for an owner with a broken connection", async () => {

@@ -2074,9 +2074,7 @@ export const ru: Messages = {
     waitingNone: "Вас ничего не ждёт.",
     waitingAll: "Показать все: {{count}}",
     waitingPartial: "Загрузилось не всё: {{error}}",
-    waitingApprovals: "Решения: {{count}}",
     waitingBlockers: "Задержки: {{total}}, из них ждут вас: {{mine}}",
-    waitingAlerts: "Сбои: {{count}}",
     waitingAlert: "Сбой: {{subject}}",
     waitingRisk: "риск {{level}}",
     review_approval_plan: "Проверить план",
@@ -6611,6 +6609,7 @@ export const ru: Messages = {
   queues: {
     title: "Очередь агентов",
     intro: "Над чем агенты работают сейчас и что начнётся следующим.",
+    moreActions_label: "Ещё действия: {{title}}",
     etaNote: "Время начала и окончания — оценка по прошлым запускам, а не обещание.",
     viewLabel: "Группировка",
     view_order: "Порядок запуска",

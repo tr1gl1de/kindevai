@@ -2,7 +2,7 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import type { Alert, AlertSeverity } from "../../api/types";
 import { Badge, LevelBadge } from "../../ui/Badge";
-import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
+import { DataTable, type Column } from "../../ui/DataTable";
 import { FilterBar } from "../../ui/FilterBar";
 import { Segmented } from "../../ui/Segmented";
 import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
@@ -94,8 +94,7 @@ function AlertTable({ items, off }: { items: Alert[]; off?: string }) {
         </>
       ),
     },
-    // KIN-182: beside the context panel (1440 px) and on a tablet the state and project columns drop out first.
-    { key: "project", header: t("alerts.colProject"), render: (a) => a.projectName ?? t("alerts.platform"), hideBelow: 1000 },
+    { key: "project", inList: "facts", header: t("alerts.colProject"), render: (a) => a.projectName ?? t("alerts.platform") },
     {
       key: "seen",
       inList: "facts",
@@ -108,7 +107,6 @@ function AlertTable({ items, off }: { items: Alert[]; off?: string }) {
       inList: "facts",
       header: t("alerts.colState"),
       render: (a) => <Badge>{t(`alerts.state_${a.state}`)}</Badge>,
-      hideBelow: 900,
     },
     {
       key: "actions",
@@ -127,7 +125,8 @@ function AlertTable({ items, off }: { items: Alert[]; off?: string }) {
         rows={items}
         rowKey={(a) => a.id}
         rowId={(a) => `alert-${a.id}`}
-        listBelow={DENSE_LIST_BELOW}
+        // KIN-680: a list wherever its width is known: a failure is a title, one meta line and its action.
+        listBelow={Number.MAX_SAFE_INTEGER}
       />
       {actions.dialog}
     </>

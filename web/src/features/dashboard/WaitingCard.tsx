@@ -9,20 +9,15 @@ import { NameText } from "../../ui/CliText";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { EmptyState } from "../../ui/feedback";
 import { useHighlightNew } from "../../ui/useHighlightNew";
-import { useMediaQuery } from "../../ui/useMediaQuery";
 import { Counted } from "./Counted";
 import { Facts } from "./Facts";
 import { LoadProblem } from "./LoadProblem";
-import { isOpenFor } from "../inbox/waiting";
 import type { useWaitingItems } from "./api";
 import { useOnDemand } from "./useOnDemand";
 import { newSince, type WaitingItem } from "./waiting";
 
-export const SHOWN = 5;
-const SHOWN_PHONE = 3;
-
-/** How many rows the card shows on this screen. */
-export const useShownWaiting = () => (useMediaQuery("(max-width: 767.98px)") ? SHOWN_PHONE : SHOWN);
+/** How many rows the card shows: the rest is one link away, on "Waiting for you" (KIN-680). */
+export const SHOWN = 3;
 
 type Waiting = ReturnType<typeof useWaitingItems>;
 type AlertText = (a: Alert) => string;
@@ -39,10 +34,12 @@ export function useAlertTexts(needed: boolean): AlertText | null | undefined {
 }
 
 /**
- * KIN-273: what needs the user, first on the page: at most five things (three on a phone), the most urgent on top. Every
- * row's button looks the same: the order says what comes first (KIN-567). The three lists behind it are one click away with their counts.
+ * KIN-273: what needs the user, first on the page: at most three things, the most urgent on top, and the page's one main
+ * button on the first of them (KIN-680). The rest is on "Waiting for you".
  */
-export function WaitingCard({ waiting, owner, alertText, since }: {
+export function WaitingCard({ waiting, owner, alertText, since, primary }: {
+  /** The first row's button is the page's main one; false while the setup checklist has it. */
+  primary: boolean;
   waiting: Waiting;
   owner: boolean;
   alertText: AlertText | null | undefined;
@@ -50,8 +47,8 @@ export function WaitingCard({ waiting, owner, alertText, since }: {
   since?: string;
 }) {
   const { t } = useTranslation();
-  const { items, inbox, approvals, blockers, alerts, integrations } = waiting;
-  const shown = items.slice(0, useShownWaiting());
+  const { items, approvals, blockers, alerts, integrations } = waiting;
+  const shown = items.slice(0, SHOWN);
   // KIN-584: "New" on every row would say nothing, so rows are marked only while some are new and some are not.
   const fresh = items.filter((i) => newSince(i, since));
   const marked = fresh.length < items.length ? fresh : [];
@@ -59,34 +56,32 @@ export function WaitingCard({ waiting, owner, alertText, since }: {
   useHighlightNew(list, items.map((i) => i.key)); // all of them: one that moves up into view is no news
   // The Owner's broken connections wait for them too; without that answer "nothing waits" would be a guess.
   const queries = owner ? [approvals, blockers, alerts, integrations] : [approvals, blockers, alerts];
-  // The numbers of the menu and of the filters behind the links; a broken connection is in neither.
-  const open = alerts.data?.filter(isOpenFor).length ?? 0;
-  const decisions = inbox.filter((i) => i.entries.some((e) => e.type === "approval" && e.ready)).length;
+  // Nothing waits for this person while others are held up: the empty card says where those are.
   const held = blockers.data?.summary;
   return (
     <Section
       title={<Counted n={items.length}>{t("nav.inbox")}</Counted>}
       className="waiting-card"
       block
-      actions={
-        <>
-          {decisions > 0 && <Link to="/approvals">{t("overview.waitingApprovals", { count: decisions })}</Link>}
-          {!!held?.total && (
-            <Link to={held.mine > 0 ? "/blockers?mine=1" : "/blockers"}>{t("overview.waitingBlockers", { total: held.total, mine: held.mine })}</Link>
-          )}
-          {open > 0 && <Link to="/alerts">{t("overview.waitingAlerts", { count: open })}</Link>}
-        </>
-      }
     >
       <LoadProblem queries={queries} />
       {items.length === 0 ? (
         !queries.some((q) => q.isError) && (
-          <EmptyState title={t("overview.waitingNone")} mood="none" level={3} action={<Link className={buttonClass("secondary", "sm")} to="/tasks">{t("overview.openTasks")}</Link>} />
+          <EmptyState
+            title={t("overview.waitingNone")}
+            mood="none"
+            level={3}
+            action={
+              <Link className={buttonClass("secondary", "sm")} to={held?.total ? "/blockers" : "/tasks"}>
+                {held?.total ? t("overview.waitingBlockers", { total: held.total, mine: held.mine }) : t("overview.openTasks")}
+              </Link>
+            }
+          />
         )
       ) : (
         <ul className="plain-list overview-list arrivals" aria-label={t("nav.inbox")} ref={list}>
-          {shown.map((i) => (
-            <Row key={i.key} i={i} alertText={alertText} isNew={marked.includes(i)} />
+          {shown.map((i, n) => (
+            <Row key={i.key} i={i} alertText={alertText} isNew={marked.includes(i)} primary={primary && n === 0} />
           ))}
         </ul>
       )}
@@ -97,23 +92,25 @@ export function WaitingCard({ waiting, owner, alertText, since }: {
   );
 }
 
-function Row({ i, alertText, isNew }: { i: WaitingItem; alertText: AlertText | null | undefined; isNew: boolean }) {
+function Row({ i, alertText, isNew, primary }: { i: WaitingItem; alertText: AlertText | null | undefined; isNew: boolean; primary: boolean }) {
   const { t } = useTranslation();
   const a = i.alert;
   const approval = i.what === "approval_plan" || i.what === "approval_merge" || i.what === "approval_scope" ? i.what : null;
   const title = i.title ?? (a && (alertText ? alertText(a) : t("overview.waitingAlert", { subject: a.names?.[a.subject] ?? a.subject })));
   return (
     <li className="waiting-row">
-      <p className="overview-list-title"><NameText>{title ?? ""}</NameText></p>
+      <p className="overview-list-title">
+        <NameText>{title ?? ""}</NameText>
+        {isNew && <> <strong className="waiting-new">{t("overview.sinceNew")}</strong></>}
+      </p>
+      {/* At most three facts: what it is, or for an approval (its button says so) its risk. */}
       <Facts>
-        {isNew && <strong className="waiting-new">{t("overview.sinceNew")}</strong>}
-        {/* An approval's button says what is asked. */}
         {i.what === "integration" ? t("overview.integration_failed") : i.what !== "alert" && !approval && t(`blockers.kind_${i.what}`)}
         {i.project}
         {i.risk && t("overview.waitingRisk", { level: i.risk })}
         {i.since && <RelativeTime iso={i.since} />}
       </Facts>
-      <Link className={buttonClass("secondary", "sm")} to={i.href}>
+      <Link className={buttonClass(primary ? "primary" : "secondary", "sm")} to={i.href}>
         {approval ? t(`overview.review_${approval}`) : t("overview.open")}
         <span className="visually-hidden">: {title}</span>
       </Link>

@@ -117,6 +117,11 @@ describe("since your last visit (KIN-584)", () => {
     serve({ finished: { tasks: Array.from({ length: 50 }, (_, i) => task(`t${i}`, `Task ${i}`)), more: true } });
     await renderApp("/");
     const card = await summary();
+    // KIN-680: nothing here asks for the person, so the block is a folded row that says how much there is.
+    const toggle = within(card).getByRole("button", { name: "Since your last visit" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(card).toHaveTextContent("Finished: 50+");
+    await userEvent.setup().click(toggle);
     expect(within(card).getByRole("heading", { name: "Finished: 50+" })).toBeInTheDocument();
     expect(within(card).getAllByRole("listitem")).toHaveLength(3);
     expect(within(card).getByRole("link", { name: "All finished tasks" })).toHaveAttribute("href", "/tasks?state=COMPLETED");

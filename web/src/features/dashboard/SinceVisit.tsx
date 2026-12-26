@@ -15,7 +15,7 @@ import { useSettled, type useWaitingItems } from "./api";
 import { looked, readVisit, useVisit, writeVisit, type Visit } from "./since";
 import { useOnDemand } from "./useOnDemand";
 import { newSince, type WaitingItem } from "./waiting";
-import { useShownWaiting } from "./WaitingCard";
+import { SHOWN } from "./WaitingCard";
 
 const ROWS = 3;
 const ROWS_PHONE = 2;
@@ -32,7 +32,8 @@ function useNews(userId: string, visit: Visit) {
 }
 
 /**
- * KIN-584: what failed and what finished since the person's last visit, right under what waits for them, with one line
+ * KIN-584: what failed and what finished since the person's last visit, first of the folded blocks (open while something
+ * failed or waits further down), with one line
  * when new things wait further down that list than the card above shows. Nothing of that: nothing at all. A failed read
  * shows nothing either, and moves nothing: the next visit starts from the server's time of what was on screen.
  */
@@ -67,7 +68,7 @@ export function SinceVisit({ userId, waiting, shown, onSince, onSettled }: {
 
 function Summary({ news, waiting }: { news: OverviewNews; waiting: readonly WaitingItem[] }) {
   const { t } = useTranslation();
-  const above = waiting.slice(0, useShownWaiting());
+  const above = waiting.slice(0, SHOWN);
   const fresh = waiting.filter((i) => newSince(i, news.since ?? undefined));
   const further = fresh.some((i) => !above.includes(i));
   // A failed task whose row the card above shows is told there, where the person acts on it.
@@ -79,7 +80,11 @@ function Summary({ news, waiting }: { news: OverviewNews; waiting: readonly Wait
     <Section
       title={t(news.clamped ? "sinceVisit.long" : "sinceVisit.title")}
       className="since-card"
-      block
+      // KIN-680: a folded row; it opens by itself for what needs a look. No name to remember: each visit is news of its own.
+      fold={{
+        defaultOpen: further || failed.tasks.length > 0,
+        summary: done.tasks.length > 0 && t("sinceVisit.done", { n: done.more ? `${done.tasks.length}+` : done.tasks.length }),
+      }}
       actions={!news.clamped && <RelativeTime iso={news.since} className="muted" />}
     >
       {further && (

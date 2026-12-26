@@ -2078,9 +2078,7 @@ export const en = {
     waitingNone: "Nothing is waiting for you.",
     waitingAll: "Show all {{count}}",
     waitingPartial: "Some of it could not be loaded: {{error}}",
-    waitingApprovals: "Decisions: {{count}}",
     waitingBlockers: "Blockers: {{total}}, waiting for you: {{mine}}",
-    waitingAlerts: "Alerts: {{count}}",
     waitingAlert: "Alert: {{subject}}",
     waitingRisk: "risk {{level}}",
     review_approval_plan: "Review plan",
@@ -6615,6 +6613,7 @@ export const en = {
   queues: {
     title: "Agent queue",
     intro: "What the agents work on now and what starts next.",
+    moreActions_label: "More actions for {{title}}",
     etaNote: "Times to start and finish are estimates from earlier runs, not promises.",
     viewLabel: "Group by",
     view_order: "Start order",

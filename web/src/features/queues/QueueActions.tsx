@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { QueueItem } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { errorMessage } from "../../ui/errors";
+import { Menu } from "../../ui/Menu";
 import { Icon } from "../../ui/Icon";
 import { moveUpIcon, pauseIcon, pinIcon, runIcon, interruptIcon, unpinIcon } from "../../ui/icons";
 import { useNotify } from "../../ui/notify";
@@ -11,8 +12,12 @@ import { useProjects } from "../projects/api";
 import { usePauseTask, useResumeTask } from "../tasks/api";
 import { QUEUES_KEY } from "./api";
 import { useQueueOrder, type OrderAction } from "./orderApi";
-import { hasActions, rowActions } from "./rowActions";
+import { hasActions, rowActions, type RowActions } from "./rowActions";
 import { FieldError } from "../../ui/FieldError";
+
+/** The order of offer: the first a row may take is its button. */
+const ORDER = ["resume", "pause", "interrupt", "raise", "pin", "unpin"] as const satisfies readonly (keyof RowActions)[];
+const ICONS = { resume: runIcon, pause: pauseIcon, interrupt: interruptIcon, raise: moveUpIcon, pin: pinIcon, unpin: unpinIcon };
 
 /** The button that stands in the place of the pressed one. */
 const SUCCESSOR: Record<OrderAction | "pause" | "resume", string> = { raise: "raise", pin: "unpin", unpin: "pin", pause: "resume", resume: "pause" };
@@ -54,7 +59,11 @@ export function QueueActions({ it }: { it: QueueItem }) {
     const at = document.activeElement;
     if (at && at !== document.body && !group.current?.contains(at)) return;
     if (document.querySelector("dialog[open]")) return; // the dialog keeps its own focus
-    (group.current?.querySelector<HTMLElement>(`[data-action="${was.next}"]`) ?? group.current?.querySelector<HTMLElement>("button"))?.focus();
+    // Where the successor is in the menu, the menu's button is its place.
+    const next = group.current?.querySelector<HTMLElement>(`[data-action="${was.next}"]`)
+      ?? group.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]')
+      ?? group.current?.querySelector<HTMLElement>("button");
+    next?.focus();
   }, [offered, waiting]);
   const dialog = interrupting && (
     // Outside the hasActions check: a poll that changes the row must not unmount the dialog while the person types.
@@ -97,18 +106,30 @@ export function QueueActions({ it }: { it: QueueItem }) {
     (on ? pause : resume).mutate(undefined, settle(on ? t("queues.done_pause", { title: it.taskTitle }) : t("queues.done_resume", { title: it.taskTitle })));
   };
 
+  // KIN-680: one button in sight, what stops or resumes the work first (ux.md: stopping is always in view); the rest in "…".
+  const offers = ORDER.filter((id) => can[id]);
+  const [main, ...rest] = offers;
+  const act = (id: keyof RowActions) => {
+    if (id === "pause" || id === "resume") toggle(id === "pause");
+    else if (id === "interrupt") setInterrupting(true);
+    else reorder(id);
+  };
+
   return (
     <div className="queue-actions">
       {bar && (
       <>
       {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- buttons, not form fields: a named group (APG) */}
       <div ref={group} role="group" aria-label={t("queues.actionsFor", { title: it.taskTitle })} className="queue-actions-bar">
-        {can.raise && <Button data-action="raise" size="sm" variant="ghost" icon={<Icon of={moveUpIcon} />} disabled={busy} onClick={() => reorder("raise")}>{t("queues.raise")}</Button>}
-        {can.pin && <Button data-action="pin" size="sm" variant="ghost" icon={<Icon of={pinIcon} />} disabled={busy} onClick={() => reorder("pin")}>{t("queues.pin")}</Button>}
-        {can.unpin && <Button data-action="unpin" size="sm" variant="ghost" icon={<Icon of={unpinIcon} />} disabled={busy} onClick={() => reorder("unpin")}>{t("queues.unpin")}</Button>}
-        {can.pause && <Button data-action="pause" size="sm" variant="ghost" icon={<Icon of={pauseIcon} />} disabled={busy} onClick={() => toggle(true)}>{t("queues.pause")}</Button>}
-        {can.resume && <Button data-action="resume" size="sm" variant="ghost" icon={<Icon of={runIcon} />} disabled={busy} onClick={() => toggle(false)}>{t("queues.resume")}</Button>}
-        {can.interrupt && <Button size="sm" variant="ghost" icon={<Icon of={interruptIcon} />} disabled={busy} onClick={() => setInterrupting(true)}>{t("queues.interrupt")}</Button>}
+        {main && (
+          <Button data-action={main} size="sm" variant="ghost" icon={<Icon of={ICONS[main]} />} disabled={busy} onClick={() => act(main)}>
+            {t(`queues.${main}`)}
+          </Button>
+        )}
+        {rest.length > 0 && (
+          <Menu label={t("queues.moreActions_label", { title: it.taskTitle })}
+            items={rest.map((id) => ({ id, label: t(`queues.${id}`), disabled: busy, onSelect: () => act(id) }))} />
+        )}
       </div>
       {error && <FieldError role="alert" className="small">{error}</FieldError>}
       </>

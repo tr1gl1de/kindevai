@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
-import { Icon, type IconNode } from "../ui/Icon";
 import { useTabRow } from "../ui/useTabRow";
 import { SectionPages } from "./SectionPages";
 
@@ -22,9 +21,8 @@ export function Tabs({ label, children }: { label: string; children: ReactNode }
   );
 }
 
-export const Tab = ({ to, icon, children }: { to: string; icon: IconNode; children: ReactNode }) => (
+export const Tab = ({ to, children }: { to: string; children: ReactNode }) => (
   <NavLink to={to} className="tab">
-    <Icon of={icon} />
     {children}
   </NavLink>
 );

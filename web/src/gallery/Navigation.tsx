@@ -73,21 +73,18 @@ const Places = ({ title, places }: { title: string; places: { name: string; icon
   </>
 );
 
+/** The words of each row of tabs: a tab has no icon (KIN-676). */
 const ROWS = {
-  inbox: [["inbox.all", icons.inboxIcon], ["inbox.decisions", icons.decisionsIcon], ["inbox.blockers", icons.blockedIcon], ["inbox.failures", icons.errorIcon]],
+  inbox: ["inbox.all", "inbox.decisions", "inbox.blockers", "inbox.failures"],
   project: [
-    ["projectPage.tab_overview", icons.overviewIcon], ["projectPage.tab_members", icons.usersIcon], ["projectPage.tab_repositories", icons.repositoriesIcon],
-    ["projectPage.tab_tracker", icons.trackerIcon], ["projectPage.tab_autonomy", icons.autonomyIcon], ["projectPage.tab_risk-policy", icons.riskPolicyIcon],
-    ["projectPage.tab_agents", icons.agentIcon],
+    "projectPage.tab_overview", "projectPage.tab_members", "projectPage.tab_repositories", "projectPage.tab_tracker",
+    "projectPage.tab_autonomy", "projectPage.tab_risk-policy", "projectPage.tab_agents",
   ],
-  machine: [
-    ["machines.tab_overview", icons.overviewIcon], ["machines.tab_work", icons.activityIcon], ["machines.tab_github", icons.ghRunnersIcon],
-    ["machines.tab_limits", icons.limitsIcon], ["machines.tab_storage", icons.storageIcon], ["machines.tab_access", icons.accessIcon],
-  ],
-  task: [["taskPage.activity", icons.activityIcon], ["tasks.planTitle", icons.planIcon], ["tasks.stepsTitle", icons.stepsIcon], ["tasks.details", icons.infoIcon]],
-} as const satisfies Record<string, readonly (readonly [string, IconNode])[]>;
+  machine: ["machines.tab_overview", "machines.tab_work", "machines.tab_github", "machines.tab_limits", "machines.tab_storage", "machines.tab_access"],
+  task: ["taskPage.activity", "tasks.planTitle", "tasks.stepsTitle", "tasks.details"],
+} as const;
 
-/** What is where (KIN-375): each section and each tab with its icon, and the menu without its words. */
+/** What is where (KIN-375): each section with its icon, the words of each row of tabs, and the menu without its words. */
 export function Navigation({ s }: { s: Strings }) {
   const { t } = useTranslation();
   return (
@@ -117,9 +114,11 @@ export function Navigation({ s }: { s: Strings }) {
       <Group title={s.tabs}>
         {(Object.keys(ROWS) as (keyof typeof ROWS)[]).map((row) => (
           <Part key={row} name={s.tabRows[row]}>
-            {ROWS[row].map(([label, icon]) => (
-              <Specimen key={label} label={t(label)}><Icon of={icon} /></Specimen>
-            ))}
+            <div className="tab-list">
+              {ROWS[row].map((label) => (
+                <span key={label} className="tab">{t(label)}</span>
+              ))}
+            </div>
           </Part>
         ))}
       </Group>

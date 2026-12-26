@@ -5,8 +5,8 @@ import { isApiError } from "../../api/client";
 import type { Me, Project } from "../../api/types";
 import { buttonClass } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
-import { Icon, type IconNode } from "../../ui/Icon";
-import { agentIcon, autonomyIcon, boardIcon, chatIcon, overviewIcon, repositoriesIcon, riskPolicyIcon, trackerIcon, usersIcon } from "../../ui/icons";
+import { Icon } from "../../ui/Icon";
+import { boardIcon, chatIcon } from "../../ui/icons";
 import { Tabs } from "../../ui/Tabs";
 import { Loading, PageError, PageSkeleton } from "../../ui/feedback";
 import { PageHeader } from "../../ui/PageHeader";
@@ -40,15 +40,6 @@ const ReadAccessPanel = lazy(() => import("../integrations/ReadAccessPanel").the
 /** The project page's sections (KIN-160), each a tab and a deep link `/projects/:id/<tab>`. */
 const TABS = ["overview", "members", "repositories", "tracker", "autonomy", "risk-policy", "agents"] as const;
 type Tab = (typeof TABS)[number];
-const TAB_ICONS: Record<Tab, IconNode> = {
-  overview: overviewIcon,
-  members: usersIcon,
-  repositories: repositoriesIcon,
-  tracker: trackerIcon,
-  autonomy: autonomyIcon,
-  "risk-policy": riskPolicyIcon,
-  agents: agentIcon,
-};
 const MANAGERS_ONLY: readonly Tab[] = ["autonomy", "risk-policy", "agents"];
 /** KIN-589: YouTrack left this tab for "tracker"; what stayed is the Owner's alone. */
 const OWNER_ONLY: readonly Tab[] = ["repositories"];
@@ -199,7 +190,7 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
               void navigate(x === "overview" ? base : `${base}/${x}`);
             })
           }
-          tabs={available.map((x) => ({ id: x, label: t(`projectPage.tab_${x}`), icon: TAB_ICONS[x], content: panel(x) }))}
+          tabs={available.map((x) => ({ id: x, label: t(`projectPage.tab_${x}`), content: panel(x) }))}
         />
       </div>
     </>

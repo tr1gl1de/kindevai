@@ -25,7 +25,7 @@ shell skeleton, WCAG 2.2 AA, 44 px on touch, Telegram's colours in the Mini App.
 |---|---|---|
 | Ground | The page behind everything. Nothing is written on it but the header and the status line. | `--bg` |
 | Panel | A pane of the shell, a card, a menu. Panes and cards are flat and told apart by tone (KIN-672): a card is the surface on the page and Cream on a pane; only what floats casts a shadow. One exception (owner, 18.12.2026): the cards of a chat (a message, the composer, a suggestion) have a soft lift. | `--surface`, `--card-ground`, `--radius-surface`, `--shadow-lift` |
-| Well | What holds raw text: code, a log. | `--bg` |
+| Well | What holds raw text: code, a log. A veil, so it is seen on any ground, a card included (KIN-672). | `--well` |
 | Field | A clean sheet: the surface's own ground and the lightest edge that keeps 3:1; the edge is stronger under the pointer and takes the focus colour in the focus. Disabled is a flat grey shape without an edge, its text muted. | `--surface`, `--field-edge`, `--action-fill` |
 | Main action | One per page and one per dialog, Honey in both. No sheet but `tokens.css` sets `--primary*` (`direction.test.ts`). | `--primary*` |
 | Ordinary action | A tonal shape, no outline: its words name it, so it needs no 3:1 edge (WCAG 1.4.11). | `--action-fill` |

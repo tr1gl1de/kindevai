@@ -46,12 +46,12 @@
 .slider-track > input::-webkit-slider-runnable-track {
   height: var(--slider-track);
   border-radius: var(--radius-full);
-  background: linear-gradient(to right, var(--control) var(--slider-fill, 0%), var(--border) var(--slider-fill, 0%));
+  background: linear-gradient(to right, var(--control) var(--slider-fill, 0%), var(--field-edge) var(--slider-fill, 0%));
 }
 .slider-track > input::-moz-range-track {
   height: var(--slider-track);
   border-radius: var(--radius-full);
-  background: var(--border);
+  background: var(--field-edge);
 }
 .slider-track > input::-moz-range-progress {
   height: var(--slider-track);

@@ -19,7 +19,7 @@
   width: 40px;
   height: 40px;
   border-radius: var(--radius);
-  background: var(--bg);
+  background: var(--well);
   color: var(--muted);
 }
 .file-card-icon.file-kind-image,

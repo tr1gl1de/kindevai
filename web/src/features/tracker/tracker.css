@@ -462,7 +462,7 @@
   padding: var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg);
+  background: var(--well);
 }
 .issue-conflict {
   display: grid;
@@ -607,7 +607,7 @@
   padding: var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg);
+  background: var(--well);
 }
 .issue-comment-head {
   gap: var(--space-4) var(--space-12);

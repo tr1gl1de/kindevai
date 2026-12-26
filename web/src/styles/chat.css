@@ -311,7 +311,7 @@
   padding: var(--space-8) var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--bg);
+  background: var(--well);
   color: var(--text);
   font-family: var(--font-mono);
   font-size: var(--size-code);
@@ -333,8 +333,8 @@
 .code-block {
   margin: 0 0 var(--space-16);
   border: 1px solid var(--border);
-  border-radius: var(--radius); /* KIN-431 */
-  background: var(--bg);
+  border-radius: var(--radius-lg);
+  background: var(--well);
   min-width: 0;
   overflow: hidden;
 }

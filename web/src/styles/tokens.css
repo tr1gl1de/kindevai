@@ -6,8 +6,10 @@
   --bg: var(--tg-theme-bg-color, #f9f6ec); /* brand Cream */
   --surface: var(--tg-theme-secondary-bg-color, #ffffff);
   /* KIN-672: the ground of a card, told from what it lies on by tone: the surface on the page, the page's tone on a panel
-     (workbench.css redeclares it on .wb-float). */
+     (what is painted with --surface and holds cards redeclares it: .wb-float, .context-panel, .popover). */
   --card-ground: var(--surface);
+  /* What holds raw text (code, a log, a command, a chip): a step darker than whatever it lies on, a card included. */
+  --well: color-mix(in srgb, var(--text) 5%, transparent);
   --text: var(--tg-theme-text-color, #242420); /* brand Charcoal: 14.4:1 */
   --muted: var(--tg-theme-hint-color, #5c6056); /* 6.0 / 6.4 / 5.6:1 */
   /* Honey fill of primary buttons and the skip link; Charcoal text on it (9.1:1), never white. */

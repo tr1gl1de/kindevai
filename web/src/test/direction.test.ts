@@ -315,6 +315,25 @@ describe("calm foundation (KIN-672)", () => {
     expect([decl(":root", "--card-ground"), decl(".wb-float", "--card-ground"), decl(".card", "background")]).toEqual(["var(--surface)", "var(--bg)", "var(--card-ground)"]);
   });
 
+  it("draws a well by a veil, so it is seen on a card of any ground, and a block of code with a surface's corner", () => {
+    const wells = [".chip", ".md pre", ".md :not(pre, .chip) > code", ".code-block", ".folded-output pre", ".command", ".secret-value"];
+    for (const s of wells) expect([s, decl(s, "background")]).toEqual([s, "var(--well)"]);
+    expect(decl(":root", "--well")).toBe("color-mix(in srgb, var(--text) 5%, transparent)");
+    for (const s of [".md pre", ".code-block"]) expect([s, decl(s, "border-radius")]).toEqual([s, "var(--radius-lg)"]);
+  });
+
+  it("gives every surface that holds cards the card's other tone, and a block of a page the card's ground", () => {
+    for (const s of [".wb-float", ".context-panel", ".popover"]) expect([s, decl(s, "background"), decl(s, "--card-ground")]).toEqual([s, "var(--surface)", "var(--bg)"]);
+    for (const s of [".section-block", ".section-stack", ".card .form-footer.sticky"]) expect([s, decl(s, "background")]).toEqual([s, "var(--card-ground)"]);
+  });
+
+  // The quiet --border is a line between things; what has a meaning of its own (how far, what follows what) keeps 3:1.
+  it("draws a slider's track and the line between the steps of a task in --field-edge", () => {
+    expect(decl(".slider-track > input::-moz-range-track", "background")).toBe("var(--field-edge)");
+    expect(decl(".slider-track > input::-webkit-slider-runnable-track", "background")).toContain("var(--field-edge)");
+    expect(read("features/tasks/stepFeed.css")).toContain("linear-gradient(var(--field-edge), var(--field-edge))");
+  });
+
   // Criterion 5: the how-to the next tasks follow stays short, in both languages, and names the real radii.
   it.each(["calm-ui.md", "calm-ui.ru.md"])("docs/design/%s is at most 100 lines and its table of corners is the tokens'", (name) => {
     const doc = read(`../../docs/design/${name}`);

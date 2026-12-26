@@ -53,7 +53,7 @@
 .md :not(pre, .chip) > code {
   padding: 0 var(--space-4);
   border-radius: var(--radius-sm);
-  background: var(--bg);
+  background: var(--well);
   border: 1px solid var(--border);
 }
 /* KIN-483: a file path is a chip in the line (ui/Chip), an issue key a link to its card. */
@@ -72,8 +72,8 @@
 .md pre {
   padding: var(--space-12);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg);
+  border-radius: var(--radius-lg);
+  background: var(--well);
   overflow-x: auto;
 }
 .md blockquote {

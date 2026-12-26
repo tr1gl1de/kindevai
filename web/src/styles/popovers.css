@@ -51,6 +51,7 @@
 
 /* A panel beside its button (KIN-432, web/src/ui/Popover.tsx); Radix places it like the menu. */
 .popover {
+  --card-ground: var(--bg);
   z-index: var(--z-popover);
   max-width: min(24rem, calc(100vw - 2 * var(--space-8)));
   max-height: var(--radix-popover-content-available-height, 60vh);

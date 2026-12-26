@@ -1,7 +1,7 @@
 # Calm UI: how to (KIN-672, epic KIN-671)
 
 Read this before you touch a component or a screen. Russian: [calm-ui.ru.md](calm-ui.ru.md). Values live in
-`web/src/styles/tokens.css`; a sheet names a token, never a number. Roles of colour and actions: [components.md](../brand/components.md).
+`web/src/styles/tokens.css`; a sheet names a token, never a number or a colour (stylelint and `src/test` refuse them). Roles of colour and actions: [components.md](../brand/components.md).
 
 **The idea:** the words carry the screen. Tone and space part things; a line, a badge, an icon or a second sentence stays
 only if something is lost without it. The brand colours, the Honey main button and the shell do not change.
@@ -24,6 +24,8 @@ only if something is lost without it. The brand colours, the Honey main button a
 | Meta | 12/18 | 12/18 | `--size-caption` |
 
 - Always set a size with its `--leading-*`. A heading in Markdown has the reading size and is told by its weight.
+- New text takes a size from the table. `--size-control` belongs to the control atoms, `--size-code` to code. `--size-compact`
+  (14/20) and `--size-body` (16/24) ignore density and are legacy: leave them where they are, or use `--size-ui`.
 - Three weights: 400 text and what is not chosen (`--weight-text`, `--weight-quiet`), 500 labels, buttons and titles in a list
   (`--weight-label`), 600 headings and what is chosen (`--weight-strong`, `--weight-heading`). Never two bold things in a row.
 - Inter's digits differ in width: figures that change or stand in a column take `font-variant-numeric: tabular-nums`.
@@ -44,14 +46,19 @@ If two things look glued together, take the next step of space, not a line.
 
 ## Surfaces and lines
 
-- Tone parts: the page is `--bg`, a panel `--surface`, a card `--card-ground` (white on the page, Cream on a panel; the panel
-  sets it, a card only reads it). Panels have no shadow and no edge. Only what floats has `--shadow-float`.
+- Tone parts: the page and a dialog are `--bg`, a panel is `--surface`, a card is `--card-ground` (white on the page, Cream on
+  a panel). A container painted `--surface` that holds cards sets `--card-ground: var(--bg)`; a card only reads it.
+- Raw text (code, log, command, chip) lies in a well: `--well`, a veil seen on any ground. Never `--bg` for that.
+- Panels have no shadow and no edge. Only what floats has `--shadow-float`.
+- `.card` keeps `1px solid var(--border)`: the tones are close. Only KIN-674 may change that, in `cards.css`; no other task
+  adds or removes a card's line.
 - **A card is only** a decision, an input (the composer, a form in its own right) or a separate object that is opened, moved or
   removed as a whole. Anything else is a section: a heading, then its content. Never a card in a card.
 - **List rows have no lines**: `--row-pad` parts them, the hover veil shows the row. A table of figures may keep `--border`.
 - `--border` is a whisper (about 1.3:1) and never the only sign of a control: a field, the composer included, keeps
   `--field-edge` (3:1).
-- A clear `1px solid transparent` edge stays on a surface: forced colours draw it.
+- A line that means something (a slider's track, the link between steps or tasks) is `--field-edge`, not `--border`.
+- A panel or a tooltip has a clear edge, `1px solid transparent`: forced colours draw it. Keep it.
 
 ## Corners
 
@@ -63,9 +70,10 @@ One small scale for every density. A radius is always a token; a number in a she
 | `--radius` (`--radius-action`, `--radius-field`) | 6 | Button, field, tab, segmented track, a row that is a target |
 | `--radius-lg` (`--radius-surface`) | 8 | Card, popover, menu, message, block of code |
 | `--radius-xl` | 12 | Dialog, sheet, workbench panel, composer |
-| `--radius-full` | round | Only avatar, status dot, radio, switch, the track of a meter or slider |
+| `--radius-full` | round | Round by nature: avatar, any dot, radio, switch, spinner, chart mark; thin bars: track and fill of a meter, slider or progress, the mark of the current tab or row; a step's round mark or number, a stamp with one icon |
 
-- No pill buttons, fields, tags or badges. When you work on a file, replace each `--radius-full` that is not in the last row.
+- No pills: anything that holds words or a count, and any button. Still to change: `.tag` (KIN-675), `.nav-count`, `.wb-tab-close`,
+  `.message-actions .button`, `.board-column-count`. Leave every other `--radius-full` as it is.
 - Nested corners are concentric: inner = outer − the gap, `calc(var(--radius-xl) - var(--space-8))`. If that is under 4, use
   `--radius-sm`.
 

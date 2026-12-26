@@ -1,9 +1,10 @@
-/* Tabs (KIN-156, web/src/ui/Tabs.tsx) */
+/* Tabs (KIN-156, web/src/ui/Tabs.tsx). KIN-676: words and a thin mark, no line across the page (docs/design/calm-ui.md).
+   The row reaches out by a tab's side padding, so the first word starts where the page's text does. */
 .tab-list {
   display: flex;
-  gap: var(--space-4);
+  gap: var(--space-8);
+  margin-inline: calc(-1 * var(--space-8));
   overflow-x: auto;
-  border-bottom: 1px solid var(--border);
 }
 /* KIN-179: the side with hidden tabs fades out, so a row wider than the screen reads as scrollable (a mask: only the
    colour's opacity counts). */
@@ -33,12 +34,14 @@
   color: var(--muted);
   background: none;
   border: 0;
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  padding: var(--control-pad-y) var(--space-16);
+  border-radius: var(--radius);
+  padding: var(--control-pad-y) var(--space-8);
   min-height: var(--control-h);
+  min-width: var(--control-h); /* a short word keeps the touch size */
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-8);
   cursor: pointer;
   transition:
@@ -49,7 +52,7 @@
   content: "";
   position: absolute;
   inset: auto var(--space-8) 0;
-  height: var(--mark); /* the mark of the current tab, in the text colour: Honey is for the row a person is on */
+  height: var(--hairline); /* thin, in the text colour: Honey is for the row a person is on */
   border-radius: var(--radius-full) var(--radius-full) 0 0;
   background: var(--text);
   transform: scaleX(0);
@@ -57,9 +60,6 @@
 }
 .tab:focus-visible {
   outline-offset: -3px;
-}
-.tab > svg {
-  flex: none;
 }
 .tab:hover {
   color: var(--text);
@@ -79,6 +79,12 @@ a.tab {
 .tab[aria-selected="true"]::after {
   transform: none;
 }
+/* A painted bar is dropped by forced colours unless it is a system colour. */
+@media (forced-colors: active) {
+  .tab::after {
+    background: CanvasText;
+  }
+}
 .tab-panel {
   padding-top: var(--space-16);
 }
@@ -87,27 +93,13 @@ a.tab {
   position: relative; /* holds the counters' hidden text, so it scrolls with its tab and not the page */
   margin-bottom: var(--space-24);
 }
-/* KIN-375: on a phone the icon stands over its word, as in the tab bar, so a row holds as many tabs as it did without icons. */
+/* A phone: the row of pages fills its width, and scrolls when the words do not fit. */
 @media (max-width: 600px) {
-  .tab {
-    flex-direction: column;
-    gap: 0;
-  }
-  .tab > .nav-count {
-    position: absolute;
-    top: var(--space-8);
-    left: calc(50% + var(--space-4)); /* and the badge's own margin */
-  }
   .section-tabs {
-    gap: 0;
     margin-bottom: var(--space-16);
   }
   .section-tabs .tab {
     flex: 1 0 auto;
-    min-width: 88px; /* room for a counter of two digits beside the icon */
     overflow: clip; /* its text for a screen reader is a pixel wider */
-    padding-inline: var(--space-8);
-    font-size: var(--size-compact);
-    line-height: var(--leading-compact);
   }
 }

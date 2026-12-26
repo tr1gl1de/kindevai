@@ -38,7 +38,7 @@ export function FormDialog({ title, saveLabel, dirty, saving, error, size, actio
         footer={
           <>
             {actions}
-            <Button onClick={close}>{t("unsaved.cancel")}</Button>
+            <Button variant="ghost" onClick={close}>{t("unsaved.cancel")}</Button>
             <Button type="submit" form={id} variant="primary" loading={saving} loadingText={t("form.submitting")}>
               {saveLabel}
             </Button>

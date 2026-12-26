@@ -9,14 +9,13 @@
   max-height: min(45vh, var(--radix-dropdown-menu-content-available-height, 45vh));
   overflow-y: auto;
   margin: 0;
-  padding: var(--space-4);
+  padding: var(--space-8);
   list-style: none;
   background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--float-edge);
-  /* Concentric with its items (owner 16.12, KIN-432): outer = inner + padding. KIN-431 swaps in the size tiers. */
-  border-radius: calc(var(--radius-sm) + var(--space-4));
-  /* KIN-485: it floats over the page, so it casts the floating shadow; the frame is a hairline. */
+  /* KIN-676: the shadow alone lifts it; the token draws the edge on dark, forced colours in any theme. */
+  border: 1px solid var(--overlay-edge);
+  border-radius: var(--radius-lg); /* its items take the small radius: under 4 is left of 8 less the padding */
   box-shadow: var(--shadow-float);
 }
 .menu-item {
@@ -56,13 +55,13 @@
   max-width: min(24rem, calc(100vw - 2 * var(--space-8)));
   max-height: var(--radix-popover-content-available-height, 60vh);
   overflow-y: auto;
-  padding: var(--space-12);
+  padding: var(--space-16);
   background: var(--surface);
   color: var(--text);
   /* KIN-573: in the body it would keep the body's size: it takes the one of the density it carries. */
   font-size: var(--size-ui);
   line-height: var(--leading-ui);
-  border: 1px solid var(--float-edge);
+  border: 1px solid var(--overlay-edge);
   /* A large surface: the large tier (KIN-470). */
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-float);
@@ -72,7 +71,7 @@
 .tooltip {
   z-index: var(--z-popover);
   max-width: min(20rem, calc(100vw - 2 * var(--space-8)));
-  padding: var(--space-4) var(--space-8);
+  padding: var(--space-8) var(--space-12);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
   font-weight: var(--weight-label);
@@ -125,11 +124,10 @@
 .popover.combobox-panel {
   width: var(--radix-popover-trigger-width, auto); /* set by Radix */
   max-width: calc(100vw - 2 * var(--space-8));
-  padding: var(--space-4);
-  border-radius: calc(var(--radius-sm) + var(--space-4));
+  padding: var(--space-8);
 }
 .combobox-search {
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-8);
   border-radius: var(--radius-sm);
 }
 .combobox-list {

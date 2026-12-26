@@ -96,11 +96,13 @@
   --shadow-thumb:
     0 0 0 1px color-mix(in srgb, var(--shadow-ink) 8%, transparent),
     0 1px 3px color-mix(in srgb, var(--shadow-ink) 18%, transparent);
-  /* The frame of a floating layer: a hairline in light; in dark, where shadows do not show on the dark page,
-     the control boundary colour (redeclared in both dark blocks). */
+  /* KIN-676: the edge of a floating panel (menu, popover, dialog): none in light, where the shadow lifts it; in dark,
+     where shadows do not show, the control boundary colour (redeclared in both dark blocks). */
+  --overlay-edge: transparent;
+  /* The frame of the chat's round jump button (chat.css): a hairline in light, the boundary colour in dark. */
   --float-edge: var(--border);
   --shadow-float:
-    0 1px 2px color-mix(in srgb, var(--shadow-ink) 10%, transparent),
+    0 0 4px color-mix(in srgb, var(--shadow-ink) 16%, transparent),
     0 12px 32px -8px color-mix(in srgb, var(--shadow-ink) 24%, transparent);
   /* The soft lift of the chat's cards (a message, the composer, a suggestion), the one exception to "cards lie flat"
      (owner, 18.12.2026): the ink at a low alpha, both themes. */
@@ -243,6 +245,7 @@
     --field-edge: #74746a; /* 3.7 / 3.3 / 3.1:1 */
     --thumb: var(--thumb-raised);
     --float-edge: var(--border-strong);
+    --overlay-edge: var(--border-strong);
     --danger: #ff9aa5;
     --danger-text: #242420;
     --warn-bg: #2e2815;
@@ -288,6 +291,7 @@
   --field-edge: #74746a;
   --thumb: var(--thumb-raised);
   --float-edge: var(--border-strong);
+  --overlay-edge: var(--border-strong);
   --danger: #ff9aa5;
   --danger-text: #242420;
   --warn-bg: #2e2815;

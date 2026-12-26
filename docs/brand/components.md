@@ -23,7 +23,7 @@ shell skeleton, WCAG 2.2 AA, 44 px on touch, Telegram's colours in the Mini App.
 
 | Role | Rule | Tokens |
 |---|---|---|
-| Ground | The page behind everything. Nothing is written on it but the header and the status line. | `--bg` |
+| Ground | The page behind everything. The workbench's header, rail and side panels lie on it; only the centre is a panel (KIN-678). | `--bg` |
 | Panel | A pane of the shell, a card, a menu. Panes and cards are flat and told apart by tone (KIN-672): a card is the surface on the page and Cream on a pane; only what floats casts a shadow. One exception (owner, 18.12.2026): a chat's composer has a soft lift (its messages and suggestions are flat since KIN-677). | `--surface`, `--card-ground`, `--radius-surface`, `--shadow-lift` |
 | Well | What holds raw text: code, a log. A veil, so it is seen on any ground, a card included (KIN-672). | `--well` |
 | Field | A clean sheet: the surface's own ground and the lightest edge that keeps 3:1; the edge is stronger under the pointer and takes the focus colour in the focus. Disabled is a flat grey shape without an edge, its text muted. | `--surface`, `--field-edge`, `--action-fill` |

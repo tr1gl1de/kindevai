@@ -133,8 +133,8 @@ test("the whole columns that fit show with the edge of the next one, and a wide 
   expect(narrow.whole, "the board scrolls sideways: not every column fits at 1440 px").toBeLessThan(narrow.total);
   expect(narrow.edge, "the edge of the next column shows").toBeLessThan(narrow.right - 8);
   await page.keyboard.press("Alt+0"); // both side panels folded (Workbench useShellKeys)
-  await expect(page.locator("#wb-toggle-right"), "Alt+0 folds the right panel").toHaveAttribute("aria-pressed", "false");
-  await expect(page.locator("#wb-toggle-left"), "Alt+0 folds the left panel").toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#wb-toggle-right"), "Alt+0 folds the right panel").toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#wb-toggle-left"), "Alt+0 folds the left panel").toHaveAttribute("aria-expanded", "false");
   await page.setViewportSize({ width: 1920, height: 1000 });
   await expect.poll(async () => (await measure()).whole).toBe(narrow.total);
 });

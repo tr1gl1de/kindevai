@@ -5,7 +5,7 @@ import type { QueueItem } from "../../api/types";
 import { SelectField } from "../../ui/Field";
 import { ErrorState } from "../../ui/feedback";
 import { Icon, type IconNode } from "../../ui/Icon";
-import { agentIcon, blockedIcon, decisionsIcon, errorIcon, inboxIcon, queuesIcon } from "../../ui/icons";
+import { blockedIcon, decisionsIcon, errorIcon } from "../../ui/icons";
 import { Skeleton } from "../../ui/Skeleton";
 import { useCappedWait } from "../../ui/useCappedWait";
 import { useFirstLoad } from "../../ui/useFirstLoad";
@@ -35,7 +35,7 @@ interface Row {
   href: string;
   project?: string;
   projectId?: string;
-  /** What it is (a mixed list: an icon and a word, ux.md) or what happens in it. */
+  /** What it is (a mixed list: a sign and its hidden word) or what happens in it. */
   kind?: (typeof KIND)[keyof typeof KIND];
   note?: string;
 }
@@ -91,13 +91,13 @@ export function WorkList({ userId }: { userId: string }) {
           ))}
         </SelectField>
       )}
-      <Group icon={inboxIcon} title={t("workbench.needsYou")} more="/inbox" rows={needs} current={currentTask}
+      <Group title={t("workbench.needsYou")} more="/inbox" rows={needs} current={currentTask}
         empty={t("workbench.needsYouEmpty")} loading={parts.some((q) => q.isPending)}
         error={waitFailed && <ErrorState message={errorMessage(t, waitFailed.error)} onRetry={() => void waitFailed.refetch()} />} />
-      <Group icon={agentIcon} title={t("workbench.working")} more="/queues" rows={running} current={currentTask}
+      <Group title={t("workbench.working")} more="/queues" rows={running} current={currentTask}
         empty={t("workbench.workingEmpty")} loading={queues.isPending}
         error={queues.isError && !queues.data && <ErrorState message={errorMessage(t, queues.error)} onRetry={() => void queues.refetch()} />} />
-      <Group icon={queuesIcon} title={t("workbench.next")} more="/queues" rows={next} current={currentTask}
+      <Group title={t("workbench.next")} more="/queues" rows={next} current={currentTask}
         empty={t("workbench.nextEmpty")} loading={queues.isPending}
         error={queues.isError && !queues.data && <ErrorState message={errorMessage(t, queues.error)} onRetry={() => void queues.refetch()} />} />
     </div>
@@ -128,17 +128,15 @@ function taskRows(items: QueueItem[], note: (q: QueueItem) => string): Row[] {
   });
 }
 
-function Group({ icon, title, more, rows, current, empty, loading, error }: {
-  icon: IconNode; title: string; more: string; rows: Row[]; current?: string; empty: string; loading: boolean; error: ReactNode;
+function Group({ title, more, rows, current, empty, loading, error }: {
+  title: string; more: string; rows: Row[]; current?: string; empty: string; loading: boolean; error: ReactNode;
 }) {
   const { t } = useTranslation();
   const id = useId();
   return (
     <section className="wb-group" aria-labelledby={id}>
       <h2 id={id} className="wb-group-title">
-        <Icon of={icon} size={16} />
-        <span>{title}</span>
-        {rows.length > 0 && <span className="muted">{t("workbench.count", { count: rows.length })}</span>}
+        {title}
       </h2>
       {error && rows.length === 0 ? (
         error
@@ -151,14 +149,13 @@ function Group({ icon, title, more, rows, current, empty, loading, error }: {
           <ul className="nav-list wb-rows">
             {rows.slice(0, SHOWN).map((r) => (
               <li key={r.key}>
-                <Link to={r.href} aria-current={current && r.href === `/tasks/${encodeURIComponent(current)}` ? "location" : undefined}>
-                  {r.kind && (
-                    <span className="wb-row-kind">
-                      <Icon of={r.kind.icon} size={14} />
-                      {t(r.kind.word)}
-                    </span>
-                  )}
-                  <span className="wb-row-title">{r.title}</span>
+                <Link to={r.href} title={r.kind ? `${t(r.kind.word)}: ${r.title}` : r.title} aria-current={current && r.href === `/tasks/${encodeURIComponent(current)}` ? "location" : undefined}>
+                  <span className="wb-row-title">
+                    {r.kind && <span className="visually-hidden">{t(r.kind.word)}: </span>}
+                    {r.title}
+                  </span>
+                  {/* At the row's end: every title of the panel starts on one line. */}
+                  {r.kind && <Icon of={r.kind.icon} size={16} className="wb-row-kind" />}
                   {(r.note || r.project) && <span className="wb-row-note muted">{[r.note, r.project].filter(Boolean).join(" · ")}</span>}
                 </Link>
               </li>

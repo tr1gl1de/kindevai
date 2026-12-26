@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useMatch } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { TaskDetail } from "../../api/types";
-import { Badge } from "../../ui/Badge";
 import { Segmented } from "../../ui/Segmented";
 import { useTaskDecisions } from "../decisions/api";
 import { useProject, useProjects } from "../projects/api";
@@ -115,7 +114,7 @@ function Waiting({ d }: { d: TaskDetail }) {
   return (
     <>
       <span className="visually-hidden">, {t("workbench.talkDecisions", { count })}</span>
-      <Badge tone="warning" className="nav-count" aria-hidden="true">{count}</Badge>
+      <span className="nav-count" aria-hidden="true">{count}</span>
     </>
   );
 }

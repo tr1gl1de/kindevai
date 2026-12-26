@@ -1,4 +1,4 @@
-/* KIN-157: labelled groups (Work, Infrastructure, System), an icon per page, counters as badges. */
+/* KIN-157: labelled groups (Work, Infrastructure, System), an icon per page, counts as figures. */
 .nav-group + .nav-group {
   margin-top: var(--space-16);
 }
@@ -31,10 +31,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-/* The number alone: the warning sign would cost the item its name. */
-.nav-count > svg {
-  display: none;
 }
 .nav-text + .nav-count {
   margin-inline-start: auto;

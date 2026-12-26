@@ -2,23 +2,14 @@
 .shell[data-panel="column"] {
   grid-template-columns: var(--sidebar) minmax(0, 1fr) var(--context-panel);
   grid-template-areas: "header header header" "sidebar main panel";
-  background-image:
-    linear-gradient(
-      to right,
-      var(--surface) calc(var(--sidebar) - 1px),
-      var(--border) calc(var(--sidebar) - 1px) var(--sidebar),
-      transparent var(--sidebar)
-    ),
-    linear-gradient(
-      to left,
-      var(--surface) calc(var(--context-panel) - 1px),
-      var(--border) calc(var(--context-panel) - 1px) var(--context-panel),
-      transparent var(--context-panel)
-    );
 }
 .shell[data-panel="column"] .context-panel {
   grid-area: panel;
   align-self: stretch; /* the column's full height, scrolling on its own (KIN-505) */
   padding: var(--space-24) var(--space-16);
-  background: none;
+  --card-ground: var(--surface);
+  background: none; /* on the page, as the sidebar (KIN-678) */
+}
+.shell[data-panel="column"] .context-panel::after {
+  background: linear-gradient(to bottom, transparent, var(--bg));
 }

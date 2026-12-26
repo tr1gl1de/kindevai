@@ -73,7 +73,7 @@ describe("workbench (KIN-391)", () => {
     expect(document.querySelector(".shell")).toBeNull();
   });
 
-  it("comes back with ?shell=ide, with rail, panels, tabs and status line", async () => {
+  it("comes back with ?shell=ide, with rail, panels and tabs", async () => {
     restore = stubViewport(1440);
     signedIn();
     const { container } = await renderApp("/?shell=ide");
@@ -83,8 +83,7 @@ describe("workbench (KIN-391)", () => {
     expect(screen.getByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
     // The right panel is the talk on a task; elsewhere it starts closed, its toggle says so.
     // (Until the projects are read an Owner is taken to manage one, KIN-657.)
-    await waitFor(() => expect(screen.getByRole("button", { name: "Right panel (Alt+2)" })).toHaveAttribute("aria-pressed", "false"));
-    expect(screen.getByRole("contentinfo", { name: "Status" })).toHaveTextContent("Nothing waits for you");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Right panel (Alt+2)" })).toHaveAttribute("aria-expanded", "false"));
     expect(sessionStorage.getItem("kindevai.shell")).toBe("ide");
     await expectAccessible(container);
   });
@@ -106,7 +105,8 @@ describe("workbench (KIN-391)", () => {
     const user = userEvent.setup();
     await renderApp("/");
     expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
-    await user.click(screen.getByRole("link", { name: "Back to the old view" }));
+    await user.click(screen.getByRole("button", { name: /User menu/ }));
+    await user.click(await screen.findByRole("link", { name: "Back to the old view" }));
     await waitFor(() => expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull());
     expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
     await waitFor(() => expect(localStorage.getItem("kindevai.shell")).toBe("classic")); // the menu: kept for good
@@ -190,7 +190,7 @@ describe("workbench (KIN-391)", () => {
     signedIn();
     await renderApp("/");
     const left = await screen.findByRole("button", { name: "Left panel (Alt+1)" });
-    expect(left).toHaveAttribute("aria-pressed", "true");
+    expect(left).toHaveAttribute("aria-expanded", "true");
     fireEvent.keyDown(window, { key: "1", code: "Digit1", altKey: true });
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Projects and tasks" })).toBeNull());
     expect(localStorage.getItem(`kindevai.workbench.leftOpen.${owner.id}`)).toBe("false");
@@ -352,16 +352,9 @@ describe("workbench (KIN-391)", () => {
   });
 });
 
-// The floating skeleton: the rail, the side panels and the centre are rounded cards with a gap between them instead of
-// divider lines; buttons and one-line fields are pills; the main action of the workbench is a dark pill. jsdom has no
-// layout, so the stylesheets are the contract here and the screenshots (make test-visual) show the result.
-describe("workbench skeleton: floating panels and pills", () => {
-  let restore = () => {};
-  afterEach(() => {
-    restore();
-    localStorage.clear();
-  });
-
+// The skeleton: the centre is a rounded panel, what stands around it lies on the page with a gap between instead of divider
+// lines (KIN-678: calmShell.test.tsx). jsdom has no layout, so the stylesheets are the contract here.
+describe("workbench skeleton", () => {
   const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const wb = read("./workbench.css");
   const tokens = read("../../styles/tokens.css");
@@ -372,26 +365,14 @@ describe("workbench skeleton: floating panels and pills", () => {
     return m[1]!;
   };
 
-  it("draws the rail, both side panels and the centre as floating panels", async () => {
-    sessionStorage.setItem("kindevai.shell", "ide");
-    restore = stubViewport(1440);
-    signedIn();
-    await renderApp("/");
-    const tabs = await screen.findByRole("navigation", { name: "Open tasks" });
-    await userEvent.click(screen.getByRole("button", { name: "Right panel (Alt+2)" }));
-    const right = await screen.findByRole("complementary", { name: "Task panel" });
-    const panels = [screen.getByRole("navigation", { name: "Main" }), screen.getByRole("complementary", { name: "Projects and tasks" }), right, tabs.closest(".wb-centre")!];
-    for (const p of panels) expect(p).toHaveClass("wb-float");
-  });
-
-  it("separates the panels by a gap, never by divider lines, and rounds them with the largest tier", () => {
+  it("separates its parts by a gap, never by divider lines, and rounds the centre with the largest tier", () => {
     expect(rule(wb, ".workbench")).toMatch(/gap:\s*var\(--frame-gap\)/);
     expect(rule(wb, ".workbench")).toMatch(/padding:[^;]*var\(--frame-gap\)/);
     const float = rule(wb, ".wb-float");
     expect(float).toMatch(/border-radius:\s*var\(--radius-xl\)/);
     expect(float).not.toMatch(/box-shadow/); // KIN-672: panels part by tone
     expect(float).toMatch(/overflow:\s*hidden/);
-    for (const sel of [".wb-rail", ".wb-left", ".wb-right", ".wb-top", ".wb-status", ".wb-tabs"]) {
+    for (const sel of [".wb-rail", ".wb-left", ".wb-right", ".wb-top", ".wb-tabs"]) {
       expect([sel, rule(wb, sel)]).not.toEqual([sel, expect.stringMatching(/border-(right|left|top|bottom):\s*1px/)]);
     }
     expect(tokens).toMatch(/--frame-gap:\s*var\(--space-8\)/);

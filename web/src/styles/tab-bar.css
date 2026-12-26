@@ -21,7 +21,7 @@
   inset: auto 0 0;
   z-index: var(--z-header);
   padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border); /* the page scrolls under it: a white card would run into the bar */
   background: var(--surface);
 }
 .tab-bar > ul {
@@ -41,6 +41,7 @@
   justify-content: center;
   gap: var(--space-4);
   width: 100%;
+  isolation: isolate; /* the fill of the current tab lies under its icon and word */
   height: calc(var(--bottom-bar) - 1px);
   min-height: var(--control-h);
   color: var(--text);
@@ -51,7 +52,21 @@
 }
 .tab-link[aria-current] {
   font-weight: var(--weight-strong);
-  box-shadow: inset 0 var(--mark) 0 var(--accent);
+}
+/* As in the rail: the ordinary fill and the word in strong. */
+.tab-link[aria-current]::before {
+  content: "";
+  position: absolute;
+  inset: var(--space-4);
+  z-index: -1;
+  border-radius: var(--radius);
+  background: var(--action-fill);
+}
+@media (forced-colors: active) {
+  .tab-link[aria-current]:not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 .tab-text {
   max-width: 100%;
@@ -63,8 +78,10 @@
 }
 .tab-link .nav-count {
   position: absolute;
-  top: var(--space-4);
-  left: calc(50% + var(--space-4));
+  top: var(--space-8);
+  left: calc(50% + var(--space-12)); /* beside the icon, not on it */
+  min-width: 0;
+  margin: 0;
 }
 /* The on-screen keyboard: where it shrinks the page (Android, Telegram), the bar would sit on the field being typed in. */
 /* KIN-577: the room it takes goes while it is hidden, or the chat keeps an empty band above the keyboard. Both come back

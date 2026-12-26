@@ -49,7 +49,7 @@ If two things look glued together, take the next step of space, not a line.
 - Tone parts: the page and a dialog are `--bg`, a panel is `--surface`, a card is `--card-ground` (white on the page, Cream on
   a panel). A container painted `--surface` that holds cards sets `--card-ground: var(--bg)`; a card only reads it.
 - Raw text (code, log, command, chip) lies in a well: `--well`, a veil seen on any ground. Never `--bg` for that.
-- Panels have no shadow and no edge. Only what floats has `--shadow-float`; its edge is `--overlay-edge` (drawn on dark only).
+- The workbench's header, rail and side panels lie on the page, only its centre is a panel; what waits is counted once, a figure in the menu (KIN-678). Panels have no shadow and no edge. Only what floats has `--shadow-float`; its edge is `--overlay-edge` (drawn on dark only).
 - `.card` keeps `1px solid var(--border)`: the tones are close (decided by KIN-674; no task adds or removes it). A card
   inside a card loses it by itself, with its surface and padding (`.warn` and `.secret` keep their frame; a sheet that frames one
   restores `padding: var(--card-pad)`; a real object card inside `Card flat` is flattened too). `Section` (also `block`,
@@ -75,7 +75,7 @@ One small scale for every density. A radius is always a token; a number in a she
 | `--radius-xl` | 12 | Dialog, sheet, workbench panel, composer |
 | `--radius-full` | round | Round by nature: avatar, any dot, radio, switch, spinner, chart mark; thin bars: track and fill of a meter, slider or progress, the mark of the current tab or row; a step's round mark or number, a stamp with one icon |
 
-- No pills: anything that holds words or a count, and any button. Still to change: `.tag` (KIN-675), `.wb-tab-close`,
+- No pills: anything that holds words or a count, and any button. Still to change: `.tag` (KIN-675),
   `.board-column-count`. Leave every other `--radius-full` as it is.
 - Nested corners are concentric: inner = outer − the gap, `calc(var(--radius-xl) - var(--space-8))`. If that is under 4, use
   `--radius-sm`.

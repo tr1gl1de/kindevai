@@ -134,13 +134,13 @@ test("filters keep to one line beside the context panel", async ({ page }, info)
   // Two rows: one more row's height and the bar's gap (12 px) apart, with the 8 px of rounding the one-line rule allows.
   const twoRows = () => page.locator(".filter-bar > *").first().evaluate((x) => Math.round(x.getBoundingClientRect().height) + 12 + 8);
   const spill = () => page.locator(".filter-bar .field").evaluateAll((xs) => xs.map((x) => Math.round(x.scrollWidth - x.clientWidth)));
-  // The workbench frame (KIN-391) toggles its panels with pressed buttons in the top bar. At 1440 px the centre is 626 px
+  // The workbench frame (KIN-391) toggles its panels with buttons in the top bar. At 1440 px the centre is 626 px
   // wide with the rail, the left panel and the right (context) panel all open: a long filter bar (audit, blockers) then
   // breaks into two lines, which is allowed as long as nothing is cut. Beside the context panel alone it is one line.
   const set = async (name: RegExp, on: boolean) => {
     const toggle = page.getByRole("button", { name });
-    if ((await toggle.getAttribute("aria-pressed")) !== String(on)) await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-pressed", String(on));
+    if ((await toggle.getAttribute("aria-expanded")) !== String(on)) await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", String(on));
   };
   for (const path of ["/tasks", "/blockers", "/github-runners", "/audit"]) {
     await page.goto(path);

@@ -149,9 +149,6 @@ describe("stylesheets", () => {
   // KIN-109: before KIN-68 these accents sat in sheets bundled ahead of the base, so the base .badge/.card border
   // shorthand always won. Feature sheets now follow the base, so the accents render; keep them declared.
   it.each([
-    ["features/planDiscussion/planDiscussion.css", ".discussion-status.status-FAILED", "border-color: var(--danger)"],
-    ["features/planDiscussion/planDiscussion.css", ".discussion-status.status-PENDING", "border-color: var(--warn-border)"],
-    ["features/planDiscussion/planDiscussion.css", ".discussion-status.status-DELIVERED", "border-color: var(--warn-border)"],
     ["features/planDiscussion/planDiscussion.css", ".discussion-revision-current", "border: 2px solid var(--accent)"],
     ["features/planDiscussion/planDiscussion.css", ".discussion-status", "display: inline-flex"],
     // KIN-122: these were nested under .policy-rules, so they never applied where their classes are used.

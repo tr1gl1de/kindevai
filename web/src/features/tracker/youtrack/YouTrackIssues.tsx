@@ -85,6 +85,7 @@ export function YouTrackIssues(place: IssuesPlace) {
         options={(["board", "list"] as const).map((v) => ({ value: v, label: t(`youtrackIssues.view_${v}`) }))}
       />
       <IssueFilterBar filters={filters} view={view} facets={data.facets} onChange={place.onFilters} />
+      {view === "board" && filters.tag && <p className="muted small">{t("youtrackIssues.tag")}: {filters.tag}</p>}
       <Found {...place} data={data} narrow={width === undefined ? undefined : width < ONE_COLUMN_BELOW} settled={!shown.isPlaceholderData} onHold={setHolding} />
       {place.after}
     </div>

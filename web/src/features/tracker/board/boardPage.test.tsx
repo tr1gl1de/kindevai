@@ -331,6 +331,14 @@ describe("board page", () => {
     expect(screen.getByLabelText("Search")).toHaveValue("");
   });
 
+  // KIN-685: cards carry no labels, so the board says which one it is filtered by (the select may sit in a sheet).
+  it("names the label the board is filtered by above the board", async () => {
+    setup();
+    await renderApp("/projects/p1/board?label=l-ui");
+    await screen.findByRole("region", { name: "To do" });
+    expect(screen.getByText("Label: ui")).toBeInTheDocument();
+  });
+
   it("explains an empty filtered board and offers to clear the filters", async () => {
     setup({ board: boardFixture({ issues: [] }) });
     await renderApp("/projects/p1/board?q=nothing");

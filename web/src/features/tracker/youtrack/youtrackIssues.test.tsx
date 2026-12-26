@@ -91,6 +91,7 @@ describe("the board of a project on YouTrack", () => {
     await renderApp("/projects/p1/board?tag=checkout");
     await screen.findByRole("region", { name: "Open" });
     expect(asked[0]).toBe("?tag=checkout");
+    expect(await screen.findByText("Tag: checkout")).toBeInTheDocument(); // KIN-685: the cards do not show it
     await fill(user, screen.getByRole("searchbox"), "card");
     await waitFor(() => expect(asked.at(-1)).toBe("?tag=checkout&q=card"));
     await user.click(screen.getByRole("radio", { name: "List" }));

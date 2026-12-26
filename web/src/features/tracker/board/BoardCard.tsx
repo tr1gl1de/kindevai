@@ -65,8 +65,8 @@ export function BoardCardBody({ card, work, refused, mine, link, href, actions, 
   const shown = card.task && ownerState(card.task.state, { reason: card.task.blockReason, holds }).state;
   const badge = !own || (shown !== "waiting" && shown !== "failed");
   const agentWork = workLine(t, work, !!blocked || !!card.task?.blockReason);
-  // At most two facts beside the key, the first that there are. KIN-691: the relation count goes among them, and the
-  // compact stage into the agent's line.
+  // At most two facts beside the key, the first that there are. KIN-691: RelationCount replaces the "Blocks" text and
+  // moves ahead of the assignee (restricted, relations, priority, assignee); the compact stage goes into the agent's line.
   const facts = [
     card.labelIds.includes(RESTRICTED) && <span key="restricted" className="board-card-fact">{t("youtrackIssues.restricted")}</span>,
     card.priority !== "normal" && <Priority key="priority" priority={card.priority} name={card.priorityName} />,

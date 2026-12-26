@@ -224,7 +224,7 @@
   background: var(--state-press);
 }
 .board-card-title {
-  margin: 0;
+  margin: 0 0 var(--space-4); /* with the card's gap, room for the link's lower hit area */
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
   font-weight: var(--weight-label);

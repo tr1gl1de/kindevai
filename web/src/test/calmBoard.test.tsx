@@ -98,6 +98,13 @@ describe("criterion 1: a card is its title, one sign and one short meta line", (
     expect(of("features/tracker/tracker.css", ".board-card-name")["-webkit-line-clamp"]).toBe("2");
   });
 
+  // The open-card link reaches --space-12 below the title; the card's gap alone would let the next line cover it.
+  it("keeps the open-card link's lower hit area clear of what follows", () => {
+    expect(of("features/tracker/tracker.css", ".board-card-open")["margin-block"]).toBe("calc(-1 * var(--space-12))");
+    expect(of("features/tracker/tracker.css", ".board-card").gap).toBe("var(--space-8)");
+    expect(of("features/tracker/tracker.css", ".board-card-title").margin).toBe("0 0 var(--space-4)");
+  });
+
   it("has columns without a frame and cards on the card ground", () => {
     expect(lines("features/tracker/tracker.css", ".board-column")).toEqual([]);
     expect(of("features/tracker/tracker.css", ".board-card").background).toBe("var(--card-ground)");

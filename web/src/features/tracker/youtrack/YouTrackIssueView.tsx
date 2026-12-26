@@ -31,6 +31,7 @@ export function YouTrackIssueView({ projectId, page }: { projectId: string; page
       <Card
         className="issue-text"
         title={t("issue.description")}
+        flat
       >
         {detail ? (
           <>
@@ -47,7 +48,7 @@ export function YouTrackIssueView({ projectId, page }: { projectId: string; page
       </Card>
       <div className="issue-side">
         <RunAgent projectId={projectId} issue={issue} />
-        <Card title={t("issue.details")}>
+        <Card title={t("issue.details")} flat>
           <DescriptionList
             items={[
               { label: t("youtrackIssues.state"), value: issue.state || "—" },
@@ -144,7 +145,7 @@ function Rest({ projectId, detail, href }: { projectId: string; detail: YouTrack
           </ul>
         </Section>
       )}
-      <Card title={t("issue.comments")} className="issue-comments">
+      <Card title={t("issue.comments")} className="issue-comments" flat>
         {detail.olderComments && (
           <p className="muted small">
             {t("youtrackIssues.olderComments")} <ExternalLink href={href}>{t("youtrackIssues.open")}</ExternalLink>

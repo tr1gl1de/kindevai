@@ -6263,7 +6263,6 @@ export const en = {
     noMatchText: "Change or clear the filters to see more of the board.",
     assignedTo: "Assigned to {{name}}",
     assignedToAgent: "Assigned to the agent",
-    estimate: "Estimate {{duration}}",
     blockedBy: "Blocked by {{keys}}",
     blockedNote: "Blocked: {{note}}",
     queueNext: "Next in the queue",

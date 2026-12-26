@@ -41,7 +41,7 @@ export function Links({ issue }: { issue: IssueDetail }) {
   const heading = useRef<HTMLDivElement>(null);
   const archived = isArchived(issue);
   return (
-    <Card title={t("issue.links")} className="issue-links">
+    <Card title={t("issue.links")} className="issue-links" flat>
       <div ref={heading} tabIndex={-1} className="issue-links-list">
         {issue.links.length === 0 && <p className="muted">{t("issue.noLinks")}</p>}
         {KINDS.map((kind) => {

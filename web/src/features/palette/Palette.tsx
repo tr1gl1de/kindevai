@@ -27,7 +27,8 @@ export interface PaletteProps {
 }
 
 interface Row extends Entry {
-  icon: ReactNode;
+  /** A sign of a page or an action; a task, a project or a machine is told by its group's heading (KIN-685). */
+  icon?: ReactNode;
   /** At the end of the line: the state of a task or a machine. */
   status?: string;
 }
@@ -101,7 +102,6 @@ function PaletteDialog({ owner, onClose, isPaletteKey, machines = none }: Palett
           to: `/tasks/${encodeURIComponent(task.id)}`,
           label: key ? `${key} · ${task.title}` : task.title,
           hint: projectName.get(task.projectId),
-          icon: <NavIcon page="tasks" />,
           status: stateLine(t, task.state, { reason: task.blockReason, holds: holds.get(task.id) }, owner),
         };
       }),
@@ -121,7 +121,6 @@ function PaletteDialog({ owner, onClose, isPaletteKey, machines = none }: Palett
         to: `/projects/${encodeURIComponent(p.id)}`,
         label: p.name,
         hint: p.slug,
-        icon: <NavIcon page="projects" />,
       })),
     },
     {
@@ -131,7 +130,6 @@ function PaletteDialog({ owner, onClose, isPaletteKey, machines = none }: Palett
         id: `machine:${r.id}`,
         to: `/machines/${encodeURIComponent(r.id)}`,
         label: r.hostname,
-        icon: <NavIcon page="machines" />,
         status: t(r.status === "approved" ? `runners.availability_${r.availability}` : `runners.status_${r.status}`),
       })),
     },

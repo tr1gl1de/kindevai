@@ -47,7 +47,8 @@ const LEVELS: Record<string, IssuePriority> = {
 };
 export const priorityLevel = (name: string): IssuePriority => LEVELS[name.toLowerCase()] ?? "normal";
 
-const RESTRICTED = " restricted";
+/** The label of an issue not everyone may see in YouTrack: the one label a board card still shows (KIN-685). */
+export const RESTRICTED = " restricted";
 
 function toCard(i: YouTrackIssue): IssueCard {
   const level = priorityLevel(i.priority);

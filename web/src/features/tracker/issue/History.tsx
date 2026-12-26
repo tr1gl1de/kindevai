@@ -76,7 +76,7 @@ export function History({ issue, columns }: { issue: IssueDetail; columns: reado
   const actor = (ev: IssueEvent) =>
     ev.actor === "agent" ? t("issue.agent") : ev.actor === "system" ? t("issue.system") : ev.actorName || t("issue.someone");
   return (
-    <Card title={t("issue.history")} className="issue-history">
+    <Card title={t("issue.history")} className="issue-history" flat>
       {history.isPending && <Skeleton variant="text" />}
       {history.isError && <ErrorState message={errorMessage(t, history.error)} onRetry={() => void history.refetch()} />}
       <ol className="plain-list touch-links">

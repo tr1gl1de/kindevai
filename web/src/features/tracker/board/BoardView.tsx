@@ -509,7 +509,7 @@ export function BoardView({
         <DragOverlay dropAnimation={reducedMotion() ? null : DROP}>
           {dragged ? (
             <div className="board-card board-card-overlay" data-waits={needsPerson(dragged) || undefined}>
-              <BoardCardBody card={dragged} boardLabels={board.labels} work={dragged.task && work.get(dragged.task.id)} mine={isMine(mine, dragged)} />
+              <BoardCardBody card={dragged} work={dragged.task && work.get(dragged.task.id)} mine={isMine(mine, dragged)} />
             </div>
           ) : null}
         </DragOverlay>
@@ -606,7 +606,7 @@ function BoardColumnView({
       <header className="section-head board-column-head">
         <h2 id={headingId}>{title}</h2>
         {column.wipLimit ? (
-          <span className={wip === "over" ? "board-column-count warn-surface" : "board-column-count"} data-wip={wip}>
+          <span className="board-column-count" data-wip={wip}>
             <span aria-hidden="true">{t("board.wip", { count: column.count, limit: column.wipLimit })}</span>
             <span className="visually-hidden">{t("board.wipLabel", { count: column.count, limit: column.wipLimit })}</span>
           </span>
@@ -636,7 +636,6 @@ function BoardColumnView({
               key={c.id}
               card={c}
               columns={board.columns}
-              labels={board.labels}
               work={c.task && work.get(c.task.id)}
               refused={refused[c.id]}
               mine={isMine(mine, c)}
@@ -691,7 +690,6 @@ const ROOM = { duration: DURATION.base, easing: EASE.move };
 interface CardProps {
   card: IssueCard;
   columns: BoardColumn[];
-  labels: Board["labels"];
   work?: QueueItem[];
   refused?: string;
   mine: boolean;
@@ -708,7 +706,7 @@ interface CardProps {
 }
 
 const SortableCard = memo(function SortableCard(props: CardProps) {
-  const { card, labels, work, refused, mine, editable, picked, dragging } = props;
+  const { card, work, refused, mine, editable, picked, dragging } = props;
   const { setNodeRef, listeners, transform, transition } = useSortable({ id: card.id, disabled: !editable, transition: reducedMotion() ? null : ROOM });
   const style = { transform: CSS.Translate.toString(transform), transition };
   return (
@@ -722,7 +720,7 @@ const SortableCard = memo(function SortableCard(props: CardProps) {
       data-dragging={dragging || undefined}
       {...(editable ? listeners : {})}
     >
-      <BoardCardBody card={card} boardLabels={labels} work={work} refused={refused} mine={mine} link onDismiss={props.events.dismiss && (() => props.events.dismiss?.(card))} href={props.cardHref?.(card)} actions={editable && <CardActions {...props} />} />
+      <BoardCardBody card={card} work={work} refused={refused} mine={mine} link onDismiss={props.events.dismiss && (() => props.events.dismiss?.(card))} href={props.cardHref?.(card)} actions={editable && <CardActions {...props} />} />
     </li>
   );
 });

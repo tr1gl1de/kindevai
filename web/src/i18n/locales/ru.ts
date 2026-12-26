@@ -6259,7 +6259,6 @@ export const ru: Messages = {
     noMatchText: "Измените или сбросьте фильтры, чтобы увидеть больше карточек.",
     assignedTo: "Исполнитель: {{name}}",
     assignedToAgent: "Исполнитель: агент",
-    estimate: "Оценка {{duration}}",
     blockedBy: "Ждёт {{keys}}",
     blockedNote: "Заблокирована: {{note}}",
     queueNext: "Следующая в очереди",

@@ -1,15 +1,11 @@
-/* Tracker actions of a task (KIN-487): a ruled ledger, not a stack of cards; a refused action carries the danger rule. Tokens only. */
+/* Tracker actions of a task (KIN-487): a list parted by space; the agent's words lie in a well. Tokens only. */
 .tracker-list {
   display: flex;
   flex-direction: column;
 }
 .tracker-row {
-  padding: var(--space-12) 0;
-  border-top: 1px solid var(--border);
+  padding: var(--row-pad) 0;
   min-width: 0;
-}
-.tracker-row:first-child {
-  border-top: 0;
 }
 .tracker-head {
   display: flex;
@@ -31,8 +27,9 @@
 }
 .tracker-text {
   margin: var(--space-8) 0 0;
-  padding-left: var(--space-12);
-  border-left: 1px solid var(--border-strong);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--well);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

@@ -70,7 +70,7 @@ describe("the board of a project on YouTrack", () => {
     const card = within(open).getByRole("link", { name: "Pay by card" });
     expect(card).toHaveAttribute("href", "/projects/p1/youtrack/SHOP-1");
     expect(within(open).getByText("Show-stopper")).toBeInTheDocument();
-    expect(within(open).getByText("checkout")).toBeInTheDocument();
+    expect(within(open).queryByText("checkout")).not.toBeInTheDocument(); // KIN-685: tags are on the issue's page
     expect(within(screen.getByRole("region", { name: "In progress" })).getByText(/Owner/)).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Done" })).getByText(/The 1 most recently changed of 130/)).toBeInTheDocument();
     expect(within(grid()).queryByRole("button", { name: /Add card/ })).not.toBeInTheDocument();
@@ -91,6 +91,7 @@ describe("the board of a project on YouTrack", () => {
     await renderApp("/projects/p1/board?tag=checkout");
     await screen.findByRole("region", { name: "Open" });
     expect(asked[0]).toBe("?tag=checkout");
+    expect(await screen.findByText("Tag: checkout")).toBeInTheDocument(); // KIN-685: the cards do not show it
     await fill(user, screen.getByRole("searchbox"), "card");
     await waitFor(() => expect(asked.at(-1)).toBe("?tag=checkout&q=card"));
     await user.click(screen.getByRole("radio", { name: "List" }));

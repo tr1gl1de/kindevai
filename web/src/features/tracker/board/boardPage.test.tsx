@@ -73,8 +73,9 @@ describe("board page", () => {
     expect(keysOf("To do")).toEqual(["DEMO-1", "DEMO-2", "DEMO-3"]);
     const login = cardsOf("To do")[1]!;
     expect(within(login).getByText("High")).toBeInTheDocument();
-    expect(within(login).getByText("ui")).toBeInTheDocument();
-    expect(within(login).getByText(/Estimate 2 hr/)).toBeInTheDocument();
+    // KIN-685: labels and the estimate are on the card's own page.
+    expect(within(login).queryByText("ui")).not.toBeInTheDocument();
+    expect(within(login).queryByText(/Estimate/)).not.toBeInTheDocument();
     expect(within(login).getByText("Assigned to the agent")).toBeInTheDocument();
     expect(within(cardsOf("To do")[2]!).getByText("Blocked by DEMO-4")).toBeInTheDocument();
     expect(within(cardsOf("To do")[2]!).getByText("Assigned to anna.k")).toBeInTheDocument();
@@ -328,6 +329,14 @@ describe("board page", () => {
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(queries.at(-1)).toBe(""));
     expect(screen.getByLabelText("Search")).toHaveValue("");
+  });
+
+  // KIN-685: cards carry no labels, so the board says which one it is filtered by (the select may sit in a sheet).
+  it("names the label the board is filtered by above the board", async () => {
+    setup();
+    await renderApp("/projects/p1/board?label=l-ui");
+    await screen.findByRole("region", { name: "To do" });
+    expect(screen.getByText("Label: ui")).toBeInTheDocument();
   });
 
   it("explains an empty filtered board and offers to clear the filters", async () => {

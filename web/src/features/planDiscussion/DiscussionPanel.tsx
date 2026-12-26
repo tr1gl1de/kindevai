@@ -216,7 +216,8 @@ function chatMessage(t: TFunction, m: DiscussionMessage, o: {
     author: "user",
     authorName: author,
     text: m.text,
-    by: { id: m.author, name: author, at: m.createdAt, about: <MessageAbout m={m} />, aboutKey: `${m.planRevision}/${m.status}` },
+    by: { id: m.author, name: author, at: m.createdAt, about: <MessageAbout m={m} />, // A failure never goes on a turn: its words stand over it, whatever stands above.
+      aboutKey: m.status === "FAILED" ? m.id : `${m.planRevision}/${m.status}` },
     body: o.plain ? words : undefined,
     under: files,
     error: m.status === "CANCELLED" ? <p className="muted small">{t("planDiscussion.cancelled")}</p> : m.status === "FAILED" && (m.reason || o.retryable) ? (
@@ -627,6 +628,8 @@ function PlanComposer({ taskId, th, draft, unsent, box, canManage }: { taskId: s
     <div className="stack">
       {typeof error === "object" ? <LimitAlert hit={error} /> : <FormAlert message={error} />}
       {unsent.status}
+      {/* Its own line, which wraps: the composer's hint is cut at one. */}
+      <p className="muted small">{t("planDiscussion.reapprovalNote")}</p>
       <DraftNotice draft={draft} files={!!th.attachmentLimits} onDiscard={() => ref.current?.focus()} />
       <Composer
         ref={ref}

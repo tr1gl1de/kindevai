@@ -45,6 +45,10 @@
 .feed-event:not([data-waits]) .chat-notice-head {
   font-weight: var(--weight-text);
 }
+/* A failure is not read past: its words keep the text's colour. */
+.feed-event[data-failed] .chat-notice-head {
+  color: var(--text);
+}
 .feed-event[data-waits] {
   padding: var(--space-12);
   border-radius: var(--radius-lg);

@@ -139,9 +139,11 @@ export function holdMessage(t: TFunction, d: TaskDetail, blockers: Blocker[] | u
   const page = `/tasks/${encodeURIComponent(d.task.id)}`;
   // What is settled on the task's page is settled at its reason: that is where the button stands.
   const elsewhere = cause && !/^\/tasks\//.test(cause.where.href) ? cause : undefined;
+  // Waiting is asked of the person only when they can act; a stop the system or somebody else ends is a quiet line.
+  const theirs = cause ? cause.actionable : canWork(d);
   // One line for one stop: its cause may become known better, and that is not another piece of news.
   return event(`hold-${d.task.state}-${d.task.blockReason ?? ""}`, cause?.since ?? d.task.updatedAt, warningIcon, happened, todo,
-    <Link className="tap-link" to={elsewhere ? elsewhere.where.href : page + holdHash}>{elsewhere ? blockerAction(t, elsewhere) : t("taskFeed.toHold")}</Link>, "warning", silent, asks);
+    <Link className="tap-link" to={elsewhere ? elsewhere.where.href : page + holdHash}>{elsewhere ? blockerAction(t, elsewhere) : t("taskFeed.toHold")}</Link>, theirs ? "warning" : undefined, silent, asks && theirs);
 }
 
 /** What happened, in a line: a mark, the words, the way to where it stands on the page. `waits`: it asks for the person. */
@@ -152,8 +154,8 @@ function event(id: string, iso: string, icon: IconNode, words: string, detail?: 
     text: words,
     say: silent ? undefined : words,
     body: (
-      <div className="chat-notice feed-event" data-waits={waits || undefined}>
-        <Icon of={icon} size={16} className={`chat-notice-icon${tone && (waits || tone === "danger") ? ` chat-notice-${tone}` : ""}`} />
+      <div className="chat-notice feed-event" data-waits={waits || undefined} data-failed={tone === "danger" || undefined}>
+        <Icon of={icon} size={16} className={`chat-notice-icon${tone ? ` chat-notice-${tone}` : ""}`} />
         <div className="chat-notice-body">
           <p className="chat-notice-head">{words}</p>
           {detail && <p className="chat-notice-detail">{detail}</p>}

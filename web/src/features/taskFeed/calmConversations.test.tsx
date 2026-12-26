@@ -50,6 +50,9 @@ describe("KIN-679 criterion 1: the feed's events are quiet, one thing asks for t
     const waits = log.querySelectorAll(".feed-event[data-waits]");
     expect(waits).toHaveLength(1);
     expect(waits[0]).toHaveTextContent("Which store?");
+    // Every other line that waits keeps the warning cue: it is not history.
+    const second = [...events].find((e) => e.textContent!.includes("Which queue?"))!;
+    expect(second.querySelector(".chat-notice-warning")).not.toBeNull();
     expect(log.querySelector(".chat-notice-success")).toBeNull(); // a thing that went well is not loud
   });
 
@@ -60,6 +63,32 @@ describe("KIN-679 criterion 1: the feed's events are quiet, one thing asks for t
     const plate = rules(sheet, /^\.feed-event\[data-waits\]$/);
     expect(plate).toContain("background: var(--action-fill)");
     expect(plate).not.toContain("border:");
+  });
+});
+
+describe("KIN-679 criterion 1: a stop and a failure in the feed", () => {
+  const stands = (actionable: boolean) => {
+    server.use(http.get("/api/blockers", () => json({ total: 1, blockers: [{ id: "b1", kind: "runner_offline", projectId: "p1", projectName: "Web", title: "Add billing",
+      taskId: "t1", since: at, who: { kind: actionable ? "owner" : "system" }, action: "start_runner", where: { href: "/tasks/t1" }, impact: 1, actionable, mine: actionable }] })));
+    return renderFeed(feedTask({ canManage: true, task: { state: "BLOCKED", blockReason: "ci" } as TaskDetail["task"] }));
+  };
+
+  it.each([["the person can act", true], ["only the system is waited for", false]] as const)("puts the stop on the plate only when %s", async (_, actionable) => {
+    await stands(actionable);
+    const link = await screen.findByRole("link", { name: /./ });
+    const line = link.closest(".feed-event")!;
+    expect(line.hasAttribute("data-waits")).toBe(actionable);
+    expect(!!line.querySelector(".chat-notice-warning")).toBe(actionable);
+  });
+
+  it("keeps the words of a failed step in the text's colour", async () => {
+    const step = { id: "s1", key: "api", title: "Billing API", repository: "acme/api", dependsOn: [], state: "FAILED", fence: 2, agentTime: { ms: 0, status: "none" }, report: "",
+      attempts: [{ number: 1, runnerId: "r1", fence: 2, state: "FAILED", startedAt: at, finishedAt: at, agent: "claude" }] };
+    await renderFeed(feedTask({ task: { state: "COMPLETED" }, execution: { id: "e1", planRevision: 1, planHash: "h", state: "FAILED", createdAt: at, finishedAt: at, steps: [step],
+      agentTime: { ms: 0, status: "none" }, summary: "" } as unknown as TaskDetail["execution"] }));
+    const log = await screen.findByRole("log");
+    await waitFor(() => expect(log.querySelector(".feed-event[data-failed]")).not.toBeNull());
+    expect(rules("features/taskFeed/taskFeed.css", /^\.feed-event\[data-failed\] \.chat-notice-head$/)).toContain("color: var(--text)");
   });
 });
 
@@ -113,6 +142,21 @@ describe("KIN-679 criterion 2: one quiet line over the field, no frames inside f
     await screen.findByRole("article", { name: "Version 1" });
     expect(container.querySelector(".card")).toBeNull();
     expect(container.querySelector(".card-section")).toBeNull();
+  });
+
+  it("says that a failed question failed, also one that goes on a turn without a reason or a retry", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/tasks/t1/discussion", () => json({ ...thread([
+      msg({ id: "f1", status: "FAILED" }), msg({ id: "f2", status: "FAILED", text: "Again?", createdAt: "2026-12-15T10:01:00Z" }),
+    ]), canWrite: false })));
+    await wrapped(<DiscussionPanel taskId="t1" currentRevision={1} />);
+    await screen.findByText("Again?");
+    expect(screen.getAllByText("No answer")).toHaveLength(2);
+  });
+
+  it("says in a line that wraps, not in the composer's one-line hint, that a changed plan needs approval", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/tasks/t1/discussion", () => json(thread([]))));
+    await wrapped(<DiscussionPanel taskId="t1" currentRevision={1} />);
+    expect((await screen.findByText("A changed plan needs approval again.")).closest(".composer-hint")).toBeNull();
   });
 
   it("keeps a message on its way noticeable by its words and spinner, without a frame", async () => {

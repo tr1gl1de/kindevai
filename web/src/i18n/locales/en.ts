@@ -4988,7 +4988,8 @@ export const en = {
     planLink: "Open version {{n}}",
     composerLabel: "Message to the agent",
     composerPlaceholder: "Write your message to the agent",
-    composerHint: "The agent sees this plan and discussion. A changed plan needs approval again.",
+    composerHint: "The agent sees the current plan version and this discussion.",
+    reapprovalNote: "A changed plan needs approval again.",
     counter: "{{n}} / {{max}}",
     required: "Write a message or attach a file first.",
     attachments: {

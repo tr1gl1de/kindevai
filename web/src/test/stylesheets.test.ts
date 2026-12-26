@@ -6,6 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parse } from "postcss";
 import { baseCss, baseParts } from "./baseCss";
 
 const src = fileURLToPath(new URL("../", import.meta.url));
@@ -229,5 +230,25 @@ describe("disclosure", () => {
     expect(blocks).toMatch(/@media print \{\s*\.disclosure::details-content \{[^}]*content-visibility: visible/);
     expect(ruleBodies(".disclosure[open] > .disclosure-body")).toMatch(/animation:\s*disclosure-in/);
     expect(css("styles/motion.css")).toMatch(/\* \{\s*animation: none !important/);
+  });
+});
+
+// KIN-693: the segmented control has one owner; no import order decides what it looks like.
+describe("the segmented control's base rules", () => {
+  const own: { sheet: string; key: string }[] = []; // a place that only arranges it starts with its own class
+  for (const sheet of baseParts) {
+    parse(readFileSync(join(src, sheet), "utf8")).walkRules((rule) => {
+      const media = rule.parent?.type === "atrule" && "params" in rule.parent ? String(rule.parent.params) : "";
+      for (const selector of rule.selectors.filter((s) => /^\.segment(s|ed)\b/.test(s)))
+        rule.walkDecls((d) => void own.push({ sheet, key: `${media} ${selector.replace(/\s+/g, " ")} ${d.prop}` }));
+    });
+  }
+
+  it("live in exactly one sheet", () => {
+    expect([...new Set(own.map((r) => r.sheet))]).toEqual(["styles/segmented.css"]);
+  });
+
+  it("never set a property twice for one selector", () => {
+    expect(own.filter((r, i) => own.findIndex((o) => o.key === r.key) !== i)).toEqual([]);
   });
 });

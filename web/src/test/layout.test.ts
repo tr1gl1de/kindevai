@@ -527,11 +527,9 @@ describe("atoms (KIN-485)", () => {
     expect(decl(":root", "--shadow-ink")).toBe("var(--terminal-bg)");
   });
 
-  it("tints a state badge with its own tone and keeps the text in the text colour", () => {
-    for (const tone of ["info", "success", "danger"]) {
-      expect(decl(`.tone-${tone}`, "background-color")).toBe(`color-mix(in srgb, var(--${tone}) var(--tint), transparent)`);
-      expect(decl(`.tone-${tone}`, "color")).toBeUndefined();
-    }
+  it("tints only a warning or a failure, the words in the text colour (KIN-675)", () => {
+    for (const tone of ["info", "success"]) expect(decl(`.tone-${tone}`, "background-color")).toBeUndefined();
+    expect(decl(".tone-danger", "background-color")).toBe("color-mix(in srgb, var(--danger) var(--tint), transparent)");
     expect(decl(".tone-warning", "background-color")).toBe("var(--warn-tint)"); // KIN-567: with its own text roles
   });
 

@@ -1,11 +1,11 @@
-/* KIN-406: chips (ui/Chip.tsx) for paths and tools: a square-ish frame tells them from the round badges and tags. */
+/* KIN-406: chips (ui/Chip.tsx) for paths and tools: raw names, so they lie in a well (KIN-675: no frame). */
 .chip {
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
   max-width: 100%;
   padding: 0 var(--space-8);
-  border: 1px solid var(--border);
+  border: 1px solid transparent; /* forced colours draw it */
   border-radius: var(--radius-xs);
   background: var(--well);
   font-size: var(--size-compact);
@@ -26,8 +26,11 @@
   list-style: none;
   min-width: 0;
 }
-/* KIN-406: a tool no machine has; the icon and the words say it, the frame only underlines it. */
+/* KIN-406: a tool no machine has: someone has to act, so it is tinted as a warning; the icon and the words say it. */
 .chip-missing {
-  border-style: dashed;
-  border-color: var(--warn-border);
+  background: var(--warn-tint);
+  color: var(--warn-text);
+}
+.chip-missing .chip-icon {
+  color: var(--warn-border);
 }

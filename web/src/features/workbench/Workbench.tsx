@@ -5,7 +5,7 @@ import type { Me } from "../../api/types";
 import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { navPageOf, navPath, navSections } from "../../app/navigation";
 import { InboxCount } from "../../app/NavLinks";
-import { NavIcon, placeIcon } from "../../app/NavIcon";
+import { NavIcon } from "../../app/NavIcon";
 import { page } from "../../app/page";
 import { ProjectTree } from "../../app/ProjectTree";
 import { Search } from "../../app/Search";
@@ -14,7 +14,6 @@ import { UserMenu } from "../../app/UserMenu";
 import { BrandLogo } from "../../ui/BrandLogo";
 import { IconButton } from "../../ui/Button";
 import { ContextPanelSlotContext } from "../../ui/ContextPanelSlot";
-import { PlaceContext } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
 import { leftPanelIcon, sidePanelIcon } from "../../ui/icons";
 import { Segmented } from "../../ui/Segmented";
@@ -220,10 +219,8 @@ function Frame({ me, children }: { me: Me; children: ReactNode }) {
           <ContextPanelSlotContext.Provider value={narrow ? "page" : showRight ? slot : null}>
             <MainChatInPanelContext.Provider value={!narrow}>
             <ChatInPanelContext.Provider value={talk.onProjectPage && showRight}>
-              <PlaceContext.Provider value={placeIcon(pathname)}>
                 {/* KIN-542: the chat's own address leads to the project, whose right panel holds the chat (as the talk's does). */}
                 {chatAddress && !narrow ? <Navigate to={`/projects/${encodeURIComponent(chatAddress.params.id ?? "")}`} replace /> : children}
-              </PlaceContext.Provider>
             </ChatInPanelContext.Provider>
             </MainChatInPanelContext.Provider>
           </ContextPanelSlotContext.Provider>

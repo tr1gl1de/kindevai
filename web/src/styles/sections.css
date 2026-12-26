@@ -28,19 +28,15 @@
   align-items: center;
   gap: var(--space-8);
   margin-top: var(--space-16);
-  padding-top: var(--space-12);
-  border-top: 1px solid var(--border);
 }
 .section-head h2 {
   margin: 0;
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
 }
-/* KIN-486: the blocks of a page are sections, each under its own line — one rhythm, no box around them. */
+/* KIN-486, KIN-674: the blocks of a page are sections, parted by --gap-section — no line under a heading, no box around. */
 .page-section > .section-head {
   min-height: var(--control-h);
-  padding-bottom: var(--space-4);
-  border-bottom: 1px solid var(--border);
 }
 .section-head {
   margin-bottom: var(--gap-head);
@@ -78,35 +74,15 @@
   max-width: var(--width-form);
 }
 
-/* KIN-643: blocks that are told apart by surface. A block has one of its own; folded blocks are rows of one surface
-   (`section-stack`), parted by a rule. The surface is a card's: parts inside it stay flat. */
+/* KIN-643, KIN-674: a block of a page is a section like any other (no frame, no surface): the gap of its container parts it.
+   Folded blocks are rows of one list (`section-stack`), parted by their own height, without a rule. */
 .section-block,
-.section-stack {
-  background: var(--card-ground);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-surface);
-}
-.section-block {
-  margin-block: 0; /* its container's gap parts the blocks */
-  padding: var(--card-pad);
-}
-.section-block > .section-head,
-.section-stack > .page-section > .section-head {
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-.section-block > :last-child {
-  margin-bottom: 0;
-}
-.section-stack {
-  padding: var(--space-4) var(--card-pad);
-}
 .section-stack > .page-section {
   margin-block: 0;
   min-width: 0;
 }
-.section-stack > .page-section + .page-section {
-  border-top: 1px solid var(--border);
+.section-block > :last-child {
+  margin-bottom: 0;
 }
 /* The row of a folded block is one target: the button's ::after covers it; actions and links stand above it. */
 .section-fold > .section-head {
@@ -116,7 +92,7 @@
   min-height: var(--tap);
   margin-bottom: 0;
 }
-/* A summary that wraps keeps its room from the rules above and below. */
+/* A summary that wraps keeps its room from the rows above and below. */
 .section-stack > .section-fold > .section-head {
   padding-block: var(--space-4);
   align-content: center;
@@ -148,7 +124,7 @@
 .section-toggle::after {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: 0 calc(-1 * var(--space-8));
   border-radius: var(--radius-sm);
 }
 .section-toggle:hover::after {

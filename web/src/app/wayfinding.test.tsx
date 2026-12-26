@@ -23,40 +23,22 @@ const heading = () => screen.findByRole("heading", { level: 1 });
 const link = (nav: string, href: string) => screen.getByRole("navigation", { name: nav }).querySelector(`a[href="${href}"]`);
 
 describe("wayfinding", () => {
-  it.each((Object.keys(navPath) as NavPage[]).filter((p) => p !== "board"))("%s: the page has the icon of its menu item", async (page) => {
+  // KIN-674: the menu has the section's icon; the page's title is words only.
+  it.each((Object.keys(navPath) as NavPage[]).filter((p) => p !== "board"))("%s: the title has no icon, the menu item has", async (page) => {
     await renderApp(navPath[page]);
-    const title = await heading();
-    expect(shape(title)).toBeTruthy();
-    expect(shape(title)).toBe(shape(link("Main", navPath[page])));
-    expect(title.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(shape(await heading())).toBeUndefined();
+    expect(shape(link("Main", navPath[page]))).toBeTruthy();
   });
 
-  it.each(sections.map((s) => s.to))("%s: the page has the icon of its section of Settings", async (to) => {
+  it.each(sections.map((s) => s.to))("%s: the title has no icon, the section of Settings has", async (to) => {
     await renderApp(to);
-    const title = await heading();
-    expect(shape(title)).toBeTruthy();
-    expect(shape(title)).toBe(shape(link("Settings", to)));
-  });
-
-  it("keeps the section's icon on a page inside it, also when it fails", async () => {
-    server.use(http.get("/api/tasks/t1", () => json({ code: "internal" }, 500)));
-    await renderApp("/tasks/t1");
-    await screen.findByRole("alert");
-    expect(shape(await heading())).toBe(shape(link("Main", "/tasks")));
+    expect(shape(await heading())).toBeUndefined();
+    expect(shape(link("Settings", to))).toBeTruthy();
   });
 
   // The Board item leads on to the board of a project.
   it.each(["/board", "/projects/p1/board", "/issues/PAY-1"])("%s: belongs to the board", (path) => {
     expect(placeIcon(path)).toBe(boardIcon);
-  });
-
-  it("gives the queue an icon of its own, the one on the link to it", async () => {
-    const { unmount } = await renderApp("/inbox");
-    const to = shape(await screen.findByRole("link", { name: "Agent queue" }));
-    expect(to).toBeTruthy();
-    unmount();
-    await renderApp("/queues");
-    expect(shape(await heading())).toBe(to);
   });
 
   it("marks each filter of Waiting for you with a shape of its own beside its name", async () => {
@@ -65,10 +47,5 @@ describe("wayfinding", () => {
     expect(tabs.map((x) => x.firstElementChild?.tagName)).toEqual(tabs.map(() => "svg"));
     expect(new Set(tabs.map(shape)).size).toBe(4);
     expect(tabs.map((x) => x.textContent?.trim())).not.toContain("");
-  });
-
-  it("puts no icon over a screen that is not a section", async () => {
-    await renderApp("/nowhere");
-    expect(shape(await heading())).toBeUndefined();
   });
 });

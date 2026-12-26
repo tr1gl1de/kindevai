@@ -23,7 +23,7 @@ export function AuthHero({ title, mark = "kibi" }: { title: string; mark?: AuthM
           <ToneIcon tone="danger" className="auth-mark-icon" size={32} />
         </span>
       )}
-      <PageHeading icon={null}>{title}</PageHeading>
+      <PageHeading>{title}</PageHeading>
       <p className="auth-tagline">{t("login.tagline")}</p>
     </div>
   );

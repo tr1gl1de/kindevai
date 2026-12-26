@@ -10,10 +10,14 @@
   border-radius: var(--radius-surface);
   padding: var(--card-pad);
 }
-/* KIN-470: a card inside a card takes the small tier. Concentric would be the outer radius less the padding, which is under 0
-   (--radius-lg less --card-pad), and a square frame inside a round one reads as a mistake, so the floor is the small tier. */
-.card .card {
+/* KIN-674: never a frame in a frame. A card inside a card is a section of it: space parts it, not a second box; a tone (warn)
+   keeps its surface, and so does a secret shown once. `:where` keeps the weight of one class, so a feature can still mark one
+   out (the current revision). */
+.card :where(.card:not(.warn, .secret)) {
+  background: transparent;
+  border: 0;
   border-radius: var(--radius-sm);
+  padding: 0;
 }
 /* The padding alone is the room at a card's edges. */
 .card > :where(:first-child) {
@@ -228,36 +232,19 @@
   flex: 1;
 }
 
-/* KIN-433: opt-in. A card inside a card (level 3 discussion: an earlier revision) says so with `card-section` and, in compact density only (the same gate as the
-   KIN-431 tokens: mouse and keyboard, never the Mini App), becomes a section of its parent: a divider, no second frame, no
-   lift. A tone (warn) keeps its own surface. */
-@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
-  :root:not([data-tg]) [data-density="compact"] .card .card.card-section:not(.warn) {
-    background: transparent;
-    border-width: 1px 0 0;
-    border-radius: 0;
-    padding: var(--stack-gap) 0 0;
-    transform: none;
-    box-shadow: none;
-  }
-}
-
-/* KIN-466: opt-in. A list of cards (`card-list card-rows`: blockers, the inbox) reads as rows in compact density (the same gate): no frame
-   per item, a divider between them, no lift. A tone (warn) keeps its own surface. */
+/* KIN-466: opt-in. A list of cards (`card-list card-rows`: blockers, the inbox) reads as rows in compact density (mouse and
+   keyboard, never the Mini App): no frame and no line per item, the row padding parts them. A tone (warn) keeps its surface. */
 @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
   :root:not([data-tg]) [data-density="compact"] .card-rows {
     gap: 0;
   }
   :root:not([data-tg]) [data-density="compact"] .card-rows > .card:not(.warn) {
     background: transparent;
-    border-width: 1px 0 0;
+    border: 0;
     border-radius: 0;
-    padding: var(--stack-gap) 0;
+    padding: var(--row-pad) 0;
     transform: none;
     box-shadow: none;
-  }
-  :root:not([data-tg]) [data-density="compact"] .card-rows > .card:not(.warn):first-child {
-    border-top-width: 0;
   }
   /* A tone keeps its frame, so it keeps the gap around it too. */
   :root:not([data-tg]) [data-density="compact"] .card-rows > .card.warn {
@@ -270,7 +257,7 @@
   }
 }
 
-/* KIN-486 (ui/Card `flat`): the card reads as a section of the page: no frame, its title over a line. */
+/* KIN-486 (ui/Card `flat`): the card reads as a section of the page: no frame, a heading and what it heads. */
 .card.flat {
   background: transparent;
   border: 0;
@@ -279,6 +266,4 @@
 }
 .card.flat > .card-header {
   min-height: var(--control-h);
-  padding-bottom: var(--space-4);
-  border-bottom: 1px solid var(--border);
 }

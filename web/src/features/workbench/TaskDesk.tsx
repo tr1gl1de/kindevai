@@ -37,6 +37,8 @@ import { useTask, useTaskApprovals } from "../tasks/api";
 import { decidable } from "../tasks/taskActivity";
 import { DeskPullRequests } from "../tasks/DeskPullRequests";
 import { TaskHeader } from "../tasks/TaskHeader";
+import { TaskRelations } from "../taskLinks/TaskRelations";
+import { useTaskLinks } from "../taskLinks/useTaskLinks";
 import "./taskDesk.css";
 
 const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "RunnerStatusCard");
@@ -104,7 +106,9 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   // On the first load the card and the reason a task stands still come with the page: both are tall and would push
   // everything down.
   const readingReview = useFirstLoad(approvals, chat, blockers);
-  const loading = (d.canManage && approvals.isPending) || projects.isPending || readingDecisions || readingReview;
+  // KIN-690: the links stand above the tabs: they come with the page, unless their read is slow.
+  const links = useTaskLinks(task);
+  const loading = (d.canManage && approvals.isPending) || projects.isPending || readingDecisions || readingReview || links.waiting;
   useFeedPlace(!loading);
   if (loading) return <PageSkeleton title={task.title} />;
   const projectName = projects.data?.find((p) => p.id === task.projectId)?.name ?? task.projectId;
@@ -149,6 +153,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
             <DeskPullRequests d={d} prs={prs} carded={carded} refused={refused} />
             <ChatWays own={talkScreen ? talkPath(task.id, true) : undefined} project={projects.data?.find((p) => p.id === task.projectId)}
               any={!!projects.data?.some(canChat)} />
+            <TaskRelations projectId={task.projectId} links={links} />
           </>
         } />
       <Tabs

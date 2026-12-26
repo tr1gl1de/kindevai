@@ -48,12 +48,20 @@ export function useYouTrackIssues(projectId: string, filters: IssueFilters, offs
 const issuePath = (projectId: string, issueId: string) => `${issuesBase(projectId)}/issues/${encodeURIComponent(issueId)}`;
 const issueKey = (projectId: string, issueId: string) => [...youtrackKey(projectId), "issue", issueId] as const;
 
-/** An issue's page: asked again every second while YouTrack is being read, like the board otherwise. */
-export function useYouTrackIssue(projectId: string, issueId: string) {
+/**
+ * An issue's page: asked again every second while YouTrack is being read, like the board otherwise. `every: false` (the
+ * task page, KIN-690) waits for a first reading only and then stops: a reading costs YouTrack a call.
+ */
+export function useYouTrackIssue(projectId: string, issueId: string, { enabled = true, every = BOARD_POLL_MS as number | false } = {}) {
   return useQuery({
     queryKey: issueKey(projectId, issueId),
     queryFn: ({ signal }) => api<YouTrackIssuePage>("GET", issuePath(projectId, issueId), undefined, signal),
-    refetchInterval: (q) => (q.state.data?.loading ? 1000 : BOARD_POLL_MS),
+    enabled,
+    refetchInterval: (q) => {
+      const d = q.state.data;
+      if (every !== false) return d?.loading ? 1000 : every;
+      return d?.loading && !d.detail && !q.state.error ? 1000 : false;
+    },
     refetchIntervalInBackground: false,
   });
 }

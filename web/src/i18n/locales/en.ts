@@ -1686,6 +1686,7 @@ export const en = {
     emptyCreating: "Fill in the form above: the task appears here.",
   },
   taskPage: {
+    linksFailed: "The links could not be loaded.",
     whyNot_member_starts_off: "The Owner and project admins can start the agent: the Owner has not allowed it to members yet.",
     whyNot_not_your_task: "The task's author, the Owner or a project admin can start the agent.",
     startedBy: "Started by",

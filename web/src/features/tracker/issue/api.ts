@@ -30,12 +30,14 @@ const keys = {
 
 const polled = (ms: number) => ({ refetchInterval: ms, refetchIntervalInBackground: false });
 
-export function useIssuePage(key: string) {
+/** `every: false`: read once; a focused window or a retry asks again (the task page, KIN-690). */
+export function useIssuePage(key: string, { enabled = true, every = POLL_MS as number | false } = {}) {
   return useQuery({
     queryKey: keys.one(key),
     queryFn: ({ signal }) => api<IssueDetail>("GET", path(key), undefined, signal),
+    enabled,
     // A card that is gone stays gone; after any other failure the polling goes on, so a blip heals itself.
-    refetchInterval: (q) => (isApiError(q.state.error, "not_found") ? false : POLL_MS),
+    refetchInterval: (q) => (isApiError(q.state.error, "not_found") ? false : every),
     refetchIntervalInBackground: false,
   });
 }

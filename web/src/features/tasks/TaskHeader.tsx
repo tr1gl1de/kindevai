@@ -13,6 +13,7 @@ import { errorMessage } from "../../ui/errors";
 import { Menu } from "../../ui/Menu";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { StageTrack } from "../../ui/StageTrack";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { blockerAction, blockerTodo } from "../blockers/BlockerItem";
 import { blockerDetail, destination, detailIsAnswer, detailLabel, detailLang } from "../blockers/model";
@@ -24,6 +25,7 @@ import {
 } from "./api";
 import { AgentTimeValue, TaskStateBadge } from "./badges";
 import { ownerState } from "./ownerState";
+import { stageOf } from "./stage";
 import { FailureStatus } from "./FailureBlock";
 import { failureOf, refusalSaid } from "./failure";
 import { retryMergeWords } from "./mergeRefusal";
@@ -90,16 +92,18 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
   // Nothing is needed from anybody: what happens is a line, not a box.
   const loud = failure ? "card warn task-now failure" : needsPerson ? "card warn task-now" : "task-now quiet";
   const facts = <Facts d={d} projectName={projectName} held={held} prs={!plain} />;
+  // KIN-690: where the task is. How it goes there is the badge's and the "now" block's to say, not a second tone.
+  const stage = stageOf(task, held, d.pullRequests);
   return (
     <header ref={header.ref} onFocus={header.onFocus} className={plain ? "task-header desk-head" : "task-header"}>
-      {/* The title, one line about the task, then what happens now. The stage track (KIN-690) is the next line of
-          .task-name; the relations stand in `summary`, after what happens now. */}
+      {/* The title, one line about the task and where it is, then what happens now; the links stand in `summary`. */}
       <div className="task-name">
         <div className="row task-title-row">
           <PageHeading>{task.title}</PageHeading>
           {plain && !button && bar}
         </div>
         {facts}
+        {stage && <StageTrack at={stage} />}
       </div>
       {/* Under the title and as wide as the page: beside the menu it would squeeze the title on a phone. */}
       {plain && own.alert}

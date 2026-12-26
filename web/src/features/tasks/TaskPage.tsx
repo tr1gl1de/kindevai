@@ -30,6 +30,8 @@ import { DocsSection, PublicationStatus } from "./YouTrackSync";
 import { useRepositoryChoices } from "./RepositoryField";
 import { canWork } from "./taskActivity";
 import { TaskHeader } from "./TaskHeader";
+import { TaskRelations } from "../taskLinks/TaskRelations";
+import { useTaskLinks } from "../taskLinks/useTaskLinks";
 import { WhatWasDone } from "./WhatWasDone";
 import { OpenDecisions } from "../decisions/AgentDecisions";
 import { TaskTrackerActionsPanel } from "../trackeractions/TrackerActionsPanel";
@@ -121,8 +123,10 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   const chat = useTaskChat(task.id, task.state === "VERIFYING");
   const talk = useShownData(chat);
   const review = task.state === "VERIFYING" ? talk?.review : undefined;
-  useFeedPlace(!headLoading && !projects.isPending && !(d.canManage && approvals.isPending));
-  if ((d.canManage && approvals.isPending) || projects.isPending || headLoading) {
+  // KIN-690: the links stand above the tabs too; a slow read of the card does not hold the page back for long.
+  const links = useTaskLinks(task);
+  useFeedPlace(!headLoading && !links.waiting && !projects.isPending && !(d.canManage && approvals.isPending));
+  if ((d.canManage && approvals.isPending) || projects.isPending || headLoading || links.waiting) {
     return <PageSkeleton back={{ to: tasksPath(task), label: t("tasks.back") }} title={t("tasks.detailTitle")} />;
   }
 
@@ -133,7 +137,8 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
       <p className="breadcrumbs">
         <Link to={tasksPath(task)}>{t("tasks.back")}</Link>
       </p>
-      <TaskHeader d={d} projectName={projectName} approvals={requests} blockers={holds} isOwner={isOwner} decides={!review} />
+      <TaskHeader d={d} projectName={projectName} approvals={requests} blockers={holds} isOwner={isOwner} decides={!review}
+        summary={<TaskRelations projectId={task.projectId} links={links} />} />
       {unknown.length > 0 && (
         <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, unknown[0]!.error)} onRetry={() => unknown.forEach((q) => void q.refetch())} />
       )}

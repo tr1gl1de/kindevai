@@ -24,10 +24,10 @@
   align-items: center;
   gap: var(--space-16);
   max-width: 100%;
-  padding: var(--space-12) var(--space-16);
+  padding: var(--space-16);
   /* KIN-635: the edge is drawn by forced colours, which drop the fill (as the tooltip's). */
   border: 1px solid transparent;
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-float);
   background: var(--text);
   color: var(--bg);

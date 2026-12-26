@@ -577,13 +577,14 @@ describe("atoms (KIN-485)", () => {
     expect(decl(".button.ghost:hover:not(:disabled)", "background-color")).toBe("var(--state-hover)");
   });
 
-  it("edges floating layers with a hairline in light and --border-strong in dark, where shadows do not show", () => {
+  it("edges floating layers only on dark, with --border-strong, where shadows do not show", () => {
     expect(decl(":root", "--float-edge")).toBe("var(--border)");
     for (const sel of [':root:not([data-theme="light"])', ':root[data-theme="dark"]']) {
       const media = sel.includes("not") ? "@media (prefers-color-scheme: dark)" : "";
       expect([sel, decl(sel, "--float-edge", media)]).toEqual([sel, "var(--border-strong)"]);
     }
-    for (const sel of [".menu", ".popover", ".dialog"]) expect([sel, decl(sel, "border")]).toEqual([sel, "1px solid var(--float-edge)"]);
+    // KIN-676: the panel's own frame is transparent; on dark it takes --float-edge (calmOverlays.test.ts).
+    for (const sel of [".menu", ".popover", ".dialog"]) expect([sel, decl(sel, "border")]).toEqual([sel, "1px solid transparent"]);
     // A transparent frame, which forced colours draw.
     expect(decl(".tooltip", "border")).toBe("1px solid transparent");
   });

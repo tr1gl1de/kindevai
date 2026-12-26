@@ -171,10 +171,10 @@ describe("the machine page's Work tab", () => {
   it("waits for the projects before it draws the rows", async () => {
     serve();
     let answer = () => {};
-    const held = new Promise<void>((done) => (answer = done));
+    const projectsHeld = new Promise<void>((done) => (answer = done));
     server.use(
       http.get("/api/projects", async () => {
-        await held;
+        await projectsHeld;
         return json([alpha]);
       }),
       http.get("/api/runners/:id", () =>

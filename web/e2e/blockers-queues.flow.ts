@@ -17,9 +17,11 @@ test("blockers say who acts and where, and the queue says what starts next", asy
   await page.getByLabel("Password").fill(DEMO_PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
-  // The Overview's count of blockers opens what waits for me.
-  await page.getByRole("link", { name: /^Blockers: \d+, waiting for you: \d+$/ }).click();
+  // The Overview's one link opens "Waiting for you" (KIN-680); its blockers filter, then what is mine.
+  await page.getByRole("link", { name: /^Show all \d+$/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Waiting for you" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Show what waits" }).getByRole("link", { name: /^Blockers/ }).click();
+  await page.getByRole("radio", { name: /^For me/ }).click();
   await expect(page).toHaveURL(/mine=1/);
   await expect(page.getByRole("main").getByRole("heading", { level: 2, name: /^Waiting for you/ })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: /^Waiting for others/ })).toHaveCount(0);

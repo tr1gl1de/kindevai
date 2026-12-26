@@ -7,11 +7,9 @@ import { buttonClass } from "../../ui/Button";
 import { CliText } from "../../ui/CliText";
 import { Command } from "../../ui/Command";
 import { agentLabel } from "../../ui/labels";
-import { ItemAbout } from "../../ui/ItemAbout";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
-import { ToneIcon } from "../../ui/Badge";
-import { TaskStateBadge } from "../tasks/badges";
+import { Disclosure } from "../../ui/Disclosure";
 import { PriorityBadge } from "../queues/PriorityBadge";
 import { blockerDetail, destination, detailIsAnswer, detailLabel, detailLang, platformOf, RUNNER_RESTART, toolInstallCommand, type InstallPlatform } from "./model";
 import { whoIs } from "./who";
@@ -36,66 +34,82 @@ export function blockerTodo(t: TFunction, b: Pick<Blocker, "action" | "missingTo
     : t(`blockers.action_${b.action}`);
 }
 
-/** One blocker: the task it holds, then what holds it, who acts, what to do and where. Task texts are untrusted: text only. */
+/** One blocker: the task it holds, one line of whom it waits for, what holds it and what to do, and the way there; the rest
+ * folded (KIN-680). Task texts are untrusted: text only. */
 export function BlockerItem({ b }: { b: Blocker }) {
   const { t, i18n } = useTranslation();
   const title = useId();
   const own = b.taskId ? `/tasks/${encodeURIComponent(b.taskId)}` : b.issue ? issueHref(b.issue.key) : undefined;
   const detail = blockerDetail(b);
+  const install = b.action === "install_tool" && !!b.missingTools?.length;
+  const step = b.stepTitle || b.agent;
+  const more = b.impact > 1 || !!step || !!b.blockedBy || (!!detail && !detailIsAnswer(b));
+  const root = b.blockedBy && (b.chainLength ?? b.chain?.length ?? 0) > 1 ? b.root : undefined;
   return (
     <li className="card blocker">
       <article className="item" aria-labelledby={title}>
-        <ItemAbout itemKey={b.issue?.key}>
-          <span>{b.projectName}</span>
+        <div className="row blocker-head">
+          <h3 id={title} className="blocker-title touch-links">{own ? <Link to={own}>{b.title}</Link> : b.title}</h3>
+          {b.issue && <span className="mono muted small">{b.issue.key}</span>}
           <PriorityBadge priority={b.priority} />
-          {b.taskState && <TaskStateBadge state={b.taskState} holds={[b]} />}
-        </ItemAbout>
-        <h3 id={title} className="blocker-title touch-links">{own ? <Link to={own}>{b.title}</Link> : b.title}</h3>
-        <p className="line">
-          <ToneIcon tone={b.who.kind === "system" ? "info" : "warning"} className="blocker-icon" />
-          <span className="visually-hidden">{t("blockers.heldBy")}: </span>
-          <strong>{t(`blockers.kind_${b.kind}`)}</strong>
+        </div>
+        <p className="meta-line blocker-meta muted">
+          <span>{b.projectName}</span>
+          <span>
+            <span className="visually-hidden">{t("blockers.who")}: </span>
+            {b.actionable ? t("blockers.whoIs_you") : whoIs(t, b.who)}
+          </span>
+          <span>
+            <span className="visually-hidden">{t("blockers.since")}: </span>
+            <RelativeTime iso={b.since} />
+          </span>
         </p>
         <p className="blocker-todo">
+          <span className="visually-hidden">{t("blockers.heldBy")}: </span>
+          <strong>{t(`blockers.kind_${b.kind}`)}</strong>{" "}
           <span className="visually-hidden">{t("blockers.todo")}: </span>
           <span>{blockerTodo(t, b)}</span>
-        </p>
-        {b.action === "install_tool" && !!b.missingTools?.length && <InstallTools b={b} />}
-        <dl className="blocker-facts">
-          <div>
-            <dt>{t("blockers.who")}</dt>
-            <dd>{b.actionable ? t("blockers.whoIs_you") : whoIs(t, b.who)}</dd>
-          </div>
-          <div>
-            <dt>{t("blockers.since")}</dt>
-            <dd><RelativeTime iso={b.since} /></dd>
-          </div>
-          {b.impact > 1 && ( // 1 is the task itself
-            <div>
-              <dt>{t("blockers.holdsUp")}</dt>
-              <dd>{t("blockers.impact", { count: b.impact })}</dd>
-            </div>
-          )}
           {b.retryAt && (
-            <div>
-              <dt>{t("blockers.retryAt")}</dt>
-              <dd><RelativeTime iso={b.retryAt} /></dd>
-            </div>
+            <>
+              {" "}
+              <span className="muted">{t("blockers.retryAt")}: <RelativeTime iso={b.retryAt} /></span>
+            </>
           )}
-          {(b.stepTitle || b.agent) && (
-            <div>
-              <dt>{t("blockers.step")}</dt>
-              <dd>{[b.stepTitle, b.agent && agentLabel(t, b.agent)].filter(Boolean).join(" · ")}</dd>
-            </div>
-          )}
-        </dl>
-        {b.blockedBy && <Chain b={b} />}
-        {detail && !detailIsAnswer(b) && <TechnicalDetails>{detail}</TechnicalDetails>}
+        </p>
+        {/* What unblocks the task stays in sight (KIN-680): the commands to run, and where a chain has to start. */}
+        {install && <InstallTools b={b} />}
+        {root && (
+          <dl className="blocker-chain">
+            <Root root={root} />
+          </dl>
+        )}
         {detail && detailIsAnswer(b) && (
-          <p className="blocker-detail small">
+          <p className="blocker-detail">
             <span className="muted">{t(detailLabel(b))}: </span>
             <span lang={detailLang(b, i18n.language)}><CliText>{detail}</CliText></span>
           </p>
+        )}
+        {more && (
+          <Disclosure title={t("ui.details")}>
+            {(b.impact > 1 || step) && (
+              <dl className="blocker-facts">
+                {b.impact > 1 && ( // 1 is the task itself
+                  <div>
+                    <dt>{t("blockers.holdsUp")}</dt>
+                    <dd>{t("blockers.impact", { count: b.impact })}</dd>
+                  </div>
+                )}
+                {step && (
+                  <div>
+                    <dt>{t("blockers.step")}</dt>
+                    <dd>{[b.stepTitle, b.agent && agentLabel(t, b.agent)].filter(Boolean).join(" · ")}</dd>
+                  </div>
+                )}
+              </dl>
+            )}
+            {b.blockedBy && <Chain b={b} />}
+            {detail && !detailIsAnswer(b) && <TechnicalDetails>{detail}</TechnicalDetails>}
+          </Disclosure>
         )}
         <p className="blocker-action">
           <Link to={b.where.href} className={buttonClass("secondary")}>
@@ -108,7 +122,7 @@ export function BlockerItem({ b }: { b: Blocker }) {
   );
 }
 
-/** A blocked-by card: the blocking card, the way to the root when there is more than one, and who starts there. */
+/** A blocked-by card: the blocking card and the way to the root when there is more than one. */
 function Chain({ b }: { b: Blocker }) {
   const { t } = useTranslation();
   const chain = b.chain ?? [];
@@ -137,7 +151,6 @@ function Chain({ b }: { b: Blocker }) {
           </dd>
         </div>
       )}
-      {length > 1 && b.root && <Root root={b.root} />}
     </dl>
   );
 }

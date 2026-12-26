@@ -8,16 +8,14 @@
 .blocker article {
   gap: var(--space-8);
 }
-.blocker-icon {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  color: var(--warn-border);
+/* KIN-680: one meta line, one line of what holds it and what to do. */
+.blocker-head h3 {
+  margin: 0;
 }
-.blocker-icon[data-tone="info"] {
-  color: var(--info);
+.blocker-todo strong {
+  font-weight: var(--weight-label);
 }
-/* Who, since when and how much it holds up: one line of label and value pairs that wraps. */
+/* What is folded: label and value pairs that wrap. */
 .blocker-facts {
   display: flex;
   flex-wrap: wrap;

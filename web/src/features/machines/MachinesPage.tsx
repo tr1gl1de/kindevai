@@ -23,7 +23,6 @@ import { AddRunnerDialog } from "../runners/AddRunner";
 import { useEnrollmentTokens, useRevokeEnrollmentToken, useRunners } from "../runners/api";
 import { UsageIndicator, usageSortValue } from "../runners/UsageSummary";
 import { UpdateOutdatedAgents } from "../servers/AgentUpdate";
-import { AgentVersion } from "../servers/AgentVersion";
 import { finalStatus, useNodeMetrics, useProvisioningJobs } from "../servers/api";
 import { JobStatusBadge } from "../servers/JobStatusBadge";
 import { cpuPercent, filesystemPercent, listedServers, mainFilesystem, memoryPercent } from "../servers/model";
@@ -108,9 +107,7 @@ function useColumns(checks: RunnerCheck[] | undefined): Column<Runner>[] {
       sortValue: (r) => (r.status === "approved" ? r.availability : r.status),
     },
     { key: "todo", inList: "below", header: t("machines.needs"), render: (r) => <Needs runner={r} check={checks?.find((c) => c.runnerId === r.id)} /> },
-    { key: "cpu", header: t("servers.cpu"), render: (r) => <LoadCell runner={r} kind="cpu" />, className: "server-meter-cell" },
-    { key: "memory", header: t("servers.memory"), render: (r) => <LoadCell runner={r} kind="memory" />, className: "server-meter-cell", hideBelow: 720 },
-    { key: "disk", header: t("servers.disk"), render: (r) => <LoadCell runner={r} kind="disk" />, className: "server-meter-cell", hideBelow: 1240 },
+    { key: "load", header: t("machines.loadTitle"), render: (r) => <LoadCell runner={r} />, className: "machine-load-cell", hideBelow: 720 },
     {
       key: "usage",
       inList: "facts",
@@ -123,9 +120,8 @@ function useColumns(checks: RunnerCheck[] | undefined): Column<Runner>[] {
       key: "projects",
       header: t("runners.projects"),
       render: (r) => (r.projects.length ? r.projects.map((p) => p.name || p.id).join(", ") : <span className="muted">{t("runners.noProjects")}</span>),
-      hideBelow: 1100,
+      hideBelow: 1000,
     },
-    { key: "agent", inList: "facts", header: t("servers.agent"), render: (r) => <AgentVersion runner={r} />, hideBelow: 1000, className: "cell-nowrap" },
   ];
 }
 
@@ -136,35 +132,59 @@ const actionable = (s: Step): s is Exclude<Step, "online"> => s !== "online";
 function Needs({ runner: r, check }: { runner: Runner; check: RunnerCheck | undefined }) {
   const { t } = useTranslation();
   if (r.status === "revoked") return null;
+  const to = `/machines/${encodeURIComponent(r.id)}`;
   // Nothing else can be done before the approval, and the switch is all a disabled machine waits for.
   const steps = missing(r, check).filter(actionable);
   const shown = steps[0] === "approve" || steps[0] === "enable" ? steps.slice(0, 1) : steps;
+  // An old program is something to do too, said in words: the row's one badge is its status.
+  const outdated = r.agentStatus === "outdated" && (
+    <Link to={to} title={t("servers.agentOutdatedHint", { version: r.controlPlaneVersion ?? "" })}>
+      {t("servers.agentOutdated")}
+    </Link>
+  );
   if (shown.length === 0) {
-    if (check?.mode === "legacy") return <Link to={`/machines/${encodeURIComponent(r.id)}?tab=access`}>{t("machines.need_legacy")}</Link>;
-    return null;
+    const legacy = check?.mode === "legacy" && <Link to={`${to}?tab=access`}>{t("machines.need_legacy")}</Link>;
+    if (!legacy && !outdated) return null;
+    return (
+      <div className="row machine-needs">
+        {legacy}
+        {outdated}
+      </div>
+    );
   }
   return (
     <div className="row machine-needs">
       <span>{shown.map((s) => t(`machines.need_${s}`)).join(", ")}</span>
-      <Link className={buttonClass("secondary", "sm")} to={`/machines/${encodeURIComponent(r.id)}`} aria-label={t("machines.setUpNamed", { name: r.hostname })}>
+      {outdated}
+      <Link className={buttonClass("secondary", "sm")} to={to} aria-label={t("machines.setUpNamed", { name: r.hostname })}>
         {t("machines.setUp")}
       </Link>
     </div>
   );
 }
 
-/** One live reading of a machine; each row asks for its own. */
-function LoadCell({ runner, kind }: { runner: Runner; kind: "cpu" | "memory" | "disk" }) {
+/** The live readings of a machine as one group; each row asks for its own. */
+function LoadCell({ runner }: { runner: Runner }) {
   const { t, i18n } = useTranslation();
   const q = useNodeMetrics(runner.id);
   const m = q.data?.metrics;
   const fs = mainFilesystem(m);
-  const [label, percent, total] = {
-    cpu: [t("servers.cpu"), cpuPercent(m), undefined] as const,
-    memory: [t("servers.memory"), memoryPercent(m), m?.memory?.totalBytes] as const,
-    disk: [t("servers.disk"), filesystemPercent(fs), fs?.totalBytes] as const,
-  }[kind];
-  return <UsageMeter size="mini" label={label} percent={percent} detail={total ? formatBytes(total, i18n.language) : undefined} stale={q.data?.stale} />;
+  const readings = [
+    { label: t("servers.cpu"), percent: cpuPercent(m), total: undefined },
+    { label: t("servers.memory"), percent: memoryPercent(m), total: m?.memory?.totalBytes },
+    { label: t("servers.disk"), percent: filesystemPercent(fs), total: fs?.totalBytes },
+  ];
+  return (
+    <div>
+      {readings.map((x) => (
+        <div key={x.label} className="machine-load-line">
+          {/* The bar is named by itself: the word is for the eye. */}
+          <span className="muted" aria-hidden="true">{x.label}</span>
+          <UsageMeter size="mini" label={x.label} percent={x.percent} detail={x.total ? formatBytes(x.total, i18n.language) : undefined} stale={q.data?.stale} />
+        </div>
+      ))}
+    </div>
+  );
 }
 
 const DAY = 24 * 3600 * 1000;

@@ -69,10 +69,18 @@ function RunnerView({ r }: { r: GHRunner }) {
         back={{ to: "/github-runners", label: t("ghRunners.back") }}
         title={r.name}
         status={
-          <>
-            <StateBadge state={r.actual} />
-            {r.registration !== "registered" && <RegistrationBadge r={r} />}
-          </>
+          // One badge (KIN-682): a lost registration needs the Owner and leads; anything else is words beside the state.
+          r.registration === "lost" ? (
+            <>
+              <RegistrationBadge r={r} />
+              <span className="muted">{t(`ghRunners.state_${r.actual}`, { defaultValue: r.actual })}</span>
+            </>
+          ) : (
+            <>
+              <StateBadge state={r.actual} />
+              {r.registration !== "registered" && <span className="muted">{t(`ghRunners.registration_${r.registration}`)}</span>}
+            </>
+          )
         }
         action={actions.action}
         secondary={actions.secondary}
@@ -137,7 +145,7 @@ function RunnerView({ r }: { r: GHRunner }) {
                     { label: t("ghRunners.drainTimeout"), value: formatDuration(r.drainTimeoutSec * 1000, lng) },
                   ]
                 : []),
-              { label: t("ghRunners.colGitHub"), value: <RegistrationBadge r={r} /> },
+              { label: t("ghRunners.colGitHub"), value: t(`ghRunners.registration_${r.registration}`) },
               ...(r.githubRunnerId ? [{ label: t("ghRunners.githubId"), value: r.githubRunnerId }] : []),
               { label: t("ghRunners.reportedAt"), value: r.reportedAt ? <RelativeTime iso={r.reportedAt} /> : t("ghRunners.neverReported") },
               { label: t("ghRunners.created"), value: formatDateTime(r.createdAt, lng) },
@@ -291,7 +299,8 @@ function Events({ r }: { r: GHRunner }) {
   );
 }
 
-const DECISION_TONE = { suspend: "warning", drain: "warning", force_stop: "danger", start: "success", resume: "success", skip: "neutral" } as const;
+// A decision of the past asks nothing of anyone: only the one that killed a job is tinted (KIN-682).
+const DECISION_TONE = { suspend: "neutral", drain: "neutral", force_stop: "danger", start: "neutral", resume: "neutral", skip: "neutral" } as const;
 type DecisionAction = keyof typeof DECISION_TONE;
 const isAction = (a: string): a is DecisionAction => a in DECISION_TONE;
 

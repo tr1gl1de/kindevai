@@ -144,7 +144,7 @@ table.compact td {
 /* CLI limits (KIN-143): one block per CLI on the runner page, a compact list in the context panel. */
 .usage-clis {
   display: grid;
-  gap: var(--space-16);
+  gap: var(--space-24) var(--space-32);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
 }
 .usage-cli {
@@ -152,11 +152,6 @@ table.compact td {
   gap: var(--space-8);
   align-content: start;
   min-width: 0;
-}
-.usage-clis .usage-cli {
-  padding: var(--space-16);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
 }
 .usage-cli > p {
   margin: 0;
@@ -186,6 +181,14 @@ table.compact td {
   white-space: nowrap;
 }
 
+
+/* KIN-682: a used up limit is a coloured figure with its word, not a second badge on the machine. */
+.usage-level-warning {
+  color: var(--warn-text);
+}
+.usage-level-danger {
+  color: var(--danger);
+}
 
 /* KIN-181: the Owner's parallel-step limit sits under the facts of its card. */
 .parallel-form {

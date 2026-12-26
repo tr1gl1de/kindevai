@@ -91,7 +91,8 @@ export function UsageIndicator({ snapshots, spellNone }: { snapshots: CLIUsageSn
   return (
     <span className="usage-indicator">
       <Meter size="mini" label={label} value={top.p} valueText={text} tone={tone} />
-      {level === "ok" ? <span className="small">{text}</span> : <Badge tone={LEVEL_TONE[level]}>{text}</Badge>}
+      <span className={level === "ok" ? "small" : `small usage-level-${tone}`}>{text}</span>
+      {level !== "ok" && <span className="visually-hidden">{t(`cliUsage.level_${level}`)}</span>}
     </span>
   );
 }

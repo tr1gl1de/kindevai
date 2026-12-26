@@ -127,15 +127,6 @@ export function GHRunnersPage() {
       render: (r) => <StateCell r={r} />,
     },
     { key: "resources", header: t("ghRunners.colResources"), render: (r) => <ResourcesCell r={r} /> },
-    { key: "priority", header: t("ghRunners.colPriority"), sortValue: (r) => r.priority, render: (r) => r.priority, hideBelow: 1240, className: "cell-nowrap" },
-    {
-      key: "changed",
-      header: t("ghRunners.colChanged"),
-      hideBelow: 1400,
-      className: "cell-nowrap",
-      sortValue: (r) => r.reportedAt ?? r.updatedAt,
-      render: (r) => <RelativeTime iso={r.reportedAt ?? r.updatedAt} />,
-    },
   ];
 
   const servers = useMemo(() => [...new Set((all ?? []).map((r) => r.nodeId))], [all]);
@@ -258,18 +249,11 @@ function StateCell({ r }: { r: GHRunner }) {
   const wanted = r.manualOff || r.desired !== "enabled" || !ONLINE_STATES.includes(r.actual);
   return (
     <>
-      <StateBadge state={r.actual} />
+      {/* One badge (KIN-682): what a person has to act on leads, the rest is said in words. */}
+      {blocked ? <Badge tone="warning">{blocked.badge}</Badge> : r.registration === "lost" ? <Badge tone="danger">{t("ghRunners.registration_lost")}</Badge> : <StateBadge state={r.actual} />}
       {/* KIN-619: a second state is marked, so the list's row makes room for it instead of cutting it. */}
-      {r.registration === "lost" && (
-        <span className="gh-second-state">
-          <Badge tone="danger">{t("ghRunners.registration_lost")}</Badge>
-        </span>
-      )}
-      {blocked && (
-        <span className="gh-second-state">
-          <Badge tone="warning">{blocked.badge}</Badge>
-        </span>
-      )}
+      {blocked && r.registration === "lost" && <span className="gh-sub gh-second-state">{t("ghRunners.registration_lost")}</span>}
+      {(blocked || r.registration === "lost") && <span className="muted gh-sub gh-second-state">{t(`ghRunners.state_${r.actual}`, { defaultValue: r.actual })}</span>}
       {r.operation && (
         <span className="gh-sub">{t("ghRunners.operationRunning", { op: t(`ghRunners.op_${r.operation.op}`, { defaultValue: r.operation.op }) })}</span>
       )}
@@ -305,15 +289,9 @@ function RunnerDetails({ r }: { r: GHRunner }) {
           : []),
         { key: "wanted", label: t("ghRunners.colWanted"), value: desiredLabel(t, r) },
         ...(r.usage ? [{ key: "cpu", label: t("ghRunners.cpuUsageLabel"), value: t("ghRunners.cpuOfServer", { percent: numberFormat(i18n.language, { maximumFractionDigits: 1 }).format(r.usage.cpuPercent) }) }] : []),
-        {
-          key: "github",
-          label: t("ghRunners.colGitHub"),
-          value: (
-            <Badge tone={r.registration === "registered" ? "success" : r.registration === "lost" ? "danger" : "neutral"}>
-              {t(`ghRunners.registration_${r.registration}`)}
-            </Badge>
-          ),
-        },
+        { key: "github", label: t("ghRunners.colGitHub"), value: t(`ghRunners.registration_${r.registration}`) },
+        { key: "priority", label: t("ghRunners.colPriority"), value: r.priority },
+        { key: "changed", label: t("ghRunners.colChanged"), value: <RelativeTime iso={r.reportedAt ?? r.updatedAt} /> },
         {
           key: "labels",
           label: t("ghRunners.colLabels"),

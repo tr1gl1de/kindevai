@@ -7,10 +7,11 @@ import type { TrackerSettings, TrackerSettingsRequest } from "../../../api/types
 export const trackerSettingsKey = (projectId: string) => ["tracker-settings", projectId] as const;
 const path = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/tracker`;
 
-export function useTrackerSettings(projectId: string) {
+export function useTrackerSettings(projectId: string, enabled = true) {
   return useQuery({
     queryKey: trackerSettingsKey(projectId),
     queryFn: ({ signal }) => api<TrackerSettings>("GET", path(projectId), undefined, signal),
+    enabled,
   });
 }
 

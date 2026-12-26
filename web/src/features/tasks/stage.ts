@@ -1,7 +1,7 @@
-import type { BlockerKind, TaskState, WaitReason } from "../../api/types";
+import type { BlockerKind, PullRequest, TaskState, WaitReason } from "../../api/types";
 import type { Stage } from "../../ui/StageTrack";
 
-// KIN-691: the stage of an agent task, for ui/StageTrack, from its state, wait reason and holds. A stage that cannot
+// KIN-691: the stage of an agent task, for ui/StageTrack, from its state, wait reason, holds and pull requests. A stage that cannot
 // be told is not guessed: a finished-badly task, or one waiting for a machine before or during the work, draws no track.
 
 /** A hold that names a place on the way; the others (a machine, a limit, a link, a note) do not. */
@@ -35,6 +35,8 @@ const BY_REASON: Partial<Record<WaitReason, Stage>> = { ci: "review", decision: 
 export function stageOf(
   task: { state: TaskState; blockReason?: WaitReason },
   holds: readonly { kind: BlockerKind; taskState?: TaskState }[] = [],
+  // KIN-690: the task page knows the pull requests too: a verified task whose merge has begun is at the merge.
+  prs: readonly Pick<PullRequest, "merge" | "current">[] = [],
 ): Stage | "done" | undefined {
   const { state, blockReason } = task;
   if (state === "COMPLETED") return "done";
@@ -44,6 +46,7 @@ export function stageOf(
     const stage = (!h.taskState || h.taskState === state) && BY_HOLD[h.kind];
     if (stage) return stage;
   }
+  if (state === "VERIFYING" && prs.some((p) => p.current !== false && p.merge)) return "merge";
   if (state === "BLOCKED") return blockReason && BY_REASON[blockReason];
   return BY_STATE[state];
 }

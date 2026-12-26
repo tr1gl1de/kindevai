@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Blocker, TaskList, TaskListItem, WaitReason } from "../../api/types";
@@ -10,6 +11,8 @@ import { FilterBar } from "../../ui/FilterBar";
 import { Icon } from "../../ui/Icon";
 import { integrationsIcon, projectsIcon } from "../../ui/icons";
 import { Intro } from "../../ui/Intro";
+import { RelationCount } from "../../ui/RelationCount";
+import { StageTrack } from "../../ui/StageTrack";
 import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
 import { errorMessage, useLoadFailed } from "../../ui/errors";
@@ -23,6 +26,7 @@ import { RequestDialog } from "../request/RequestDialog";
 import { BY_HOLD, useTaskPages, useTasks } from "./api";
 import { AgentTimeValue, TaskStateBadge } from "./badges";
 import { groupFromAddress, groupWord, inGroup, OWNER_STATES, ownerState } from "./ownerState";
+import { stageOf } from "./stage";
 import { useHolds } from "./useHolds";
 import "./tasks.css";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -235,7 +239,7 @@ function TaskTable({ items, names, holds }: { items: TaskListItem[]; names: Map<
       key: "task",
       header: t("tasks.colTask"),
       linkText: (task) => task.title,
-      render: (task) => task.youtrackIssue && <div className="muted">{task.youtrackIssue}</div>,
+      render: (task) => keyLine(t, task, holds.get(task.id)),
       sortValue: (task) => task.title,
       className: "cell-main",
     },
@@ -255,6 +259,7 @@ function TaskTable({ items, names, holds }: { items: TaskListItem[]; names: Map<
         <>
           <TaskStateBadge state={task.state} reason={task.blockReason} holds={holds.get(task.id)} group={task.group} />
           <WhyWaits reason={task.blockReason} holds={holds.get(task.id)} />
+          <RowStage task={task} holds={holds.get(task.id)} />
         </>
       ),
       sortValue: (task) => OWNER_STATES.indexOf(inGroup(ownerState(task.state, { reason: task.blockReason, holds: holds.get(task.id) }), task.group).state),
@@ -299,6 +304,32 @@ function Nothing({ name }: { name: string }) {
       <span aria-hidden="true">—</span>
       <span className="visually-hidden">{name}</span>
     </span>
+  );
+}
+
+/** Under the title: the issue the task came from and how many cards it is linked with; nothing when there is neither. */
+function keyLine(t: TFunction, task: TaskListItem, holds?: Blocker[]) {
+  // The cards the line under the state already names are not counted again (the board's cards do the same).
+  const named = whatHolds(t, holds).lead?.kind === "dependency";
+  const links = task.relations && { ...task.relations, blockedBy: named ? undefined : task.relations.blockedBy };
+  const linked = !!links && !!(links.parent || links.blockedBy || links.blocks || links.subtasks?.total);
+  if (!task.youtrackIssue && !linked) return undefined;
+  return (
+    <div className="muted">
+      {task.youtrackIssue}
+      {linked && <> <RelationCount {...links} /></>}
+    </div>
+  );
+}
+
+/** Where the task is, short. A finished one is the state's word alone; how it goes there is the badge's to say. */
+function RowStage({ task, holds }: { task: TaskListItem; holds?: Blocker[] }) {
+  const stage = stageOf(task, holds);
+  if (!stage || stage === "done") return null;
+  return (
+    <div className="task-row-stage">
+      <StageTrack compact at={stage} />
+    </div>
   );
 }
 

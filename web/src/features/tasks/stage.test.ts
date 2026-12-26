@@ -51,6 +51,18 @@ describe("the stage of a card's task", () => {
     expect(stageOf({ state: "RUNNING" }, [{ kind: "dependency" }, { kind: "manual" }, { kind: "ci_failing", taskState: "BLOCKED" }])).toBe("work");
   });
 
+  it.each<["waiting" | "merged" | "failed"]>([["waiting"], ["merged"], ["failed"]])("is at the merge once a current pull request's merge is %s", (merge) => {
+    expect(stageOf({ state: "VERIFYING" }, [], [{ merge }])).toBe("merge");
+  });
+
+  it("takes a pull request's merge only while the task is verified, and only of the current run", () => {
+    expect(stageOf({ state: "VERIFYING" }, [], [{ merge: "waiting", current: false }, {}])).toBe("review");
+    expect(stageOf({ state: "RUNNING" }, [], [{ merge: "merged" }])).toBe("work");
+    expect(stageOf({ state: "BLOCKED", blockReason: "runner" }, [], [{ merge: "waiting" }])).toBeUndefined();
+    expect(stageOf({ state: "FAILED" }, [], [{ merge: "failed" }])).toBeUndefined();
+    expect(stageOf({ state: "VERIFYING" }, [{ kind: "ci_failing" }], [{ merge: "waiting" }])).toBe("review");
+  });
+
   it("is not told for a finished task by an old hold", () => {
     expect(stageOf({ state: "FAILED" }, [{ kind: "ci_failing" }])).toBeUndefined();
   });

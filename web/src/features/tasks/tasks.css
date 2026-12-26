@@ -247,6 +247,18 @@ td.ws-path {
 .task-facts a:hover {
   color: var(--text);
 }
+.task-relations p {
+  margin: 0;
+}
+/* KIN-690: in a list row the short track stands under the state, whole: it is never cut to its segments. */
+.task-row-stage {
+  display: flex;
+  margin-block-start: var(--space-4);
+}
+.data-list-status > div.task-row-stage {
+  flex: 0 0 auto;
+  margin: 0;
+}
 /* KIN-277: what happens now and the one next step, side by side; under each other on a phone. */
 .task-now {
   display: flex;
@@ -419,8 +431,10 @@ td.ws-path {
   flex-basis: 100%;
 }
 
-/* KIN-563: the pull requests under the status, one line each; their heading is as quiet as a label. */
-.desk-prs h2 {
+/* KIN-563: the pull requests under the status, one line each; their heading is as quiet as a label. So is the links'
+   (KIN-690). */
+.desk-prs h2,
+.task-relations h2 {
   margin: 0 0 var(--space-4);
   color: var(--muted);
   font-size: var(--size-compact);

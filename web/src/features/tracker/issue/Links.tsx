@@ -12,11 +12,11 @@ import { FormAlert } from "../../../ui/feedback";
 import { Icon } from "../../../ui/Icon";
 import { closeIcon } from "../../../ui/icons";
 import { useNotify } from "../../../ui/notify";
-import { RelationTree, type RelationKind, type RelationNode } from "../../../ui/RelationTree";
-import { relationOf } from "../../tasks/relationKind";
+import { RelationTree, type RelationNode } from "../../../ui/RelationTree";
 import { boardViewKey, fetchBoard } from "../board/api";
 import { boardPath, NO_FILTERS } from "../board/model";
 import { useChangeLink } from "./api";
+import { linkTree } from "./linkTree";
 import { cardKey, isArchived } from "./model";
 
 const KINDS: readonly IssueLinkKind[] = ["blocked_by", "blocks", "subtask", "parent", "relates"];
@@ -42,21 +42,7 @@ export function Links({ issue }: { issue: IssueDetail }) {
   const [error, setError] = useState<string>();
   const heading = useRef<HTMLDivElement>(null);
   const archived = isArchived(issue);
-  const tree: Record<RelationKind, RelationNode[]> = { parent: [], blockedBy: [], blocks: [], subtasks: [], related: [] };
-  const kinds = new Map<RelationNode, IssueLinkKind>();
-  for (const { kind, issue: o } of issue.links) {
-    const node: RelationNode = {
-      id: o.key,
-      title: o.title,
-      to: `/issues/${encodeURIComponent(o.key)}`,
-      tone: o.done ? "success" : "neutral",
-      state: t(o.done ? "issue.linkDone" : "issue.linkOpen"),
-    };
-    kinds.set(node, kind);
-    tree[relationOf(kind)].push(node);
-  }
-  // A card has one parent; were there ever more, none is dropped.
-  const [parent, ...more] = tree.parent;
+  const { tree, kinds } = linkTree(t, issue.links);
   const remove = (node: RelationNode) => {
     const kind = kinds.get(node)!;
     return (
@@ -86,15 +72,7 @@ export function Links({ issue }: { issue: IssueDetail }) {
     <Card title={t("issue.links")} flat>
       <div ref={heading} tabIndex={-1} className="issue-links-list">
         {issue.links.length === 0 && <p className="muted">{t("issue.noLinks")}</p>}
-        <RelationTree
-          self={{ id: issue.key, title: issue.title }}
-          parent={parent}
-          blockedBy={tree.blockedBy}
-          blocks={tree.blocks}
-          subtasks={tree.subtasks}
-          related={[...tree.related, ...more]}
-          action={archived ? undefined : remove}
-        />
+        <RelationTree self={{ id: issue.key, title: issue.title }} {...tree} action={archived ? undefined : remove} />
       </div>
       <FormAlert message={error} />
       {!archived && <AddLink issue={issue} />}

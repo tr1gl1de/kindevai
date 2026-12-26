@@ -31,15 +31,15 @@ const plain = (css: string) => {
   return got;
 };
 
-describe("the switches of the header", () => {
+describe("a toggle", () => {
   it("off is muted, on is a plain sheet with a thin ring, hovered or not", () => {
     render(
-      <div className="button-track">
+      <>
         <IconButton label="Off" icon={null} aria-pressed={false} />
         <IconButton label="On" icon={null} aria-pressed />
-        <IconButton label="On, hovered" icon={null} aria-pressed data-show="hover" />
+        <Button aria-pressed data-show="hover">On, hovered</Button>
         <Button variant="ghost" aria-pressed={false}>Word</Button>
-      </div>,
+      </>,
     );
     const off = plain("color: var(--muted)").color;
     const on = plain("color: var(--text); background: var(--surface); box-shadow: inset 0 0 0 1px var(--field-edge)");

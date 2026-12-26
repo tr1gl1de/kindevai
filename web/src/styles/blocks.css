@@ -271,21 +271,17 @@ textarea {
   margin-top: 0;
 }
 /* Alert Center (KIN-40) */
+/* A count is a figure, not a badge (KIN-678). */
 .nav-count {
   flex: none;
   justify-content: center;
   min-width: 1.5em;
   margin-inline-start: var(--space-8);
-  padding: 0 var(--space-8);
   border-radius: var(--radius-sm);
-  background: var(--warn-tint);
-  color: var(--warn-text);
-  --text: var(--warn-text);
-  --muted: var(--warn-muted);
-  --link: var(--warn-link);
-  border: 1px solid transparent; /* forced colours draw it */
+  color: var(--text);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
+  font-variant-numeric: tabular-nums;
   text-align: center;
 }
 

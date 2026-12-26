@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useMatch, useNavigate } from "react-router";
 import { BareButton } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
-import { agentIcon, blockedIcon, closeIcon, inboxIcon, overviewIcon } from "../../ui/icons";
+import { agentIcon, blockedIcon, closeIcon, inboxIcon } from "../../ui/icons";
 import { Menu } from "../../ui/Menu";
 import { useWaiting } from "../inbox/useWaiting";
 import { useKeepFocus } from "../machines/show";
@@ -72,7 +72,6 @@ export function OpenTabs({ userId }: { userId: string }) {
       <ul>
         <li className="wb-tab" data-current={home || undefined}>
           <Link to="/" aria-current={home ? "page" : undefined}>
-            <Icon of={overviewIcon} size={16} />
             <span className="nav-text">{t("workbench.start")}</span>
           </Link>
         </li>

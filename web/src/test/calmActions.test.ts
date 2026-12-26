@@ -20,8 +20,8 @@ describe("quiet actions (criterion 1)", () => {
     expect(decl(".button:active:not(:disabled)", "background-image")).toContain("var(--state-press)");
   });
 
-  it("still answers a press where a later background would take the veil away: primary, danger confirm, a switch that is on", () => {
-    for (const sel of [".button.primary:active:not(:disabled)", ".dialog-actions .button.danger:active:not(:disabled)", '.button-track > .button.ghost[aria-pressed="true"]:active'])
+  it("still answers a press where a later background would take the veil away: primary, danger confirm", () => {
+    for (const sel of [".button.primary:active:not(:disabled)", ".dialog-actions .button.danger:active:not(:disabled)"])
       expect(decl(sel, "background-image")).toContain("var(--state-press)");
   });
 
@@ -37,10 +37,8 @@ describe("quiet actions (criterion 1)", () => {
     expect(decl(".button.ghost.icon-button", "color")).toBeUndefined();
   });
 
-  it("sets the header's switches side by side without a track, what is on told by a thin ring", () => {
+  it("sets the header's switches side by side without a track, and tells a toggle that is on by a thin ring", () => {
     expect(decl(".button-track", "background")).toBeUndefined();
-    const on = '.button-track > .button.ghost[aria-pressed="true"]';
-    expect(decl(on, "box-shadow")).toBe("inset 0 0 0 1px var(--field-edge)");
     expect(decl('.button[aria-pressed="true"]', "box-shadow")).toBe("inset 0 0 0 1px var(--field-edge)");
   });
 });

@@ -93,7 +93,7 @@ const PAIRS: [string, string[], number][] = [
   ["--field-edge", SURFACES, UI], // KIN-567: the edge of a field and of a box, the fill of a chart and a meter
   ["--success", SURFACES, UI], // success badge icons and borders (KIN-120); the badge text names the state
   ["--info", SURFACES, UI], // info badge icons and borders (KIN-120)
-  ["--warn-text", ["--warn-bg"], TEXT], // text on warning surfaces (KIN-114)
+  ["--warn-text", SURFACES, TEXT], // text on warning surfaces (KIN-114); the count of what waits in the frame (KIN-678)
   ["--warn-muted", ["--warn-bg"], TEXT], // hints on warning surfaces
   ["--warn-link", ["--warn-bg"], TEXT], // links on warning surfaces, e.g. the maintenance banner
   // KIN-140: the runner terminal is a dark screen in both themes; xterm draws its text, ANSI colours and cursor on it.

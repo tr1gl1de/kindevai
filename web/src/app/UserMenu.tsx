@@ -11,14 +11,15 @@ import { readTheme, saveTheme, THEMES, type ThemeChoice } from "../ui/theme";
 import { NavIcon } from "./NavIcon";
 import { shellChoice, otherShell, useWorkbenchFlag } from "../features/workbench/flag";
 import { Icon } from "../ui/Icon";
-import { openIcon, signOutIcon } from "../ui/icons";
+import { openIcon, queuesIcon, signOutIcon } from "../ui/icons";
 
 /**
  * The header's user menu (KIN-157): a disclosure button (avatar initials and login) whose panel holds who is signed in,
- * the account page, the new view to try or leave (KIN-401), language, theme (not in Telegram, which sets its own) and sign-out. Escape closes it and returns
- * focus to the button; a press outside it and choosing a page close it.
+ * the account page, the agents' queue (`queue`: in the workbench, KIN-678), the new view to try or leave (KIN-401),
+ * language, theme (not in Telegram, which sets its own) and sign-out. Escape closes it and returns focus to the button; a
+ * press outside it and choosing a page close it.
  */
-export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) {
+export function UserMenu({ me, themeChoice, queue }: { me: Me; themeChoice: boolean; queue?: boolean }) {
   const { t } = useTranslation();
   const id = useId();
   const logout = useLogout();
@@ -88,6 +89,12 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
               {t(`nav.${page}`)}
             </Link>
           ))}
+          {queue && (
+            <Link to="/queues" className="user-menu-item" onClick={() => setOpenOn(null)}>
+              <Icon of={queuesIcon} className="nav-icon" />
+              {t("userMenu.queue")}
+            </Link>
+          )}
           <Link to={otherShell(location, ide)} replace state={shellChoice} className="user-menu-item user-menu-shell" onClick={() => setOpenOn(null)}>
             {t(ide ? "userMenu.oldView" : "userMenu.newView")}
           </Link>

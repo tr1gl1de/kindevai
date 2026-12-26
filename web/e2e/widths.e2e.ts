@@ -142,8 +142,8 @@ for (const { name, query } of longSet) {
     await open(page, v, { name: "audit-set", path: () => `/audit?${query}` });
     for (const label of [t.workbench.toggleLeft, t.workbench.toggleRight]) {
       const toggle = page.getByRole("button", { name: label });
-      if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
-      await expect(toggle).toHaveAttribute("aria-pressed", "true");
+      if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
     }
     await settle(page);
     const bar = page.locator(".filter-bar");

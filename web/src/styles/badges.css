@@ -4,6 +4,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
+  min-height: calc(var(--leading-compact) + var(--space-4)); /* one height with and without a tint */
   padding: 0;
   border-radius: var(--radius-sm);
   color: var(--muted);
@@ -14,10 +15,6 @@
   transition:
     background-color var(--motion-base) var(--ease-enter),
     color var(--motion-base) var(--ease-enter);
-}
-/* One height with and without a tint; a count (nav-count) is round and keeps its own. */
-.badge:not(.nav-count) {
-  min-height: calc(var(--leading-compact) + var(--space-4));
 }
 /* KIN-335: the brand's fill (ui/Badge `accent`). */
 .badge-accent {

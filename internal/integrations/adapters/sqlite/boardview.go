@@ -14,15 +14,18 @@ import (
 
 // This file implements app.BoardReader (KIN-378).
 
-const boardIssueCols = "issue_id, summary, state, priority, assignee_login, assignee_name, tags, updated, resolved, restricted"
+const boardIssueCols = "issue_id, summary, state, priority, assignee_login, assignee_name, tags, updated, resolved, restricted, links"
 
 func scanBoardIssue(row scanner, more ...any) (domain.BoardIssue, error) {
 	var i domain.BoardIssue
-	var tags string
+	var tags, links string
 	err := row.Scan(append([]any{&i.ID, &i.Summary, &i.State, &i.Priority, &i.AssigneeLogin, &i.AssigneeName, &tags, &i.Updated,
-		&i.Resolved, &i.Restricted}, more...)...)
+		&i.Resolved, &i.Restricted, &links}, more...)...)
 	if err == nil {
 		err = json.Unmarshal([]byte(tags), &i.Tags)
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(links), &i.Links)
 	}
 	return i, err
 }
@@ -133,6 +136,42 @@ func (r *Repository) boardIssues(ctx context.Context, query string, args ...any)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("reading youtrack issues: %w", err)
+	}
+	return out, nil
+}
+
+// LinkStates implements app.BoardReader (KIN-688): the links of the issues to issues of the same copy, in one query. Unless
+// owner, restricted issues count for nothing, and neither does a board that is closed to the project's members.
+func (r *Repository) LinkStates(ctx context.Context, keys []domain.IssueKey, owner bool) ([]domain.LinkState, error) {
+	pairs := make([][2]string, 0, len(keys))
+	for _, k := range keys {
+		pairs = append(pairs, [2]string{k.ProjectID, k.IssueID})
+	}
+	wanted, err := json.Marshal(pairs)
+	if err != nil {
+		return nil, fmt.Errorf("reading youtrack links: %w", err)
+	}
+	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT s.project_id, s.issue_id, json_extract(l.value, '$.k'), s.resolved, o.resolved
+		FROM json_each(?1) w
+		JOIN youtrack_issues s ON s.project_id = json_extract(w.value, '$[0]') AND s.issue_id = json_extract(w.value, '$[1]')
+		JOIN json_each(s.links) l
+		JOIN youtrack_issues o ON o.project_id = s.project_id AND o.issue_id = json_extract(l.value, '$.id')
+		WHERE ?2 OR (s.restricted = 0 AND o.restricted = 0 AND EXISTS (SELECT 1 FROM project_youtrack p
+			WHERE p.project_id = s.project_id AND p.board_access = 'members'))`, string(wanted), owner)
+	if err != nil {
+		return nil, fmt.Errorf("reading youtrack links: %w", err)
+	}
+	defer rows.Close()
+	var out []domain.LinkState
+	for rows.Next() {
+		var s domain.LinkState
+		if err := rows.Scan(&s.Issue.ProjectID, &s.Issue.IssueID, &s.Kind, &s.SelfResolved, &s.Resolved); err != nil {
+			return nil, fmt.Errorf("reading youtrack links: %w", err)
+		}
+		out = append(out, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading youtrack links: %w", err)
 	}
 	return out, nil
 }

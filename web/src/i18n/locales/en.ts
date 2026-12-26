@@ -1406,6 +1406,7 @@ export const en = {
     reviewPinned: "Runs on machine {{runner}}, which holds the step's branch.",
     doneTitle: "What was done",
     doneSteps: "Steps done: {{done}} of {{count}}",
+    doneStepsWrong: "{{done}}, need attention: {{wrong}}",
     feedHow: "How it was done",
     feedHandoff: "Handoff and remarks",
     feedAttempts_one: "{{count}} attempt",

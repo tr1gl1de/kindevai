@@ -115,6 +115,15 @@ describe("criterion 2: one block of now, the rest folded and quieter", () => {
     await expectAccessible(container);
   });
 
+  it("keeps the summary of a new plan in view: its steps have not run, whatever ran before", async () => {
+    restore = stubViewport(1440);
+    const d = task("AWAITING_APPROVAL", [step("s1")], { canManage: false }, { planRevision: 2 });
+    serve({ ...d, revision: { ...d.revision!, number: 2, summary: "Billing in two parts" } });
+    const { main } = await open();
+    const feed = await within(main).findByRole("region", { name: "Steps" });
+    expect(within(feed).getByText("Billing in two parts").closest("details")).toBeNull();
+  });
+
   it.each([
     ["failed tests", { review: { ...step("x").review!, handoff: { ...step("x").review!.handoff!, testStatus: "failed" } } }, "Failed"],
     ["changes requested", { review: { ...step("x").review!, verdict: { ...step("x").review!.verdict!, verdict: "changes_requested" } } }, "Changes requested"],

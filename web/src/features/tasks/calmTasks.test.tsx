@@ -80,6 +80,15 @@ describe("one place to write to the agent on the classic task page", () => {
     await userEvent.click(to);
     expect(screen.getByRole("tab", { name: "Task chat" })).toHaveAttribute("aria-selected", "true");
     await waitFor(() => expect(fields()).toHaveLength(1), { timeout: 15_000 });
+    // Past the whole history, straight to the field.
+    await waitFor(() => expect(document.querySelector("main form.composer textarea")).toHaveFocus());
+  });
+
+  it("who may not write is led to the chat itself, not to a field", async () => {
+    page({ canWrite: false }, { ...detail, canManage: false, canWork: false });
+    await renderApp("/tasks/t1");
+    await userEvent.click(await screen.findByRole("link", { name: "Open the task chat" }));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Task chat" })).toHaveFocus(), { timeout: 15_000 });
   });
 
   it("the plan is answered on demand, what the answer changes is said before", async () => {

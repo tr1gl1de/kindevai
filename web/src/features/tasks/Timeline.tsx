@@ -13,7 +13,7 @@ import { StateBadge } from "../approvals/badges";
 import { useDiscussion } from "../planDiscussion/api";
 import { MessageItem, retryableId, useRefreshOnNews } from "../planDiscussion/DiscussionPanel";
 import { useMe } from "../identity/api";
-import { taskChatHash } from "../telegram/webapp";
+import { taskChatHash, writeState } from "../telegram/webapp";
 import { revisionPath } from "./api";
 import { AttemptRow } from "./AttemptRow";
 import { TaskStateBadge } from "./badges";
@@ -36,7 +36,7 @@ export function Timeline({ d, approvals, isOwner }: { d: TaskDetail; approvals: 
     <TimelineView d={d} approvals={approvals} isOwner={isOwner} th={d.revision ? q.data : undefined} stale={q.isError && !!q.data}>
       {d.revision && !q.data && (q.isError
         ? <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} /> : <Skeleton variant="text" />)}
-      <p><Link className="tap-link" to={taskChatHash}>{t(canWork(d) ? "taskPage.openChat" : "taskPage.seeChat")}</Link></p>
+      <p><Link className="tap-link" to={taskChatHash} state={canWork(d) ? writeState : undefined}>{t(canWork(d) ? "taskPage.openChat" : "taskPage.seeChat")}</Link></p>
     </TimelineView>
   );
 }

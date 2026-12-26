@@ -10,7 +10,8 @@ import "./tasks.css";
 /**
  * What the agents did, in their own plain words for the person (KIN-390), step by step in plan order: the report, then
  * the facts the runner and the reviewer gave — files as a count and names, tests, the review and the pull request.
- * Folded (KIN-684): what goes on now stands above it; a step that failed or whose checks did opens it. No code: the change itself is on GitHub. A composition without page or width assumptions, for the task page and
+ * Folded (KIN-684): what goes on now stands above it; a step that failed or whose checks did opens it, and its row counts
+ * them. No code: the change itself is on GitHub. A composition without page or width assumptions, for the task page and
  * the shell's centre (KIN-393). The reports are untrusted model output: React renders them as text, never markup.
  */
 export function WhatWasDone({ d }: { d: TaskDetail }) {
@@ -18,10 +19,12 @@ export function WhatWasDone({ d }: { d: TaskDetail }) {
   const id = useId();
   const steps = d.execution?.steps ?? [];
   if (steps.length === 0) return null;
+  const done = t("tasks.doneSteps", { done: steps.filter((s) => s.state === "SUCCEEDED").length, count: steps.length });
+  const wrong = steps.filter(wentWrong).length;
   return (
     <section className="section what-was-done" aria-labelledby={id}>
-      <Disclosure variant="section" headingLevel={2} titleId={id} title={t("tasks.doneTitle")} reveal={steps.some(wentWrong)}
-        meta={t("tasks.doneSteps", { done: steps.filter((s) => s.state === "SUCCEEDED").length, count: steps.length })}>
+      <Disclosure variant="section" headingLevel={2} titleId={id} title={t("tasks.doneTitle")} reveal={wrong > 0}
+        meta={wrong > 0 ? t("tasks.doneStepsWrong", { done, wrong }) : done}>
         <ol className="plain-list done-steps">
           {steps.map((s) => (
             <DoneStep key={s.id} s={s} pr={pullRequestOf(d.pullRequests ?? [], s)} several={steps.length > 1} />

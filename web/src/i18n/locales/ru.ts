@@ -1402,6 +1402,7 @@ export const ru: Messages = {
     reviewPinned: "Выполняется на машине {{runner}}: там ветка шага.",
     doneTitle: "Что сделано",
     doneSteps: "Готово шагов: {{done}} из {{count}}",
+    doneStepsWrong: "{{done}}, требуют внимания: {{wrong}}",
     feedHow: "Как это делалось",
     feedHandoff: "Передача и замечания",
     feedAttempts_one: "{{count}} попытка",

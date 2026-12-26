@@ -44,7 +44,8 @@ export function StepFeed({ d, isOwner, onCard, planShown, told }: {
   return (
     <section aria-labelledby={id} className="step-feed">
       <h2 id={id} className="visually-hidden">{t("tasks.stepsTitle")}</h2>
-      {d.revision?.summary && !planShown && (e
+      {/* Folded once its steps run; a plan that has not run yet is what the reader came for. */}
+      {d.revision?.summary && !planShown && (!planned
         ? <Disclosure title={t("tasks.planTitle")}><p className="step-feed-summary">{d.revision.summary}</p></Disclosure>
         : <p className="step-feed-summary">{d.revision.summary}</p>)}
       {/* What another program said: once, and only on demand (KIN-393). */}

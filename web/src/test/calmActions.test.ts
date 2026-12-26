@@ -20,8 +20,8 @@ describe("quiet actions (criterion 1)", () => {
     expect(decl(".button:active:not(:disabled)", "background-image")).toContain("var(--state-press)");
   });
 
-  it("still answers a press on the primary and on a switch that is on, whose hover repaints the veil away", () => {
-    for (const sel of [".button.primary:active:not(:disabled)", '.button-track > .button.ghost[aria-pressed="true"]:active'])
+  it("still answers a press where a later background would take the veil away: primary, danger confirm, a switch that is on", () => {
+    for (const sel of [".button.primary:active:not(:disabled)", ".dialog-actions .button.danger:active:not(:disabled)", '.button-track > .button.ghost[aria-pressed="true"]:active'])
       expect(decl(sel, "background-image")).toContain("var(--state-press)");
   });
 

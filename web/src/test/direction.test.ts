@@ -116,8 +116,8 @@ describe("selected is not hovered (criterion 3)", () => {
     expect([decl(".segments input", "position"), decl(".segments input", "inset"), decl(".segments input", "opacity")]).toEqual(["absolute", "0", "0"]);
   });
 
-  it("a toggle that is on: a fill the hover does not have, and a ring", () => {
-    expect(decl('.button[aria-pressed="true"]', "background")).toBe("var(--action-fill)");
+  it("a toggle that is on: a plain sheet and a ring", () => {
+    expect(decl('.button[aria-pressed="true"]', "background")).toBe("var(--surface)");
     expect(decl('.button[aria-pressed="true"]', "box-shadow")).toMatch(/^inset 0 0 0 .*var\(--field-edge\)$/);
   });
 

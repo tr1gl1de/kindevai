@@ -57,6 +57,10 @@
   color: var(--danger-text);
   border-color: var(--danger);
 }
+/* The fill's `background` takes the veil away: a press lays it again. */
+.dialog-actions .button.danger:active:not(:disabled) {
+  background-image: linear-gradient(var(--state-press), var(--state-press));
+}
 /* Quiet: muted words in the label weight, the text colour under the pointer; no fill, no frame. */
 .button.ghost {
   padding-inline: var(--space-8); /* with no edge to see, the word itself lines up with what is beside it */
@@ -72,24 +76,19 @@
   background-color: var(--state-press);
   background-image: none;
 }
-/* A toggle that is on: the ordinary fill and a thin ring (3:1). Neutral, not Honey: it says "on", not "you are here". */
-.button[aria-pressed="true"] {
-  background: var(--action-fill);
-  color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--field-edge);
-}
-/* Switches side by side (the workbench's two panels): no track, muted while off; what is on is a plain sheet with the same
-   thin ring, since an icon has no word to turn heavier. .ghost in the selectors outranks the colour of an icon button and
-   the hover veil (cascade.test.tsx). */
-.button-track {
-  display: flex;
-  gap: var(--hairline);
-}
+/* A toggle that is on: a plain sheet with a thin ring (3:1 on the sheet and around it). Neutral, not Honey: it says "on",
+   not "you are here". The .button-track selectors outrank the colour of an icon button and the hover veil (cascade.test.tsx). */
+.button[aria-pressed="true"],
 .button-track > .button.ghost[aria-pressed="true"],
 .button-track > .button.ghost[aria-pressed="true"]:hover {
   background: var(--surface);
   color: var(--text);
   box-shadow: inset 0 0 0 1px var(--field-edge);
+}
+/* Switches side by side (the workbench's two panels): no track, muted while off. */
+.button-track {
+  display: flex;
+  gap: var(--hairline);
 }
 .button-track > .button.ghost[aria-pressed="true"]:active {
   background-image: linear-gradient(var(--state-press), var(--state-press));

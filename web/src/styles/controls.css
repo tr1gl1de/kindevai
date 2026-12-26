@@ -255,14 +255,11 @@ input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-v
     transform: translateX(100%);
   }
 }
-/* KIN-673: Segmented (ui/Segmented; its shape is in cards.css) without a heavy track: a faint well, tight places. A place
-   stays a control high. */
+/* KIN-673: Segmented (ui/Segmented) without a heavy track: a faint well, tight places.
+   KIN-693: an override of cards.css by import order; move these values there once KIN-674 is merged. */
 .segments {
   background: var(--well);
 }
 .segments label {
   padding: 0 var(--space-12);
-}
-.segmented-fill .segments label {
-  padding: 0 var(--space-4);
 }

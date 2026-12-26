@@ -260,6 +260,18 @@ describe("Telegram theme contrast", () => {
     }
   });
 
+  // KIN-694: a theme may leave the hint out; our own muted fallback is then nudged the same way.
+  it("reaches 4.5:1 with the fallback hint too", () => {
+    readLaunch(at(launchHash({ bg_color: "#d0d0d0", secondary_bg_color: "#d0d0d0", text_color: "#000000" })));
+    const pressed = over("#000000", FILLS.press, "#d0d0d0");
+    for (const ground of ["#d0d0d0", pressed]) expect(ratio(tg("hint-color"), ground)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("leaves the hint to the tokens when their fallback already reads", () => {
+    readLaunch(at(launchHash({ bg_color: "#ffffff", text_color: "#000000" })));
+    expect(tg("hint-color")).toBe("");
+  });
+
   it("keeps colours that already pass and the hue of those it changes", () => {
     readLaunch(at(launchHash(TG_LIGHT)));
     expect(tg("bg-color")).toBe("#ffffff");

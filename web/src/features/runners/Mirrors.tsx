@@ -122,7 +122,7 @@ export function MirrorsSection({ runner }: { runner: Runner }) {
 
   const total = data?.mirrors.reduce((n, m) => n + m.bytes, 0) ?? 0;
   return (
-    <Card title={t("mirrors.title")} className="page-section">
+    <Card flat title={t("mirrors.title")} className="page-section">
       <p className="muted">{t("mirrors.hint")}</p>
       <FormAlert message={error} />
       {!data ? (

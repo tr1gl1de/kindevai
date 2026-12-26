@@ -1,6 +1,41 @@
-/* KIN-635: the steps' feed of the task desk loads on demand. What stands under the tabs (the files, the tracker's actions)
-   waits for it: shown first, it would be pushed down when the feed comes. The desk's own sheet: below 1024 px it is drawn
-   without the workbench frame and workbench.css. An open dialog (a file's preview from a link) is left rendered. */
+/* The task desk's own sheet (KIN-639): below 1024 px the desk is drawn without the workbench frame and workbench.css, so
+   whatever it needs stands here and holds at every width. */
+
+/* The desk's parts stand at one even distance; their own page margins do not add up. */
+.wb-desk {
+  gap: var(--gap-section);
+  max-width: 960px; /* at 1920 px a form field or a line of the decision stays readable */
+}
+.wb-desk > *,
+.wb-desk > .task-header {
+  margin-block: 0;
+}
+.wb-desk > section > h2:first-child {
+  margin-top: 0;
+}
+/* A note of what holds the task is a note, not a banner across the centre. */
+.wb-desk .task-now {
+  max-width: var(--width-text);
+}
+/* The card is as wide as the parts around it; its sentences keep the measure. */
+.wb-decision p {
+  max-width: var(--width-text);
+}
+.wb-plan-summary {
+  white-space: pre-line;
+}
+/* The ways to the chats: a quiet row under what happens now. */
+.wb-chat-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-16);
+  font-size: var(--size-ui);
+  line-height: var(--leading-ui);
+}
+
+/* KIN-635: the steps' feed loads on demand. What stands under the tabs (the files, the tracker's actions) waits for it:
+   shown first, it would be pushed down when the feed comes. An open dialog (a file's preview from a link) is left
+   rendered. */
 .wb-desk > .tabs:has(.wb-feed-wait) ~ :not(:has(dialog[open])) {
   display: none;
 }

@@ -11,9 +11,9 @@ import { Skeleton } from "../../ui/Skeleton";
 import { useHighlightNew } from "../../ui/useHighlightNew";
 import { StateBadge } from "../approvals/badges";
 import { useDiscussion } from "../planDiscussion/api";
-import { MessageList } from "../../ui/MessageList";
-import { MessageItem, retryableId, ThreadFooter, usePlanDraft, usePlanUnsent, useRefreshOnNews } from "../planDiscussion/DiscussionPanel";
+import { MessageItem, retryableId, useRefreshOnNews } from "../planDiscussion/DiscussionPanel";
 import { useMe } from "../identity/api";
+import { taskChatHash } from "../telegram/webapp";
 import { revisionPath } from "./api";
 import { AttemptRow } from "./AttemptRow";
 import { TaskStateBadge } from "./badges";
@@ -24,34 +24,34 @@ import { dateFormat } from "../../ui/intl";
 
 /**
  * The task's activity (KIN-159): one chronological timeline grouped by day — chat messages, plan revisions with their
- * diff, approvals, attempts with their live state and collapsed log, the execution's end and the pull requests — and
- * the chat composer after it. The chat exists once the task has a plan.
+ * diff, approvals, attempts with their live state and collapsed log, the execution's end and the pull requests. It is
+ * read here and written in the task's one chat, where the line under it leads (KIN-684).
  */
 export function Timeline({ d, approvals, isOwner }: { d: TaskDetail; approvals: Approval[]; isOwner: boolean }) {
   const { t } = useTranslation();
   // One tree whether or not the plan exists yet, so a plan arriving keeps open logs and focus.
   const q = useDiscussion(d.task.id, !!d.revision);
   useRefreshOnNews(d.task.id, q.data);
-  const chatState = !d.revision ? undefined
-    : q.isError && !q.data ? <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
-    : q.data ? undefined : <Skeleton variant="text" />;
-  return <TimelineView d={d} approvals={approvals} isOwner={isOwner} th={d.revision ? q.data : undefined} stale={q.isError && !!q.data} chatState={chatState} />;
+  return (
+    <TimelineView d={d} approvals={approvals} isOwner={isOwner} th={d.revision ? q.data : undefined} stale={q.isError && !!q.data}>
+      {d.revision && !q.data && (q.isError
+        ? <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} /> : <Skeleton variant="text" />)}
+      <p><Link className="tap-link" to={taskChatHash}>{t(canWork(d) ? "taskPage.openChat" : "taskPage.seeChat")}</Link></p>
+    </TimelineView>
+  );
 }
 
-function TimelineView({ d, approvals, isOwner, th, stale, chatState }: {
+function TimelineView({ d, approvals, isOwner, th, stale, children }: {
   d: TaskDetail;
   approvals: Approval[];
   isOwner: boolean;
   th?: DiscussionThread;
   stale?: boolean;
-  /** Loading or error of the chat thread, shown where the composer goes. */
-  chatState?: ReactNode;
+  /** What follows the list: a thread that is late or failed, the way to the chat. */
+  children: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const me = useMe(true);
-  const draft = usePlanDraft(d.task.id);
-  const box = useRef<HTMLTextAreaElement>(null);
-  const unsent = usePlanUnsent(d.task.id, draft, box);
   const events = buildTimeline(d, approvals, th?.messages ?? []);
   const retryable = th ? retryableId(th) : undefined;
   const list = useRef<HTMLOListElement>(null);
@@ -89,15 +89,7 @@ function TimelineView({ d, approvals, isOwner, th, stale, chatState }: {
           )}
         </ol>
       </div>
-      {th ? (
-        <div className="timeline-composer">
-          {unsent.line && <MessageList label={t("planDiscussion.messages")} messages={[unsent.line]} />}
-          {th.messages.length === 0 && th.canWrite && !unsent.line && <p className="muted">{t("planDiscussion.empty")}</p>}
-          <ThreadFooter taskId={d.task.id} th={th} canManage={canWork(d)} draft={draft} unsent={unsent} box={box} />
-        </div>
-      ) : (
-        (chatState ?? <p className="muted">{t("taskPage.chatAfterPlan")}</p>)
-      )}
+      {children}
     </section>
   );
 }

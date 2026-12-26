@@ -21,7 +21,7 @@ import { useProjects } from "../projects/api";
 import { useRequestLimits } from "../request/api";
 import { RequestDialog } from "../request/RequestDialog";
 import { BY_HOLD, useTaskPages, useTasks } from "./api";
-import { AgentTimeValue, CalendarValue, TaskStateBadge } from "./badges";
+import { AgentTimeValue, TaskStateBadge } from "./badges";
 import { groupFromAddress, groupWord, inGroup, OWNER_STATES, ownerState } from "./ownerState";
 import { useHolds } from "./useHolds";
 import "./tasks.css";
@@ -104,8 +104,9 @@ export function TasksPage() {
         <RequestDialog target={{ kind: "task", projects: manageable, projectId: projectId || undefined }} onClose={close} />
       )}
       {/* With no task at all there is nothing to filter or to add up (Carbon, empty states). */}
-      {!empty && <FilterBar
+      {!empty && <div className="task-filters"><FilterBar
         label={t("tasks.filters")}
+        named={[names.get(projectId), state && (state === ALL ? t("tasks.allStates") : groupWord(t, state, owner))].filter((x) => !!x) as string[]}
         active={[projectId, state].filter(Boolean).length}
         onClear={() => changeParams((p) => ["projectId", "state"].forEach((k) => p.delete(k)))}
       >
@@ -126,14 +127,15 @@ export function TasksPage() {
             </option>
           ))}
         </SelectField>
-      </FilterBar>}
+      </FilterBar>
+        {list.data && !listFailed && list.data.total.status !== "none" && <AgentTimeSummary total={list.data.total} />}
+      </div>}
       {list.isPending || late || (byHold && holdsLoading) || (noActive && every.isLoading) ? (
         <Skeleton variant="table" columns={4} />
       ) : listFailed || !list.data ? (
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
       ) : (
         <>
-          {!empty && <AgentTimeSummary total={list.data.total} />}
           {byHold && !known && <p className="muted">{t("tasks.holdsUnknown")}</p>}
           {shown.length === 0 ? (
             finished ? (
@@ -207,7 +209,7 @@ function useOlderPages(list: ReturnType<typeof useTaskPages>, filter: string) {
   return { listRef, more, added: last.added.length, error: last.error };
 }
 
-/** KIN-182: the filter's agent time as a compact summary line above the list (it was a card that pushed the list down). */
+/** KIN-182, KIN-684: the filter's agent time, at the end of the filters' own row; nothing where no agent worked. */
 function AgentTimeSummary({ total }: { total: TaskList["total"] }) {
   const { t } = useTranslation();
   const id = useId();
@@ -257,16 +259,15 @@ function TaskTable({ items, names, holds }: { items: TaskListItem[]; names: Map<
       ),
       sortValue: (task) => OWNER_STATES.indexOf(inGroup(ownerState(task.state, { reason: task.blockReason, holds: holds.get(task.id) }), task.group).state),
     },
-    // KIN-182: beside the context panel (1440 px) and on a tablet the plan, created and calendar columns drop out first.
-    { key: "revision", header: t("tasks.colRevision"), render: (task) => task.planRevision || "—", hideBelow: 1000, className: "cell-nowrap" },
+    // KIN-684: the plan's version and the calendar time are on the task's page.
     {
       key: "agentTime",
       className: "cell-nowrap",
       header: t("tasks.colAgentTime"),
-      render: (task) => <AgentTimeValue ms={task.time.agentMs} status={task.time.agentStatus} />,
+      render: (task) => (task.time.agentStatus === "none" ? <Nothing name={t("tasks.work_none")} />
+        : <AgentTimeValue ms={task.time.agentMs} status={task.time.agentStatus} />),
       sortValue: (task) => task.time.agentMs,
     },
-    { key: "calendar", header: t("tasks.colCalendar"), render: (task) => <CalendarValue time={task.time} />, hideBelow: 1100, className: "cell-nowrap" },
     {
       key: "created",
       inList: "facts",
@@ -288,6 +289,16 @@ function TaskTable({ items, names, holds }: { items: TaskListItem[]; names: Map<
         listBelow={DENSE_LIST_BELOW}
       />
     </div>
+  );
+}
+
+/** No value: a dash to look past, and what it means for a screen reader. */
+function Nothing({ name }: { name: string }) {
+  return (
+    <span className="muted">
+      <span aria-hidden="true">—</span>
+      <span className="visually-hidden">{name}</span>
+    </span>
   );
 }
 

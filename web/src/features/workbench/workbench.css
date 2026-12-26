@@ -329,12 +329,6 @@ html:has(.workbench) body {
   margin-top: 0;
 }
 
-/* KIN-393: the task in the centre. */
-.wb-plan-summary {
-  white-space: pre-line;
-  max-width: var(--width-text);
-}
-
 /* KIN-394, KIN-435: the task's chat takes what the task's files under it leave of the panel, and scrolls in itself. */
 .wb-side > .task-feed {
   flex: 1 0 auto;
@@ -397,24 +391,6 @@ html:has(.workbench) body {
   min-height: 0;
 }
 
-/* A note of what holds the task is a note, not a banner across the centre. */
-.wb-desk .task-now {
-  max-width: var(--width-text);
-}
-
-/* The desk's parts stand at one even distance; their own page margins do not add up. */
-.wb-desk {
-  gap: var(--gap-section);
-  max-width: 960px; /* at 1920 px a form field or a line of the decision stays readable */
-}
-.wb-desk > *,
-.wb-desk > .task-header {
-  margin-block: 0;
-}
-.wb-desk > section > h2:first-child {
-  margin-top: 0;
-}
-
 /* KIN-399: the tab list's "…" stands at the row's end, always in reach; a task tab's mark before its name. */
 .wb-tabs-more {
   flex: none;
@@ -422,10 +398,6 @@ html:has(.workbench) body {
 }
 .wb-tab-mark {
   flex: none;
-}
-/* The card is as wide as the parts around it; its sentences keep the measure. */
-.wb-decision p {
-  max-width: var(--width-text);
 }
 
 /* KIN-399: the workbench made narrower than 1024 px while it runs: one column, the sections at the bottom. */

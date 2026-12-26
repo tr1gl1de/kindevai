@@ -2682,7 +2682,11 @@ export type IssuePriority = "critical" | "high" | "normal" | "low";
 /** "agent" (the platform's agent under the current routing) or "user:<id>". */
 export type IssueAssignee = "agent" | `user:${string}`;
 export type CommentAuthorKind = "user" | "agent" | "system";
-export type IssueLinkKind = "blocks" | "blocked_by" | "relates";
+/**
+ * A link as seen from the issue that lists it (KIN-687): the issue "blocks" the other one, is "blocked_by" it, is its
+ * "parent" (the other one is a subtask), is its "subtask" (the other one is the parent), or "relates" to it.
+ */
+export type IssueLinkKind = "blocks" | "blocked_by" | "parent" | "subtask" | "relates";
 
 /** A workflow task's tracker issue; href links to YouTrack or /issues/<key> when known. */
 export interface IssueRef {
@@ -2857,7 +2861,8 @@ export interface YouTrackIssueDetail {
   comments: { author: string; at: string; text: string; cut: boolean; restricted?: boolean }[];
   olderComments: boolean;
   attachments: { name: string; mime?: string; size: number }[];
-  links: { relation: string; issueId: string; summary?: string; resolved: boolean; href: string; here: boolean }[];
+  /** kind: what the link means; relation: YouTrack's own wording, in the language of the instance. */
+  links: { kind: IssueLinkKind; relation: string; issueId: string; summary?: string; resolved: boolean; href: string; here: boolean }[];
 }
 
 /** GET /api/projects/{id}/youtrack/run-choices. */

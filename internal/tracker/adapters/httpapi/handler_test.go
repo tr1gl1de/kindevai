@@ -608,6 +608,75 @@ func TestLinksAndCycles(t *testing.T) {
 	}
 }
 
+// KIN-687 AC1, AC2: parent and subtask links use the routes and rights of the other kinds; a card has one parent at most and
+// is never above itself. Each end shows its own side, and nothing is blocked by it.
+func TestParentAndSubtaskLinks(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	for _, title := range []string{"Epic", "Story", "Step", "Other"} {
+		e.create("alice", "p1", CreateIssueRequest{Title: title})
+	}
+	link := func(method, key, kind, other string) *httptest.ResponseRecorder {
+		return e.do("alice", method, "/api/issues/"+key+"/links", AddLinkRequest{Kind: kind, IssueKey: other})
+	}
+	links := func(key string) string {
+		var v IssueView
+		e.ok(e.do("alice", "GET", "/api/issues/"+key, nil), http.StatusOK, &v)
+		if len(v.BlockedBy) != 0 {
+			t.Errorf("%s is blocked by %v", key, v.BlockedBy)
+		}
+		out := []string{}
+		for _, l := range v.Links {
+			out = append(out, fmt.Sprintf("%s %s %s %v", l.Kind, l.Issue.Key, l.Issue.Title, l.Issue.Done))
+		}
+		return strings.Join(out, ", ")
+	}
+	e.ok(link("POST", "DEMO-1", "parent", "DEMO-2"), http.StatusNoContent, nil)
+	e.ok(link("POST", "DEMO-3", "subtask", "DEMO-2"), http.StatusNoContent, nil)
+	if got := links("DEMO-1"); got != "parent DEMO-2 Story false" {
+		t.Errorf("epic: %s", got)
+	}
+	if got := links("DEMO-2"); got != "subtask DEMO-1 Epic false, parent DEMO-3 Step false" {
+		t.Errorf("story: %s", got)
+	}
+	for _, c := range []struct {
+		key, kind, other string
+		status           int
+		code             string
+	}{
+		{"DEMO-4", "parent", "DEMO-3", http.StatusUnprocessableEntity, "issueKey:has_parent"},
+		{"DEMO-3", "subtask", "DEMO-4", http.StatusUnprocessableEntity, "issueKey:has_parent"},
+		{"DEMO-3", "parent", "DEMO-1", http.StatusUnprocessableEntity, "to:parent_cycle"},
+		{"DEMO-1", "subtask", "DEMO-2", http.StatusUnprocessableEntity, "to:parent_cycle"},
+		{"DEMO-2", "subtask", "DEMO-1", http.StatusConflict, "link_exists"},
+	} {
+		if w := link("POST", c.key, c.kind, c.other); w.Code != c.status || errCode(t, w) != c.code {
+			t.Errorf("%s %s %s = %d %s, want %d %s", c.key, c.kind, c.other, w.Code, w.Body, c.status, c.code)
+		}
+	}
+	if w := e.do("eve", "POST", "/api/issues/DEMO-4/links", AddLinkRequest{Kind: "subtask", IssueKey: "DEMO-1"}); w.Code != http.StatusNotFound {
+		t.Errorf("another project's member = %d %s", w.Code, w.Body)
+	}
+	var story []string
+	for _, ev := range e.history("DEMO-2") {
+		if ev.Field == "link" {
+			story = append(story, ev.New)
+		}
+	}
+	if got := strings.Join(story, ", "); got != "subtask DEMO-1, parent DEMO-3" {
+		t.Errorf("history: %s", got)
+	}
+	// Taken off from either end; the card is then free for another parent.
+	e.ok(link("DELETE", "DEMO-2", "parent", "DEMO-3"), http.StatusNoContent, nil)
+	if w := link("DELETE", "DEMO-3", "subtask", "DEMO-2"); w.Code != http.StatusNotFound {
+		t.Errorf("removed twice = %d", w.Code)
+	}
+	e.ok(link("POST", "DEMO-4", "parent", "DEMO-3"), http.StatusNoContent, nil)
+	if got := links("DEMO-3"); got != "subtask DEMO-4 Other false" {
+		t.Errorf("step: %s", got)
+	}
+}
+
 // KIN-278: the board also says which open cards a card holds up, whatever the filter hides.
 func TestBoardNamesTheCardsACardBlocks(t *testing.T) {
 	t.Parallel()

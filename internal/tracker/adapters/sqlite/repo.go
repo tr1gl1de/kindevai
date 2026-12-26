@@ -669,6 +669,25 @@ func (r *Repository) BlocksGraph(ctx context.Context, projectID string) (map[str
 	return out, rows.Err()
 }
 
+// Parents lists a project's parent links as subtask -> parent.
+func (r *Repository) Parents(ctx context.Context, projectID string) (map[string]string, error) {
+	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT k.to_issue, k.from_issue FROM tracker_links k
+		JOIN tracker_issues i ON i.id = k.from_issue WHERE i.project_id = ? AND k.kind = 'parent'`, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("loading parent links: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var child, parent string
+		if err := rows.Scan(&child, &parent); err != nil {
+			return nil, err
+		}
+		out[child] = parent
+	}
+	return out, rows.Err()
+}
+
 // OpenBlockers maps the cards onto the cards that block them and are not in a done column.
 func (r *Repository) OpenBlockers(ctx context.Context, issueIDs []string) (map[string][]string, error) {
 	out := map[string][]string{}

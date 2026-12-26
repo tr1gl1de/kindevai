@@ -1,12 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -432,6 +434,53 @@ func TestImportYouTrackIssues(t *testing.T) {
 	}
 	if e.count(`SELECT count(*) FROM audit_events WHERE kind = 'tracker.import_finished' AND details LIKE '%"imported":"3"%'`) != 1 {
 		t.Error("audit: the finished import does not count the cards")
+	}
+	e.checkReadOnly()
+}
+
+// KIN-687 AC4: a subtask link becomes a parent link once, whichever end is read first; a second parent and a cycle, which the
+// board does not have, become "relates".
+func TestImportKeepsParentsAndSubtasks(t *testing.T) {
+	t.Parallel()
+	sub := func(dir string, to ...int) map[string]any {
+		return ytLink(dir, "Subtask", "parent for", "subtask of", to...)
+	}
+	links := func(ls ...any) map[string]any { return map[string]any{"links": ls} }
+	e := newImportEnv(t,
+		ytIssue(1, "Open", links(sub("OUTWARD", 2, 3))),
+		ytIssue(2, "Open", links(sub("INWARD", 1))),
+		ytIssue(3, "Open", links(sub("INWARD", 1, 4), sub("OUTWARD", 1))),
+		ytIssue(4, "Open", links(sub("OUTWARD", 3))))
+	if v := e.run(); v.Counts.Imported != 4 || v.Counts.LinksSkipped != 0 {
+		t.Fatalf("import = %+v", v.Counts)
+	}
+	for key, want := range map[string]string{
+		"DEMO-1": "parent DEMO-2, parent DEMO-3, relates DEMO-3",
+		"DEMO-2": "subtask DEMO-1",
+		"DEMO-3": "relates DEMO-1, subtask DEMO-1, relates DEMO-4",
+		"DEMO-4": "relates DEMO-3",
+	} {
+		got := []string{}
+		for _, l := range e.card(key).Links {
+			got = append(got, l.Kind+" "+l.Issue.Key)
+		}
+		slices.SortFunc(got, func(a, b string) int {
+			ka, ia, _ := strings.Cut(a, " ")
+			kb, ib, _ := strings.Cut(b, " ")
+			return cmp.Or(strings.Compare(ia, ib), strings.Compare(ka, kb))
+		})
+		if s := strings.Join(got, ", "); s != want {
+			t.Errorf("%s: %s, want %s", key, s, want)
+		}
+	}
+	// The agent's tools say whose parent it is.
+	task, err := builtInTasks{e.trk.Service}.Task(t.Context(), importPeople["member"], "p1", "DEMO-1")
+	if err != nil || len(task.Links) != 3 || task.Links[0].Relation != "parent_of" {
+		t.Errorf("the task for the agent: %+v, %v", task.Links, err)
+	}
+	if task, err = (builtInTasks{e.trk.Service}).Task(t.Context(), importPeople["member"], "p1", "DEMO-2"); err != nil ||
+		len(task.Links) != 1 || task.Links[0].Relation != "subtask_of" {
+		t.Errorf("the subtask for the agent: %+v, %v", task.Links, err)
 	}
 	e.checkReadOnly()
 }

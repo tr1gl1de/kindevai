@@ -20,6 +20,10 @@ var (
 	ErrConflict = errors.New("concurrent modification")
 	// ErrLinkCycle: the blocks link would close a cycle of blocked-by dependencies.
 	ErrLinkCycle = errors.New("blocks link would create a cycle")
+	// ErrHasParent: the card is a subtask of another card already; it has one parent at most.
+	ErrHasParent = errors.New("the card already has a parent")
+	// ErrParentCycle: the parent link would put a card above itself.
+	ErrParentCycle = errors.New("parent link would create a cycle")
 	// ErrColumnNotEmpty: only an empty column may be deleted.
 	ErrColumnNotEmpty = errors.New("column is not empty")
 	// ErrKeyLocked: the project key changes only while the project has no cards.

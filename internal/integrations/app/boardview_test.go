@@ -197,7 +197,7 @@ func TestIssuePageReadsInTheBackgroundAndHidesWhatIsRestricted(t *testing.T) {
 		youtracktest.Issue{ID: "SHOP-1", Summary: "One", State: "Open", Updated: at, Created: at, Description: "Text",
 			Comments:    []youtracktest.Comment{{Author: youtracktest.User{Login: "anna", Name: "Anna"}, Text: "for all", Created: at}, {Text: "for some", Limited: true}, {Text: "gone", Deleted: true}},
 			Attachments: []youtracktest.Attachment{{Name: "a.png", Mime: "image/png", Size: 10}},
-			Links:       []youtracktest.Link{{Direction: "INWARD", SourceToTarget: "is required for", TargetToSource: "depends on", Issues: []string{"SHOP-2", "SHOP-3", "OPS-1"}}}},
+			Links:       []youtracktest.Link{{Name: "Depend", Direction: "INWARD", SourceToTarget: "is required for", TargetToSource: "depends on", Issues: []string{"SHOP-2", "SHOP-3", "OPS-1"}}}},
 		youtracktest.Issue{ID: "SHOP-2", Summary: "Two", Updated: at},
 		youtracktest.Issue{ID: "SHOP-3", Summary: "Three", Updated: at, Limited: true},
 		youtracktest.Issue{ID: "OPS-1", Summary: "Another team's", Updated: at},
@@ -226,7 +226,7 @@ func TestIssuePageReadsInTheBackgroundAndHidesWhatIsRestricted(t *testing.T) {
 	if d == nil || d.Description != "Text" || len(d.Comments) != 1 || d.Comments[0].Author != "Anna" || len(d.Attachments) != 1 {
 		t.Fatalf("%+v", d)
 	}
-	if fmt.Sprint(d.Links) != "[{depends on SHOP-2 Two false false} {depends on OPS-1  false false}]" {
+	if fmt.Sprint(d.Links) != "[{depends on blocked_by SHOP-2 Two false false} {depends on blocked_by OPS-1  false false}]" {
 		t.Fatalf("a member's links: %v", d.Links)
 	}
 	if d := page(owner, false).Detail; len(d.Comments) != 2 || len(d.Links) != 3 || d.Links[2].Summary == "" {

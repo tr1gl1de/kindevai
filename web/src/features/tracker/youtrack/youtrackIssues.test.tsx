@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
-import type { Me, Project, YouTrackBoard, YouTrackIssuePage, YouTrackRunChoices } from "../../../api/types";
+import type { IssueLinkKind, Me, Project, YouTrackBoard, YouTrackIssuePage, YouTrackRunChoices } from "../../../api/types";
 import { apiError, heldAnswer, json, owner, server } from "../../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../../test/render";
 import { boardFixture } from "../board/fixtures";
@@ -388,6 +388,51 @@ describe("the page of a YouTrack issue", () => {
     const group = within(dialog).getByRole("radiogroup", { name: "Tool" });
     expect(group).toHaveAccessibleDescription(/This tool has become unavailable/);
     expect(group).toContainElement(document.activeElement as HTMLElement);
+  });
+});
+
+describe("links and stages of a YouTrack issue (KIN-691)", () => {
+  it("counts links quietly on a card and in the list, only what the server sent", async () => {
+    const board = youtrackBoard();
+    board.issues[0] = { ...board.issues[0]!, relations: { blocks: 2, parent: true } };
+    setup({ board });
+    await renderApp("/projects/p1/board");
+    await screen.findByRole("region", { name: "Open" });
+    expect(grid().querySelectorAll(".relation-count")).toHaveLength(1);
+    expect(grid()).toHaveTextContent("Links: has a parent, blocks 2");
+    await userEvent.click(screen.getByRole("radio", { name: "List" }));
+    const list = await screen.findByRole("table", { name: "YouTrack issues" });
+    expect(list).toHaveTextContent("Links: has a parent, blocks 2");
+    expect(list.querySelectorAll(".relation-count")).toHaveLength(1);
+  });
+
+  it("draws the issue's links as a tree and keeps the word of a relation nobody has a kind for", async () => {
+    const page = issuePage();
+    page.issue = { ...page.issue, task: { id: "t1", state: "VERIFYING" } };
+    const link = (kind: IssueLinkKind, n: number, summary: string, relation: string) =>
+      ({ kind, relation, issueId: `SHOP-${n}`, summary, resolved: false, href: `https://yt.example/issue/SHOP-${n}`, here: true });
+    page.detail!.links = [
+      ...page.detail!.links,
+      link("relates", 5, "Old one", "duplicates"),
+      link("parent", 6, "A step of it", "parent for"),
+      link("subtask", 7, "The epic", "subtask of"),
+      link("blocks", 8, "Waits for it", "is required for"),
+    ];
+    setup({ page });
+    await renderApp("/projects/p1/youtrack/SHOP-1");
+    const stages = await screen.findByRole("list", { name: "Stages" });
+    expect(within(stages).getByRole("listitem", { current: "step" })).toHaveTextContent("Review");
+    const fold = screen.getByRole("button", { name: "Links" });
+    if (fold.getAttribute("aria-expanded") === "false") await userEvent.click(fold);
+    expect(screen.getByRole("list", { name: "Blocked by" })).toHaveTextContent("SHOP-2 Issue 2Resolved");
+    const related = screen.getByRole("list", { name: "Related" });
+    expect(related).toHaveTextContent("OPS-9");
+    // YouTrack's word leads, so a cut title does not lose it (in whatever language YouTrack says it).
+    expect(related).toHaveTextContent("SHOP-5 duplicates · Old one");
+    // The kind is this issue's own role: the other one is what the tree names.
+    expect(screen.getByRole("list", { name: "Subtasks" })).toHaveTextContent("SHOP-6 A step of it");
+    expect(screen.getByRole("list", { name: "Parent" })).toHaveTextContent("SHOP-7 The epic");
+    expect(screen.getByRole("list", { name: "Blocks" })).toHaveTextContent("SHOP-8 Waits for it");
   });
 });
 

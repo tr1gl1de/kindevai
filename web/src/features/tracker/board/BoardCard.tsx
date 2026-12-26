@@ -9,8 +9,11 @@ import { TaskStateBadge } from "../../tasks/badges";
 import { ownerState } from "../../tasks/ownerState";
 import { hasDefaultName, needsPerson, personBlocker } from "./model";
 import { workLine } from "./work";
+import { stageOf } from "../../tasks/stage";
 import { RESTRICTED } from "../youtrack/model";
 import { BareButton } from "../../../ui/Button";
+import { RelationCount } from "../../../ui/RelationCount";
+import { StageTrack } from "../../../ui/StageTrack";
 import { Avatar } from "../../../ui/Avatar";
 import { Icon } from "../../../ui/Icon";
 import { agentIcon, blockedIcon, closeIcon, inboxIcon, priorityCriticalIcon, priorityHighIcon, priorityLowIcon } from "../../../ui/icons";
@@ -25,7 +28,7 @@ export const safeColor = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : undefin
 
 /**
  * What a card shows on the board (KIN-685): the title, what holds it, the agent task's state with its place in the queue,
- * and one meta line of at most three facts (the key, then priority, assignee and the cards it blocks, the first two that
+ * and one meta line of at most three facts (the key, then the count of its links, priority and assignee, the first two that
  * there are; an issue's restricted visibility leads, as it says who may see it). Labels, estimate and the rest are on
  * the card's page. Text only — card fields are untrusted input.
  */
@@ -65,13 +68,19 @@ export function BoardCardBody({ card, work, refused, mine, link, href, actions, 
   const shown = card.task && ownerState(card.task.state, { reason: card.task.blockReason, holds }).state;
   const badge = !own || (shown !== "waiting" && shown !== "failed");
   const agentWork = workLine(t, work, !!blocked || !!card.task?.blockReason);
-  // At most two facts beside the key, the first that there are. KIN-691: RelationCount replaces the "Blocks" text and
-  // moves ahead of the assignee (restricted, relations, priority, assignee); the compact stage goes into the agent's line.
+  // KIN-691: the cards the line above already names are not counted again.
+  const named = lead?.kind === "dependency" || (!held && !!card.blockedBy?.length);
+  const links = card.relations && { ...card.relations, blockedBy: named ? undefined : card.relations.blockedBy };
+  const linked = !!(links && (links.parent || links.blockedBy || links.blocks || links.subtasks?.total));
+  // The badge or the line above tells how it goes; the track only where. "Done" is the badge's word alone.
+  const stage = card.task && stageOf(card.task, card.blockers);
+  const track = stage && stage !== "done" ? stage : undefined;
+  // At most two facts beside the key, the first that there are.
   const facts = [
     card.labelIds.includes(RESTRICTED) && <span key="restricted" className="board-card-fact">{t("youtrackIssues.restricted")}</span>,
+    linked && <RelationCount key="relations" {...links} />,
     card.priority !== "normal" && <Priority key="priority" priority={card.priority} name={card.priorityName} />,
     card.assignee && <Assignee key="assignee" card={card} />,
-    card.blocks && <span key="blocks" className="board-card-fact">{blocksLine(t, card.blocks)}</span>,
   ].filter(Boolean).slice(0, 2);
   return (
     <>
@@ -113,12 +122,13 @@ export function BoardCardBody({ card, work, refused, mine, link, href, actions, 
           <span>{blocked}</span>
         </p>
       )}
-      {card.task && (badge || agentWork) && (
+      {card.task && (badge || agentWork || track) && (
         <p className="board-card-task">
           <span className="visually-hidden">{t("board.agentTask")}: </span>
           {badge && <TaskStateBadge state={card.task.state} reason={card.task.blockReason} holds={holds} />}
           {card.task.blockReason && !own && <span className="muted">{t(`tasks.block_${card.task.blockReason}`)}</span>}
           {agentWork && <span>{agentWork}</span>}
+          {track && <StageTrack compact at={track} />}
         </p>
       )}
       <div className="line">
@@ -130,15 +140,6 @@ export function BoardCardBody({ card, work, refused, mine, link, href, actions, 
       </div>
     </>
   );
-}
-
-const MAX_KEYS = 3;
-
-/** The cards that wait for this one; the first few by name. */
-function blocksLine(t: TFunction, keys: string[]): string {
-  const rest = keys.length - MAX_KEYS;
-  const named = keys.slice(0, MAX_KEYS).join(", ");
-  return rest > 0 ? t("board.blocksMore", { keys: named, count: rest }) : t("board.blocks", { keys: named });
 }
 
 const PRIORITY_ICON = { critical: priorityCriticalIcon, high: priorityHighIcon, low: priorityLowIcon };

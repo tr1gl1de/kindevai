@@ -76,7 +76,7 @@ test("a card is opened from the board, edited, discussed, linked and given a fil
   await links.getByLabel("This card").selectOption("blocks");
   await links.getByLabel("Other card").fill("PAY-2");
   await links.getByRole("button", { name: "Add link" }).click();
-  await expect(links.getByRole("link", { name: /^PAY-2 / })).toBeVisible();
+  await expect(links.getByRole("list", { name: "Blocks", exact: true }).getByRole("link", { name: /^PAY-2 / })).toBeVisible();
   await links.getByLabel("This card").selectOption("blocked_by");
   await links.getByLabel("Other card").fill("2");
   await links.getByRole("button", { name: "Add link" }).click();

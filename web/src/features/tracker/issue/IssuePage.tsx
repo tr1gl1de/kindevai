@@ -10,6 +10,7 @@ import { ErrorState, FormAlert, PageError, PageSkeleton } from "../../../ui/feed
 import { PageHeader } from "../../../ui/PageHeader";
 import { Skeleton } from "../../../ui/Skeleton";
 import { useNotify } from "../../../ui/notify";
+import { StageTrack } from "../../../ui/StageTrack";
 import { RelativeTime } from "../../../ui/RelativeTime";
 import { UnsavedChangesGuard } from "../../../ui/unsaved";
 import { CardAttachments } from "../../cardAttachments/CardAttachments";
@@ -26,6 +27,7 @@ import { History } from "./History";
 import { IssueText } from "./IssueText";
 import { Links } from "./Links";
 import { isArchived } from "./model";
+import { stageOf } from "../../tasks/stage";
 import "../styles";
 
 // KIN-246: a card of the local tracker, /issues/:key (RFC KB KIN-A-34 §6).
@@ -105,6 +107,7 @@ function IssueHead({ issue }: { issue: IssueDetail }) {
   const held = useIssueBlockers(issue.key, !isArchived(issue)).data?.blockers.filter((b) => b.taskId === issue.task?.id);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string>();
+  const stage = issue.task && stageOf(issue.task, held);
   return (
     <>
       <PageHeader
@@ -130,6 +133,7 @@ function IssueHead({ issue }: { issue: IssueDetail }) {
         {" · "}
         <RelativeTime iso={issue.createdAt} />
       </p>
+      {stage && <StageTrack at={stage} />}
       {open && (
         <ConfirmDialog
           title={t("issue.deleteTitle", { key: issue.key })}

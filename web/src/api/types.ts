@@ -2029,6 +2029,9 @@ export interface DiscussionLimits {
   chatAnswerTimeoutSec?: number;
   chatAnswerTokens?: number;
   chatQueueTimeoutSec?: number;
+  /** The cap of a project report's run (KIN-701); 0 or absent in a PUT keeps the stored value. */
+  reportTimeoutSec?: number;
+  reportTokens?: number;
 }
 
 export interface DiscussionThread {

@@ -549,8 +549,8 @@ func (s *Service) SetDiscussionLimits(ctx context.Context, p auth.Principal, l d
 		return l, ErrForbidden
 	}
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
-		// A client that does not know the chat's cap (KIN-417) or queue timeout (KIN-419) keeps them.
-		if l.ChatAnswerTimeout == 0 || l.ChatAnswerTokens == 0 || l.ChatQueueTimeout == 0 {
+		// A client that does not know the chat's cap (KIN-417), queue timeout (KIN-419) or the reports' cap (KIN-701) keeps them.
+		if l.ChatAnswerTimeout == 0 || l.ChatAnswerTokens == 0 || l.ChatQueueTimeout == 0 || l.ReportTimeout == 0 || l.ReportTokens == 0 {
 			cur, err := s.Discussion.DiscussionLimits(ctx)
 			if err != nil {
 				return err
@@ -564,6 +564,12 @@ func (s *Service) SetDiscussionLimits(ctx context.Context, p auth.Principal, l d
 			if l.ChatQueueTimeout == 0 {
 				l.ChatQueueTimeout = cur.ChatQueueTimeout
 			}
+			if l.ReportTimeout == 0 {
+				l.ReportTimeout = cur.ReportTimeout
+			}
+			if l.ReportTokens == 0 {
+				l.ReportTokens = cur.ReportTokens
+			}
 		}
 		if err := l.Validate(); err != nil {
 			return err
@@ -576,7 +582,8 @@ func (s *Service) SetDiscussionLimits(ctx context.Context, p auth.Principal, l d
 				"maxMessageChars": strconv.Itoa(l.MaxMessageChars), "maxMessagesPerPlan": strconv.Itoa(l.MaxMessagesPerPlan),
 				"maxMessagesPerHour": strconv.Itoa(l.MaxMessagesPerHour), "answerTimeout": l.AnswerTimeout.String(),
 				"chatAnswerTimeout": l.ChatAnswerTimeout.String(), "chatAnswerTokens": strconv.Itoa(l.ChatAnswerTokens),
-				"chatQueueTimeout": l.ChatQueueTimeout.String()}})
+				"chatQueueTimeout": l.ChatQueueTimeout.String(), "reportTimeout": l.ReportTimeout.String(),
+				"reportTokens": strconv.Itoa(l.ReportTokens)}})
 	})
 	return l, err
 }

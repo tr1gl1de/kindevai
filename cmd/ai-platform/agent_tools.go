@@ -165,11 +165,14 @@ func agentToolSubject(tools *workflowapp.AgentTools, actors orchapp.ActorResolve
 	}
 }
 
-// runToolSubject resolves a run's token: of the orchestrator's run, or of a task's attempt or chat turn.
-func runToolSubject(orch, agent func(context.Context, string) (operations.Subject, error)) func(context.Context, string) (operations.Subject, error) {
+// runToolSubject resolves a run's token: of the orchestrator's run, of a task's attempt or chat turn, or of a report.
+func runToolSubject(orch, agent, report func(context.Context, string) (operations.Subject, error)) func(context.Context, string) (operations.Subject, error) {
 	return func(ctx context.Context, token string) (operations.Subject, error) {
 		if strings.HasPrefix(token, workflowapp.AgentTokenPrefix) {
 			return agent(ctx, token)
+		}
+		if strings.HasPrefix(token, reportTokenPrefix) {
+			return report(ctx, token)
 		}
 		return orch(ctx, token)
 	}

@@ -259,7 +259,7 @@ func (q *Queues) Snapshot(ctx context.Context, p auth.Principal) (AgentQueues, e
 	for _, x := range runners {
 		r.byID[x.ID] = x
 	}
-	if r.held, err = s.Repo.HeldSteps(ctx); err != nil {
+	if r.held, err = s.heldSlots(ctx); err != nil {
 		return AgentQueues{}, fmt.Errorf("agent queues: %w", err)
 	}
 	if r.held == nil {

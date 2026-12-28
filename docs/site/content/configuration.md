@@ -38,7 +38,7 @@ the authoritative list of your version.
 | `--attachments-failed-grace` | `KINDEV_ATTACHMENTS_FAILED_GRACE` | `168h` | remove a FAILED task's attachment files and its CLI sessions on the runners after this (a retry cancels it); `0` = the terminal grace |
 | `--attachments-max-age-days` | `KINDEV_ATTACHMENTS_MAX_AGE_DAYS` | `30` | remove sent attachment files of a task still open after this many days; `0` = off |
 | `--artifacts-quota-mb` | `KINDEV_ARTIFACTS_QUOTA_MB` | `2048` | total agent artifacts; `0` = no quota |
-| `--artifacts-retention-days` | `KINDEV_ARTIFACTS_RETENTION_DAYS` | `0` | delete artifacts older than N days (`0` = keep with their task) |
+| `--artifacts-retention-days` | `KINDEV_ARTIFACTS_RETENTION_DAYS` | `0` | delete artifacts older than N days (`0` = keep with their task or project) |
 | `--artifact-shares` | `KINDEV_ARTIFACT_SHARES` | `true` | allow one-time/TTL share links at `<public-url>/s/<token>` |
 | `--cli-usage-high-notice` | `KINDEV_CLI_USAGE_HIGH_NOTICE` | `false` | also notify at 90% of a CLI usage window |
 | `--live-thinking` | `KINDEV_LIVE_THINKING` | `true` | show live what the agent of a running attempt thinks; it is never stored. `false`: runners neither send it nor ask the CLI for it |

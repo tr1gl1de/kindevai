@@ -219,6 +219,10 @@ func TestMainChatNarrowsToWhatOneRunnerMayBeTold(t *testing.T) {
 	if line := got[len(got)-1].Text; line != "В этот ответ не вошли проекты: Beta (нет машины в сети)." {
 		t.Fatal(line)
 	}
+	// KIN-698: the platform's own line carries a code, so the chat shows its project names as plain text.
+	if code := got[len(got)-1].Notice.Code; code != orchdomain.NoticeUncovered {
+		t.Fatalf("code %q", code)
+	}
 	l := c.live(t)
 	if len(l.Uncovered) != 1 || l.Uncovered[0].ProjectID != "p2" || l.Uncovered[0].Name != "Beta" || l.Uncovered[0].Reason != orchdomain.UncoveredNoRunner {
 		t.Fatalf("live %+v", l)

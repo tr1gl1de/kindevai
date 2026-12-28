@@ -45,7 +45,7 @@ func newCommitRuns(t *testing.T) (*fixture, *commitTx) {
 
 func (f *fixture) live(t *testing.T) app.Live {
 	t.Helper()
-	l, err := f.runs.Live(t.Context(), owner, "p1", 0)
+	l, err := f.runs.Live(t.Context(), owner, "p1", app.LiveCursors{})
 	if err != nil {
 		t.Fatal(err)
 	}

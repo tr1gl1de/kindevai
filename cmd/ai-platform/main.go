@@ -288,6 +288,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	attachCheckoutSource(channel, integ.GitHub, runnerReads(inst))                                                           // KIN-29 worktree base + repository token
 	attachScopeCheck(channel, apv.Approvals, apv.Workflow)                                                                   // KIN-51 changed files vs the approved scope
 	startOrchestratorRuns := wireOrchestratorRuns(inst.DB, identity.Users, orchSvc, orchHTTP, apv.Workflow, channel, logger) // KIN-539 the orchestrator's runs
+	wireOrchestratorAnswers(gateway, orchHTTP.Runs, logger)                                                                  // KIN-700 the reply while it is written
 	wirePlanner(apv.Workflow, inst, msg, integ)                                                                              // KIN-34 planner runs and their context package
 	files, err := wireAttachments(apv.Workflow, inst, attLimits, channel, logger)                                            // KIN-123/124 plan chat attachments
 	if err != nil {

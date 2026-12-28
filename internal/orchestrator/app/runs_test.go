@@ -295,11 +295,11 @@ func TestLiveReadsToolsFromCursorForAuthorizedOnly(t *testing.T) {
 	tl := &tools{}
 	f.runs.Tools = tl
 	f.say(t, "x")
-	l, err := f.runs.Live(t.Context(), owner, "p1", 7)
+	l, err := f.runs.Live(t.Context(), owner, "p1", app.LiveCursors{Tools: 7})
 	if err != nil || !l.Running || l.Tools.Next != 12 || tl.cursors[0] != 7 {
 		t.Fatalf("%+v %v", l, err)
 	}
-	if _, err := f.runs.Live(t.Context(), member, "p1", 0); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := f.runs.Live(t.Context(), member, "p1", app.LiveCursors{}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("member: %v", err)
 	}
 	if err := f.runs.Kick(t.Context(), member, "p1"); !errors.Is(err, domain.ErrNotFound) {

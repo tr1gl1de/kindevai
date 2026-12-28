@@ -3648,6 +3648,11 @@ export interface OrchestratorLive {
   toolsNext: number;
   /** More calls wait (cut by the size cap): read again at once. */
   toolsCapped?: boolean;
+  /**
+   * KIN-700: the reply while it is written, after `replyAfter=`; absent when there is nothing to show. Send `next` as
+   * `replyAfter` next. A `from` other than the `replyAfter` sent: `text` replaces what was read before. Untrusted text.
+   */
+  reply?: { text: string; from: number; next: number };
 }
 
 export interface UncoveredProject {

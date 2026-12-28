@@ -168,6 +168,14 @@ func (s *Stream) idleFlush() {
 	_ = s.emit(idleCut(s.carry)) // a failing writer fails the next Write too
 }
 
+// Pass passes the held-back partial line on while more of it is being written, except its last words and whatever may be
+// the beginning of a secret (KIN-700): a long line, such as an answer in one line of JSON, shows before its end.
+func (s *Stream) Pass() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.emit(passCut(s.carry, s.l.known))
+}
+
 // emit redacts carry[:n] into the next writer and keeps the rest.
 func (s *Stream) emit(n int) error {
 	if n == 0 {
@@ -225,6 +233,46 @@ func idleCut(b []byte) int {
 		return k
 	}
 	return i
+}
+
+// openPairRe finds a quoted key with a quoted value that has not ended: "password": "correct horse
+var openPairRe = regexp.MustCompile(`"([A-Za-z0-9_.-]+)"\s*:\s*"(?:[^"\\]|\\.)*$`)
+
+// passCut is how much of a partial line that is still written Pass passes on: up to its last holdWords words, and never
+// between a key or an auth scheme and its value, within the value of a quoted pair, the header of a PEM key or (the
+// beginning of) a known value of several words.
+func passCut(b []byte, known []string) int {
+	n := len(b)
+	for w := 0; w < holdWords && n > 0; w++ {
+		for n > 0 && isBlank(b[n-1]) {
+			n--
+		}
+		for n > 0 && !isBlank(b[n-1]) {
+			n--
+		}
+	}
+	for { // each step back may uncover another reason
+		was := n
+		if m := openPairRe.FindSubmatchIndex(b[:n]); m != nil && SecretKey(string(b[m[2]:m[3]])) {
+			n = m[0]
+		}
+		if i := bytes.LastIndex(b[:n], []byte("-----BEGIN")); i >= 0 && !pemBeginRe.Match(b[i:n]) {
+			n = i
+		}
+		for _, k := range known {
+			if !strings.ContainsAny(k, " \t") {
+				continue
+			}
+			for i := max(0, n-len(k)+1); i < n; i++ {
+				if rest := b[i:]; bytes.HasPrefix(rest, []byte(k)) || bytes.HasPrefix([]byte(k), rest) {
+					n = i
+				}
+			}
+		}
+		if n = idleCut(b[:n]); n == was {
+			return n
+		}
+	}
 }
 
 // cutPoint is where a partial line longer than MaxCarry is cut: before its last holdWords words when they fit in

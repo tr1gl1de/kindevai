@@ -341,6 +341,9 @@ describe("Markdown references (KIN-483)", () => {
 describe("holdUnfinished", () => {
   it.each([
     ["a\n\n| x | y |", "a\n"],
+    // KIN-703: a part often ends right after a row; a blank line after it ends the table.
+    ["a\n\n| x | y |\n", "a\n"],
+    ["a\n\n| x | y |\n\n", "a\n\n| x | y |\n\n"],
     ["a\n\n| x | y |\n| --", "a\n"],
     ["a\n\n| x | y |\n| --- |", "a\n"],
     ["a\n\n| x | y |\n|---|:--:|", "a\n\n| x | y |\n|---|:--:|"],

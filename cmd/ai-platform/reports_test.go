@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -254,6 +255,93 @@ func TestReportSurvivesARestartAndDropsALateResult(t *testing.T) {
 	}
 }
 
+// brokenFiles is a full or unwritable disk.
+type brokenFiles struct{ workflowapp.AttachmentFiles }
+
+func (brokenFiles) Write(context.Context, string, string, io.Reader, int64) (int64, string, error) {
+	return 0, "", errors.New("no space left on device")
+}
+
+// slowUpload is an upload outside any transaction that has come as far as the storage's usage.
+type slowUpload struct {
+	workflowapp.ArtifactRepository
+	reached chan struct{}
+}
+
+func (u slowUpload) AttemptArtifacts(ctx context.Context, step string, fence int64) ([]workflow.Artifact, error) {
+	if step == "upload" {
+		return nil, nil
+	}
+	return u.ArtifactRepository.AttemptArtifacts(ctx, step, fence)
+}
+
+func (u slowUpload) ArtifactUsage(ctx context.Context) (int64, int64, error) {
+	if ctx.Value(uploading{}) != nil {
+		close(u.reached)
+	}
+	return u.ArtifactRepository.ArtifactUsage(ctx)
+}
+
+type uploading struct{}
+
+// KIN-701: a report stores its files inside a transaction, which holds the only connection. An upload that waits for that
+// connection must not keep the report from ending: neither would ever go on.
+func TestReportEndsWhileAnUploadWaitsForTheDatabase(t *testing.T) {
+	t.Parallel()
+	e := newReportEnv(t, t.TempDir())
+	r := e.ask(t)
+	a := e.start(t, r.ID)
+	reached := make(chan struct{})
+	e.wf.Artifacts = slowUpload{e.wf.Artifacts, reached}
+	uploaded := make(chan error, 1)
+	err := e.wf.Tx.InTx(t.Context(), func(ctx context.Context) error {
+		up, cancel := context.WithTimeout(context.WithValue(t.Context(), uploading{}, true), 10*time.Second)
+		go func() {
+			defer cancel()
+			_, err := e.wf.StoreProjectFile(up, workflowapp.ProjectFile{ProjectID: "p1", Name: "u.md", Data: []byte("# U"),
+				Attempt: workflowapp.ArtifactAttempt{Runner: "other", Step: "upload", Fence: 1}, Current: func(context.Context) error { return nil }})
+			uploaded <- err
+		}()
+		<-reached
+		_, err := e.ex.CompleteAttemptWithReport(ctx, e.runner, a.Step, a.Fence, e.clk.Now(), &protocol.AgentReport{Result: "# Done"})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-uploaded; err != nil {
+		t.Fatalf("the upload waited for the report and the report for it: %v", err)
+	}
+	if v := e.view(t, r.ID); v.State != workflow.ReportDone {
+		t.Fatalf("report %+v", v)
+	}
+}
+
+// KIN-701: a report that ran past the queue's timeout and has to run again is given to the next runner, not failed. One
+// that no runner ever really started is not passed around for good.
+func TestRequeuedReportWaitsAnew(t *testing.T) {
+	t.Parallel()
+	e := newReportEnv(t, t.TempDir())
+	r := e.ask(t)
+	e.clk.Add(40 * time.Minute)
+	a := e.start(t, r.ID)
+	e.clk.Add(25 * time.Minute)
+	if _, err := e.wf.StopAgent(t.Context(), "claude"); err != nil {
+		t.Fatal(err)
+	}
+	again := e.start(t, r.ID)
+	if again.Fence != a.Fence+1 || e.view(t, r.ID).State != workflow.ReportRunning {
+		t.Fatalf("second run %+v", again)
+	}
+	e.clk.Add(workflow.DefaultChatQueueTimeout)
+	if err := e.ex.HoldAttemptForNetwork(t.Context(), e.runner, again.Step, again.Fence, "x", e.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if v := e.view(t, r.ID); v.Error != workflow.ReportErrNotTaken {
+		t.Fatalf("no sandbox for an hour: %+v", v)
+	}
+}
+
 // KIN-701: how a report fails, and what stays of it.
 func TestReportFailures(t *testing.T) {
 	t.Parallel()
@@ -283,6 +371,37 @@ func TestReportFailures(t *testing.T) {
 			e.wf.ArtifactLimits.Quota = 1
 			return e.complete(t, a, "x")
 		}, workflow.ReportErrStorage, 0},
+		"a refusal halfway": {func(t *testing.T, e reportEnv, a protocol.Assign) error {
+			if _, err := e.wf.SaveReportDocument(t.Context(), a.Step, e.runner, a.Fence, "second.md", "# Two", false); err != nil {
+				return err
+			}
+			e.wf.ArtifactLimits.MaxFiles = 1
+			return e.complete(t, a, "x")
+		}, workflow.ReportErrStorage, 1},
+		"a save refused for want of room": {func(t *testing.T, e reportEnv, a protocol.Assign) error {
+			quota := e.wf.ArtifactLimits.Quota
+			e.wf.ArtifactLimits.Quota = 8
+			var full *workflow.ArtifactError
+			if _, err := e.wf.SaveReportDocument(t.Context(), a.Step, e.runner, a.Fence, "more.md", "too much", false); !errors.As(err, &full) {
+				t.Fatalf("over the quota: %v", err)
+			}
+			if _, err := e.wf.SaveReportDocument(t.Context(), a.Step, e.runner, a.Fence, "part.md", "# P", false); err != nil {
+				t.Fatal(err)
+			}
+			e.wf.ArtifactLimits.Quota = quota
+			return e.complete(t, a, "Saved.")
+		}, workflow.ReportErrStorage, 1},
+		"a disk that cannot be written": {func(t *testing.T, e reportEnv, a protocol.Assign) error {
+			e.wf.ArtifactFiles = brokenFiles{e.wf.ArtifactFiles}
+			if err := e.complete(t, a, "x"); err == nil {
+				t.Fatal("the runner must send its result again")
+			}
+			if v, err := e.wf.Reports.Report(t.Context(), strings.TrimPrefix(a.Step, "report_")); err != nil || v.State != workflow.ReportRunning {
+				t.Fatalf("before the deadline %+v %v", v, err)
+			}
+			e.clk.Add(workflow.DefaultReportTimeout + workflow.ChatAnswerGrace)
+			return e.wf.Schedule(t.Context())
+		}, workflow.ReportErrStorage, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -298,7 +417,7 @@ func TestReportFailures(t *testing.T) {
 			if v := e.view(t, r.ID); v.State != workflow.ReportFailed || v.Error != c.want || v.Reason == "" || len(v.Files) != c.files {
 				t.Fatalf("report %+v", v)
 			}
-			if d := e.audited(t, workflowapp.KindReportFailed); d["error"] != string(c.want) {
+			if d := e.audited(t, workflowapp.KindReportFailed); d["error"] != string(c.want) || d["files"] != strconv.Itoa(c.files) {
 				t.Fatalf("audit %v", d)
 			}
 		})
@@ -443,7 +562,8 @@ func TestSaveDocumentTool(t *testing.T) {
 	reachable := true
 	reaches := func(context.Context, string, string, string, *url.URL) (bool, error) { return reachable, nil }
 	wireReportTools(e.files.Signer, e.channel, runnerCommands(e.inst), reaches, e.wf.ReportOfAttempt, "https://panel.example", logger)
-	ops := &operations.Service{Audit: mcpAudit{newAudit(e.inst, logger).Service}, Extensions: []operations.Extension{saveDocumentTool(e.wf)},
+	// Maintenance mode refuses people's changes, not what a run that goes on hands over.
+	ops := &operations.Service{Paused: func() bool { return true }, Audit: mcpAudit{newAudit(e.inst, logger).Service}, Extensions: []operations.Extension{saveDocumentTool(e.wf)},
 		Panel: &panel.Panel{Workflow: e.wf, ProjectsService: &projectsapp.Service{Repo: projectsdb.New(e.inst.DB), Now: time.Now}}}
 	mux := http.NewServeMux()
 	mcphttp.New(mcphttp.Handler{Operations: ops, Version: "test", Logger: logger, Authenticate: reportToolSubject(e.files.Signer, e.wf,
@@ -509,11 +629,12 @@ func TestSaveDocumentTool(t *testing.T) {
 	if _, msg := c.call(saveDocument, map[string]any{"projectId": "p2", "name": "x.md", "content": "x"}); msg == "" {
 		t.Error("saved into another project")
 	}
-	e.wf.ArtifactLimits.Quota = 4
-	if msg := save("more.md", "too much", false); !strings.Contains(msg, "storage is full") {
-		t.Errorf("over the quota: %q", msg)
+	if msg := save("logic.md", "", true); msg == "" {
+		t.Error("an empty part was saved")
 	}
-	e.wf.ArtifactLimits.Quota = 0
+	if msg := save("logic.md", "last\n", true); msg != "" { // makes up for the refusals before
+		t.Error(msg)
+	}
 	for what, tok := range map[string]string{
 		"another fence":   reportTokenPrefix + e.files.Signer.SignReport(e.runner, a.Step, a.Fence+1),
 		"another runner":  reportTokenPrefix + e.files.Signer.SignReport("r-other", a.Step, a.Fence),
@@ -539,7 +660,7 @@ func TestSaveDocumentTool(t *testing.T) {
 	if len(v.Files) != 1 || v.Files[0].Name != "logic.md" {
 		t.Fatalf("files %+v", v.Files)
 	}
-	if got := e.file(t, v.Files[0].ID); strings.Contains(got, secret) || !strings.HasPrefix(got, "# Logic\n") || !strings.HasSuffix(got, " end\n") {
+	if got := e.file(t, v.Files[0].ID); strings.Contains(got, secret) || !strings.HasPrefix(got, "# Logic\n") || !strings.HasSuffix(got, " end\nlast\n") {
 		t.Fatalf("file %q", got)
 	}
 	if code, _, _ := c.post(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, nil); code != 401 {

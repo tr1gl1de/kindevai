@@ -363,26 +363,32 @@ func (s *Service) scheduleReport(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
+		if wait == "" {
+			return s.startReport(ctx, r, repos, cand, choice, lim, now)
+		}
 		if r.Expired(now, lim.ChatQueueTimeout) {
 			return s.failReport(ctx, &r, domain.ReportErrNotTaken, "no runner took the report within "+lim.ChatQueueTimeout.String()+
 				" ("+reportWaitWords(wait)+")", false, now)
 		}
-		if wait != "" {
-			return nil
-		}
-		if err := r.Start(cand.ID, choice.Agent, choice.Model, lim.ReportTimeout, now); err != nil {
-			return err
-		}
-		if err := s.endReport(ctx, &r); err != nil { // saves it; what an earlier run left is not this one's
-			return err
-		}
-		shown := r
-		shown.Title, shown.Brief = redact.Text(r.Title), redact.Lines(r.Brief)
-		start := domain.StartRepository(repos, "")
-		return s.Dispatcher.Assign(ctx, cand.ID, Assignment{StepID: r.StepID(), StepKey: reportStepKey, Fence: r.Fence,
-			ExecutionID: r.StepID(), ProjectID: r.ProjectID, Report: true, Repository: start, Agent: choice.Agent, Model: choice.Model,
-			Role: RoleChat, Prompt: domain.ReportPrompt(shown, repos, start), Timeout: lim.ReportTimeout, MaxTokens: int64(lim.ReportTokens)})
+		return nil
 	})
+}
+
+// startReport hands a queued report to the runner.
+func (s *Service) startReport(ctx context.Context, r domain.Report, repos []domain.RepositoryInfo, cand Candidate, choice domain.AgentChoice,
+	lim domain.DiscussionLimits, now time.Time) error {
+	if err := r.Start(cand.ID, choice.Agent, choice.Model, lim.ReportTimeout, now); err != nil {
+		return err
+	}
+	if err := s.endReport(ctx, &r); err != nil { // saves it; what an earlier run left is not this one's
+		return err
+	}
+	shown := r
+	shown.Title, shown.Brief = redact.Text(r.Title), redact.Lines(r.Brief)
+	start := domain.StartRepository(repos, "")
+	return s.Dispatcher.Assign(ctx, cand.ID, Assignment{StepID: r.StepID(), StepKey: reportStepKey, Fence: r.Fence,
+		ExecutionID: r.StepID(), ProjectID: r.ProjectID, Report: true, Repository: start, Agent: choice.Agent, Model: choice.Model,
+		Role: RoleChat, Prompt: domain.ReportPrompt(shown, repos, start), Timeout: lim.ReportTimeout, MaxTokens: int64(lim.ReportTokens)})
 }
 
 func reportWaitWords(w domain.ReportWait) string {
@@ -400,23 +406,34 @@ func (s *Service) endReport(ctx context.Context, r *domain.Report) error {
 	return s.Reports.DeleteReportDocuments(ctx, r.ID)
 }
 
-// failReport ends a report without a result. keep: the documents its run had saved still become files. The caller stops
-// a process that may still be there (cancelReportRun).
+// failReport ends a report without a result. keep: the documents its run had saved still become files; when they cannot
+// be stored it ends all the same, or it would hold its place for good. The caller stops a process that may still be
+// there (cancelReportRun).
 func (s *Service) failReport(ctx context.Context, r *domain.Report, code domain.ReportError, why string, keep bool, now time.Time) error {
-	running := r.State == domain.ReportRunning
 	files := 0
-	if keep && running {
+	if keep && r.State == domain.ReportRunning {
 		docs, err := s.reportDocuments(ctx, r.ID)
 		if err != nil {
 			return err
 		}
-		stored, err := s.storeReport(ctx, *r, docs)
 		var refused *domain.ArtifactError
-		if err != nil && (!errors.As(err, &refused) || refused.Code == domain.ArtifactUploadBusy) {
+		switch files, err = s.storeReport(ctx, *r, docs); {
+		case errors.As(err, &refused) && refused.Code == domain.ArtifactUploadBusy: // passes with those uploads
 			return err
+		case errors.As(err, &refused):
+			code, why = domain.ReportErrStorage, why+"; "+refused.Error()
+		case err != nil:
+			if s.Logger != nil {
+				s.Logger.Error("storing a report's files", "report", r.ID, "err", err)
+			}
+			code, why = domain.ReportErrStorage, why+"; its files could not be stored"
 		}
-		files = stored
 	}
+	return s.failStored(ctx, r, code, why, files, now)
+}
+
+// failStored ends a report as failed, with files of it stored.
+func (s *Service) failStored(ctx context.Context, r *domain.Report, code domain.ReportError, why string, files int, now time.Time) error {
 	if err := r.Fail(code, redact.Lines(why), now); err != nil {
 		return err
 	}
@@ -425,10 +442,7 @@ func (s *Service) failReport(ctx context.Context, r *domain.Report, code domain.
 	}
 	d := reportDetails(*r, files)
 	d["error"], d["reason"] = string(r.Error), r.Reason
-	if err := s.reportAudit(ctx, auditapp.System(), *r, KindReportFailed, d); err != nil {
-		return err
-	}
-	return nil
+	return s.reportAudit(ctx, auditapp.System(), *r, KindReportFailed, d)
 }
 
 // cancelReportRun tells the runner to stop the process of a run that has just been ended.
@@ -516,9 +530,12 @@ func (s *Service) ReportOfAttempt(ctx context.Context, stepID, runnerID string, 
 }
 
 // SaveReportDocument writes content to a document of the running report, or adds it to its end, masked. It is stored as
-// a project file when the run ends. *domain.DocumentError and *domain.ArtifactError (the storage is full) say what to do.
+// a project file when the run ends. *domain.DocumentError and *domain.ArtifactError (the storage is full) say what to do. A refusal
+// stays with the report until a later save makes up for it, and one for want of room to the end: a run that could not save
+// its work is not done.
 func (s *Service) SaveReportDocument(ctx context.Context, stepID, runnerID string, fence int64, name, content string, add bool) (domain.ReportDocument, error) {
 	var out domain.ReportDocument
+	var refusal error
 	err := s.updateReportAttempt(ctx, stepID, runnerID, fence, func(ctx context.Context, r *domain.Report, _ time.Time) error {
 		docs, err := s.Reports.ReportDocuments(ctx, r.ID)
 		if err != nil {
@@ -527,15 +544,43 @@ func (s *Service) SaveReportDocument(ctx context.Context, stepID, runnerID strin
 		if len(content) <= domain.MaxDocumentChunk { // a longer one is refused below
 			content = redact.Outbound(plaintext.Clean(content))
 		}
-		if out, err = domain.SaveDocument(docs, redact.Text(name), content, add); err != nil {
+		if out, err = domain.SaveDocument(docs, redact.Text(name), content, add); err == nil {
+			err = s.reportQuota(ctx, docs, out)
+		}
+		var document *domain.DocumentError
+		var storage *domain.ArtifactError
+		if errors.As(err, &document) || errors.As(err, &storage) {
+			refusal = err
+			return s.noteRefusal(ctx, r, err.Error())
+		}
+		if err != nil {
 			return err
 		}
-		if err := s.reportQuota(ctx, docs, out); err != nil {
-			return err
+		if r.Refused != storageFull {
+			if err := s.noteRefusal(ctx, r, ""); err != nil {
+				return err
+			}
 		}
 		return s.Reports.PutReportDocument(ctx, r.ID, out)
 	})
-	return out, err
+	if err == nil {
+		err = refusal
+	}
+	if err != nil {
+		return domain.ReportDocument{}, err
+	}
+	return out, nil
+}
+
+// storageFull is the refusal no later save makes up for.
+var storageFull = (&domain.ArtifactError{Code: domain.ArtifactQuotaExceeded}).Error()
+
+func (s *Service) noteRefusal(ctx context.Context, r *domain.Report, why string) error {
+	if r.Refused == why || r.Refused == storageFull {
+		return nil
+	}
+	r.Refused = why
+	return s.Reports.SaveReport(ctx, r)
 }
 
 // reportQuota refuses a document the artifact storage would have no room for at the end.
@@ -582,6 +627,9 @@ func (s *Service) CompleteReportAttempt(ctx context.Context, stepID, runnerID st
 		if rep.Model != "" {
 			r.Model = rep.Model
 		}
+		if r.Refused != "" {
+			return s.failReport(ctx, r, domain.ReportErrStorage, "a document was not saved: "+r.Refused, true, now)
+		}
 		docs, err := s.reportDocuments(ctx, r.ID)
 		if err != nil {
 			return err
@@ -596,7 +644,7 @@ func (s *Service) CompleteReportAttempt(ctx context.Context, stepID, runnerID st
 		n, err := s.storeReport(ctx, *r, docs)
 		var refused *domain.ArtifactError
 		if errors.As(err, &refused) && refused.Code != domain.ArtifactUploadBusy {
-			return s.failReport(ctx, r, domain.ReportErrStorage, refused.Error(), false, now)
+			return s.failStored(ctx, r, domain.ReportErrStorage, refused.Error(), n, now)
 		}
 		if err != nil { // the runner sends its event again
 			return err
@@ -627,7 +675,13 @@ func (s *Service) FailReportAttempt(ctx context.Context, stepID, runnerID string
 					return err
 				}
 			}
-			return s.requeueReport(ctx, r, now)
+			if err := s.requeueReport(ctx, r, f.Code == ChatFailureCLILimit, now); err != nil {
+				return err
+			}
+			if f.Code == ChatFailureNetwork && r.Expired(now, lim.ChatQueueTimeout) {
+				return s.failReport(ctx, r, domain.ReportErrNotTaken, "no runner could verify its network sandbox", false, now)
+			}
+			return nil
 		case ChatFailureTimeout:
 			return s.failReport(ctx, r, domain.ReportErrTimeout, "not finished within "+lim.ReportTimeout.String(), true, now)
 		case ChatFailureBudget:
@@ -641,8 +695,8 @@ func (s *Service) FailReportAttempt(ctx context.Context, stepID, runnerID string
 	})
 }
 
-func (s *Service) requeueReport(ctx context.Context, r *domain.Report, now time.Time) error {
-	if err := r.Requeue(now); err != nil {
+func (s *Service) requeueReport(ctx context.Context, r *domain.Report, ran bool, now time.Time) error {
+	if err := r.Requeue(ran, now); err != nil {
 		return err
 	}
 	return s.endReport(ctx, r)
@@ -676,7 +730,7 @@ func (s *Service) releaseReports(ctx context.Context, cancelReason string, match
 				continue
 			}
 			runner, fence := r.RunnerID, r.Fence
-			if err := s.requeueReport(ctx, &r, s.now()); err != nil {
+			if err := s.requeueReport(ctx, &r, true, s.now()); err != nil {
 				return err
 			}
 			n++

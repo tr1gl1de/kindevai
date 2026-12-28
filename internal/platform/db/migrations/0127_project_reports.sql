@@ -14,6 +14,7 @@ CREATE TABLE project_reports (
   runner_id   TEXT NOT NULL DEFAULT '',
   agent       TEXT NOT NULL DEFAULT '',
   model       TEXT NOT NULL DEFAULT '',
+  refused     TEXT NOT NULL DEFAULT '',  -- running: why its last save was refused, unless a later one made up for it
   fence       INTEGER NOT NULL DEFAULT 0 CHECK (fence >= 0),
   usage_json  TEXT NOT NULL DEFAULT '{}',
   created_at  TEXT NOT NULL,

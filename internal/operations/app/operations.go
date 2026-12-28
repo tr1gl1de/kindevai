@@ -298,6 +298,7 @@ type Operation struct {
 	Action      bool // changes something; false: reads
 	Right       Right
 	GateAs      string // of a write: the orchestrator's action whose gate rule covers it
-	// Private: one run's own tool (KIN-701). Only a Subject whose Only names it is offered it; it has no gate rule.
+	// Private: one run's own tool (KIN-701). Only a Subject whose Only names it is offered it; it has no gate rule, and
+	// maintenance mode does not refuse it.
 	Private bool
 }

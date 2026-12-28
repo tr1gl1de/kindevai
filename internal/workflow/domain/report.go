@@ -41,7 +41,7 @@ const (
 	ReportErrChangedFiles ReportError = "changed_files"
 	ReportErrRunnerLost   ReportError = "runner_lost"
 	ReportErrEmpty        ReportError = "empty"
-	ReportErrStorage      ReportError = "storage" // its files were refused (limits, quota)
+	ReportErrStorage      ReportError = "storage" // its files were refused (limits, quota) or could not be written
 	ReportErrRepository   ReportError = "no_repository"
 	ReportErrCLI          ReportError = "cli_failed"
 )
@@ -85,6 +85,7 @@ type Report struct {
 	Agent      string
 	Model      string
 	Fence      int64
+	Refused    string     // running: why a document was refused and nothing made up for it
 	Usage      AgentUsage // what all its runs spent
 	CreatedAt  time.Time
 	QueuedAt   time.Time // when it was created or last sent again
@@ -163,12 +164,17 @@ func (r *Report) Start(runnerID, agent, model string, timeout time.Duration, now
 	return nil
 }
 
-// Requeue returns a running report to the queue, for another runner or CLI. The time it may wait is not extended.
-func (r *Report) Requeue(now time.Time) error {
+// Requeue returns a running report to the queue, for another runner or CLI. Its wait starts anew if it ran; when nothing
+// ran, the wait goes on, so that runners which never start it cannot pass it around for good.
+func (r *Report) Requeue(ran bool, now time.Time) error {
 	if err := r.need(ReportRunning); err != nil {
 		return err
 	}
 	r.State, r.RunnerID, r.Agent, r.Model, r.StartedAt, r.DeadlineAt, r.UpdatedAt = ReportQueued, "", "", "", nil, nil, now
+	r.Refused = ""
+	if ran {
+		r.QueuedAt = now
+	}
 	return nil
 }
 
@@ -207,6 +213,7 @@ func (r *Report) Retry(now time.Time) error {
 	}
 	r.State, r.Error, r.Reason, r.RunnerID, r.Agent, r.Model = ReportQueued, "", "", "", "", ""
 	r.StartedAt, r.EndedAt, r.QueuedAt, r.UpdatedAt = nil, nil, now, now
+	r.Refused = ""
 	return nil
 }
 

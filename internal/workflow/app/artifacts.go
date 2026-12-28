@@ -97,34 +97,50 @@ func (s *Service) artifactLimits() domain.ArtifactLimits {
 // ArtifactLimitsInUse are the artifact limits this process applies.
 func (s *Service) ArtifactLimitsInUse() domain.ArtifactLimits { return s.artifactLimits() }
 
-func (s *Service) reserveArtifact(ctx context.Context, runner string, size int64, lim domain.ArtifactLimits) (func(), error) {
-	g := s.ArtifactUploads
+// reserve takes a place and the room for size, and says how much room is taken with it. ok false: too many uploads.
+func (g *ArtifactGate) reserve(runner string, size int64) (reserved int64, ok bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.uploads >= MaxConcurrentArtifactUploads || g.byRunner[runner] >= MaxRunnerArtifactUploads {
-		return nil, &domain.ArtifactError{Code: domain.ArtifactUploadBusy}
-	}
-	if lim.Quota > 0 {
-		used, _, err := s.Artifacts.ArtifactUsage(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if used+g.reserved+size > lim.Quota {
-			return nil, &domain.ArtifactError{Code: domain.ArtifactQuotaExceeded, Limit: lim.Quota}
-		}
+		return 0, false
 	}
 	g.uploads++
 	g.byRunner[runner]++
 	g.reserved += size
-	return func() {
-		g.mu.Lock()
-		defer g.mu.Unlock()
-		g.uploads--
-		if g.byRunner[runner]--; g.byRunner[runner] <= 0 {
-			delete(g.byRunner, runner)
+	return g.reserved, true
+}
+
+func (g *ArtifactGate) release(runner string, size int64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.uploads--
+	if g.byRunner[runner]--; g.byRunner[runner] <= 0 {
+		delete(g.byRunner, runner)
+	}
+	g.reserved -= size
+}
+
+// reserveArtifact reads the usage without the gate's lock: a report stores its files inside a transaction, which holds
+// the only database connection, so whoever waited for that connection with the lock held would never get it (KIN-701).
+// The room is taken before the usage is read, so two uploads cannot both take the last of the quota.
+func (s *Service) reserveArtifact(ctx context.Context, runner string, size int64, lim domain.ArtifactLimits) (func(), error) {
+	g := s.ArtifactUploads
+	reserved, ok := g.reserve(runner, size)
+	if !ok {
+		return nil, &domain.ArtifactError{Code: domain.ArtifactUploadBusy}
+	}
+	release := func() { g.release(runner, size) }
+	if lim.Quota > 0 {
+		used, _, err := s.Artifacts.ArtifactUsage(ctx)
+		if err == nil && used+reserved > lim.Quota {
+			err = &domain.ArtifactError{Code: domain.ArtifactQuotaExceeded, Limit: lim.Quota}
 		}
-		g.reserved -= size
-	}, nil
+		if err != nil {
+			release()
+			return nil, err
+		}
+	}
+	return release, nil
 }
 
 // artifactOwner resolves the attempt a runner uploads for: its task and (a plan chat turn) the message it answers.

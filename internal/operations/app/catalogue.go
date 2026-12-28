@@ -286,7 +286,7 @@ func (s *Service) Run(ctx context.Context, c Subject, name string, raw json.RawM
 	}
 	switch {
 	case err != nil:
-	case o.Action && s.Paused != nil && s.Paused():
+	case o.Action && !o.Private && s.Paused != nil && s.Paused(): // a run that goes on may still hand over its work
 		err = Refuse("the platform is in maintenance mode: changes are paused")
 	case o.Action:
 		// Recorded before it runs: an action that cannot be audited does not happen.

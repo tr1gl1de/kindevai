@@ -16,7 +16,7 @@ import (
 
 var _ app.ReportRepository = (*Repository)(nil)
 
-const reportCols = `id, project_id, created_by, request_key, title, brief, state, error, reason, runner_id, agent, model, fence,
+const reportCols = `id, project_id, created_by, request_key, title, brief, state, error, reason, runner_id, agent, model, refused, fence,
 	usage_json, created_at, queued_at, updated_at, started_at, deadline_at, ended_at, version`
 
 // CreateReport inserts the report at version 1; domain.ErrConflict for a request key the project has already.
@@ -27,8 +27,8 @@ func (r *Repository) CreateReport(ctx context.Context, p *domain.Report) error {
 	}
 	p.Version = 1
 	_, err = db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO project_reports(`+reportCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.ID, p.ProjectID, p.CreatedBy, nullStr(p.RequestKey),
-		p.Title, p.Brief, p.State, p.Error, p.Reason, p.RunnerID, p.Agent, p.Model, p.Fence, string(usage), ts(p.CreatedAt),
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.ID, p.ProjectID, p.CreatedBy, nullStr(p.RequestKey),
+		p.Title, p.Brief, p.State, p.Error, p.Reason, p.RunnerID, p.Agent, p.Model, p.Refused, p.Fence, string(usage), ts(p.CreatedAt),
 		ts(p.QueuedAt), ts(p.UpdatedAt), nullTS(p.StartedAt), nullTS(p.DeadlineAt), nullTS(p.EndedAt), p.Version)
 	switch {
 	case db.IsUniqueViolation(err):
@@ -46,7 +46,7 @@ func scanReport(s scanner) (domain.Report, error) {
 	var key, started, deadline, ended sql.NullString
 	var usage, created, queued, updated string
 	err := s.Scan(&p.ID, &p.ProjectID, &p.CreatedBy, &key, &p.Title, &p.Brief, &p.State, &p.Error, &p.Reason, &p.RunnerID, &p.Agent,
-		&p.Model, &p.Fence, &usage, &created, &queued, &updated, &started, &deadline, &ended, &p.Version)
+		&p.Model, &p.Refused, &p.Fence, &usage, &created, &queued, &updated, &started, &deadline, &ended, &p.Version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, domain.ErrNotFound
 	}
@@ -96,8 +96,8 @@ func (r *Repository) SaveReport(ctx context.Context, p *domain.Report) error {
 		return fmt.Errorf("encoding the report usage: %w", err)
 	}
 	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE project_reports SET state = ?, error = ?, reason = ?, runner_id = ?,
-		agent = ?, model = ?, fence = ?, usage_json = ?, queued_at = ?, updated_at = ?, started_at = ?, deadline_at = ?, ended_at = ?,
-		version = version + 1 WHERE id = ? AND version = ?`, p.State, p.Error, p.Reason, p.RunnerID, p.Agent, p.Model, p.Fence,
+		agent = ?, model = ?, refused = ?, fence = ?, usage_json = ?, queued_at = ?, updated_at = ?, started_at = ?, deadline_at = ?, ended_at = ?,
+		version = version + 1 WHERE id = ? AND version = ?`, p.State, p.Error, p.Reason, p.RunnerID, p.Agent, p.Model, p.Refused, p.Fence,
 		string(usage), ts(p.QueuedAt), ts(p.UpdatedAt), nullTS(p.StartedAt), nullTS(p.DeadlineAt), nullTS(p.EndedAt), p.ID, p.Version)
 	if err := oneRow(res, err, "saving report"); err != nil {
 		return err

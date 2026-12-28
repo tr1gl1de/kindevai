@@ -43,11 +43,16 @@ func TestReportLifecycleFencesItsRuns(t *testing.T) {
 	if r.Overdue(reportAt.Add(time.Hour)) || !r.Overdue(reportAt.Add(time.Hour+ChatAnswerGrace)) {
 		t.Fatal("deadline is the timeout and the grace")
 	}
-	if err := r.Requeue(reportAt.Add(time.Minute)); err != nil || r.Holds("r1", 1) || !r.QueuedAt.Equal(reportAt) {
-		t.Fatalf("requeued %+v %v", r, err)
+	if err := r.Requeue(false, reportAt.Add(time.Minute)); err != nil || r.Holds("r1", 1) || !r.QueuedAt.Equal(reportAt) {
+		t.Fatalf("requeued before it ran: %+v %v", r, err)
 	}
 	if !r.Expired(reportAt.Add(time.Hour), time.Hour) {
-		t.Fatal("a requeue does not extend the wait")
+		t.Fatal("a run that never began does not extend the wait")
+	}
+	ran := r
+	if err := ran.Start("r1", "claude", "", time.Hour, reportAt); err != nil || ran.Requeue(true, reportAt.Add(time.Hour)) != nil ||
+		ran.Expired(reportAt.Add(time.Hour), time.Hour) {
+		t.Fatalf("requeued after it ran: %+v %v", ran, err)
 	}
 	if err := r.Start("r2", "claude", "", time.Hour, reportAt); err != nil || !r.Holds("r2", 2) {
 		t.Fatalf("second run %+v %v", r, err)

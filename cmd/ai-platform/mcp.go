@@ -154,11 +154,11 @@ func newMCP(inst *bootstrap.Installation, id *identityModule, audit *auditModule
 	return []server.Module{api, endpoint}
 }
 
-// mcpFiles sends the files of read_artifact over HTTP (KIN-706), as the panel's own downloads are sent.
+// mcpFiles sends the files of read_artifact over HTTP (KIN-706) with the headers of the panel's downloads, text masked.
 func mcpFiles(files *artifactops.Artifacts, send *workflowhttp.Handler) *mcphttp.Files {
 	return &mcphttp.Files{Operation: artifactops.Read,
-		Open: func(ctx context.Context, c operations.Subject, id string) (http.Handler, error) {
-			d, err := files.Open(ctx, c, id)
+		Open: func(ctx context.Context, c operations.Subject, id string, call *operations.Call) (http.Handler, error) {
+			d, err := files.Download(ctx, c, id, call)
 			if err != nil {
 				return nil, err
 			}

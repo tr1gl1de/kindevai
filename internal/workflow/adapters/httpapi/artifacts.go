@@ -163,7 +163,11 @@ func (h *Handler) serveArtifact(w http.ResponseWriter, r *http.Request, d app.Ar
 	}
 	hd := w.Header()
 	hd.Set("Content-Type", ct)
-	if cd := mime.FormatMediaType(disposition, map[string]string{"filename": a.Name}); cd != "" {
+	name, tag := a.Name, a.SHA256
+	if d.SentTag != "" {
+		name, tag = d.SentName, d.SentTag
+	}
+	if cd := mime.FormatMediaType(disposition, map[string]string{"filename": name}); cd != "" {
 		hd.Set("Content-Disposition", cd)
 	} else {
 		hd.Set("Content-Disposition", disposition)
@@ -171,7 +175,7 @@ func (h *Handler) serveArtifact(w http.ResponseWriter, r *http.Request, d app.Ar
 	hd.Set("X-Content-Type-Options", "nosniff")
 	hd.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	hd.Set("Cache-Control", "private, no-cache")
-	hd.Set("ETag", `"`+a.SHA256+`"`)
+	hd.Set("ETag", `"`+tag+`"`)
 	// KIN-198: audited by what the response sends, decided when http.ServeContent picks its status.
 	aw := &auditedDownload{ResponseWriter: w, audit: func(code int) error {
 		if r.Method != http.MethodGet || code != http.StatusOK && code != http.StatusPartialContent {

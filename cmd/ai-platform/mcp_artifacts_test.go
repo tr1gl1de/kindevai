@@ -134,7 +134,7 @@ func TestMCPArtifactsStayInTheTokensProjects(t *testing.T) {
 
 	files := read.must("list_artifacts", map[string]any{"projectId": e.shop})
 	if got := list(files["artifacts"]); len(got) != 1 || got[0]["id"] != report.ID || got[0]["name"] != "logic.md" ||
-		got[0]["kind"] != "markdown" || got[0]["sha256"] != report.SHA256 || got[0]["readable"] != true {
+		got[0]["kind"] != "markdown" || got[0]["sha256"] != nil || got[0]["readable"] != true {
 		t.Fatalf("project files %v", files)
 	}
 	files = read.must("list_artifacts", map[string]any{"projectId": e.shop, "taskId": e.task})
@@ -225,12 +225,15 @@ func TestMCPReadsLongTextInParts(t *testing.T) {
 	exe := e.putArtifact(t, e.shop, "", "tool.bin", []byte("MZ\x90\x00binary"))
 	page := e.putArtifact(t, e.shop, "", "page.html", []byte("<script>x</script>"))
 	huge := e.putArtifact(t, e.shop, "", "huge.md", bytes.Repeat([]byte("line\n"), artifactops.MaxText/5+1))
-	for _, a := range []workflow.Artifact{exe, huge} {
-		if _, msg := read.call("read_artifact", map[string]any{"id": a.ID}); !strings.Contains(msg, "/artifacts/"+a.ID) {
-			t.Errorf("%s read as text: %q", a.Name, msg)
+	for id, where := range map[string]string{exe.ID: "/artifacts/" + exe.ID, huge.ID: "panel"} {
+		if _, msg := read.call("read_artifact", map[string]any{"id": id}); !strings.Contains(msg, where) {
+			t.Errorf("read as text: %q, want %s", msg, where)
 		}
 	}
-	for _, a := range []workflow.Artifact{exe, page, huge} {
+	if files := list(read.must("list_artifacts", map[string]any{"projectId": e.shop})["artifacts"]); files[2]["sha256"] != exe.SHA256 {
+		t.Errorf("listed %v", files)
+	}
+	for _, a := range []workflow.Artifact{exe, page, long} {
 		resp, body := read.fetch("GET", a.ID+"?inline=1", nil)
 		h := resp.Header
 		if resp.StatusCode != 200 || int64(len(body)) != a.Size || !strings.HasPrefix(h.Get("Content-Disposition"), "attachment;") ||
@@ -238,6 +241,10 @@ func TestMCPReadsLongTextInParts(t *testing.T) {
 			!strings.Contains(h.Get("Content-Security-Policy"), "sandbox") {
 			t.Errorf("%s = %d, %d bytes, %v", a.Name, resp.StatusCode, len(body), h)
 		}
+	}
+	// Text too long to mask is not sent at all.
+	if resp, body := read.fetch("GET", huge.ID, nil); resp.StatusCode != 403 || !strings.Contains(string(body), "panel") {
+		t.Errorf("long text = %d, %d bytes", resp.StatusCode, len(body))
 	}
 	if resp, body := read.fetch("GET", exe.ID, map[string]string{"Range": "bytes=4-"}); resp.StatusCode != 206 || string(body) != "binary" {
 		t.Errorf("range = %d %q", resp.StatusCode, body)
@@ -363,4 +370,94 @@ func TestRunsAreNotOfferedTheFiles(t *testing.T) {
 			t.Errorf("%s is offered to a run", name)
 		}
 	}
+}
+
+// AC: what goes over HTTP is masked like what a tool answers, whole or in ranges; nothing tells the value either.
+func TestMCPDownloadsAreMasked(t *testing.T) {
+	t.Parallel()
+	const leaked = "ghp_abcdefghij1234567890ABCDEFGHIJ123456"
+	e := newArtifactsEnv(t)
+	read, _ := newToken(t, e.secServer, e.owner, secOwnerPass, "read")
+	text := "HOST=shop\nGITHUB_TOKEN=" + leaked + "\npassword=hunter2\nlast line\n"
+	env := e.putArtifact(t, e.shop, e.task, "dump.env", []byte(text))
+	resp, body := read.fetch("GET", env.ID, nil)
+	if want := redact.Outbound(text); resp.StatusCode != 200 || string(body) != want || strings.Contains(want, leaked) || strings.Contains(want, "hunter2") {
+		t.Fatalf("GET = %d %q", resp.StatusCode, body)
+	}
+	if got, _ := read.readAll(env.ID); got != string(body) {
+		t.Errorf("read %q, downloaded %q", got, body)
+	}
+	tag := resp.Header.Get("ETag")
+	if tag == "" || strings.Contains(tag, env.SHA256) {
+		t.Errorf("the tag %s is the stored file's", tag)
+	}
+	if part, rest := read.fetch("GET", env.ID, map[string]string{"Range": "bytes=5-", "If-Range": tag}); part.StatusCode != 206 || string(rest) != string(body[5:]) {
+		t.Errorf("range = %d %q", part.StatusCode, rest)
+	}
+	// The hash of the stored text would let a short secret be guessed.
+	if files := read.must("list_artifacts", map[string]any{"projectId": e.shop, "taskId": e.task}); list(files["artifacts"])[0]["sha256"] != nil {
+		t.Errorf("listed %v", files)
+	}
+	// Text that only turns out not to be UTF-8 further on cannot be masked: refused. A file's name is masked too.
+	broken := e.putArtifact(t, e.shop, "", "broken.log", []byte(strings.Repeat("ok\n", 400)+"\xff "+leaked))
+	if resp, body := read.fetch("GET", broken.ID, nil); resp.StatusCode != 403 || strings.Contains(string(body), leaked) {
+		t.Errorf("broken text = %d %q", resp.StatusCode, body)
+	}
+	named := e.putArtifact(t, e.shop, "", leaked+" .bin", []byte("MZ\x90\x00binary"))
+	if resp, _ := read.fetch("GET", named.ID, nil); resp.StatusCode != 200 || strings.Contains(resp.Header.Get("Content-Disposition"), "ghp_") {
+		t.Errorf("name %d %v", resp.StatusCode, resp.Header)
+	}
+	// The panel's own download stays as stored.
+	if r := e.owner.must(200, "GET", "/api/tasks/"+e.task+"/artifacts/"+env.ID, nil); r.raw != text {
+		t.Errorf("panel %q", r.raw)
+	}
+}
+
+// Every way and every token has its own entry: a tool's reading never hides a download, nor a token its namesake's.
+func TestMCPDownloadsAreAuditedApart(t *testing.T) {
+	t.Parallel()
+	e := newArtifactsEnv(t)
+	first, firstID := newToken(t, e.secServer, e.owner, secOwnerPass, "read")
+	second, secondID := newToken(t, e.secServer, e.owner, secOwnerPass, "read")
+	notes := e.putArtifact(t, e.shop, e.task, "notes.txt", []byte("cart notes"))
+	entries := func(kind string) []map[string]any {
+		t.Helper()
+		return list(e.owner.must(200, "GET", "/api/audit?kind="+kind, nil).body["events"])
+	}
+	whole := map[string]string{"Range": "bytes=0-"}
+	var want []string
+	for _, c := range []struct {
+		client *mcpClient
+		id     string
+	}{{first, firstID}, {second, secondID}} {
+		c.client.must("read_artifact", map[string]any{"id": notes.ID})
+		for range 2 { // the second is the same download, resumed
+			if resp, body := c.client.fetch("GET", notes.ID, whole); resp.StatusCode != 206 || string(body) != "cart notes" {
+				t.Fatalf("GET = %d %q", resp.StatusCode, body)
+			}
+		}
+		want = append(want, c.id+" http", c.id+" read_artifact")
+	}
+	var got []string
+	for _, ev := range entries("artifact.downloaded") {
+		d, _ := ev["details"].(map[string]any)
+		got = append(got, fmt.Sprint(d["client_id"], " ", d["via"]))
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("downloads %q, want %q", got, want)
+	}
+	// A third token only downloads: its call names the task.
+	third, thirdID := newToken(t, e.secServer, e.owner, secOwnerPass, "read")
+	third.fetch("GET", notes.ID, nil)
+	for _, ev := range entries("mcp.tool_called") {
+		if ev["subject"] == "mcp:"+thirdID {
+			if d, _ := ev["details"].(map[string]any); d["task"] != e.task {
+				t.Errorf("the download's call %v", ev)
+			}
+			return
+		}
+	}
+	t.Error("the download's call is not recorded")
 }

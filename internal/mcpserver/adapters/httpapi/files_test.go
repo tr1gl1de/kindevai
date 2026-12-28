@@ -27,7 +27,7 @@ func TestDownloadsAreLimitedApartFromCalls(t *testing.T) {
 			Do: func(context.Context, app.Subject, json.RawMessage, *app.Call) (any, error) {
 				return nil, app.ErrNotFound
 			}}}},
-		Files: &httpapi.Files{Operation: "read_file", Open: func(context.Context, app.Subject, string) (http.Handler, error) {
+		Files: &httpapi.Files{Operation: "read_file", Open: func(context.Context, app.Subject, string, *app.Call) (http.Handler, error) {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				started <- struct{}{}
 				select {

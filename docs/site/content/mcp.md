@@ -88,7 +88,7 @@ The panel offers 26 operations. A read-only token gets the first group only; the
 | Actions | `tracker_create`, `tracker_comment`, `tracker_set_stage` (a stage that closes a task is refused), `start_task` |
 | Actions | `raise_task`, `pin_task`, `unpin_task`: the order of the queue (Owner or project manager) |
 | Any | `get_project_chat`: the project's chat with the orchestrator, for the Owner and project admins |
-| Any | `list_artifacts`, `read_artifact`: files agents returned for a task or, for the Owner and project admins, for the project. Text is read in parts with secrets masked; `GET /mcp/artifacts/<id>` with the same token downloads any file as it is |
+| Any | `list_artifacts`, `read_artifact`: files agents returned for a task or, for the Owner and project admins, for the project. Text of up to 1 MiB is read in parts; `GET /mcp/artifacts/<id>` with the same token downloads a file. Secrets in text are masked either way; longer text is only in the panel |
 | Actions | `ask_project`: ask that chat in free text; every change it proposes waits for a person's confirmation in the panel |
 
 ## What it cannot do { #cannot }

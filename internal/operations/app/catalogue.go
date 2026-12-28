@@ -275,12 +275,12 @@ func (s *Service) Run(ctx context.Context, c Subject, name string, raw json.RawM
 // RunRead is Run of a read with do in place of its handler: the same operation, admitted and recorded alike, for a
 // transport that sends the answer in another form (KIN-706: a file).
 func (s *Service) RunRead(ctx context.Context, c Subject, name string, raw json.RawMessage,
-	do func(ctx context.Context, c Subject) (any, error)) (any, error) {
+	do func(ctx context.Context, c Subject, call *Call) (any, error)) (any, error) {
 	return s.run(ctx, c, name, raw, do)
 }
 
 func (s *Service) run(ctx context.Context, c Subject, name string, raw json.RawMessage,
-	do func(ctx context.Context, c Subject) (any, error)) (any, error) {
+	do func(ctx context.Context, c Subject, call *Call) (any, error)) (any, error) {
 	all := s.all()
 	i := slices.IndexFunc(all, func(o operation) bool { return o.Name == name && (!o.Action || c.CanAct) && c.offers(o.Operation) })
 	call := Call{Subject: c, Operation: name, Outcome: "refused"}
@@ -297,7 +297,9 @@ func (s *Service) run(ctx context.Context, c Subject, name string, raw json.RawM
 		if o.Action {
 			return nil, errors.New("operations: RunRead of an action")
 		}
-		o.handle = func(ctx context.Context, _ *Service, c Subject, _ args, _ *Call) (any, error) { return do(ctx, c) }
+		o.handle = func(ctx context.Context, _ *Service, c Subject, _ args, call *Call) (any, error) {
+			return do(ctx, c, call)
+		}
 	}
 	var out any
 	a, err := parseArgs(o, raw)

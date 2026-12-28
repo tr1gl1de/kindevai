@@ -147,7 +147,7 @@ func TestExtensionsNameTheirProject(t *testing.T) {
 	s := &app.Service{Panel: &panel{}, Audit: log, Extensions: append(extended(new([]string)), ext, unnamed)}
 	c := app.Subject{ProjectIDs: []string{"p1"}, CanAct: true}
 	sent := 0
-	send := func(context.Context, app.Subject) (any, error) { sent++; return "sent", nil }
+	send := func(context.Context, app.Subject, *app.Call) (any, error) { sent++; return "sent", nil }
 	for args, want := range map[string]error{`{"id":"a"}`: nil, `{"id":"b"}`: app.ErrNotFound, `{"id":"c"}`: app.ErrNotFound} {
 		if _, err := s.Run(t.Context(), c, "x_file", json.RawMessage(args)); !errors.Is(err, want) {
 			t.Errorf("run %s: %v", args, err)

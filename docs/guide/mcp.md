@@ -58,15 +58,17 @@ becomes a card, even when the message names the task: a person confirms it in th
 first. `read_artifact` answers a text file (Markdown, CSV, JSON, plain text) in parts of about 7000 characters: call it
 again with `offset` set to `next` until there is no `next`. The parts joined are the whole file, with secrets masked.
 
-Binary files and text over 1 MiB go over HTTP, with the same token:
+Files of other kinds (images, PDF, archives) go over HTTP, with the same token:
 
 ```sh
 curl -OJ -H "Authorization: Bearer $KINDEVAI_MCP_TOKEN" https://kindevai.example.com/mcp/artifacts/<id>
 ```
 
-This works for any file and gives the same bytes as the download in the panel: **secrets are not masked there**. The
-answer is always an attachment and `Range` resumes it. A file outside the token's projects, or one you may not see now, is a plain
-`404`. Each download or reading is in the audit log with the token's name.
+A text file can be downloaded this way too, whole and **with secrets masked**, so its size may differ from the listed one.
+Text over 1 MiB, or not valid UTF-8, is not masked and therefore not sent: `403`, download it in the panel. Other kinds
+are sent as stored and are not searched for secrets. The answer is always an attachment and `Range` resumes it. A file
+outside the token's projects, or one you may not see now, is a plain `404`. Downloads and readings are in the audit log
+with the token and the way (`read_artifact` or `http`); a resumed one is one entry an hour.
 
 ## What it cannot do
 

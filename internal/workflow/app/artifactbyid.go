@@ -20,7 +20,7 @@ func (s *Service) ArtifactProject(ctx context.Context, id string) (string, error
 
 // OpenArtifactByID opens a task's artifact as OpenArtifact does and a project's file as OpenProjectFile does, each with
 // its own rights (domain.ErrNotFound otherwise). Client names the program the download is for; it is audited.
-func (s *Service) OpenArtifactByID(ctx context.Context, p auth.Principal, id, client string) (ArtifactDownload, error) {
+func (s *Service) OpenArtifactByID(ctx context.Context, p auth.Principal, id string, client ArtifactClient) (ArtifactDownload, error) {
 	if err := s.artifactsOn(); err != nil {
 		return ArtifactDownload{}, err
 	}

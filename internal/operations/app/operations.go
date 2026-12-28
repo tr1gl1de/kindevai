@@ -286,6 +286,8 @@ const (
 	RightStop  Right = "stop"  // pause and continue the task
 	RightQueue Right = "queue" // order the queue (Owner or project manager)
 	RightEdit  Right = "edit"  // change the cards of the project's tracker
+	// RightManageAI: use the project's chat with the orchestrator (Owner or project admin).
+	RightManageAI Right = "manage_ai"
 )
 
 // Operation describes one operation: what a transport needs to offer it.

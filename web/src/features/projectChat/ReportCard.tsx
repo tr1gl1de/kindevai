@@ -33,6 +33,7 @@ const FAILED_KEY = {
   empty: "projectChat.report.why_empty",
   storage: "projectChat.report.why_storage",
   no_repository: "projectChat.report.why_no_repository",
+  checkout_failed: "projectChat.report.why_checkout_failed",
   cli_failed: "projectChat.report.why_cli_failed",
 } as const;
 /** Why it still waits. */

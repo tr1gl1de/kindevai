@@ -101,6 +101,7 @@ describe("the state of a report", () => {
     ["timeout", /ran out of time/],
     ["budget", /token limit/],
     ["changed_files", /changed files/],
+    ["checkout_failed", /could not get the code/],
     ["something_new", /went wrong/],
   ])("a failure says why: %s", async (error, why) => {
     await show([line("m1", 1, { report: report("failed", { error }) })]);

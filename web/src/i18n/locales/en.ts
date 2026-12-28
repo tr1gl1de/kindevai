@@ -5997,6 +5997,7 @@ export const en = {
       why_empty: "The AI program returned no text. Ask again.",
       why_storage: "The files could not be saved. Check the storage limits.",
       why_no_repository: "The project has no repository to read.",
+      why_checkout_failed: "The machine could not get the code. Check its access to the repository and ask again.",
       why_cli_failed: "The AI program stopped with an error. Ask again.",
       why_unknown: "Something went wrong. Ask again.",
       wait_no_reading_agent: "It waits for a machine with Claude: no other AI program here can read the code for a report.",

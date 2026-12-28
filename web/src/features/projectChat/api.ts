@@ -209,7 +209,8 @@ export interface RunStream {
   toolsAfter: number;
   /**
    * KIN-703: the answer as far as it is written (untrusted). `at`: when it first showed. `base`: the newest chat line
-   * then (`undefined` while the chat is not read): an answer stored after it stands for these words.
+   * before the last read of a working run (`undefined` while the chat is not read): an answer stored after it stands for
+   * these words.
    */
   reply?: { text: string; at: string; base?: number };
   replyAfter: number;
@@ -224,7 +225,10 @@ function gatherReply(was: RunStream | undefined, r: OrchestratorLive, newest: nu
   if (r.state !== "running" && r.state !== "answered" || !r.reply) return { replyAfter: 0 };
   const goesOn = !!was?.reply && r.reply.from === was.replyAfter;
   const text = goesOn ? was.reply!.text + r.reply.text : r.reply.text;
-  return { reply: { text, at: was?.reply?.at ?? new Date().toISOString(), base: was?.reply?.base ?? newest }, replyAfter: r.reply.next };
+  // While the run works, a chat read before cannot hold its answer (the server stores it and ends the run as one): the
+  // newest line then is the base, so an earlier answer that a stale chat lacked is not taken for this one.
+  const after = r.state === "running" ? (newest ?? was?.reply?.base) : (was?.reply?.base ?? newest);
+  return { reply: { text, at: was?.reply?.at ?? new Date().toISOString(), base: after }, replyAfter: r.reply.next };
 }
 
 /** Adds a read to what was gathered; a different run starts from nothing (its cursors are its own). */
@@ -258,9 +262,8 @@ export function useRunStream(projectId: ChatScope, enabled: boolean) {
     queryFn: async ({ signal }) => {
       let was = qc.getQueryData<RunStream>(key);
       // The chat as it was before the read: an answer stored while the read is on its way must not count as older than the
-      // words. Only a chat that was not there yet is taken as it is after it.
-      const chatNow = () => qc.getQueryData<InfiniteData<ProjectChatPage>>(keys.chat(projectId));
-      const before = chatNow();
+      // words. A chat that was not there yet gives no base: a later read does.
+      const chat = qc.getQueryData<InfiniteData<ProjectChatPage>>(keys.chat(projectId));
       const read = (tools: number, reply: number) => api<OrchestratorLive>("GET", `${livePath(projectId)}?toolsAfter=${tools}&replyAfter=${reply}`, undefined, signal);
       let r = await read(was?.toolsAfter ?? 0, was?.replyAfter ?? 0);
       if (was && r.runId !== was.runId && (was.toolsAfter > 0 || was.replyAfter > 0)) {
@@ -268,7 +271,6 @@ export function useRunStream(projectId: ChatScope, enabled: boolean) {
         was = undefined;
         r = await read(0, 0);
       }
-      const chat = before ?? chatNow();
       return gatherRun(was, r, chat && (chat.pages[0]?.messages[0]?.cursor ?? 0));
     },
     retry: (n, err) => !(err instanceof ApiError && [403, 404].includes(err.status)) && n < 2,

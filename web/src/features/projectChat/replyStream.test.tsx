@@ -49,13 +49,17 @@ describe("gatherRun reply (KIN-703)", () => {
 const question = line("m1", 1, "user", "Plan it", { authorId: "u1", createdAt: new Date().toISOString() });
 
 /** A chat whose server is a variable: `set` changes it and reads again. */
-async function show(lng: Locale = "en", first: OrchestratorLive = live({})) {
+async function show(lng: Locale = "en", first: OrchestratorLive = live({}), hold?: { chat: () => Promise<void>; live: () => Promise<void> }) {
   const now = { live: first, messages: [question], asked: [] as (string | null)[] };
   const base = "/api/projects/p1/orchestrator";
   server.use(
-    http.get(`${base}/messages`, () => json({ nextBefore: 0, messages: [...now.messages].reverse() })),
+    http.get(`${base}/messages`, async () => {
+      await hold?.chat();
+      return json({ nextBefore: 0, messages: [...now.messages].reverse() });
+    }),
     http.get(`${base}/actions`, () => json({ nextBefore: 0, actions: [] })),
-    http.get(`${base}/live`, ({ request }) => {
+    http.get(`${base}/live`, async ({ request }) => {
+      await hold?.live();
       now.asked.push(new URL(request.url).searchParams.get("replyAfter"));
       return json(now.live);
     }),
@@ -77,8 +81,8 @@ async function show(lng: Locale = "en", first: OrchestratorLive = live({})) {
     await client.refetchQueries({ queryKey: [key, "p1"] });
     await new Promise((done) => setTimeout(done, 10));
   });
-  await within(await screen.findByRole("log")).findByText("Plan it");
-  return { view, now, read, log: () => screen.getByRole("log") };
+  if (!hold) await within(await screen.findByRole("log")).findByText("Plan it");
+  return { view, now, read, client, log: () => screen.getByRole("log") };
 }
 
 describe("streamed answer in the chat (KIN-703)", () => {
@@ -108,6 +112,7 @@ describe("streamed answer in the chat (KIN-703)", () => {
   it("stays until the stored answer is here, which replaces it without a second copy", async () => {
     const { now, read, log } = await show("en", live({ reply: part("The whole answer.") }));
     await within(log()).findByText("The whole answer.");
+    await read("project-live"); // as the poll does: by now the chat has been read, and the words know what is older
     now.live = live({ state: "answered", running: false });
     await read("project-live");
     expect(within(log()).getAllByText("The whole answer.")).toHaveLength(1);
@@ -119,9 +124,47 @@ describe("streamed answer in the chat (KIN-703)", () => {
     expect(log().querySelector("[aria-busy]")).toBeNull();
   });
 
+  it("shows the words of a run when the chat read before it was old and lacked an earlier answer", async () => {
+    const { now, read, log } = await show("en", live({ runId: "r2", reply: part("Second answer") }));
+    await within(log()).findByText("Second answer");
+    // The run before had ended while nobody was looking: its answer arrives after the words of this one were first read.
+    now.messages = [question, line("m2", 2, "assistant", "First answer")];
+    await read("project-chat");
+    await read("project-live");
+    expect(within(log()).getByText("First answer")).toBeInTheDocument();
+    expect(within(log()).getByText("Second answer")).toBeInTheDocument();
+  });
+
+  it("shows one copy when the chat is first read, answer and all, while the words are on their way", async () => {
+    let asked!: () => void;
+    let release!: () => void;
+    const liveAsked = new Promise<void>((done) => (asked = done));
+    const held = new Promise<void>((done) => (release = done));
+    let first = true;
+    const { now, read, client, log } = await show("en", live({ reply: part("Only once.") }), {
+      chat: () => liveAsked,
+      live: () => {
+        asked();
+        if (!first) return Promise.resolve();
+        first = false;
+        return held;
+      },
+    });
+    now.messages = [question, line("m2", 2, "assistant", "Only once.")];
+    await waitFor(() => expect(client.getQueryData(["project-chat", "p1"])).toBeDefined());
+    release();
+    await waitFor(() => expect(client.getQueryData(["project-live", "p1"])).toBeDefined());
+    now.live = live({ state: "answered", running: false });
+    await read("project-live");
+    await within(await screen.findByRole("log")).findByText("Plan it");
+    expect(within(log()).getAllByText("Only once.")).toHaveLength(1);
+  });
+
+  // The server cannot say "running" once the answer can be read (db.AtCommit holds the runs' lock over the commit).
   it("shows one copy when the stored answer comes before the run is said to be over", async () => {
     const { now, read, log } = await show("en", live({ reply: part("Early answer.") }));
     await within(log()).findByText("Early answer.");
+    await read("project-live"); // as the poll does: by now the chat has been read, and the words know what is older
     now.messages = [question, line("m2", 2, "assistant", "Early answer.")];
     await read("project-chat");
     expect(within(log()).getAllByText("Early answer.")).toHaveLength(1);

@@ -38,6 +38,8 @@ type ReportRepository interface {
 	ReportDocuments(ctx context.Context, reportID string) ([]domain.ReportDocument, error)
 	PutReportDocument(ctx context.Context, reportID string, d domain.ReportDocument) error
 	DeleteReportDocuments(ctx context.Context, reportID string) error
+	// AskedReportsEnded returns the reports with a request key that were done or failed since then, the newest limit.
+	AskedReportsEnded(ctx context.Context, since time.Time, limit int) ([]domain.Report, error)
 }
 
 // Audit event kinds of reports.

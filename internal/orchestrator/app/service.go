@@ -288,7 +288,8 @@ func (s *Service) Messages(ctx context.Context, p auth.Principal, projectID stri
 		next = list[limit-1].Seq
 	}
 	withhold(list, refs)
-	return list, next, s.withReports(ctx, p, list)
+	s.withReports(ctx, p, list)
+	return list, next, nil
 }
 
 // MessagesAfter lists the chat after a position, oldest first (0: its newest messages), and whether there are more: later
@@ -311,7 +312,8 @@ func (s *Service) MessagesAfter(ctx context.Context, p auth.Principal, projectID
 	more := len(list) > limit
 	list = list[:min(len(list), limit)]
 	withhold(list, refs)
-	return list, more, s.withReports(ctx, p, list)
+	s.withReports(ctx, p, list)
+	return list, more, nil
 }
 
 // Actions lists the project's decided actions with their status and tasks, newest first, paged like Messages.

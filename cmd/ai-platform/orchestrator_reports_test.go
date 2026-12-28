@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +24,8 @@ import (
 	projectsdb "github.com/tr1gl1de/kindevai/internal/projects/adapters/sqlite"
 	projectsapp "github.com/tr1gl1de/kindevai/internal/projects/app"
 	workflowhttp "github.com/tr1gl1de/kindevai/internal/workflow/adapters/httpapi"
+	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
+	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
 // KIN-704: a report asked for in the chat, from the words to the file, over the API the panel uses.
@@ -236,6 +239,78 @@ func TestReportFromTheMainChat(t *testing.T) {
 			t.Fatalf("%+v", m)
 		}
 	}
+}
+
+// flakyPoster fails while broken is set.
+type flakyPoster struct {
+	workflowapp.ReportPoster
+	broken bool
+}
+
+func (f *flakyPoster) PostReport(ctx context.Context, r workflow.Report, files []workflow.Artifact) error {
+	if f.broken {
+		return errors.New("the chat cannot be written")
+	}
+	return f.ReportPoster.PostReport(ctx, r, files)
+}
+
+// A chat that could not be told of the end does not hold the report up, and is told once by a later pass, also of a
+// process started since.
+func TestChatIsToldOfTheEndLater(t *testing.T) {
+	t.Parallel()
+	for _, restarted := range []bool{false, true} {
+		dir := t.TempDir()
+		c := newReportChat(t, newReportEnv(t, dir))
+		c.say(t, projectChat, askReport, reportAnswer)
+		poster := &flakyPoster{ReportPoster: c.wf.ReportChat.Poster, broken: true}
+		c.wf.ReportChat.Poster = poster
+		id := c.one(t, projectChat, "report_started").Report.ID
+		if err := c.complete(t, c.start(t, id), "x"); err != nil {
+			t.Fatal(err)
+		}
+		pass := func() {
+			t.Helper()
+			if err := c.wf.Schedule(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pass()
+		if m := c.one(t, projectChat, "report_started"); m.Report.State != "done" || len(c.about(t, projectChat, "report_done")) != 0 {
+			t.Fatalf("%+v", m.Report)
+		}
+		if restarted { // nothing in memory of what failed
+			runner := c.runner
+			if err := c.inst.Close(); err != nil {
+				t.Fatal(err)
+			}
+			cp, pool, clk := openChatCP(t, dir)
+			pool.ids = []string{runner}
+			c = newReportChat(t, reportEnvOf(t, cp, runner, pool, clk))
+		}
+		poster.broken = false
+		pass()
+		pass()
+		if m := c.one(t, projectChat, "report_done"); len(m.Files) != 1 {
+			t.Fatalf("%+v", m)
+		}
+	}
+}
+
+// AC3: a queued report whose wait cannot be explained is still shown.
+func TestQueuedReportIsShownWhenRoutingFails(t *testing.T) {
+	t.Parallel()
+	c := newReportChat(t, newReportEnv(t, t.TempDir()))
+	c.say(t, projectChat, askReport, reportAnswer)
+	c.wf.Agents = brokenRouter{}
+	if m := c.one(t, projectChat, "report_started"); m.Report.State != "queued" || m.Report.Error != "" {
+		t.Fatalf("%+v", m.Report)
+	}
+}
+
+type brokenRouter struct{}
+
+func (brokenRouter) Route(context.Context, string, string, string) (workflowapp.AgentRoute, error) {
+	return workflowapp.AgentRoute{}, errors.New("routing failed")
 }
 
 type onlyProject string

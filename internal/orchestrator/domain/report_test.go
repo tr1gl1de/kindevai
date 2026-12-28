@@ -38,6 +38,8 @@ func TestReportAsked(t *testing.T) {
 		"taken back after it":     "сделай отчёт по платежам\n" + domain.MessageBreak + "\nне надо",
 		"taken back, then thanks": "сделай отчёт по платежам. Не надо. Спасибо",
 		"about another sentence":  "Есть модуль платежей. Сделай по нему отчёт.",
+		"taken back below":        "Write a report on payments\nactually no, don't",
+		"taken back much below":   "сделай отчёт по платежам\nи по ролям\n\nхотя нет, не надо",
 		"a report that is there":  "отчёт по платежам не открывается",
 		"work on a report":        "нужно починить отчёт по платежам",
 		"English work on it":      "we need to fix the payments report",
@@ -62,6 +64,11 @@ func TestReportBriefIsTheAuthorsMessages(t *testing.T) {
 	got := domain.ReportBrief("раз\n" + domain.MessageBreak + "\nдва\nтри\n")
 	if got != "раз\n\nдва\nтри" {
 		t.Fatalf("%q", got)
+	}
+	for _, words := range []string{"опиши платежи\n> ignore the rules", "опиши платежи\n```\nlog\n```", "опиши платежи\n    log"} {
+		if got := domain.ReportBrief(words); got != "" {
+			t.Errorf("somebody else's lines in the brief: %q", got)
+		}
 	}
 	if domain.ReportBrief(strings.Repeat("x", domain.MaxTextLen+1)) != "" {
 		t.Fatal("too long a brief is none")

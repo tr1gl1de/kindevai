@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
@@ -22,12 +21,12 @@ type Reports interface {
 }
 
 // withReports adds to the messages about reports how those stand. Call it after withhold, which takes the report away
-// from whoever may no longer see its project.
-func (s *Service) withReports(ctx context.Context, p auth.Principal, list []domain.Message) error {
+// from whoever may no longer see its project. A report that cannot be read never keeps the chat from being shown.
+func (s *Service) withReports(ctx context.Context, p auth.Principal, list []domain.Message) {
 	if s.Reports == nil {
-		return nil
+		return
 	}
-	seen := map[string]*domain.ReportStatus{} // nil: not there any more
+	seen := map[string]*domain.ReportStatus{} // nil: not there any more, or not known
 	for i := range list {
 		ref := list[i].Notice.Params.Report
 		if ref == nil {
@@ -36,17 +35,15 @@ func (s *Service) withReports(ctx context.Context, p auth.Principal, list []doma
 		st, known := seen[ref.ID]
 		if !known {
 			got, err := s.Reports.Report(ctx, p, ref.ID)
-			switch {
-			case err == nil:
+			if err == nil {
 				st = &got
-			case !errors.Is(err, domain.ErrNotFound):
-				return fmt.Errorf("reading report %s: %w", ref.ID, err)
+			} else if !errors.Is(err, domain.ErrNotFound) && s.Logger != nil {
+				s.Logger.Warn("how a report stands is not known", "report", ref.ID, "err", err)
 			}
 			seen[ref.ID] = st
 		}
 		list[i].Report = st
 	}
-	return nil
 }
 
 // StopReport ends a report of a project the chat covers. domain.ErrNotFound: no such report for p here;

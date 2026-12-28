@@ -21,7 +21,7 @@ import (
 
 func wireOrchestratorReports(svc *orchapp.Service, wf *workflowapp.Service) {
 	svc.Reports = orchestratorReports{wf}
-	wf.ReportChat = orchestratorReportPoster{svc}
+	wf.ReportChat = &workflowapp.ReportChat{Poster: orchestratorReportPoster{svc}}
 }
 
 // orchestratorReports are the workflow's reports for the chat.

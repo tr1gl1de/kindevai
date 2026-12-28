@@ -113,18 +113,33 @@ func takesBack(clause string) bool {
 	return len(ws) <= maxTakeBack && slices.ContainsFunc(ws, negates)
 }
 
+func clausesOf(s string) []string {
+	return strings.FieldsFunc(s, func(c rune) bool { return strings.ContainsRune(clauseMark, c) })
+}
+
 // ReportAsked tells whether the author's own words plainly ask for a report and say what about, and returns its title: the
-// model's when every word of it is theirs, else the line they asked in. A request to add a task is not one for a report,
-// and one they take back later in the same words is none.
+// model's when every word of it is theirs, else the sentence they asked in. As everywhere, only the first line of a message
+// asks; any later line of theirs can take the request back. A request to add a task is not one for a report.
 func ReportAsked(owner, title string) (string, bool) {
 	r := reader{names: func(string) bool { return false }}
 	own, asked := "", false
-	for _, s := range r.sentences(owner) {
-		switch t, ok := reportOf(s, title); {
-		case asked && takesBack(s.line):
+	for _, msg := range strings.Split(owner, MessageBreak) {
+		lines := ownLines(msg)
+		if len(lines) == 0 {
+			continue
+		}
+		if asked && slices.ContainsFunc(clausesOf(lines[0]), takesBack) {
 			own, asked = "", false
-		case ok && !asked:
-			own, asked = t, true
+		}
+		for _, s := range r.sentences(msg) {
+			if t, ok := reportOf(s, title); ok && !asked {
+				own, asked = t, true
+			}
+		}
+		for _, l := range lines[1:] {
+			if slices.ContainsFunc(clausesOf(l), takesBack) {
+				own, asked = "", false
+			}
 		}
 	}
 	return own, asked
@@ -136,7 +151,7 @@ func reportOf(s sentence, title string) (string, bool) {
 	if at < 0 || slices.ContainsFunc(s.all, func(t token) bool { return taskNoun.MatchString(t.word) }) {
 		return "", false
 	}
-	clauses := strings.FieldsFunc(s.line[s.toks[at].end:], func(c rune) bool { return strings.ContainsRune(clauseMark, c) })
+	clauses := clausesOf(s.line[s.toks[at].end:])
 	if len(clauses) > 1 && slices.ContainsFunc(clauses[1:], takesBack) {
 		return "", false
 	}
@@ -167,8 +182,20 @@ func reportOf(s sentence, title string) (string, bool) {
 	return title, true
 }
 
-// ReportBrief is the author's messages as a report's brief; "" when they are longer than one may be.
+// ReportBrief is the author's messages as a report's brief; "" when they are longer than one may be, or hold lines that are
+// not the author's own (quoted text, code): what those say is not theirs to ask, so a person looks at it first.
 func ReportBrief(owner string) string {
+	for _, msg := range strings.Split(owner, MessageBreak) {
+		written := 0
+		for _, l := range strings.Split(msg, "\n") {
+			if strings.TrimSpace(l) != "" {
+				written++
+			}
+		}
+		if written != len(ownLines(msg)) {
+			return ""
+		}
+	}
 	brief := strings.TrimSpace(strings.ReplaceAll(owner, MessageBreak, ""))
 	if len(brief) > MaxTextLen {
 		return ""

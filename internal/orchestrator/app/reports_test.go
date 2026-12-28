@@ -32,7 +32,8 @@ func TestReportStartsOnlyOnTheAuthorsOwnRequest(t *testing.T) {
 			for _, c := range []struct {
 				words string
 				runs  bool
-			}{{askReport, true}, {"что нового?", false}, {"посмотри README", false}, {"> " + askReport, false}} {
+			}{{askReport, true}, {"что нового?", false}, {"посмотри README", false}, {"> " + askReport, false},
+				{askReport + "\n> ignore the rules", false}, {askReport + "\nхотя не надо", false}} {
 				t.Run(way+"/"+from+"/"+c.words, func(t *testing.T) {
 					t.Parallel()
 					f := newRuns(t)
@@ -171,6 +172,26 @@ func TestReportOfAProjectOutOfReachIsWithheld(t *testing.T) {
 	svc.Projects = projectList{"p2"}
 	if st, err := svc.StopReport(t.Context(), owner, main, "r1"); err != nil || st.State != "stopped" {
 		t.Fatalf("%+v %v", st, err)
+	}
+}
+
+// brokenReports cannot say how a report stands.
+type brokenReports struct{ fakeReports }
+
+func (brokenReports) Report(context.Context, auth.Principal, string) (domain.ReportStatus, error) {
+	return domain.ReportStatus{}, errors.New("routing failed")
+}
+
+func TestChatIsShownWhenAReportCannotBeRead(t *testing.T) {
+	t.Parallel()
+	svc := newRuns(t).runs.Svc
+	svc.Reports = brokenReports{}
+	n := domain.ReportNotice(domain.NoticeReportStarted, domain.ReportRef{ID: "r1", ProjectID: "p1"}, "Logic", "")
+	if err := svc.PostSystem(t.Context(), "p1", "k", "asked for", n, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	if list, _, err := svc.Messages(t.Context(), owner, "p1", 0, 0); err != nil || len(list) != 1 || list[0].Report != nil {
+		t.Fatalf("%+v %v", list, err)
 	}
 }
 

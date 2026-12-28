@@ -64,7 +64,10 @@ const (
 // checks the person's own rights and words its refusals.
 type Extension struct {
 	Operation
-	Do func(ctx context.Context, c Subject, args json.RawMessage, call *Call) (any, error)
+	// ProjectOf names the project of the arguments when the schema has no projectId (KIN-706); it is admitted all the
+	// same. ErrNotFound: no such thing.
+	ProjectOf func(ctx context.Context, args json.RawMessage) (string, error)
+	Do        func(ctx context.Context, c Subject, args json.RawMessage, call *Call) (any, error)
 }
 
 // Origin is where the call comes from, for the audit log and the mark on what it writes.

@@ -133,11 +133,11 @@ func mcpIDs(list any) []string {
 
 var (
 	mcpReadTools = []string{"list_projects", "list_tasks", "get_task", "get_task_messages", "list_running", "list_waiting",
-		"tracker_task", "tracker_search", "tracker_list", "tracker_article", "get_project_chat"}
+		"tracker_task", "tracker_search", "tracker_list", "tracker_article", "get_project_chat", "list_artifacts", "read_artifact"}
 	mcpActTools = []string{"list_projects", "list_tasks", "get_task", "get_task_messages", "create_task", "send_message",
 		"answer_question", "stop_task", "continue_task", "list_running", "list_waiting", "raise_task", "pin_task", "unpin_task",
 		"tracker_task", "tracker_search", "tracker_list", "tracker_article", "tracker_create", "tracker_comment",
-		"tracker_set_stage", "start_task", "ask_project", "get_project_chat"}
+		"tracker_set_stage", "start_task", "ask_project", "get_project_chat", "list_artifacts", "read_artifact"}
 )
 
 // Nothing of these may ever be a tool (KIN-651): merging, approvals, rights and members, secrets, runners, integrations,

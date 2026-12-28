@@ -119,6 +119,7 @@ var unguardedRoutes = map[string]string{
 	"DELETE /api/projects/{id}/labels/{labelId}":                    "routine",
 	"DELETE /api/mcp/tokens/{id}":                                   "only narrows: revokes the caller's own token (KIN-644)",
 	"/mcp":                                                          "MCP endpoint: a bearer token, never the session; its actions are the routine task actions (KIN-644)",
+	"/mcp/artifacts/{id}":                                           "download of a file over the MCP token, GET and HEAD only: changes nothing (KIN-706)",
 	"DELETE /api/runners/{id}/terminal/sessions/{session}":          "routine",
 	"DELETE /api/tasks/{id}/artifacts/{art}":                        "routine",
 	"DELETE /api/tasks/{id}/artifacts/{art}/shares/{share}":         "routine",

@@ -319,6 +319,9 @@ func (s *Service) Schedule(ctx context.Context) error {
 	if err := s.scheduleReports(ctx); err != nil { // KIN-701: after the people who wait for an answer
 		errs = append(errs, err)
 	}
+	if err := s.retryReportPosts(ctx); err != nil { // KIN-704
+		errs = append(errs, err)
+	}
 	return errors.Join(errs...)
 }
 

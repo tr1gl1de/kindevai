@@ -6143,6 +6143,8 @@ export const en = {
       noneOfThem: "None of them",
       reason_outside: "it is outside the projects you manage",
       reason_not_covered: "no machine may answer about this project, so nothing was done. Start a machine or give it access to the project",
+      reason_report_limit: "the project already has as many reports under way as it may. Wait for one or stop it",
+      reason_no_repository: "the project has no repository to read",
       result_closes_task: "That state closes the task, and the chat does not close tasks.",
       result_state_unknown: "The tracker has no such state.",
       result_title: "The tracker will not take this title.",

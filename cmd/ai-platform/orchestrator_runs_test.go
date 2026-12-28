@@ -38,6 +38,11 @@ func (f *fakeFlow) TaskWithPause(context.Context, string) (workflowdomain.Task, 
 	return f.now, nil
 }
 
+func (f *fakeFlow) CreateReport(_ context.Context, p auth.Principal, n workflowapp.NewReport) (workflowdomain.Report, bool, error) {
+	f.log(p, "report %s %q %q %s", n.ProjectID, n.Title, n.Brief, n.RequestKey)
+	return workflowdomain.Report{}, false, f.err
+}
+
 func (f *fakeFlow) log(p auth.Principal, format string, a ...any) {
 	f.calls = append(f.calls, p.UserID+":"+fmt.Sprintf(format, a...))
 }
@@ -108,13 +113,14 @@ func TestExecutorMapsActionsToCommandsAsTheActor(t *testing.T) {
 		{Type: orchdomain.ActionResumeTask, TaskID: "e"},
 		{Type: orchdomain.ActionReorder, TaskIDs: []string{"x", "y"}},
 		{Type: orchdomain.ActionAnswer, TaskID: "f", Text: "hi"},
+		{Type: orchdomain.ActionCreateReport, Title: "R", Text: "all"},
 	} {
 		if _, err := e.Execute(t.Context(), "act1", "p1", asOwner, a); err != nil {
 			t.Fatalf("%s: %v", a.Type, err)
 		}
 	}
 	want := []string{"u1:create p1 T key=act1", "u1:plan t-new", "u1:cancel a", "u1:interrupt b key=act1", `u1:note c "n" key=act1`, `u1:revise c2 [{"key":"a"}] msg=act1`,
-		"u1:pause d", "u1:resume e", "u1:raise y", "u1:raise x"}
+		"u1:pause d", "u1:resume e", "u1:raise y", "u1:raise x", `u1:report p1 "R" "all" act1`}
 	if fmt.Sprint(f.calls) != fmt.Sprint(want) {
 		t.Fatalf("calls %v", f.calls)
 	}

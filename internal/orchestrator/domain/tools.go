@@ -11,6 +11,9 @@ import (
 // run's JSON answer. A write with no such action is not offered: answering an agent's question and pinning stay the
 // person's own buttons.
 
+// CreateReportTool is offered to the runs of the chats alone: an external agent asks the chat in words.
+const CreateReportTool = "create_report"
+
 var toolReads = []string{"list_projects", "list_tasks", "get_task", "get_task_messages", "list_running", "list_waiting",
 	"tracker_task", "tracker_search", "tracker_list", "tracker_article"}
 
@@ -18,6 +21,7 @@ var toolWrites = map[string]ActionType{
 	"create_task": ActionCreateTask, "start_task": ActionStartTask, "send_message": ActionNoteTask,
 	"stop_task": ActionPauseTask, "continue_task": ActionResumeTask, "raise_task": ActionReorder,
 	"tracker_create": ActionCreateIssue, "tracker_comment": ActionCommentIssue, "tracker_set_stage": ActionSetStage,
+	CreateReportTool: ActionCreateReport,
 }
 
 // ToolNames are the operations a run's token may call, reads first, in a stable order.
@@ -44,7 +48,7 @@ func ToolAction(tool string, args json.RawMessage) ([]byte, error) {
 		return nil, errors.New("this cannot be done from the chat")
 	}
 	var a struct {
-		ProjectID, TaskID, Key, Stage, Title, Description, Repository, Text, Kind string
+		ProjectID, TaskID, Key, Stage, Title, Description, Repository, Text, Kind, Brief string
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, errors.New("an argument has the wrong type")
@@ -58,6 +62,8 @@ func ToolAction(tool string, args json.RawMessage) ([]byte, error) {
 		m["title"], m["text"], m["project"] = a.Title, a.Description, a.ProjectID
 	case ActionCreateIssue:
 		m["title"], m["text"], m["project"] = a.Title, a.Description, a.ProjectID
+	case ActionCreateReport:
+		m["title"], m["brief"], m["project"] = a.Title, a.Brief, a.ProjectID
 	case ActionStartTask:
 		m["key"] = a.Key
 	case ActionCommentIssue:

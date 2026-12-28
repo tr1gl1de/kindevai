@@ -1,6 +1,6 @@
 // Package chat adds a project's chat with the orchestrator to the catalogue (KIN-702): an external agent asks it for
-// something and follows the answer. What it asks never changes anything by itself: every action of the answer is a card
-// a person confirms in the panel, and no operation confirms one. The runs of the panel's own agents are not offered
+// something and follows the answer. What it asks never changes anything by itself: every action of the answer but a
+// report, which only reads (KIN-704), is a card a person confirms in the panel, and no operation confirms one. The runs of the panel's own agents are not offered
 // these operations (their lists are closed), so an answer never asks the chat again.
 package chat
 
@@ -60,7 +60,8 @@ func (c *Chat) Extensions() []app.Extension {
 		{Operation: app.Operation{Name: Ask, Action: true, Right: app.RightManageAI, GateAs: string(domain.ActionAnswer),
 			Description: "Ask the project's orchestrator in its chat, in free text: a question about the project and its code, or " +
 				"something to do. It answers later: poll " + Read + " with after = the cursor returned here. Nothing it proposes is " +
-				"done until a person confirms the card in the panel.",
+				"done until a person confirms the card in the panel, except a report you plainly ask for (\"Write a report on the " +
+				"payment flow\"): it only reads the repository, and its files come into the chat.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"projectId":{"type":"string","description":"Project id, from list_projects."},` +
 				`"text":{"type":"string","description":"What you ask, plain text or Markdown, at most about 7900 bytes."},` +
@@ -71,7 +72,7 @@ func (c *Chat) Extensions() []app.Extension {
 			Description: "Read the project's chat with the orchestrator: messages oldest first, the state of its current run and " +
 				"the newest action cards (long texts cut). Other people's questions are answered in the same chat: the answer to your " +
 				"message has toYou true and repliesTo at or after its cursor. With the code run_failed it is a failed try: " +
-				"retrying true means keep polling, false that no answer comes. Poll every few seconds at most.",
+				"retrying true means keep polling, false that no answer comes. A report takes many minutes: its message report_done or report_failed names the files. Poll every few seconds at most.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"projectId":{"type":"string","description":"Project id, from list_projects."},` +
 				`"after":{"type":"integer","description":"Only messages after this cursor (from ` + Ask + ` or next); default: the newest ones."},` +
@@ -124,8 +125,19 @@ type Message struct {
 	RepliesTo int64 `json:"repliesTo,omitempty"`
 	ToYou     bool  `json:"toYou,omitempty"`
 	// Retrying (run_failed): the platform tries again by itself.
-	Retrying  *bool     `json:"retrying,omitempty"`
-	CreatedAt time.Time `json:"createdAt"`
+	Retrying *bool `json:"retrying,omitempty"`
+	// Report and Files (report_started, report_done, report_failed): how the report stands now and the project files it
+	// ended in.
+	Report    *Report             `json:"report,omitempty"`
+	Files     []domain.ReportFile `json:"files,omitempty"`
+	CreatedAt time.Time           `json:"createdAt"`
+}
+
+// Report is a report asked for in the chat.
+type Report struct {
+	ID    string `json:"id"`
+	State string `json:"state"`           // queued | running | done | failed | stopped
+	Error string `json:"error,omitempty"` // why it failed or, while it is queued, why it waits
 }
 
 // Card is an action the orchestrator asked for. Its texts are the model's.
@@ -263,7 +275,15 @@ func message(m domain.Message) Message {
 	if about == 0 {
 		about = m.Notice.Params.Asked
 	}
-	return Message{RepliesTo: about, ID: m.ID, Cursor: m.Seq, From: from, Via: string(m.Origin), Text: m.Text, Code: string(m.Notice.Code),
+	var report *Report
+	if r := m.Report; r != nil {
+		report = &Report{ID: r.ID, State: r.State, Error: r.Error}
+	}
+	var files []domain.ReportFile
+	if r := m.Notice.Params.Report; r != nil {
+		files = r.Files
+	}
+	return Message{Report: report, Files: files, RepliesTo: about, ID: m.ID, Cursor: m.Seq, From: from, Via: string(m.Origin), Text: m.Text, Code: string(m.Notice.Code),
 		Retrying: m.Notice.Params.Retrying, CreatedAt: m.CreatedAt}
 }
 

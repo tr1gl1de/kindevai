@@ -22,8 +22,8 @@ func TestNoticeKeepsFreeTextUntrustedAndBounded(t *testing.T) {
 	for name, c := range map[string]struct {
 		got string
 		max int
-	}{"title": {n.Params.Untrusted.Title, MaxNoticeTitle}, "summary": {n.Params.Untrusted.Summary, MaxNoticeSummary},
-		"detail": {f.Params.Untrusted.Detail, MaxNoticeDetail}} {
+	}{"title": {n.Params.Untrusted.Title, MaxNoticeLine}, "summary": {n.Params.Untrusted.Summary, MaxNoticeSummary},
+		"detail": {f.Params.Untrusted.Detail, MaxNoticeLine}} {
 		if l := utf8.RuneCountInString(c.got); l == 0 || l > c.max || strings.ContainsRune(c.got, 0x1b) || !utf8.ValidString(c.got) {
 			t.Errorf("%s: %d runes %q", name, l, c.got[:20])
 		}

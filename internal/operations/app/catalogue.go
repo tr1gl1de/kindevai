@@ -38,7 +38,9 @@ type operation struct {
 	// takes and needs are the argument names, for the strict check. A needed projectId or taskId is admitted before the
 	// gate and the handler run.
 	takes, needs []string
-	handle       func(ctx context.Context, s *Service, c Subject, a args, call *Call) (any, error)
+	// projectOf names the project to admit when the arguments do not.
+	projectOf func(ctx context.Context, args json.RawMessage) (string, error)
+	handle    func(ctx context.Context, s *Service, c Subject, a args, call *Call) (any, error)
 }
 
 type prop struct {
@@ -236,12 +238,12 @@ func (s *Service) all() []operation {
 			Required   []string                   `json:"required"`
 		}
 		// Fails closed: an extension without a schema, without a project, or a write without a gate rule is not offered.
-		if json.Unmarshal(x.InputSchema, &schema) != nil || !slices.Contains(schema.Required, "projectId") ||
+		if json.Unmarshal(x.InputSchema, &schema) != nil || slices.Contains(schema.Required, "projectId") == (x.ProjectOf != nil) ||
 			(x.Action && !x.Private) != (x.GateAs != "") || x.Do == nil {
 			continue
 		}
 		do := x.Do
-		o := operation{Operation: x.Operation, needs: schema.Required,
+		o := operation{Operation: x.Operation, needs: schema.Required, projectOf: x.ProjectOf,
 			handle: func(ctx context.Context, _ *Service, c Subject, a args, call *Call) (any, error) {
 				return do(ctx, c, a.raw, call)
 			}}
@@ -267,6 +269,18 @@ func (s *Service) Operations(c Subject) []Operation {
 // Run executes an operation. ErrUnknownOperation: not one of this subject; *Refusal: tell the caller; other errors are
 // internal. Some operations wait for the tracker's outbox: never call Run inside a database transaction.
 func (s *Service) Run(ctx context.Context, c Subject, name string, raw json.RawMessage) (any, error) {
+	return s.run(ctx, c, name, raw, nil)
+}
+
+// RunRead is Run of a read with do in place of its handler: the same operation, admitted and recorded alike, for a
+// transport that sends the answer in another form (KIN-706: a file).
+func (s *Service) RunRead(ctx context.Context, c Subject, name string, raw json.RawMessage,
+	do func(ctx context.Context, c Subject, call *Call) (any, error)) (any, error) {
+	return s.run(ctx, c, name, raw, do)
+}
+
+func (s *Service) run(ctx context.Context, c Subject, name string, raw json.RawMessage,
+	do func(ctx context.Context, c Subject, call *Call) (any, error)) (any, error) {
 	all := s.all()
 	i := slices.IndexFunc(all, func(o operation) bool { return o.Name == name && (!o.Action || c.CanAct) && c.offers(o.Operation) })
 	call := Call{Subject: c, Operation: name, Outcome: "refused"}
@@ -279,6 +293,14 @@ func (s *Service) Run(ctx context.Context, c Subject, name string, raw json.RawM
 		return nil, ErrUnknownOperation
 	}
 	o := all[i]
+	if do != nil {
+		if o.Action {
+			return nil, errors.New("operations: RunRead of an action")
+		}
+		o.handle = func(ctx context.Context, _ *Service, c Subject, _ args, call *Call) (any, error) {
+			return do(ctx, c, call)
+		}
+	}
 	var out any
 	a, err := parseArgs(o, raw)
 	if err == nil && c.Admit != nil {
@@ -322,6 +344,15 @@ func (s *Service) Run(ctx context.Context, c Subject, name string, raw json.RawM
 func (s *Service) perform(ctx context.Context, c Subject, o operation, a args, call *Call) (any, error) {
 	if slices.Contains(o.needs, "projectId") {
 		if err := s.project(ctx, c, a.ProjectID, call); err != nil {
+			return nil, err
+		}
+	}
+	if o.projectOf != nil {
+		id, err := o.projectOf(ctx, a.raw)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.project(ctx, c, id, call); err != nil {
 			return nil, err
 		}
 	}

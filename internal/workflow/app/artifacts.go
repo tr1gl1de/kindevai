@@ -359,7 +359,9 @@ func (s *Service) answerArtifacts(ctx context.Context, taskID string, msgs []dom
 type ArtifactDownload struct {
 	Artifact domain.Artifact
 	File     AttachmentReader
-	by       auth.Principal
+	// Client is the program of the person the file goes to, by the name of its MCP token (KIN-706); "": the panel.
+	Client string
+	by     auth.Principal
 }
 
 // OpenArtifact opens an artifact for any member of its task's project (domain.ErrNotFound otherwise). Opening is
@@ -400,11 +402,15 @@ const ArtifactResumeWindow = time.Hour
 // a flood of entries. A failed audit returns its error: the caller must not send the file then.
 func (s *Service) RecordArtifactDownload(ctx context.Context, d ArtifactDownload, partial bool) error {
 	now := s.Now()
-	key := d.by.UserID + "\x00" + d.Artifact.ID
+	key := d.by.UserID + "\x00" + d.Artifact.ID + "\x00" + d.Client
 	if partial && s.ArtifactDownloads.recent(key, now) {
 		return nil
 	}
-	if err := s.record(ctx, artifactEntry(auditapp.UserActor(d.by), KindArtifactDownloaded, d.Artifact)); err != nil {
+	entry := artifactEntry(auditapp.UserActor(d.by), KindArtifactDownloaded, d.Artifact)
+	if d.Client != "" {
+		entry.Details["client"] = d.Client
+	}
+	if err := s.record(ctx, entry); err != nil {
 		return err
 	}
 	s.ArtifactDownloads.audited(key, now)

@@ -124,3 +124,45 @@ func TestListRunningAndWaitingStayInScope(t *testing.T) {
 		}
 	}
 }
+
+// KIN-706: an extension whose arguments name no project names it itself; the scope holds all the same, also when a
+// transport answers in the handler's place.
+func TestExtensionsNameTheirProject(t *testing.T) {
+	t.Parallel()
+	ran := 0
+	projects := map[string]string{"a": "p1", "b": "p2"}
+	ext := app.Extension{Operation: app.Operation{Name: "x_file", InputSchema: json.RawMessage(
+		`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)},
+		ProjectOf: func(_ context.Context, raw json.RawMessage) (string, error) {
+			var in struct{ ID string }
+			if err := json.Unmarshal(raw, &in); err != nil || projects[in.ID] == "" {
+				return "", app.ErrNotFound
+			}
+			return projects[in.ID], nil
+		},
+		Do: func(context.Context, app.Subject, json.RawMessage, *app.Call) (any, error) { ran++; return "x", nil }}
+	unnamed := ext
+	unnamed.Name, unnamed.ProjectOf = "x_unnamed", nil
+	log := &audit{}
+	s := &app.Service{Panel: &panel{}, Audit: log, Extensions: append(extended(new([]string)), ext, unnamed)}
+	c := app.Subject{ProjectIDs: []string{"p1"}, CanAct: true}
+	sent := 0
+	send := func(context.Context, app.Subject) (any, error) { sent++; return "sent", nil }
+	for args, want := range map[string]error{`{"id":"a"}`: nil, `{"id":"b"}`: app.ErrNotFound, `{"id":"c"}`: app.ErrNotFound} {
+		if _, err := s.Run(t.Context(), c, "x_file", json.RawMessage(args)); !errors.Is(err, want) {
+			t.Errorf("run %s: %v", args, err)
+		}
+		if _, err := s.RunRead(t.Context(), c, "x_file", json.RawMessage(args), send); !errors.Is(err, want) {
+			t.Errorf("read %s: %v", args, err)
+		}
+	}
+	if ran != 1 || sent != 1 || !slices.Contains(log.outcomes, "x_file:ok") || !slices.Contains(log.outcomes, "x_file:refused") {
+		t.Errorf("ran %d, sent %d, recorded %v", ran, sent, log.outcomes)
+	}
+	if _, err := s.Run(t.Context(), c, "x_unnamed", json.RawMessage(`{"id":"a"}`)); !errors.Is(err, app.ErrUnknownOperation) {
+		t.Errorf("an operation without a project is offered: %v", err)
+	}
+	if _, err := s.RunRead(t.Context(), c, "x_write", json.RawMessage(`{"projectId":"p1","key":"A-1"}`), send); err == nil || sent != 1 {
+		t.Errorf("an action run as a read: %v", err)
+	}
+}

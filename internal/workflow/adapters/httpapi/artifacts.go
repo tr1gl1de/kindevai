@@ -139,6 +139,13 @@ func (h *Handler) downloadArtifact(w http.ResponseWriter, r *http.Request) {
 	h.serveArtifact(w, r, d)
 }
 
+// SendAttachment sends an opened artifact to a client outside the panel (KIN-706): as the panel's download, never inline.
+func (h *Handler) SendAttachment(w http.ResponseWriter, r *http.Request, d app.ArtifactDownload) {
+	plain := r.Clone(r.Context())
+	plain.URL.RawQuery = ""
+	h.serveArtifact(w, plain, d)
+}
+
 // serveArtifact sends an opened artifact with the download headers, audited, and closes it.
 func (h *Handler) serveArtifact(w http.ResponseWriter, r *http.Request, d app.ArtifactDownload) {
 	defer func() { _ = d.File.Close() }()

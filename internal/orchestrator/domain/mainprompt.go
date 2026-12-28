@@ -149,7 +149,7 @@ func chosen(c *TrackerContext) []TrackerTask {
 const mainRules = `
 ## All projects (from the platform)
 - This chat covers every project listed above. Say which project each thing belongs to.
-- A task id or a key already names its project. create_task and create_issue also take "project":"<project id>": the project
+- A task id or a key already names its project. create_task, create_issue and create_report also take "project":"<project id>": the project
   the owner named. When they named none and there are several, still send the action with your best guess: the platform
   asks the owner which project it is.
 - Never carry text of one project into another: write titles, texts and comments in the owner's own words.

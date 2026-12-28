@@ -135,6 +135,7 @@ type Service struct {
 	Plans    Plans    // optional: without it a proposed plan is shown without what it changes
 	// Projects (optional) makes the main chat: without it there is none (KIN-652).
 	Projects ProjectLister
+	Reports  Reports      // optional: without it a message about a report does not say how that stands (KIN-704)
 	Issues   Issues       // optional: without it a tracker task is shown by its key
 	Logger   *slog.Logger // optional
 	Now      func() time.Time
@@ -162,7 +163,7 @@ func (s *Service) PostMessageKeyed(ctx context.Context, p auth.Principal, projec
 }
 
 // PostFromMCP is PostMessageKeyed for the words of an external agent that holds p's token (KIN-702): the run that
-// answers them asks a person before every change. Only a project's chat takes them.
+// answers them asks a person before every change (a report changes nothing). Only a project's chat takes them.
 func (s *Service) PostFromMCP(ctx context.Context, p auth.Principal, projectID, text, key string) (domain.Message, bool, error) {
 	if _, main := domain.MainOwner(projectID); main {
 		return domain.Message{}, false, domain.ErrNotFound
@@ -234,11 +235,12 @@ func (s *Service) addAssistant(ctx context.Context, projectID, text string, answ
 	return out, err
 }
 
-// PostSystem appends a platform message (a finished task's summary) to the project's chat, once per key: a replay
+// PostSystem appends a platform message (a finished task's summary) to the chat, once per key: a replay
 // of the same key posts nothing and is not an error. It writes on the transaction in ctx (the caller's), so the post
 // commits or rolls back with what it reports. n is the same message as data (the zero value: none). Trusted: not an HTTP
-// route; text is plain text and is bounded here.
-func (s *Service) PostSystem(ctx context.Context, projectID, key, text string, n domain.Notice) error {
+// route; text is plain text and is bounded here. projects are the ones it tells of: in a main chat it is withheld from
+// whoever no longer manages them.
+func (s *Service) PostSystem(ctx context.Context, chat, key, text string, n domain.Notice, projects ...string) error {
 	if key == "" {
 		return domain.ErrInvalidMessage
 	}
@@ -247,12 +249,12 @@ func (s *Service) PostSystem(ctx context.Context, projectID, key, text string, n
 		return domain.ErrInvalidMessage
 	}
 	return s.Tx.InTx(ctx, func(ctx context.Context) error {
-		sess, err := s.Repo.SessionOf(ctx, projectID, s.NewID(), s.Now())
+		sess, err := s.Repo.SessionOf(ctx, chat, s.NewID(), s.Now())
 		if err != nil {
 			return err
 		}
-		_, err = s.Repo.AddMessage(ctx, domain.Message{ID: s.NewID(), SessionID: sess.ID, ProjectID: projectID,
-			Role: domain.RoleSystem, Text: text, Key: key, Notice: n, CreatedAt: s.Now()})
+		_, err = s.Repo.AddMessage(ctx, domain.Message{ID: s.NewID(), SessionID: sess.ID, ProjectID: sess.ProjectID, OwnerID: sess.OwnerID,
+			Role: domain.RoleSystem, Text: text, Key: key, Notice: n, Projects: projects, CreatedAt: s.Now()})
 		if errors.Is(err, domain.ErrDuplicate) {
 			return nil
 		}
@@ -286,6 +288,7 @@ func (s *Service) Messages(ctx context.Context, p auth.Principal, projectID stri
 		next = list[limit-1].Seq
 	}
 	withhold(list, refs)
+	s.withReports(ctx, p, list)
 	return list, next, nil
 }
 
@@ -309,6 +312,7 @@ func (s *Service) MessagesAfter(ctx context.Context, p auth.Principal, projectID
 	more := len(list) > limit
 	list = list[:min(len(list), limit)]
 	withhold(list, refs)
+	s.withReports(ctx, p, list)
 	return list, more, nil
 }
 

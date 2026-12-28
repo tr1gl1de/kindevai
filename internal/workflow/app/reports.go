@@ -43,6 +43,8 @@ type ReportRepository interface {
 	PutReportDocument(ctx context.Context, reportID string, d domain.ReportDocument) error
 	DeleteReportDocuments(ctx context.Context, reportID string) error
 	DeletePartDocuments(ctx context.Context, reportID, repository string) error
+	// AskedReportsEnded returns the reports with a request key that were done or failed since then, the newest limit.
+	AskedReportsEnded(ctx context.Context, since time.Time, limit int) ([]domain.Report, error)
 }
 
 // Audit event kinds of reports.
@@ -123,6 +125,7 @@ func (s *Service) CreateReport(ctx context.Context, p auth.Principal, n NewRepor
 		if err := s.Reports.CreateReport(ctx, &r); err != nil {
 			return err
 		}
+		s.postReport(ctx, r)
 		return s.reportAudit(ctx, auditapp.UserActor(p), r, KindReportCreated, nil)
 	})
 	if err != nil {
@@ -500,6 +503,7 @@ func (s *Service) closeReport(ctx context.Context, r *domain.Report, resend bool
 	if err := s.endReport(ctx, r); err != nil {
 		return err
 	}
+	s.postReport(ctx, *r)
 	return s.reportAudit(ctx, auditapp.System(), *r, KindReportFinished, reportDetails(*r, n))
 }
 
@@ -556,6 +560,7 @@ func (s *Service) failStored(ctx context.Context, r *domain.Report, code domain.
 	if err := s.endReport(ctx, r); err != nil {
 		return err
 	}
+	s.postReport(ctx, *r)
 	d := reportDetails(*r, files)
 	d["error"], d["reason"] = string(r.Error), r.Reason
 	return s.reportAudit(ctx, auditapp.System(), *r, KindReportFailed, d)

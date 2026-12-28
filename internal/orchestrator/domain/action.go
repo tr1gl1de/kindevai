@@ -35,12 +35,15 @@ const (
 	ActionCreateIssue  ActionType = "create_issue"
 	ActionCommentIssue ActionType = "comment_issue"
 	ActionSetStage     ActionType = "set_stage"
+	// ActionCreateReport (KIN-704) asks for a long read-only study of the repository that ends in files; Text is its brief.
+	ActionCreateReport ActionType = "create_report"
 )
 
 // ActionTypes is the allowlist in a stable order.
 func ActionTypes() []ActionType {
 	return []ActionType{ActionCreateTask, ActionCancelTask, ActionInterruptTask, ActionRevisePlan, ActionNoteTask, ActionReorder,
-		ActionPauseTask, ActionResumeTask, ActionAnswer, ActionStartTask, ActionCreateIssue, ActionCommentIssue, ActionSetStage}
+		ActionPauseTask, ActionResumeTask, ActionAnswer, ActionStartTask, ActionCreateIssue, ActionCommentIssue, ActionSetStage,
+		ActionCreateReport}
 }
 
 // Tracker reports an action on the project's tracker: it may wait for the tracker, so it never runs inside a database
@@ -58,14 +61,15 @@ func (t ActionType) Tracker() bool {
 //   - create_task and note_task are keyed by the action's id: the repeat finds the task or the note of the first try, and a
 //     task is planned only while nobody planned it;
 //   - answer does nothing;
-//   - create_issue and comment_issue are keyed by the action's id in the tracker's own record of requests.
+//   - create_issue and comment_issue are keyed by the action's id in the tracker's own record of requests;
+//   - create_report is keyed by the action's id for good: the repeat finds the report of the first try.
 //
 // The others act on whatever state the task is in when they run, so a repeat can undo what a person did since: pause a
 // task they resumed, put back a plan or an order they replaced, stop an attempt or cancel a task they started again. An
 // unknown type is not repeatable.
 func (t ActionType) Repeatable() bool {
 	switch t {
-	case ActionCreateTask, ActionNoteTask, ActionAnswer:
+	case ActionCreateTask, ActionNoteTask, ActionAnswer, ActionCreateReport:
 		return true
 	case ActionCreateIssue, ActionCommentIssue: // the tracker keys the request by the action's id (KIN-649)
 		return true
@@ -93,7 +97,8 @@ func invalid(format string, a ...any) error {
 }
 
 // Action is a validated action. Which fields are set depends on Type: TaskID for the actions on one task, Title and
-// Text for create_task, Text for note_task and answer, Steps (a JSON array) for revise_plan, TaskIDs for reorder.
+// Text for create_task and create_report (its brief), Text for note_task and answer, Steps (a JSON array) for
+// revise_plan, TaskIDs for reorder.
 type Action struct {
 	Type    ActionType
 	TaskID  string
@@ -128,6 +133,7 @@ var fields = map[ActionType][]string{
 	ActionCreateIssue:   {"type", "title", "text", "start", "choice"},
 	ActionCommentIssue:  {"type", "key", "text", "choice"},
 	ActionSetStage:      {"type", "key", "stage", "choice"},
+	ActionCreateReport:  {"type", "title", "brief", "choice"},
 }
 
 // decodeObject reads one JSON object into its raw members. Keys are matched exactly (encoding/json would fold case) and
@@ -207,7 +213,7 @@ func ParseAction(payload []byte) (Action, error) {
 	var terr [3]error
 	a.TaskID, terr[0] = str(m, "taskId")
 	a.Title, terr[1] = str(m, "title")
-	a.Text, terr[2] = str(m, "text")
+	a.Text, terr[2] = str(m, textField(a.Type))
 	if err := errors.Join(terr[:]...); err != nil {
 		return Action{}, invalid("a field has the wrong type")
 	}
@@ -245,6 +251,10 @@ func ParseAction(payload []byte) (Action, error) {
 	case ActionCreateTask:
 		if a.Title == "" {
 			return Action{}, invalid("create_task needs a title")
+		}
+	case ActionCreateReport:
+		if a.Title == "" || a.Text == "" {
+			return Action{}, invalid("create_report needs a title and a brief")
 		}
 	case ActionRevisePlan:
 		if a.TaskID == "" {
@@ -304,9 +314,18 @@ func ParseAction(payload []byte) (Action, error) {
 
 var issueKey = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,31}-[0-9]{1,9}$`)
 
-// Encode is the action as a payload again, with what a rewrite of it may have changed (create_task and create_issue).
+// textField is the key of the action's text.
+func textField(t ActionType) string {
+	if t == ActionCreateReport {
+		return "brief"
+	}
+	return "text"
+}
+
+// Encode is the action as a payload again, with what a rewrite of it may have changed (create_task, create_issue and
+// create_report).
 func (a Action) Encode() []byte {
-	m := map[string]any{"type": string(a.Type), "title": a.Title, "text": a.Text}
+	m := map[string]any{"type": string(a.Type), "title": a.Title, textField(a.Type): a.Text}
 	if a.Start {
 		m["start"] = true
 	}

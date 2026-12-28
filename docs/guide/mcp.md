@@ -52,6 +52,10 @@ the same key posts nothing twice.
 In the chat the message is marked `[via MCP: <token name>]`. Whatever the orchestrator wants to change in answer to it
 becomes a card, even when the message names the task: a person confirms it in the panel, never a client over MCP.
 
+A report is the exception, as it only reads. A message that plainly asks for one in its first line ("Describe all of the
+business logic") starts it without a card: one per message, four an hour in a chat. It takes many minutes. The message
+with the code `report_done` or `report_failed` has `report` (`id`, `state`, `error`) and the `files` it ended in: get them as below.
+
 ## Get the files
 
 `list_artifacts` with a `projectId` lists the project's files, with a `taskId` as well the files of that task, newest

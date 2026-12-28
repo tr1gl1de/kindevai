@@ -170,16 +170,21 @@ func (r Report) Outcome() (code ReportError, reason string) {
 	if len(r.Parts) == 1 {
 		return r.Parts[0].Error, r.Parts[0].Reason
 	}
-	var b strings.Builder
-	for i, p := range r.Parts {
-		if i == 0 {
-			code = p.Error
-		} else {
-			b.WriteString("; ")
-		}
-		b.WriteString(p.Repository + ": " + cutUTF8(p.Reason, max(MaxReasonLen/len(r.Parts)-len(p.Repository)-4, 0)))
+	if len(r.Parts) > 0 {
+		code = r.Parts[0].Error
 	}
-	return code, b.String()
+	return code, r.FailedReasons()
+}
+
+// FailedReasons names the parts that failed with their reasons, which are untrusted; "" when none did.
+func (r Report) FailedReasons() string {
+	var out []string
+	for _, p := range r.Parts {
+		if p.State == ReportPartFailed {
+			out = append(out, p.Repository+": "+cutUTF8(p.Reason, max(MaxReasonLen/len(r.Parts)-len(p.Repository)-4, 0)))
+		}
+	}
+	return strings.Join(out, "; ")
 }
 
 // LastRun is the runner and CLI of the report's latest run; "" when none ran.

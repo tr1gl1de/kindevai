@@ -93,7 +93,7 @@ func (b ProjectBook) Route(raw []byte, taskProject func(taskID string) string) [
 	}
 	typ, _ := str(m, "type")
 	t := ActionType(typ)
-	if t == ActionCreateTask || t == ActionCreateIssue {
+	if t == ActionCreateTask || t == ActionCreateIssue || t == ActionCreateReport {
 		return b.create(m, raw)
 	}
 	if _, hinted := m["project"]; hinted { // what else it acts on names the project

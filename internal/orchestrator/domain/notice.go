@@ -24,11 +24,16 @@ const (
 	// NoticeUncovered (KIN-698) marks the line naming the projects an answer left out: its text holds project names, so
 	// it is shown as plain text; no parameters.
 	NoticeUncovered NoticeCode = "uncovered"
+	// A report asked for in the chat (KIN-704): Params.Report names it.
+	NoticeReportStarted NoticeCode = "report_started"
+	NoticeReportDone    NoticeCode = "report_done"
+	NoticeReportFailed  NoticeCode = "report_failed"
 )
 
 func (c NoticeCode) known() bool {
 	switch c {
-	case NoticeTaskMerged, NoticeTaskCompleted, NoticeTaskFailed, NoticePROpened, NoticeRunFailed, NoticeStopped, NoticeUncovered:
+	case NoticeTaskMerged, NoticeTaskCompleted, NoticeTaskFailed, NoticePROpened, NoticeRunFailed, NoticeStopped, NoticeUncovered,
+		NoticeReportStarted, NoticeReportDone, NoticeReportFailed:
 		return true
 	}
 	return false
@@ -48,9 +53,8 @@ const (
 
 // Limits of a notice's free text, in characters.
 const (
-	MaxNoticeTitle   = 200
+	MaxNoticeLine    = 200 // a title or a detail
 	MaxNoticeSummary = 2000
-	MaxNoticeDetail  = 200
 )
 
 // Notice is a platform message as data. The zero value is none: the message is its text only.
@@ -68,7 +72,9 @@ type NoticeParams struct {
 	// Retrying (run_failed only): the platform runs the messages again by itself.
 	Retrying *bool `json:"retrying,omitempty"`
 	// Asked (run_failed only) is the Seq of the newest message the failed run was to answer (KIN-702).
-	Asked     int64          `json:"asked,omitempty"`
+	Asked int64 `json:"asked,omitempty"`
+	// Report (report_* only) is stored here and served as the message's own fields.
+	Report    *ReportRef     `json:"report,omitempty"`
 	Untrusted *UntrustedText `json:"untrusted,omitempty"`
 }
 
@@ -89,13 +95,13 @@ func untrusted(u UntrustedText) *UntrustedText {
 // TaskNotice reports what happened to a task. title and summary are untrusted.
 func TaskNotice(code NoticeCode, taskID string, pullRequest int, title, summary string) Notice {
 	return Notice{Code: code, Params: NoticeParams{TaskID: taskID, PullRequest: pullRequest,
-		Untrusted: untrusted(UntrustedText{Title: plainLine(title, MaxNoticeTitle), Summary: plain(summary, MaxNoticeSummary)})}}
+		Untrusted: untrusted(UntrustedText{Title: plainLine(title), Summary: plain(summary, MaxNoticeSummary)})}}
 }
 
 // RunFailedNotice reports a run that ended without an answer. detail is the runner's untrusted text.
 func RunFailedNotice(reason RunFailure, detail string, retrying bool) Notice {
 	return Notice{Code: NoticeRunFailed, Params: NoticeParams{Reason: reason, Retrying: &retrying,
-		Untrusted: untrusted(UntrustedText{Detail: plainLine(detail, MaxNoticeDetail)})}}
+		Untrusted: untrusted(UntrustedText{Detail: plainLine(detail)})}}
 }
 
 // Encode returns the stored form ("" and "" for none); a code outside the set is an error.
@@ -129,6 +135,7 @@ func plain(s string, limit int) string {
 	return string(r[:min(len(r), limit)])
 }
 
-func plainLine(s string, limit int) string {
-	return plain(line(s), limit)
+// plainLine is clean text of one line, for a title or a detail.
+func plainLine(s string) string {
+	return plain(line(s), MaxNoticeLine)
 }

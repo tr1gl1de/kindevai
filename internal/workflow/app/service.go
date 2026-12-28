@@ -333,7 +333,9 @@ type Service struct {
 	Reports ReportRepository
 	// ReportCheckout says whether the runner prepared a checkout for a report's attempt (KIN-707); nil: not checked.
 	ReportCheckout func(ctx context.Context, runnerID, stepID string, fence int64) (bool, error)
-	Audit          AuditLog
+	// ReportChat tells the chat that asked for a report (KIN-704); nil: nobody is told.
+	ReportChat *ReportChat
+	Audit      AuditLog
 	// Attachments and AttachmentFiles store the plan chat's attachments and Uploads bounds the uploads in progress
 	// (KIN-123; with Discussion); any of them nil: the chat takes text only. AttachmentLimits are
 	// domain.DefaultAttachmentLimits when zero.

@@ -516,3 +516,42 @@ func TestReportPartsShareTheRoomForDocuments(t *testing.T) {
 		t.Fatalf("report %+v", v)
 	}
 }
+
+// KIN-707, KIN-704: a report on several repositories that was asked for in the chat tells it once, when the whole chain has
+// ended, with its files and with the repositories that failed, however the last part ended.
+func TestChatIsToldOfAReportWithAFailedPart(t *testing.T) {
+	t.Parallel()
+	for name, last := range map[string]func(t *testing.T, e reportEnv, a protocol.Assign){
+		"by the runner": func(t *testing.T, e reportEnv, a protocol.Assign) {
+			if err := e.ex.FailAttemptWithCode(t.Context(), e.runner, a.Step, a.Fence, "", "workspace: repository not found", e.clk.Now()); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"by the scheduler": func(t *testing.T, e reportEnv, _ protocol.Assign) {
+			e.clk.Add(workflow.DefaultReportTimeout + workflow.ChatAnswerGrace)
+			if err := e.wf.Schedule(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := newReportChat(t, newPartsEnv(t))
+			c.say(t, projectChat, askReport, reportAnswer)
+			id := c.one(t, projectChat, "report_started").Report.ID
+			if err := c.complete(t, c.start(t, id), "# App"); err != nil {
+				t.Fatal(err)
+			}
+			b := c.start(t, id)
+			if n := len(c.about(t, projectChat, "report_done")) + len(c.about(t, projectChat, "report_failed")) + len(c.about(t, projectChat, "report_started")); n != 1 {
+				t.Fatalf("%d messages about a report that goes on", n)
+			}
+			last(t, c.reportEnv, b)
+			m := c.one(t, projectChat, "report_done")
+			if len(m.Files) != 2 || !strings.Contains(m.Text, "Not covered in full: acme/web: ") || strings.Contains(m.Text, "acme/app: ") ||
+				!strings.HasPrefix(m.Params.Untrusted.Detail, "acme/web: ") {
+				t.Fatalf("%q %+v %+v", m.Text, m.Params.Untrusted, m.Files)
+			}
+		})
+	}
+}

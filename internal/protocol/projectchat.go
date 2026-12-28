@@ -21,5 +21,9 @@ func ProjectChatTask(projectID string) string {
 // and cleans its sessions the same way, and never a project's (a project id has no ":").
 func MainChatTask(userID string) string { return ProjectChatTask("user:" + userID) }
 
+// ProjectReportTask is the pseudo-task of the project's reports (KIN-701): the runner treats it as a project chat's, and
+// their sessions stay apart from the chat's.
+func ProjectReportTask(projectID string) string { return ProjectChatTask("report:" + projectID) }
+
 // IsProjectChatTask reports whether task is a project chat's pseudo-task.
 func IsProjectChatTask(task string) bool { return strings.HasPrefix(task, projectChatPrefix) }

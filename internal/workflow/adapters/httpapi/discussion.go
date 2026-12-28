@@ -58,6 +58,9 @@ type LimitsView struct {
 	ChatAnswerTokens     int   `json:"chatAnswerTokens"`
 	// How long a task chat turn may wait for a runner (KIN-419); 0 or absent in a PUT keeps the stored value.
 	ChatQueueTimeoutSec int64 `json:"chatQueueTimeoutSec"`
+	// The cap of a project report's run (KIN-701); 0 or absent in a PUT keeps the stored value.
+	ReportTimeoutSec int64 `json:"reportTimeoutSec"`
+	ReportTokens     int   `json:"reportTokens"`
 }
 
 // ThreadView is GET /api/tasks/{id}/discussion.
@@ -115,7 +118,8 @@ func limitsView(l domain.DiscussionLimits) LimitsView {
 	return LimitsView{MaxMessageChars: l.MaxMessageChars, MaxMessagesPerPlan: l.MaxMessagesPerPlan,
 		MaxMessagesPerHour: l.MaxMessagesPerHour, AnswerTimeoutSec: int64(l.AnswerTimeout / time.Second),
 		ChatAnswerTimeoutSec: int64(l.ChatAnswerTimeout / time.Second), ChatAnswerTokens: l.ChatAnswerTokens,
-		ChatQueueTimeoutSec: int64(l.ChatQueueTimeout / time.Second)}
+		ChatQueueTimeoutSec: int64(l.ChatQueueTimeout / time.Second),
+		ReportTimeoutSec:    int64(l.ReportTimeout / time.Second), ReportTokens: l.ReportTokens}
 }
 
 func (h *Handler) registerDiscussion(mux httpx.Router) {
@@ -274,11 +278,18 @@ func (h *Handler) setLimits(w http.ResponseWriter, r *http.Request) {
 	if req.ChatQueueTimeoutSec < 0 || req.ChatQueueTimeoutSec > 30*24*3600 {
 		req.ChatQueueTimeoutSec = 1 // out of range (and no overflow): refused by the validation
 	}
+	if req.ReportTimeoutSec < 0 || req.ReportTimeoutSec > 24*3600 {
+		req.ReportTimeoutSec = 1 // the same
+	}
+	if req.ReportTokens < 0 {
+		req.ReportTokens = 1
+	}
 	l, err := h.Service.SetDiscussionLimits(r.Context(), p, domain.DiscussionLimits{MaxMessageChars: req.MaxMessageChars,
 		MaxMessagesPerPlan: req.MaxMessagesPerPlan, MaxMessagesPerHour: req.MaxMessagesPerHour,
 		AnswerTimeout:     time.Duration(req.AnswerTimeoutSec) * time.Second,
 		ChatAnswerTimeout: time.Duration(req.ChatAnswerTimeoutSec) * time.Second, ChatAnswerTokens: req.ChatAnswerTokens,
-		ChatQueueTimeout: time.Duration(req.ChatQueueTimeoutSec) * time.Second})
+		ChatQueueTimeout: time.Duration(req.ChatQueueTimeoutSec) * time.Second,
+		ReportTimeout:    time.Duration(req.ReportTimeoutSec) * time.Second, ReportTokens: req.ReportTokens})
 	if err != nil {
 		h.discussionFail(w, err)
 		return

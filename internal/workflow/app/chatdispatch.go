@@ -59,11 +59,12 @@ func chatCandidates(cands []Candidate) []Candidate {
 	return slices.DeleteFunc(slices.Clone(cands), func(c Candidate) bool { return !c.Chats })
 }
 
-// chatHeld counts what each runner holds: the steps and the RUNNING chat turns (both take a slot of its limit).
+// chatHeld counts what each runner holds: the steps, the running reports and the RUNNING chat turns (each takes a slot of
+// its limit).
 func (s *Service) chatHeld(ctx context.Context) (map[string]int, error) {
-	held, err := s.Repo.HeldSteps(ctx)
-	if err != nil {
-		return nil, err
+	held, err := s.heldSlots(ctx)
+	if err != nil || s.Chats == nil {
+		return held, err
 	}
 	turns, err := s.Chats.ActiveChatTurns(ctx, MaxChatTurnsPerPass)
 	if err != nil {

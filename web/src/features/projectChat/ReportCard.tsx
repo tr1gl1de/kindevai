@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { OrchestratorFile, OrchestratorReport, ProjectChatMessage } from "../../api/types";
 import { Button } from "../../ui/Button";
@@ -76,6 +76,9 @@ export function MessageReport({ message: m, latest, projectId }: { message: Proj
   const stop = useStopReport(projectId);
   const { report } = m;
   const title = m.params?.untrusted?.title;
+  // The Stop button goes with the run (and is disabled while it works): the focus stays on the card it was in.
+  const card = useRef<HTMLDivElement>(null);
+  const keepFocus = useCallback(() => card.current?.focus(), []);
   const files = m.files?.length ? <ReportFiles files={m.files} projectId={report?.projectId ?? projectId ?? undefined} /> : null;
   if (!report) return files;
   const why = !latest ? undefined
@@ -83,7 +86,9 @@ export function MessageReport({ message: m, latest, projectId }: { message: Proj
       : report.state === "queued" && own(WAIT_KEY, report.error) ? t(WAIT_KEY[own(WAIT_KEY, report.error)!]) : undefined;
   const unknown = report.state === "failed" && !own(FAILED_KEY, report.error);
   return (
-    <div className={`chat-notice chat-report${latest && report.state === "failed" ? " chat-report-failed" : ""}`}>
+    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a fieldset is for form fields; this is a card that takes the focus
+    <div ref={card} tabIndex={-1} role="group" aria-label={words(report, latest, title)}
+      className={`chat-notice chat-report${latest && report.state === "failed" ? " chat-report-failed" : ""}`}>
       {latest && report.state === "running" ? <span className="chat-notice-icon chat-report-busy"><Spinner size="sm" /></span> : <Icon of={(latest && ICON[report.state]) || infoIcon} size={20} className="chat-notice-icon" />}
       <div className="stack chat-notice-body">
         <p className="row chat-notice-head">{words(report, latest, title)}</p>
@@ -91,16 +96,34 @@ export function MessageReport({ message: m, latest, projectId }: { message: Proj
         {why && <p className="chat-plain-text small">{unknown ? t("projectChat.report.why_unknown") : why}</p>}
         {files}
         {latest && underway(report.state) && (
-          <div className="actions">
-            <Button variant="ghost" size="sm" icon={<Icon of={stopIcon} />} loading={stop.isPending}
-              aria-label={title ? t("projectChat.report.stopName", { title: clip(title, 80) }) : undefined}
-              onClick={() => stop.mutate(report.id)}>
-              {t("chat.stop")}
-            </Button>
-          </div>
+          <StopReport title={title} pending={stop.isPending} onGone={keepFocus}
+            onStop={() => {
+              keepFocus();
+              stop.mutate(report.id);
+            }} />
         )}
-        {stop.isError && <p className="chat-plain-text small" role="alert">{errorMessage(t, stop.error)}</p>}
+        {latest && underway(report.state) && stop.isError && <p className="chat-plain-text small" role="alert">{errorMessage(t, stop.error)}</p>}
       </div>
+    </div>
+  );
+}
+
+function StopReport({ title, pending, onStop, onGone }: { title: string | undefined; pending: boolean; onStop: () => void; onGone: () => void }) {
+  const { t } = useTranslation();
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current!;
+    return () => {
+      if (el.contains(document.activeElement)) onGone();
+    };
+  }, [onGone]); // stable: the cleanup runs only when the button leaves the page
+  return (
+    <div ref={box} className="actions">
+      <Button variant="ghost" size="sm" icon={<Icon of={stopIcon} />} loading={pending}
+        aria-label={title ? t("projectChat.report.stopName", { title: clip(title, 80) }) : undefined}
+        onClick={onStop}>
+        {t("chat.stop")}
+      </Button>
     </div>
   );
 }

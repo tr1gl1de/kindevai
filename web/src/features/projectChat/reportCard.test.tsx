@@ -5,12 +5,13 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Artifact, OrchestratorAction, OrchestratorReport, ProjectChatMessage } from "../../api/types";
 import { createQueryClient } from "../../app/queryClient";
 import { createI18n, loadFullCatalogue, type Locale } from "../../i18n";
 import { json, server } from "../../test/msw";
 import { expectAccessible } from "../../test/render";
+import { REPORT_POLL_MS } from "./api";
 import { OrchestratorChat } from "./OrchestratorChat";
 
 const at = "2026-12-28T10:00:00Z";
@@ -120,8 +121,62 @@ describe("the state of a report", () => {
       return new HttpResponse(null, { status: 204 });
     }));
     await show([line("m1", 1, { report: report("running") })]);
-    await userEvent.click(await within(await log()).findByRole("button", { name: "Stop the report “Business logic”" }));
+    const chat = await log();
+    await userEvent.click(await within(chat).findByRole("button", { name: "Stop the report “Business logic”" }));
     await waitFor(() => expect(stopped).toEqual(["rep1"]));
+    // The button is disabled while it works and goes with the report: the focus stays on what it was about.
+    expect(within(chat).getByRole("group", { name: "Writing the report" })).toHaveFocus();
+  });
+
+  describe("as it moves on", () => {
+    afterEach(() => vi.useRealTimers());
+
+    /** The chat answers `running` until `end()`, then `done`: what the next read brings. */
+    async function moving() {
+      let state: OrchestratorReport["state"] = "running";
+      const view = await show([line("m1", 1, { report: report("running") })]);
+      server.use(http.get("/api/projects/p1/orchestrator/messages", () => json({ nextBefore: 0, messages: [line("m1", 1, { report: report(state) })] })));
+      const chat = await log();
+      await within(chat).findByText("Writing the report");
+      return { view, chat, end: () => { state = "done"; } };
+    }
+    const said = (container: HTMLElement) => [...container.querySelectorAll("output.visually-hidden")].map((o) => o.textContent);
+    const stopButton = (chat: HTMLElement) => within(chat).getByRole("button", { name: "Stop the report “Business logic”" });
+
+    it("is read again soon, shown and announced, and the focus on Stop stays on the card", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { view, chat, end } = await moving();
+      stopButton(chat).focus();
+      end();
+      await vi.advanceTimersByTimeAsync(REPORT_POLL_MS + 100);
+      expect(await within(chat).findByText("Report ready")).toBeInTheDocument();
+      expect(within(chat).queryByRole("button", { name: /Stop the report/ })).not.toBeInTheDocument();
+      expect(said(view.container)).toContain("Report ready");
+      expect(within(chat).getByRole("group", { name: "Report ready" })).toHaveFocus();
+    });
+
+    it("takes a stop that came too late for no error", async () => {
+      const { chat, end } = await moving();
+      server.use(http.post("/api/projects/p1/orchestrator/reports/rep1/stop", () => {
+        end();
+        return json({ error: "not_running", message: "over" }, 409);
+      }));
+      await userEvent.click(stopButton(chat));
+      expect(await within(chat).findByText("Report ready")).toBeInTheDocument();
+      expect(within(chat).queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("drops the error of a failed stop once the report is over", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { chat, end } = await moving();
+      server.use(http.post("/api/projects/p1/orchestrator/reports/rep1/stop", () => json({ error: "internal", message: "x" }, 500)));
+      await userEvent.click(stopButton(chat));
+      expect(await within(chat).findByRole("alert")).toBeInTheDocument();
+      end();
+      await vi.advanceTimersByTimeAsync(REPORT_POLL_MS + 100);
+      expect(await within(chat).findByText("Report ready")).toBeInTheDocument();
+      expect(within(chat).queryByRole("alert")).not.toBeInTheDocument();
+    });
   });
 
   it("is shown once, on the newest message about the report", async () => {
@@ -137,6 +192,16 @@ describe("the state of a report", () => {
     const chat = await log();
     expect(within(chat).queryByText("Report ready")).not.toBeInTheDocument();
     expect(within(chat).queryByText("business-logic.md")).not.toBeInTheDocument();
+  });
+});
+
+describe("a platform notice with files", () => {
+  it("keeps its words and has the files under them", async () => {
+    await show([line("m1", 1, { code: "task_failed", params: { untrusted: { title: "Python upgrade", summary: "Two tests fail." } }, files: [file] })]);
+    const chat = await log();
+    expect(await within(chat).findByRole("link", { name: "Download business-logic.md" })).toBeInTheDocument();
+    expect(within(chat).getByText("Python upgrade")).toBeInTheDocument();
+    expect(within(chat).getByText("Two tests fail.")).toBeInTheDocument();
   });
 });
 

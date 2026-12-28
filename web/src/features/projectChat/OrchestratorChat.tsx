@@ -163,8 +163,8 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
     const name = m.role === "user" ? (mine ? t("projectChat.you") : t("projectChat.someone")) : undefined;
     // "uncovered" is a platform line without a card of its own: its text, as it is.
     const notice = m.role !== "user" && !!m.code && m.code !== "uncovered";
-    // KIN-705: a report's progress and files. A platform line about one is the card itself; an answer keeps its words
-    // and has the card under them.
+    // KIN-705: a report's progress and files. A platform line about a report is the card itself; any other line keeps
+    // its words and has what it carries under them.
     const attached = m.role !== "user" && m.code !== "withheld" && (!!m.report || !!m.files?.length);
     const latest = !!m.report && reports.get(m.report.id) === m;
     const card = attached && <MessageReport message={m} latest={latest} projectId={projectId} />;
@@ -180,7 +180,7 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
       say: m.role === "user" && !mine ? t("taskFeed.saidBy", { name: t("projectChat.someone"), text: short(m.text, 100) }) : undefined,
       text: notice ? (card && m.report ? reportWords(m.report, latest, m.params?.untrusted?.title) : headline(m)) : m.text,
       // `breaks`: a line of the answer stays a line, as the plain text showed it.
-      body: notice ? (card || <Notice message={m} />) : answers(m) ? <Markdown text={m.text} breaks /> : <p className="chat-plain-text">{m.text}</p>,
+      body: notice ? (m.report ? card : <><Notice message={m} />{card}</>) : answers(m) ? <Markdown text={m.text} breaks /> : <p className="chat-plain-text">{m.text}</p>,
       by: { id: m.role === "user" ? (m.authorId ?? m.id) : m.role, name: name ?? t("projectChat.orchestrator"), at: m.createdAt },
     };
   });

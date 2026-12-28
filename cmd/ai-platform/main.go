@@ -334,7 +334,6 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	agentTools := &workflowapp.AgentTools{Runs: apv.Workflow}
 	wireAgentTools(agentTools, apv.Workflow, channel, runnerCommands(inst), strictReaches(netSvc), *publicURL, logger)                    // KIN-655
 	wireReportTools(files.Signer, channel, runnerCommands(inst), strictReaches(netSvc), apv.Workflow.ReportOfAttempt, *publicURL, logger) // KIN-701
-	apv.Workflow.ReportCheckout = reportCheckout(channel)                                                                                 // KIN-707
 	runActors := orchestratorActors{shareAccounts{identity.Users}}
 	// KIN-142 CLI usage limits: snapshots, refresh, routing preference and hold, limit alerts.
 	cliUsage := wireCLIUsage(inst, msg, audit, tel, channel, routingSvc, apv.Workflow, modules, *usageNotice)

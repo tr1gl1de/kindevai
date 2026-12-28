@@ -41,12 +41,19 @@ const (
 	minPartTokens = MinReportTokens
 )
 
-// Plan gives an unplanned report its parts: the main repository first, then the others in their order.
+// Plan gives an unplanned report its parts: the main repository first, then the others in their order. The one nameless
+// part of a report that ran during the upgrade to parts gets the repository it was started with, the main one.
 func (r *Report) Plan(repos []RepositoryInfo) {
-	if len(r.Parts) > 0 || len(repos) == 0 {
+	if len(repos) == 0 {
 		return
 	}
 	first := StartRepository(repos, "")
+	if len(r.Parts) == 1 && r.Parts[0].Repository == "" {
+		r.Parts[0].Repository = first
+	}
+	if len(r.Parts) > 0 {
+		return
+	}
 	r.Parts = []ReportPart{{Repository: first}}
 	for _, o := range repos {
 		if o.Name != first {
@@ -91,6 +98,27 @@ func (r Report) Share(limit time.Duration, tokens int) (part time.Duration, budg
 	}
 	n = max(n, 1)
 	return max(left/time.Duration(n), minPartTime), max(budgetLeft/int64(n), minPartTokens), ""
+}
+
+// DocumentRoom is how many bytes the documents of the current part may hold: an equal share of what the other parts' leave
+// of the report's limit, for it and the parts after it.
+func (r *Report) DocumentRoom(docs []ReportDocument) int {
+	part := r.Part()
+	if part == nil {
+		return 0
+	}
+	left, n := MaxReportBytes, 0
+	for _, d := range docs {
+		if d.Repository != part.Repository {
+			left -= len(d.Content)
+		}
+	}
+	for _, p := range r.Parts {
+		if p.State == ReportPartPending {
+			n++
+		}
+	}
+	return max(left/n, 0)
 }
 
 // Spend adds what a run spent.

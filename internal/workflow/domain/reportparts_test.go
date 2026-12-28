@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,9 @@ func TestReportPartsShareTheLimits(t *testing.T) {
 	startPart(t, &r, reportAt)
 	if more, err := r.EndPart("", "", reportAt.Add(7*time.Minute)); !more || err != nil || r.State != ReportQueued || r.Holds("r1", 2) {
 		t.Fatalf("first part %+v %v", r, err)
+	}
+	if r.Parts[0].RunnerID != "r1" || r.Parts[1].RunnerID != "" {
+		t.Fatalf("only the part that ran names a runner: %+v", r.Parts)
 	}
 	share(10*time.Minute, 140_000, "")
 	startPart(t, &r, reportAt)
@@ -119,21 +123,34 @@ func TestReportFileStem(t *testing.T) {
 	}
 }
 
-// KIN-707: two parts may use the same name; the number of documents is a part's limit, their size the report's.
+// KIN-707: two parts may use the same name, and neither's documents count for the other; the room for them is shared.
 func TestSaveDocumentCountsByPart(t *testing.T) {
 	t.Parallel()
 	docs := []ReportDocument{{"acme/app", "logic.md", "one"}}
-	if d, err := SaveDocument(docs, "acme/web", "logic.md", "two", true); err != nil || d != (ReportDocument{"acme/web", "logic.md", "two"}) {
+	for i := range MaxReportDocuments {
+		docs = append(docs, ReportDocument{"acme/app", string(rune('a'+i)) + ".md", "x"})
+	}
+	if d, err := SaveDocument(docs, "acme/web", 3, "logic.md", "two", true); err != nil || d != (ReportDocument{"acme/web", "logic.md", "two"}) {
 		t.Fatalf("%+v %v", d, err)
 	}
-	for i := range MaxReportDocuments {
-		docs = append(docs, ReportDocument{"acme/app", string(rune('a'+i)) + ".md", strings.Repeat("x", MaxReportBytes/MaxReportDocuments)})
+	var e *DocumentError
+	if _, err := SaveDocument(docs, "acme/web", 2, "logic.md", "two", true); !errors.As(err, &e) || e.Code != DocumentsTooLarge || e.Limit != 2 {
+		t.Fatalf("past the room: %v", err)
 	}
-	if _, err := SaveDocument(docs, "acme/web", "n.md", "x", false); err != nil {
-		t.Fatalf("another part's documents do not count: %v", err)
+
+	r := twoPartReport(t)
+	if got := r.DocumentRoom(nil); got != MaxReportBytes/3 {
+		t.Fatalf("first part %d", got)
 	}
-	if _, err := SaveDocument(docs, "acme/web", "n.md", strings.Repeat("x", 100), false); err == nil {
-		t.Fatal("their size does")
+	r.Parts[0].State = ReportPartDone
+	docs = []ReportDocument{{"acme/app", "a.md", strings.Repeat("x", 1000)}, {"acme/web", "b.md", "its own do not count"}}
+	if got := r.DocumentRoom(docs); got != (MaxReportBytes-1000)/2 {
+		t.Fatalf("second part %d", got)
+	}
+	r.Parts = r.Parts[:1]
+	r.Parts[0].State = ReportPartPending
+	if got := r.DocumentRoom(docs[:1]); got != MaxReportBytes {
+		t.Fatalf("one part %d", got)
 	}
 }
 

@@ -401,8 +401,11 @@ func (s *Service) startReport(ctx context.Context, r domain.Report, repos []doma
 		return err
 	}
 	repo := r.Part().Repository
-	if err := s.Reports.DeletePartDocuments(ctx, r.ID, repo); err != nil { // what an earlier run left is not this one's
-		return err
+	// What an earlier run left is not this one's. Of a report from before the parts it is kept under no repository.
+	for _, of := range []string{repo, ""} {
+		if err := s.Reports.DeletePartDocuments(ctx, r.ID, of); err != nil {
+			return err
+		}
 	}
 	shown := r
 	shown.Title, shown.Brief = redact.Text(r.Title), redact.Lines(r.Brief)
@@ -691,7 +694,7 @@ func (s *Service) SaveReportDocument(ctx context.Context, stepID, runnerID strin
 		if p := r.Part(); p != nil {
 			repo = p.Repository
 		}
-		if out, err = domain.SaveDocument(docs, repo, redact.Text(name), content, add); err == nil {
+		if out, err = domain.SaveDocument(docs, repo, r.DocumentRoom(docs), redact.Text(name), content, add); err == nil {
 			err = s.reportQuota(ctx, docs, out)
 		}
 		var document *domain.DocumentError

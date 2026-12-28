@@ -175,6 +175,9 @@ func (r *Report) Requeue(ran bool, now time.Time) error {
 	if err := r.need(ReportRunning); err != nil {
 		return err
 	}
+	if p := r.Part(); p != nil && p.RunnerID == "" { // a run from before the parts: what it saved is still its files
+		p.RunnerID, p.Agent = r.RunnerID, r.Agent
+	}
 	if ran {
 		r.stopClock(now)
 		r.QueuedAt = now
@@ -274,7 +277,7 @@ func (e *DocumentError) Error() string {
 	case DocumentTooMany:
 		return fmt.Sprintf("a run saves at most %d documents", e.Limit)
 	case DocumentsTooLarge:
-		return fmt.Sprintf("the report's documents hold at most %d bytes together", e.Limit)
+		return fmt.Sprintf("the documents of this run hold at most %d bytes together", e.Limit)
 	}
 	return e.Code
 }
@@ -298,8 +301,8 @@ func ReportDocumentName(raw string) (string, error) {
 }
 
 // SaveDocument is the document name of the repository's part after content was written to it, or added to its end, within
-// the limits of a report that holds docs: their number is a part's, their size the whole report's.
-func SaveDocument(docs []ReportDocument, repository, raw, content string, add bool) (ReportDocument, error) {
+// the limits of a part: MaxReportDocuments documents of room bytes together (Report.DocumentRoom). docs are the report's.
+func SaveDocument(docs []ReportDocument, repository string, room int, raw, content string, add bool) (ReportDocument, error) {
 	name, err := ReportDocumentName(raw)
 	if err != nil {
 		return ReportDocument{}, err
@@ -313,10 +316,11 @@ func SaveDocument(docs []ReportDocument, repository, raw, content string, add bo
 	total, count, known := 0, 0, false
 	d := ReportDocument{Repository: repository, Name: name, Content: content}
 	for _, o := range docs {
-		if o.Repository == repository {
-			count++
+		if o.Repository != repository {
+			continue
 		}
-		if o.Repository != repository || o.Name != name {
+		count++
+		if o.Name != name {
 			total += len(o.Content)
 			continue
 		}
@@ -330,8 +334,8 @@ func SaveDocument(docs []ReportDocument, repository, raw, content string, add bo
 		return ReportDocument{}, &DocumentError{Code: DocumentTooMany, Limit: MaxReportDocuments}
 	case len(d.Content) > MaxDocumentBytes:
 		return ReportDocument{}, &DocumentError{Code: DocumentTooLarge, Limit: MaxDocumentBytes}
-	case total+len(d.Content) > MaxReportBytes:
-		return ReportDocument{}, &DocumentError{Code: DocumentsTooLarge, Limit: MaxReportBytes}
+	case total+len(d.Content) > room:
+		return ReportDocument{}, &DocumentError{Code: DocumentsTooLarge, Limit: room}
 	case !d.markdown():
 		return ReportDocument{}, &DocumentError{Code: DocumentNotMarkdown}
 	}

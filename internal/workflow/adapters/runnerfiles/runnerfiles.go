@@ -81,6 +81,7 @@ func NewSignerKey(key []byte) (*Signer, error) {
 const (
 	purposeAttachment = "kindevai-runner-attachment/1"
 	purposeOutputs    = "kindevai-runner-outputs/1"
+	purposeReport     = "kindevai-runner-report/1"
 )
 
 func (s *Signer) mac(purpose, payload string) []byte {
@@ -131,6 +132,15 @@ func (s *Signer) SignOutputs(runner, step string, fence int64) string {
 
 // VerifyOutputs checks an upload token and returns its grant (ErrToken).
 func (s *Signer) VerifyOutputs(tok string) (Grant, error) { return s.verify(purposeOutputs, tok) }
+
+// SignReport returns the token of a report run's tool (KIN-701), valid for OutputsTokenTTL; every use needs the attempt to
+// be current besides.
+func (s *Signer) SignReport(runner, step string, fence int64) string {
+	return s.sign(purposeReport, Grant{Runner: runner, Step: step, Fence: fence, Expires: s.Now().Add(OutputsTokenTTL).Unix()})
+}
+
+// VerifyReport checks a report run's token and returns its grant (ErrToken).
+func (s *Signer) VerifyReport(tok string) (Grant, error) { return s.verify(purposeReport, tok) }
 
 // Attachments are the workflow's: the current attempt check and the stored files.
 type Attachments interface {

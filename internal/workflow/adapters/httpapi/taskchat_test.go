@@ -114,6 +114,35 @@ func TestChatAnswerCapAPI(t *testing.T) {
 	}
 }
 
+// KIN-701: so does the cap of a project report's run.
+func TestReportCapAPI(t *testing.T) {
+	t.Parallel()
+	srv, svc := newServer(t)
+	repo := svc.Repo.(*sqlite.Repository)
+	svc.Planning, svc.Discussion = repo, repo
+	const base = `{"maxMessageChars":10,"maxMessagesPerPlan":1,"maxMessagesPerHour":5,"answerTimeoutSec":600`
+	for _, c := range []struct {
+		body         string
+		code         int
+		secs, tokens int
+	}{
+		{base + `}`, http.StatusOK, 1800, 1_000_000},
+		{base + `,"reportTimeoutSec":3600,"reportTokens":2000000}`, http.StatusOK, 3600, 2_000_000},
+		{base + `}`, http.StatusOK, 3600, 2_000_000},
+		{base + `,"reportTimeoutSec":60}`, http.StatusUnprocessableEntity, 3600, 2_000_000},
+		{base + `,"reportTimeoutSec":99999999999}`, http.StatusUnprocessableEntity, 3600, 2_000_000},
+		{base + `,"reportTokens":-1}`, http.StatusUnprocessableEntity, 3600, 2_000_000},
+	} {
+		if code := call(t, srv, "owner", http.MethodPut, "/api/plan-discussion/limits", c.body, nil); code != c.code {
+			t.Fatalf("%s: %d", c.body, code)
+		}
+		var l LimitsView
+		if call(t, srv, "owner", http.MethodGet, "/api/plan-discussion/limits", "", &l); l.ReportTimeoutSec != int64(c.secs) || l.ReportTokens != c.tokens {
+			t.Fatalf("%s: %+v", c.body, l)
+		}
+	}
+}
+
 // KIN-421: an answer from a fresh session says so (freshSession), so the chat can tell the reader.
 func TestChatMessageViewFreshSession(t *testing.T) {
 	t.Parallel()

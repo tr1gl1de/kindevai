@@ -16,12 +16,13 @@ import { Skeleton } from "../../ui/Skeleton";
 import { useCappedWait } from "../../ui/useCappedWait";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { ActionCards, byMessage, destructive, singles } from "./ActionCards";
-import { keys, oldestFirst, readNewest, useAwaiting, useProjectActions, useProjectChat, usePostProjectMessage, useRunStream, type ChatScope } from "./api";
+import { keys, oldestFirst, readNewest, reportLines, useAwaiting, useProjectActions, useProjectChat, usePostProjectMessage, useRunStream, type ChatScope } from "./api";
 import { useWaitingLines } from "./Waiting";
 import { useProject, useProjects } from "../projects/api";
 import { Notice, useNoticeHeadline } from "./Notice";
 import { canChat } from "./panel";
 import { ProjectStream } from "./ProjectStream";
+import { MessageReport, useReportWords, useSaidReports } from "./ReportCard";
 import { RunLine, RunTodo, useRunWords } from "./RunLine";
 import { short } from "../planDiscussion/plainText";
 import { usePaused } from "../thinking/paused";
@@ -134,6 +135,7 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `olderPages` and `olderLeft` are the triggers
   }, [readingOlder, olderLeft, olderFailed, olderPages]);
   const headline = useNoticeHeadline();
+  const reportWords = useReportWords();
   const runWords = useRunWords();
   const box = useRef<HTMLTextAreaElement>(null);
   // Cards follow the lines on screen: older actions are read until they reach back to the oldest line shown.
@@ -149,6 +151,8 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
   const [said, setSaid] = useState({ words: "", n: 0 });
   const say = (words: string) => setSaid((last) => ({ words, n: last.n + 1 }));
   const grouped = byMessage(found);
+  const reports = reportLines(stored);
+  useSaidReports(reports, say);
   // One main button: the oldest action still waiting for a tap on a card of its own (candidates of a choice are equals).
   const primaryId = stored.flatMap((m) => singles(grouped.get(m.id) ?? [])).sort((a, b) => a.cursor - b.cursor)
     .find((a) => a.status === "pending_confirmation" && !destructive(a))?.id;
@@ -159,17 +163,24 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
     const name = m.role === "user" ? (mine ? t("projectChat.you") : t("projectChat.someone")) : undefined;
     // "uncovered" is a platform line without a card of its own: its text, as it is.
     const notice = m.role !== "user" && !!m.code && m.code !== "uncovered";
+    // KIN-705: a report's progress and files. A platform line about a report is the card itself; any other line keeps
+    // its words and has what it carries under them.
+    const attached = m.role !== "user" && m.code !== "withheld" && (!!m.report || !!m.files?.length);
+    const latest = !!m.report && reports.get(m.report.id) === m;
+    const card = attached && <MessageReport message={m} latest={latest} projectId={projectId} />;
     return {
       ...own,
-      under: cards ? <>{own?.under}<ActionCards actions={cards} projectId={projectId} projects={projects} primaryId={primaryId} stale={acts.stale} onSaid={say} /></> : own?.under,
+      under: cards || (card && !notice)
+        ? <>{own?.under}{!notice && card}{cards && <ActionCards actions={cards} projectId={projectId} projects={projects} primaryId={primaryId} stale={acts.stale} onSaid={say} />}</>
+        : own?.under,
       id: m.id,
       author: m.role === "system" ? "notice" : m.role === "user" ? "user" : "agent",
       authorName: name,
       other: m.role === "user" && !mine,
       say: m.role === "user" && !mine ? t("taskFeed.saidBy", { name: t("projectChat.someone"), text: short(m.text, 100) }) : undefined,
-      text: notice ? headline(m) : m.text,
+      text: notice ? (card && m.report ? reportWords(m.report, latest, m.params?.untrusted?.title) : headline(m)) : m.text,
       // `breaks`: a line of the answer stays a line, as the plain text showed it.
-      body: notice ? <Notice message={m} /> : answers(m) ? <Markdown text={m.text} breaks /> : <p className="chat-plain-text">{m.text}</p>,
+      body: notice ? (m.report ? card : <><Notice message={m} />{card}</>) : answers(m) ? <Markdown text={m.text} breaks /> : <p className="chat-plain-text">{m.text}</p>,
       by: { id: m.role === "user" ? (m.authorId ?? m.id) : m.role, name: name ?? t("projectChat.orchestrator"), at: m.createdAt },
     };
   });

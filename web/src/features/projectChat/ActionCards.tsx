@@ -34,6 +34,7 @@ const TYPE_KEY = {
   reorder: "projectChat.actions.type_reorder",
   pause_task: "projectChat.actions.type_pause_task",
   resume_task: "projectChat.actions.type_resume_task",
+  create_report: "projectChat.actions.type_create_report",
   answer: "projectChat.actions.type_answer",
   // KIN-656: the tracker actions of KIN-650.
   start_task: "projectChat.actions.type_start_task",
@@ -74,6 +75,7 @@ const DONE_KEY = {
   reorder: "projectChat.actions.done_reorder",
   pause_task: "projectChat.actions.done_pause_task",
   resume_task: "projectChat.actions.done_resume_task",
+  create_report: "projectChat.actions.done_create_report",
   answer: "projectChat.actions.done_answer",
   start_task: "projectChat.actions.done_start_task",
   create_issue: "projectChat.actions.done_create_issue",
@@ -90,6 +92,7 @@ const CONFIRM_KEY = {
   reorder: "projectChat.actions.confirm_reorder",
   pause_task: "projectChat.actions.confirm_pause_task",
   resume_task: "projectChat.actions.confirm_resume_task",
+  create_report: "projectChat.actions.confirm_create_report",
   answer: "projectChat.actions.confirm_answer",
   start_task: "projectChat.actions.confirm_start_task",
   create_issue: "projectChat.actions.confirm_create_issue",
@@ -300,13 +303,14 @@ export function ActionCard({ action: a, projectId, project, primary = false, sta
   const done = a.status === "applied" || a.status === "accepted";
   const tracker = !!type && TRACKER.has(type);
   // Every action but create_task and the tracker's is about a task that must be there; a rejection already says why.
-  const gone = !!type && !tracker && tasks.length === 0 && (type === "create_task" ? a.status === "applied" : done || pending);
+  const report = type === "create_report";
+  const gone = !!type && !tracker && !report && tasks.length === 0 && (type === "create_task" ? a.status === "applied" : done || pending);
   const goneLine = gone && <p className="chat-plain-text muted small">{t("projectChat.actions.taskGone")}</p>;
   const wrongState = a.reason === "wrong_state";
   const result = a.result && !wrongState && <ResultNote result={a.result} />;
   // Why it cannot be confirmed: nothing to show, or a plan with nothing to compare it with.
   const unreadable = !gone && (tracker ? (shown(type, a) ? undefined : "projectChat.actions.unreadable")
-    : !q ? "projectChat.actions.unreadable" : type === "revise_plan" && !q.planRevision ? "projectChat.actions.noPlan" : undefined);
+    : !q || (report && !q.title && !q.text) ? "projectChat.actions.unreadable" : type === "revise_plan" && !q.planRevision ? "projectChat.actions.noPlan" : undefined);
   const issue = a.issue && <Issue issue={a.issue} />;
   const where = project && a.projectId && <ProjectName id={a.projectId} name={project} />;
   // A new issue that is to be worked on at once: the start is a card of its own only after the issue exists.
@@ -358,6 +362,7 @@ export function ActionCard({ action: a, projectId, project, primary = false, sta
           <span>{t(DONE_KEY[type])}</span>
         </p>
         {issue}
+        {report && q?.title && <p className="chat-plain-text action-card-title">{q.title}</p>}
         {tasks.length > 0 && <Tasks tasks={tasks} numbered={type === "reorder"} />}
         {(type === "note_task" || type === "answer" || type === "comment_issue") && q?.text && <Words text={q.text} />}
         {type === "revise_plan" && q?.steps && <Plan proposal={q} />}
@@ -395,6 +400,7 @@ export function ActionCard({ action: a, projectId, project, primary = false, sta
         {pending && projectId !== undefined && (
           <>
             {!gone && <p className="chat-plain-text small">{t(!type ? "projectChat.actions.needsReload" : unreadable || (type === "create_task" ? "projectChat.actions.needsConfirmCreate"
+              : report ? "projectChat.actions.needsConfirmReport"
               : tracker ? "projectChat.actions.needsConfirmTracker" : "projectChat.actions.needsConfirm"))}</p>}
             <div className="actions">
               {type && !gone && !unreadable && (

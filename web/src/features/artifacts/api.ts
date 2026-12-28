@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { Artifact, ArtifactList, ArtifactShareList, CreatedArtifactShare } from "../../api/types";
+import type { Artifact, ArtifactList, ArtifactShareList, CreatedArtifactShare, ProjectFileList } from "../../api/types";
 
 /** How often the panel looks for new files while it is shown (an attempt may return files at any time). */
 export const ARTIFACTS_POLL_MS = 15_000;
@@ -11,7 +11,11 @@ export const CSV_PREVIEW_ROWS = 1000;
 /** Larger images are not previewed (the whole file would sit in memory): details and download instead. */
 export const IMAGE_PREVIEW_BYTES = 25 << 20;
 
+/** Whose files: a task's (its id) or a project chat's (KIN-699), which have no external links and no delete. */
+export type FileSource = string | { projectId: string };
+
 const path = (taskId: string) => `/api/tasks/${encodeURIComponent(taskId)}/artifacts`;
+const filesPath = (source: FileSource) => (typeof source === "string" ? path(source) : `/api/projects/${encodeURIComponent(source.projectId)}/files`);
 
 /** The task's artifacts by attempt, newest first (KIN-131). */
 export function useArtifacts(taskId: string) {
@@ -24,8 +28,20 @@ export function useArtifacts(taskId: string) {
 }
 
 /** The download URL: an attachment; with inline, images, PDFs and text kinds open in the browser (text as text/plain). */
-export const artifactUrl = (taskId: string, a: Pick<Artifact, "id">, inline = false) =>
-  `${path(taskId)}/${encodeURIComponent(a.id)}${inline ? "?inline=1" : ""}`;
+export const artifactUrl = (source: FileSource, a: Pick<Artifact, "id">, inline = false) =>
+  `${filesPath(source)}/${encodeURIComponent(a.id)}${inline ? "?inline=1" : ""}`;
+
+/**
+ * The project's files (KIN-699), read for the messages that name them: what is not here is gone. `ids`: a message with a
+ * file not read before reads the list again.
+ */
+export function useProjectFiles(projectId: string | undefined, ids: string[]) {
+  return useQuery({
+    queryKey: ["project-files", projectId, ids.join()],
+    queryFn: ({ signal }) => api<ProjectFileList>("GET", filesPath({ projectId: projectId! }), undefined, signal),
+    enabled: !!projectId && ids.length > 0,
+  });
+}
 
 export class PreviewError extends Error {
   constructor(readonly status: number) {
@@ -77,8 +93,9 @@ export function useShares(taskId: string, artId: string | undefined) {
  * Whether the caller may create share links in this task: the platform's setting and the caller's role are the same
  * for every file of a task, so one file's answer stands for all (any error = no links).
  */
-export function useCanLink(taskId: string, anyArtId: string | undefined): boolean {
-  return useShares(taskId, anyArtId).data?.canShare === true;
+export function useCanLink(source: FileSource, anyArtId: string | undefined): boolean {
+  const task = typeof source === "string" ? source : undefined;
+  return useShares(task ?? "", task === undefined ? undefined : anyArtId).data?.canShare === true;
 }
 
 /** Lifetimes offered for a link, in seconds (the server takes 5 min … 7 days; 24 h is its default). */

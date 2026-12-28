@@ -234,3 +234,12 @@
 .run-todo {
   margin: 0;
 }
+/* KIN-705: a report is a notice of the platform with its files under it; only a failure is coloured. */
+.chat-report-failed > .chat-notice-icon {
+  color: var(--danger);
+}
+.chat-report-busy {
+  display: inline-flex;
+  justify-content: center;
+  width: 20px;
+}

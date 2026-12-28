@@ -6,7 +6,7 @@ import { Dialog } from "../../ui/Dialog";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { Spinner } from "../../ui/Spinner";
 import { formatBytes } from "../../ui/format";
-import { artifactUrl, CSV_PREVIEW_ROWS, useCanLink, fetchArtifact, IMAGE_PREVIEW_BYTES, TEXT_PREVIEW_BYTES } from "./api";
+import { artifactUrl, CSV_PREVIEW_ROWS, useCanLink, fetchArtifact, IMAGE_PREVIEW_BYTES, TEXT_PREVIEW_BYTES, type FileSource } from "./api";
 import { parseCsv } from "./csv";
 import { DeleteArtifactButton } from "./DeleteArtifact";
 import { DownloadLink, kindName, ShareButton } from "./FileCard";
@@ -24,8 +24,8 @@ import { FieldError } from "../../ui/FieldError";
  * new-tab and download fallback (Chromium may refuse a PDF under the download's sandbox CSP), anything else as details
  * with a download. Escape or Close closes it; focus returns to the button that opened it.
  */
-export function ArtifactPreview({ taskId, a, opener, share, canDelete = false, onClose }: {
-  taskId: string;
+export function ArtifactPreview({ source, a, opener, share, canDelete = false, onClose }: {
+  source: FileSource;
   a: Artifact;
   opener?: HTMLElement | null;
   /** Open with the share-link section shown (the card's Share button). */
@@ -35,7 +35,8 @@ export function ArtifactPreview({ taskId, a, opener, share, canDelete = false, o
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const canLink = useCanLink(taskId, a.id);
+  const canLink = useCanLink(source, a.id);
+  const task = typeof source === "string" ? source : undefined;
   const [sharing, setSharing] = useState(Boolean(share));
   return (
     <Dialog
@@ -61,29 +62,29 @@ export function ArtifactPreview({ taskId, a, opener, share, canDelete = false, o
               {t("artifacts.share")}
             </Button>
           ) : (
-            <ShareButton taskId={taskId} a={a} size="md" />
+            <ShareButton source={source} a={a} size="md" />
           )}
-          <DownloadLink taskId={taskId} a={a} size="md" variant="secondary" />
-          {canDelete && <DeleteArtifactButton taskId={taskId} a={a} size="md" anchor={opener} onDeleted={onClose} />}
+          <DownloadLink source={source} a={a} size="md" variant="secondary" />
+          {canDelete && task && <DeleteArtifactButton taskId={task} a={a} size="md" anchor={opener} onDeleted={onClose} />}
         </>
       }
     >
-      {canLink && sharing && <ShareLinks taskId={taskId} a={a} />}
-      <Body key={a.id} taskId={taskId} a={a} />
+      {canLink && task && sharing && <ShareLinks taskId={task} a={a} />}
+      <Body key={a.id} source={source} a={a} />
     </Dialog>
   );
 }
 
-function Body({ taskId, a }: { taskId: string; a: Artifact }) {
+function Body({ source, a }: { source: FileSource; a: Artifact }) {
   const kind = previewKind(a.kind, a.inline);
   if (kind === "image" && a.size > IMAGE_PREVIEW_BYTES) return <Details a={a} tooLarge />;
   switch (kind) {
     case "pdf":
-      return <PdfPreview taskId={taskId} a={a} />;
+      return <PdfPreview source={source} a={a} />;
     case "none":
       return <Details a={a} />;
     default:
-      return <Loaded taskId={taskId} a={a} kind={kind} />;
+      return <Loaded source={source} a={a} kind={kind} />;
   }
 }
 
@@ -117,9 +118,9 @@ function usePreviewData(url: string, image: boolean, truncated: boolean): Load {
   return load;
 }
 
-function Loaded({ taskId, a, kind }: { taskId: string; a: Artifact; kind: "markdown" | "csv" | "text" | "image" }) {
+function Loaded({ source, a, kind }: { source: FileSource; a: Artifact; kind: "markdown" | "csv" | "text" | "image" }) {
   const { t } = useTranslation();
-  const load = usePreviewData(artifactUrl(taskId, a, true), kind === "image", a.size > TEXT_PREVIEW_BYTES);
+  const load = usePreviewData(artifactUrl(source, a, true), kind === "image", a.size > TEXT_PREVIEW_BYTES);
   if (load.state === "loading") {
     return (
       <p className="muted" aria-live="polite">
@@ -187,9 +188,9 @@ function CsvTable({ text, cut }: { text: string; cut: boolean }) {
   );
 }
 
-function PdfPreview({ taskId, a }: { taskId: string; a: Artifact }) {
+function PdfPreview({ source, a }: { source: FileSource; a: Artifact }) {
   const { t } = useTranslation();
-  const url = artifactUrl(taskId, a, true);
+  const url = artifactUrl(source, a, true);
   return (
     <>
       <iframe src={url} title={a.name} className="artifact-pdf" sandbox="" />

@@ -20,6 +20,8 @@ export const PAGE_SIZE = 30;
 export const ACTIVE_POLL_MS = 3000;
 /** Otherwise other people's and devices' messages still show up. */
 export const IDLE_POLL_MS = 15_000;
+/** A report takes minutes: its state is read this often while it waits or runs. */
+export const REPORT_POLL_MS = 5000;
 /** A question older than this is no longer "being answered" on the page. */
 export const WAIT_MS = 2 * 60_000;
 
@@ -32,7 +34,12 @@ export function useProjectChat(projectId: ChatScope) {
     queryFn: ({ pageParam, signal }) =>
       api<ProjectChatPage>("GET", `${path(projectId)}?limit=${PAGE_SIZE}${pageParam ? `&before=${pageParam}` : ""}`, undefined, signal),
     getNextPageParam: (last) => last.nextBefore || undefined,
-    refetchInterval: (q) => !paused && (awaitingAnswer(oldestFirst(q.state.data?.pages)) ? ACTIVE_POLL_MS : IDLE_POLL_MS),
+    refetchInterval: (q) => {
+      if (paused) return false;
+      const list = oldestFirst(q.state.data?.pages);
+      if (awaitingAnswer(list)) return ACTIVE_POLL_MS;
+      return reportUnderway(list) ? REPORT_POLL_MS : IDLE_POLL_MS;
+    },
     refetchIntervalInBackground: false,
   });
   useReadOnResume(paused, () => chat.refetch({ cancelRefetch: false }));
@@ -43,6 +50,14 @@ export function useProjectChat(projectId: ChatScope) {
 export function oldestFirst(pages: ProjectChatPage[] | undefined): ProjectChatMessage[] {
   return (pages ?? []).flatMap((p) => p.messages).reverse();
 }
+
+/** The newest line about each report says how it stands. */
+export function reportLines(list: ProjectChatMessage[]): Map<string, ProjectChatMessage> {
+  return new Map(list.flatMap((m) => (m.report && m.code !== "withheld" ? [[m.report.id, m] as const] : [])));
+}
+
+export const underway = (state: string) => state === "queued" || state === "running";
+const reportUnderway = (list: ProjectChatMessage[]) => [...reportLines(list).values()].some((m) => underway(m.report!.state));
 
 /** When the question at the end stops being awaited, in ms since the epoch; null when no question is open. */
 export function awaitingUntil(list: ProjectChatMessage[]): number | null {
@@ -111,6 +126,21 @@ export function useStopRun(projectId: ChatScope) {
       void qc.invalidateQueries({ queryKey: ["project-actions", projectId] });
       void qc.invalidateQueries({ queryKey: liveKey(projectId) });
     },
+  });
+}
+
+/** KIN-704: ends a report the person saw queued or running. Over already (409) is no error: the chat is read again. */
+export function useStopReport(projectId: ChatScope) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (reportId: string) => {
+      try {
+        await api<unknown>("POST", `${base(projectId)}/reports/${encodeURIComponent(reportId)}/stop`);
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 409)) throw e;
+      }
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.chat(projectId) }),
   });
 }
 

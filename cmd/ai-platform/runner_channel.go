@@ -25,7 +25,7 @@ import (
 // newRunnerChannel wires the runner command/event channel (KIN-22): commands go into per-runner transactional
 // command logs; events are checked against the workflow's fencing tokens.
 func newRunnerChannel(inst *bootstrap.Installation, wf *workflowapp.Service, ret runners.RetentionPolicy, logger *slog.Logger) *runnersapp.Channel {
-	return &runnersapp.Channel{
+	ch := &runnersapp.Channel{
 		Repo:            runnersdb.New(inst.DB),
 		Agents:          runnersdb.New(inst.DB), // KIN-231: only command kinds the runner advertised
 		Executions:      runnerExecutions{wf},
@@ -35,6 +35,8 @@ func newRunnerChannel(inst *bootstrap.Installation, wf *workflowapp.Service, ret
 		Logger:          logger,
 		MaxStoredOutput: ret.MaxOutputBytes,
 	}
+	wf.ReportCheckout = reportCheckout(ch) // KIN-707
+	return ch
 }
 
 // reportOutputStorage shows the stored runner output against its limit in the Storage Overview and raises the
@@ -165,7 +167,7 @@ func (r runnerExecutions) StartAttempt(ctx context.Context, runnerID, step strin
 		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
 	}
 	if report(step) {
-		return attemptError(r.wf.CheckReportAttempt(ctx, step, runnerID, fence))
+		return attemptError(r.wf.StartReportAttempt(ctx, step, runnerID, fence))
 	}
 	if planning(step) {
 		return attemptError(r.wf.StartPlanningAttempt(ctx, step, runnerID, fence))

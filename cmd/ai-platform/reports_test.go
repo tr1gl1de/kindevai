@@ -28,6 +28,10 @@ import (
 	connapp "github.com/tr1gl1de/kindevai/internal/runner/connection/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/cliagent"
 	sessionapp "github.com/tr1gl1de/kindevai/internal/runner/session/app"
+	"github.com/tr1gl1de/kindevai/internal/runner/workspace/adapters/fsstore"
+	"github.com/tr1gl1de/kindevai/internal/runner/workspace/adapters/gitcli"
+	"github.com/tr1gl1de/kindevai/internal/runner/workspace/adapters/scan"
+	workspaceapp "github.com/tr1gl1de/kindevai/internal/runner/workspace/app"
 	runnersgw "github.com/tr1gl1de/kindevai/internal/runners/adapters/gateway"
 	runnersdb "github.com/tr1gl1de/kindevai/internal/runners/adapters/sqlite"
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
@@ -677,7 +681,7 @@ printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"#
 `
 
 // KIN-701 AC1, AC2: end to end with a real runner and a fake CLI. The CLI is started with the arguments of a chat turn
-// (only the reading tools), and its answer can be downloaded as Markdown.
+// (only the reading tools) in a checkout of the repository, and its answer can be downloaded as Markdown.
 func TestReportEndToEnd(t *testing.T) {
 	t.Parallel()
 	e2eSlot(t)
@@ -688,7 +692,13 @@ func TestReportEndToEnd(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(strings.Replace(fakeReportClaude, "ARGS", argsFile, 1)), 0o700); err != nil { //nolint:gosec // executable fake CLI
 		t.Fatal(err)
 	}
-	cp := startCPTuned(t, newDataDir(t), "127.0.0.1:0", nil, &e2eClock{}, logger,
+	g, err := gitcli.New("file://"+scopeOrigin(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	ws := testWorkspaces{&workspaceapp.Manager{Git: g, Scanner: scan.Scanner{}, Store: fsstore.Store{DataDir: dir}}}
+	cp := startCPTuned(t, newDataDir(t), "127.0.0.1:0", fakeSources{"p1 acme/app": {Branch: "dev"}}, &e2eClock{}, logger,
 		func(inst *bootstrap.Installation, wf *workflowapp.Service, _ *runnersgw.Handler, ch *runnersapp.Channel) {
 			wf.Runners, wf.Agents = chatPool{pool}, plannerRouter{agent: "claude"}
 			repo := workflowdb.New(inst.DB)
@@ -700,7 +710,7 @@ func TestReportEndToEnd(t *testing.T) {
 			wireArtifacts(wf, inst, artifactConfig{Limits: workflow.DefaultArtifactLimits()}, ch, files, nil)
 		})
 	id, key := cp.seed(t, "p1")
-	startRunnerTuned(t, t.TempDir(), cp.addr, id, key, nil, nil, nil, 0, func(x *sessionapp.Executor, ch *connapp.Channel) []connapp.LinkHandler {
+	startRunnerTuned(t, dir, cp.addr, id, key, nil, nil, ws, 0, func(x *sessionapp.Executor, ch *connapp.Channel) []connapp.LinkHandler {
 		x.Logger, ch.Logger = logger, logger
 		dialect, err := cliagent.DialectFor("claude")
 		if err != nil {

@@ -102,6 +102,16 @@ func wireReportTools(signer *runnerfiles.Signer, ch *runnersapp.Channel, adverti
 	}
 }
 
+// reportCheckout tells whether a report's run reported the checkout of its repository before it started (KIN-707). Without
+// a source for the checkout (the App lost its access, GitHub does not answer) the assignment goes out without a base, and
+// the runner starts the CLI in an empty directory.
+func reportCheckout(ch *runnersapp.Channel) func(ctx context.Context, runnerID, step string, fence int64) (bool, error) {
+	return func(ctx context.Context, runnerID, step string, fence int64) (bool, error) {
+		w, err := ch.Repo.WorkspaceReports(ctx, runnerID, step, fence)
+		return w.Prepared, err
+	}
+}
+
 // reportToolSubject resolves such a token for the MCP server: the person who asked for the report, as they are now,
 // narrowed to its project and to save_document.
 func reportToolSubject(signer *runnerfiles.Signer, wf *workflowapp.Service, actors orchapp.ActorResolver) func(context.Context, string) (operations.Subject, error) {

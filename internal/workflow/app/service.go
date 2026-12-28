@@ -331,7 +331,9 @@ type Service struct {
 	// Reports stores the projects' reports (KIN-701; with Discussion for their limits and Artifacts for their files); nil
 	// turns them off.
 	Reports ReportRepository
-	Audit   AuditLog
+	// ReportCheckout says whether the runner prepared a checkout for a report's attempt (KIN-707); nil: not checked.
+	ReportCheckout func(ctx context.Context, runnerID, stepID string, fence int64) (bool, error)
+	Audit          AuditLog
 	// Attachments and AttachmentFiles store the plan chat's attachments and Uploads bounds the uploads in progress
 	// (KIN-123; with Discussion); any of them nil: the chat takes text only. AttachmentLimits are
 	// domain.DefaultAttachmentLimits when zero.

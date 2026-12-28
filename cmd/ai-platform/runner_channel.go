@@ -165,7 +165,7 @@ func (r runnerExecutions) StartAttempt(ctx context.Context, runnerID, step strin
 		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
 	}
 	if report(step) {
-		return attemptError(r.wf.CheckReportAttempt(ctx, step, runnerID, fence))
+		return attemptError(r.wf.StartReportAttempt(ctx, step, runnerID, fence))
 	}
 	if planning(step) {
 		return attemptError(r.wf.StartPlanningAttempt(ctx, step, runnerID, fence))

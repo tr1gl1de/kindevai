@@ -93,6 +93,9 @@ func (o orchestratorReportPoster) PostReport(ctx context.Context, r workflow.Rep
 		code, text = orchdomain.NoticeReportStarted, fmt.Sprintf("The report %q was asked for: its files come here when it is ready.", title)
 	case workflow.ReportDone:
 		code, text = orchdomain.NoticeReportDone, fmt.Sprintf("The report %q is ready: %s.", title, strings.Join(names, ", "))
+		if detail = redact.Text(r.FailedReasons()); detail != "" { // KIN-707: some of its repositories
+			text += fmt.Sprintf(" Not covered in full: %s.", orchdomain.Line(detail))
+		}
 	case workflow.ReportFailed:
 		detail = redact.Text(r.Reason)
 		code, text = orchdomain.NoticeReportFailed, fmt.Sprintf("The report %q failed: %s.", title, orchdomain.Line(detail))

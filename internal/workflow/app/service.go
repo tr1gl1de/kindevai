@@ -331,6 +331,8 @@ type Service struct {
 	// Reports stores the projects' reports (KIN-701; with Discussion for their limits and Artifacts for their files); nil
 	// turns them off.
 	Reports ReportRepository
+	// ReportCheckout says whether the runner prepared a checkout for a report's attempt (KIN-707); nil: not checked.
+	ReportCheckout func(ctx context.Context, runnerID, stepID string, fence int64) (bool, error)
 	// ReportChat tells the chat that asked for a report (KIN-704); nil: nobody is told.
 	ReportChat *ReportChat
 	Audit      AuditLog

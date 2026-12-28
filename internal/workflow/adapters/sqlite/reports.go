@@ -17,7 +17,7 @@ import (
 var _ app.ReportRepository = (*Repository)(nil)
 
 const reportCols = `id, project_id, created_by, request_key, title, brief, state, error, reason, runner_id, agent, model, refused, fence,
-	usage_json, created_at, queued_at, updated_at, started_at, deadline_at, ended_at, version`
+	usage_json, created_at, queued_at, updated_at, started_at, deadline_at, ended_at, version, parts_json`
 
 // CreateReport inserts the report at version 1; domain.ErrConflict for a request key the project has already.
 func (r *Repository) CreateReport(ctx context.Context, p *domain.Report) error {
@@ -25,11 +25,15 @@ func (r *Repository) CreateReport(ctx context.Context, p *domain.Report) error {
 	if err != nil {
 		return fmt.Errorf("encoding the report usage: %w", err)
 	}
+	parts, err := encodeParts(p.Parts)
+	if err != nil {
+		return err
+	}
 	p.Version = 1
 	_, err = db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO project_reports(`+reportCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.ID, p.ProjectID, p.CreatedBy, nullStr(p.RequestKey),
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.ID, p.ProjectID, p.CreatedBy, nullStr(p.RequestKey),
 		p.Title, p.Brief, p.State, p.Error, p.Reason, p.RunnerID, p.Agent, p.Model, p.Refused, p.Fence, string(usage), ts(p.CreatedAt),
-		ts(p.QueuedAt), ts(p.UpdatedAt), nullTS(p.StartedAt), nullTS(p.DeadlineAt), nullTS(p.EndedAt), p.Version)
+		ts(p.QueuedAt), ts(p.UpdatedAt), nullTS(p.StartedAt), nullTS(p.DeadlineAt), nullTS(p.EndedAt), p.Version, parts)
 	switch {
 	case db.IsUniqueViolation(err):
 		return domain.ErrConflict
@@ -41,12 +45,23 @@ func (r *Repository) CreateReport(ctx context.Context, p *domain.Report) error {
 	return nil
 }
 
+func encodeParts(parts []domain.ReportPart) (string, error) {
+	if len(parts) == 0 {
+		return "[]", nil
+	}
+	b, err := json.Marshal(parts)
+	if err != nil {
+		return "", fmt.Errorf("encoding the report parts: %w", err)
+	}
+	return string(b), nil
+}
+
 func scanReport(s scanner) (domain.Report, error) {
 	var p domain.Report
 	var key, started, deadline, ended sql.NullString
-	var usage, created, queued, updated string
+	var usage, created, queued, updated, parts string
 	err := s.Scan(&p.ID, &p.ProjectID, &p.CreatedBy, &key, &p.Title, &p.Brief, &p.State, &p.Error, &p.Reason, &p.RunnerID, &p.Agent,
-		&p.Model, &p.Refused, &p.Fence, &usage, &created, &queued, &updated, &started, &deadline, &ended, &p.Version)
+		&p.Model, &p.Refused, &p.Fence, &usage, &created, &queued, &updated, &started, &deadline, &ended, &p.Version, &parts)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, domain.ErrNotFound
 	}
@@ -56,6 +71,12 @@ func scanReport(s scanner) (domain.Report, error) {
 	p.RequestKey = key.String
 	if err := json.Unmarshal([]byte(usage), &p.Usage); err != nil {
 		return p, fmt.Errorf("reading report %s usage: %w", p.ID, err)
+	}
+	if err := json.Unmarshal([]byte(parts), &p.Parts); err != nil {
+		return p, fmt.Errorf("reading report %s parts: %w", p.ID, err)
+	}
+	if len(p.Parts) == 0 {
+		p.Parts = nil
 	}
 	if p.CreatedAt, err = parseTS(created); err == nil {
 		p.QueuedAt, err = parseTS(queued)
@@ -95,10 +116,14 @@ func (r *Repository) SaveReport(ctx context.Context, p *domain.Report) error {
 	if err != nil {
 		return fmt.Errorf("encoding the report usage: %w", err)
 	}
+	parts, err := encodeParts(p.Parts)
+	if err != nil {
+		return err
+	}
 	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE project_reports SET state = ?, error = ?, reason = ?, runner_id = ?,
 		agent = ?, model = ?, refused = ?, fence = ?, usage_json = ?, queued_at = ?, updated_at = ?, started_at = ?, deadline_at = ?, ended_at = ?,
-		version = version + 1 WHERE id = ? AND version = ?`, p.State, p.Error, p.Reason, p.RunnerID, p.Agent, p.Model, p.Refused, p.Fence,
-		string(usage), ts(p.QueuedAt), ts(p.UpdatedAt), nullTS(p.StartedAt), nullTS(p.DeadlineAt), nullTS(p.EndedAt), p.ID, p.Version)
+		parts_json = ?, version = version + 1 WHERE id = ? AND version = ?`, p.State, p.Error, p.Reason, p.RunnerID, p.Agent, p.Model, p.Refused, p.Fence,
+		string(usage), ts(p.QueuedAt), ts(p.UpdatedAt), nullTS(p.StartedAt), nullTS(p.DeadlineAt), nullTS(p.EndedAt), parts, p.ID, p.Version)
 	if err := oneRow(res, err, "saving report"); err != nil {
 		return err
 	}
@@ -153,9 +178,10 @@ func (r *Repository) RunningReports(ctx context.Context) (map[string]int, error)
 	return out, rows.Err()
 }
 
-// ReportDocuments returns what the report's run saved so far, by name.
+// ReportDocuments returns what the report's runs saved so far, by repository and name.
 func (r *Repository) ReportDocuments(ctx context.Context, reportID string) ([]domain.ReportDocument, error) {
-	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT name, content FROM project_report_documents WHERE report_id = ? ORDER BY name`,
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT repository, name, content FROM project_report_documents
+		WHERE report_id = ? ORDER BY repository, name`,
 		reportID)
 	if err != nil {
 		return nil, fmt.Errorf("listing report documents: %w", err)
@@ -164,7 +190,7 @@ func (r *Repository) ReportDocuments(ctx context.Context, reportID string) ([]do
 	var out []domain.ReportDocument
 	for rows.Next() {
 		var d domain.ReportDocument
-		if err := rows.Scan(&d.Name, &d.Content); err != nil {
+		if err := rows.Scan(&d.Repository, &d.Name, &d.Content); err != nil {
 			return nil, fmt.Errorf("reading report document: %w", err)
 		}
 		out = append(out, d)
@@ -172,20 +198,29 @@ func (r *Repository) ReportDocuments(ctx context.Context, reportID string) ([]do
 	return out, rows.Err()
 }
 
-// PutReportDocument stores the document under its name.
+// PutReportDocument stores the document under its repository and name.
 func (r *Repository) PutReportDocument(ctx context.Context, reportID string, d domain.ReportDocument) error {
-	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO project_report_documents(report_id, name, content) VALUES (?, ?, ?)
-		ON CONFLICT(report_id, name) DO UPDATE SET content = excluded.content`, reportID, d.Name, d.Content)
+	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO project_report_documents(report_id, repository, name, content)
+		VALUES (?, ?, ?, ?) ON CONFLICT(report_id, repository, name) DO UPDATE SET content = excluded.content`, reportID, d.Repository, d.Name, d.Content)
 	if err != nil {
 		return fmt.Errorf("saving report document: %w", err)
 	}
 	return nil
 }
 
-// DeleteReportDocuments drops what the report's run saved.
+// DeleteReportDocuments drops what the report's runs saved.
 func (r *Repository) DeleteReportDocuments(ctx context.Context, reportID string) error {
 	if _, err := db.Conn(ctx, r.db).ExecContext(ctx, `DELETE FROM project_report_documents WHERE report_id = ?`, reportID); err != nil {
 		return fmt.Errorf("deleting report documents: %w", err)
+	}
+	return nil
+}
+
+// DeletePartDocuments drops what the report saved about one repository.
+func (r *Repository) DeletePartDocuments(ctx context.Context, reportID, repository string) error {
+	if _, err := db.Conn(ctx, r.db).ExecContext(ctx, `DELETE FROM project_report_documents WHERE report_id = ? AND repository = ?`,
+		reportID, repository); err != nil {
+		return fmt.Errorf("deleting the documents of a report's part: %w", err)
 	}
 	return nil
 }

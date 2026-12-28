@@ -98,22 +98,22 @@ func TestReportDocumentName(t *testing.T) {
 // KIN-701 AC3: the limits of a chunk, a document, their number and their total.
 func TestSaveDocumentLimits(t *testing.T) {
 	t.Parallel()
-	docs := []ReportDocument{{"a.md", "# A\n"}}
-	if d, err := SaveDocument(docs, "a.md", "more", true); err != nil || d.Content != "# A\nmore" {
+	docs := []ReportDocument{{"", "a.md", "# A\n"}}
+	if d, err := SaveDocument(docs, "", MaxReportBytes, "a.md", "more", true); err != nil || d.Content != "# A\nmore" {
 		t.Fatalf("append %+v %v", d, err)
 	}
-	if d, err := SaveDocument(docs, "a.md", "new", false); err != nil || d.Content != "new" {
+	if d, err := SaveDocument(docs, "", MaxReportBytes, "a.md", "new", false); err != nil || d.Content != "new" {
 		t.Fatalf("replace %+v %v", d, err)
 	}
 	many := make([]ReportDocument, MaxReportDocuments)
 	for i := range many {
 		many[i] = ReportDocument{Name: string(rune('a'+i)) + ".md", Content: "x"}
 	}
-	if _, err := SaveDocument(many, "a.md", "y", true); err != nil {
+	if _, err := SaveDocument(many, "", MaxReportBytes, "a.md", "y", true); err != nil {
 		t.Fatalf("an existing one still grows: %v", err)
 	}
 	big := strings.Repeat("x", MaxDocumentBytes)
-	full := []ReportDocument{{"1.md", big}, {"2.md", big}, {"3.md", big}, {"4.md", big}}
+	full := []ReportDocument{{"", "1.md", big}, {"", "2.md", big}, {"", "3.md", big}, {"", "4.md", big}}
 	for _, c := range []struct {
 		docs    []ReportDocument
 		name    string
@@ -129,7 +129,7 @@ func TestSaveDocumentLimits(t *testing.T) {
 		{nil, "a.md", "%PDF-1.7\n", false, DocumentNotMarkdown},
 		{nil, "a.md", "a\x00b", false, DocumentNotMarkdown},
 	} {
-		_, err := SaveDocument(c.docs, c.name, c.content, c.add)
+		_, err := SaveDocument(c.docs, "", MaxReportBytes, c.name, c.content, c.add)
 		var e *DocumentError
 		if !errors.As(err, &e) || e.Code != c.code {
 			t.Errorf("%s: %v", c.code, err)

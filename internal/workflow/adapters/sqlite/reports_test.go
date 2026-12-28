@@ -28,10 +28,11 @@ func TestReportsAreStored(t *testing.T) {
 		t.Fatalf("the same key: %v", err)
 	}
 	stale := r
+	r.Plan([]domain.RepositoryInfo{{Name: "acme/app"}, {Name: "acme/web"}})
 	if err := r.Start("r1", "claude", "opus", time.Hour, at.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	r.Usage = domain.AgentUsage{InputTokens: 5, CostUSD: 0.5}
+	r.Spend(domain.AgentUsage{InputTokens: 5, CostUSD: 0.5})
 	if err := repo.SaveReport(ctx, &r); err != nil {
 		t.Fatal(err)
 	}
@@ -54,6 +55,16 @@ func TestReportsAreStored(t *testing.T) {
 	}
 	if docs, err := repo.ReportDocuments(ctx, "R1"); err != nil || len(docs) != 1 || docs[0].Content != "two" {
 		t.Fatalf("documents %v %v", docs, err)
+	}
+	// KIN-707: the same name in another part is another document.
+	if err := repo.PutReportDocument(ctx, "R1", domain.ReportDocument{Repository: "acme/web", Name: "a.md", Content: "web"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.DeletePartDocuments(ctx, "R1", ""); err != nil {
+		t.Fatal(err)
+	}
+	if docs, err := repo.ReportDocuments(ctx, "R1"); err != nil || len(docs) != 1 || docs[0].Repository != "acme/web" || docs[0].Content != "web" {
+		t.Fatalf("documents of the other part %v %v", docs, err)
 	}
 	if _, err := d.ExecContext(ctx, "DELETE FROM projects WHERE id = 'p1'"); err != nil {
 		t.Fatal(err)

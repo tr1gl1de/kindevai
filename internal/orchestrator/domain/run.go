@@ -231,6 +231,8 @@ const rules = `
 - You are read-only: you may read the checkout; never change a file, commit, push or run builds, tests or network commands.
   Changes to the project happen only through the actions below, which the platform checks and runs under the owner's rights.
 - Answer a plain question yourself in "reply" with no actions. Use actions only for what the owner asked for.
+- "reply" is shown as Markdown: use headings, lists, tables and fenced code blocks (name the language) where they help; keep
+  a short answer as plain sentences. Raw HTML and images are not shown.
 - Your whole output is ONE JSON object and nothing else: {"reply": "<text for the chat>", "actions": [ ... ]}.
   "actions" may be empty or absent; at most 20. Each action is an object with a "type" and only the keys of that type:
   - {"type":"create_task","title":"...","text":"<what to build>"}   a new task that is planned right away; use it for non-trivial changes

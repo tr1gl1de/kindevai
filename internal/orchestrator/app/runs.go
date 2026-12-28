@@ -975,7 +975,7 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 		for i, u := range run.Uncovered {
 			left[i] = u.ProjectID
 		}
-		if _, err := r.Svc.addAssistant(ctx, pid, domain.UncoveredLine(run.Uncovered, st.ownerText), run.Covers, domain.Notice{}, left...); err != nil {
+		if _, err := r.Svc.addAssistant(ctx, pid, domain.UncoveredLine(run.Uncovered, st.ownerText), run.Covers, domain.Notice{Code: domain.NoticeUncovered}, left...); err != nil {
 			return fmt.Errorf("storing what was not covered: %w", err)
 		}
 	}

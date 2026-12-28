@@ -21,11 +21,14 @@ const (
 	NoticePROpened      NoticeCode = "pr_opened"
 	NoticeRunFailed     NoticeCode = "run_failed"
 	NoticeStopped       NoticeCode = "stopped" // a person stopped the answer (KIN-576); no parameters
+	// NoticeUncovered (KIN-698) marks the line naming the projects an answer left out: its text holds project names, so
+	// it is shown as plain text; no parameters.
+	NoticeUncovered NoticeCode = "uncovered"
 )
 
 func (c NoticeCode) known() bool {
 	switch c {
-	case NoticeTaskMerged, NoticeTaskCompleted, NoticeTaskFailed, NoticePROpened, NoticeRunFailed, NoticeStopped:
+	case NoticeTaskMerged, NoticeTaskCompleted, NoticeTaskFailed, NoticePROpened, NoticeRunFailed, NoticeStopped, NoticeUncovered:
 		return true
 	}
 	return false

@@ -10,6 +10,7 @@ import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage, useShownData } from "../../ui/errors";
 import { ChatWelcome, MessageList, type ChatMessage } from "../../ui/MessageList";
 import { Icon } from "../../ui/Icon";
+import { Markdown } from "../../ui/Markdown";
 import { addIcon, backIcon, queuesIcon, stepsIcon, tasksIcon } from "../../ui/icons";
 import { Skeleton } from "../../ui/Skeleton";
 import { useCappedWait } from "../../ui/useCappedWait";
@@ -48,10 +49,14 @@ export interface ProjectChatSlots {
   tail?: ChatMessage[];
 }
 
+/** The model's own answer: the only words drawn as Markdown. A line with a code is the platform's (KIN-698). */
+const answers = (m: ProjectChatMessage) => m.role === "assistant" && !m.code;
+
 /**
  * The orchestrator's chat, one component for every scope (KIN-656): a project's (`projectId`) or the person's own over all
- * of their projects (`null`). One conversation each, the same on every device (it lives on the server). Words are text
- * only (the assistant's too); the list is the shared MessageList, the field the shared Composer.
+ * of their projects (`null`). One conversation each, the same on every device (it lives on the server). The answers
+ * are untrusted Markdown (ui/Markdown), everything else is text; the list is the shared MessageList, the field the shared
+ * Composer.
  */
 export function OrchestratorChat({ projectId, userId, screen, decorate, tail = EMPTY, onUnavailable }: {
   projectId: ChatScope;
@@ -142,7 +147,8 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
     const own = decorate?.(m);
     const mine = m.role === "user" && m.authorId === userId;
     const name = m.role === "user" ? (mine ? t("projectChat.you") : t("projectChat.someone")) : undefined;
-    const notice = m.role !== "user" && !!m.code;
+    // "uncovered" is a platform line without a card of its own: its text, as it is.
+    const notice = m.role !== "user" && !!m.code && m.code !== "uncovered";
     return {
       ...own,
       under: cards ? <>{own?.under}<ActionCards actions={cards} projectId={projectId} projects={projects} primaryId={primaryId} stale={acts.stale} onSaid={say} /></> : own?.under,
@@ -152,8 +158,8 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
       other: m.role === "user" && !mine,
       say: m.role === "user" && !mine ? t("taskFeed.saidBy", { name: t("projectChat.someone"), text: short(m.text, 100) }) : undefined,
       text: notice ? headline(m) : m.text,
-      // The agent's words are plain text here too: no Markdown from the model's output until it is checked (KIN-543).
-      body: notice ? <Notice message={m} /> : <p className="chat-plain-text">{m.text}</p>,
+      // `breaks`: a line of the answer stays a line, as the plain text showed it.
+      body: notice ? <Notice message={m} /> : answers(m) ? <Markdown text={m.text} breaks /> : <p className="chat-plain-text">{m.text}</p>,
       by: { id: m.role === "user" ? (m.authorId ?? m.id) : m.role, name: name ?? t("projectChat.orchestrator"), at: m.createdAt },
     };
   });

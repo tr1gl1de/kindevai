@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +30,11 @@ const (
 	defaultPage = 20
 	maxPage     = 50
 	maxCards    = 20
+	// An answer over the transport's 256 KiB would be refused whole, so the lists stay within these many bytes of JSON.
+	messageBytes = 160 << 10
+	cardBytes    = 64 << 10
+	maxCardText  = 1000 // bytes; the panel shows all of it
+	maxCardTasks = 10
 )
 
 // Chat is a project's chat as operations.
@@ -63,8 +69,9 @@ func (c *Chat) Extensions() []app.Extension {
 			Do: c.ask},
 		{Operation: app.Operation{Name: Read, Right: app.RightManageAI,
 			Description: "Read the project's chat with the orchestrator: messages oldest first, the state of its current run and " +
-				"the newest action cards. Your message is answered once answeredUpTo reaches its cursor; a run_failed message with " +
-				"retrying false means that no answer comes. Poll every few seconds at most.",
+				"the newest action cards (long texts cut). Other people's questions are answered in the same chat: the answer to your " +
+				"message has toYou true and repliesTo at or after its cursor. With the code run_failed it is a failed try: " +
+				"retrying true means keep polling, false that no answer comes. Poll every few seconds at most.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 				`"projectId":{"type":"string","description":"Project id, from list_projects."},` +
 				`"after":{"type":"integer","description":"Only messages after this cursor (from ` + Ask + ` or next); default: the newest ones."},` +
@@ -112,6 +119,10 @@ type Message struct {
 	Via    string `json:"via,omitempty"` // mcp: an external agent wrote it
 	Text   string `json:"text"`
 	Code   string `json:"code,omitempty"` // of a platform message, e.g. run_failed
+	// RepliesTo (an answer, or a run that failed) is the cursor of the newest message it is about. ToYou: that one was
+	// written over MCP for the same person, so it is about the caller's messages up to there.
+	RepliesTo int64 `json:"repliesTo,omitempty"`
+	ToYou     bool  `json:"toYou,omitempty"`
 	// Retrying (run_failed): the platform tries again by itself.
 	Retrying  *bool     `json:"retrying,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -143,14 +154,12 @@ type Task struct {
 type View struct {
 	Messages []Message `json:"messages"`
 	// Next is the cursor to go on with; More: there are later messages already. HasEarlier (without after): older ones.
-	Next       int64 `json:"next"`
-	More       bool  `json:"more,omitempty"`
-	HasEarlier bool  `json:"hasEarlier,omitempty"`
-	// AnsweredUpTo: the messages up to this cursor are answered.
-	AnsweredUpTo int64  `json:"answeredUpTo"`
-	State        string `json:"state"`                // idle | waiting | running | answered | failed | stopped
-	WaitReason   string `json:"waitReason,omitempty"` // no_runner | runners_busy | no_agent
-	Cards        []Card `json:"cards"`
+	Next       int64  `json:"next"`
+	More       bool   `json:"more,omitempty"`
+	HasEarlier bool   `json:"hasEarlier,omitempty"`
+	State      string `json:"state"`                // of the chat's current or latest run, whoever asked: idle | waiting | running | answered | failed | stopped
+	WaitReason string `json:"waitReason,omitempty"` // no_runner | runners_busy | no_agent
+	Cards      []Card `json:"cards"`
 }
 
 func (c *Chat) read(ctx context.Context, s app.Subject, raw json.RawMessage, _ *app.Call) (any, error) {
@@ -174,10 +183,6 @@ func (c *Chat) read(ctx context.Context, s app.Subject, raw json.RawMessage, _ *
 	if err != nil {
 		return nil, refusal(err)
 	}
-	answered, err := c.service.AnsweredUpTo(ctx, s.Principal, a.ProjectID)
-	if err != nil {
-		return nil, refusal(err)
-	}
 	list, more, err := c.service.MessagesAfter(ctx, s.Principal, a.ProjectID, a.After, limit)
 	if err != nil {
 		return nil, refusal(err)
@@ -186,24 +191,64 @@ func (c *Chat) read(ctx context.Context, s app.Subject, raw json.RawMessage, _ *
 	if err != nil {
 		return nil, refusal(err)
 	}
-	out := View{Messages: make([]Message, 0, len(list)), Next: a.After, AnsweredUpTo: answered, State: string(state),
+	out := View{Messages: make([]Message, 0, len(list)), Next: a.After, State: string(state),
 		WaitReason: string(wait), Cards: make([]Card, 0, len(acts))}
-	if a.After > 0 {
-		out.More = more
-	} else {
-		out.HasEarlier = more
-	}
 	if out.State == "" {
 		out.State = "idle"
 	}
+	mine := domain.Message{AuthorID: s.Principal.UserID, Origin: domain.OriginMCP}.Asker()
+	askers := map[int64]string{}
 	for _, m := range list {
-		out.Messages = append(out.Messages, message(m))
-		out.Next = m.Seq
+		v := message(m)
+		if v.RepliesTo > 0 {
+			if _, known := askers[v.RepliesTo]; !known {
+				if askers[v.RepliesTo], err = c.asker(ctx, s, a.ProjectID, v.RepliesTo); err != nil {
+					return nil, refusal(err)
+				}
+			}
+			v.ToYou = askers[v.RepliesTo] == mine
+		}
+		out.Messages = append(out.Messages, v)
+	}
+	if a.After > 0 {
+		n := fitting(out.Messages, messageBytes)
+		out.More = more || n < len(out.Messages)
+		out.Messages = out.Messages[:n]
+	} else { // the newest ones stay
+		slices.Reverse(out.Messages)
+		n := fitting(out.Messages, messageBytes)
+		out.HasEarlier = more || n < len(out.Messages)
+		out.Messages = out.Messages[:n]
+		slices.Reverse(out.Messages)
+	}
+	if n := len(out.Messages); n > 0 {
+		out.Next = out.Messages[n-1].Cursor
 	}
 	for _, r := range acts {
 		out.Cards = append(out.Cards, card(r))
 	}
+	out.Cards = out.Cards[:fitting(out.Cards, cardBytes)]
 	return out, nil
+}
+
+// asker is whose words the message at the cursor is; "" when it is no longer kept.
+func (c *Chat) asker(ctx context.Context, s app.Subject, projectID string, cursor int64) (string, error) {
+	list, _, err := c.service.Messages(ctx, s.Principal, projectID, cursor+1, 1)
+	if err != nil || len(list) == 0 || list[0].Seq != cursor {
+		return "", err
+	}
+	return list[0].Asker(), nil
+}
+
+// fitting is how many of the values, from the first on, take at most limit bytes of JSON together.
+func fitting[T any](values []T, limit int) int {
+	for i, v := range values {
+		b, err := json.Marshal(v)
+		if limit -= len(b) + 1; err != nil || limit < 0 {
+			return i
+		}
+	}
+	return len(values)
 }
 
 func message(m domain.Message) Message {
@@ -214,19 +259,23 @@ func message(m domain.Message) Message {
 	case domain.RoleAssistant:
 		from = "orchestrator"
 	}
-	return Message{ID: m.ID, Cursor: m.Seq, From: from, Via: string(m.Origin), Text: m.Text, Code: string(m.Notice.Code),
+	about := m.AnswersUpTo
+	if about == 0 {
+		about = m.Notice.Params.Asked
+	}
+	return Message{RepliesTo: about, ID: m.ID, Cursor: m.Seq, From: from, Via: string(m.Origin), Text: m.Text, Code: string(m.Notice.Code),
 		Retrying: m.Notice.Params.Retrying, CreatedAt: m.CreatedAt}
 }
 
 func card(r domain.ActionRecord) Card {
 	out := Card{ID: r.ID, MessageID: r.MessageID, Type: r.Type, Status: string(r.Status), Reason: r.Reason, Result: r.Result}
 	if p := r.Proposal; p != nil {
-		out.Title, out.Text, out.Stage = p.Title, p.Text, p.Stage
+		out.Title, out.Text, out.Stage = p.Title, domain.CutReply(p.Text, maxCardText), p.Stage
 	}
 	if r.Issue != nil {
 		out.Key = r.Issue.Key
 	}
-	for _, t := range r.Tasks {
+	for _, t := range r.Tasks[:min(len(r.Tasks), maxCardTasks)] {
 		out.Tasks = append(out.Tasks, Task{ID: t.ID, Title: t.Title, State: t.State})
 	}
 	return out

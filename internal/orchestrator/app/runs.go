@@ -789,7 +789,9 @@ func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, w
 	if retry {
 		text += " Trying again."
 	}
-	if _, err := r.Svc.addAssistant(ctx, projectID, text, 0, domain.RunFailedNotice(why, detail, retry), run.Projects...); err != nil {
+	notice := domain.RunFailedNotice(why, detail, retry)
+	notice.Params.Asked = run.Covers
+	if _, err := r.Svc.addAssistant(ctx, projectID, text, 0, notice, run.Projects...); err != nil {
 		r.log().Warn("orchestrator failure not posted", "project", projectID, "err", err)
 	}
 	if !retry {

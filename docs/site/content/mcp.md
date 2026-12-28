@@ -78,7 +78,7 @@ you may do now, and its requests are limited in rate and in how many run at once
 
 ## What your agent can do { #tools }
 
-The panel offers 22 operations. A read-only token gets the first group only; the other group needs a token with actions.
+The panel offers 24 operations. A read-only token gets the first group only; the other group needs a token with actions.
 
 | Token | Operations |
 |---|---|

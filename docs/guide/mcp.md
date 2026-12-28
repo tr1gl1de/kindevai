@@ -41,9 +41,11 @@ A read-only token does not get the action tools at all.
 ## Ask the project's chat
 
 `ask_project` posts your agent's question or errand and returns a `cursor`; the answer comes later. Poll
-`get_project_chat` with `after` set to that cursor every few seconds: once `answeredUpTo` reaches it, the answer is among
-the messages. `state` says what happens now (`waiting` with a `waitReason`, `running`, `answered`, `failed`). Send a
-`requestKey`: a retry with the same key posts nothing twice.
+`get_project_chat` with `after` set to that cursor every few seconds. People ask in the same chat, so look for your own
+answer: a message with `toYou: true` and `repliesTo` equal to your cursor or later. With the code `run_failed` it is a
+failed try: `retrying: true` means keep polling, `retrying: false` that no answer comes. `state` is the chat's latest
+run, whoever asked (`waiting` with a `waitReason`, `running`, `answered`, `failed`). Send a `requestKey`: a retry with
+the same key posts nothing twice.
 
 In the chat the message is marked `[via MCP: <token name>]`. Whatever the orchestrator wants to change in answer to it
 becomes a card, even when the message names the task: a person confirms it in the panel, never a client over MCP.

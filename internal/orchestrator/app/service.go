@@ -312,14 +312,6 @@ func (s *Service) MessagesAfter(ctx context.Context, p auth.Principal, projectID
 	return list, more, nil
 }
 
-// AnsweredUpTo is the position up to which the chat's messages are answered (0: none is).
-func (s *Service) AnsweredUpTo(ctx context.Context, p auth.Principal, projectID string) (int64, error) {
-	if err := s.authorize(ctx, p, projectID); err != nil {
-		return 0, err
-	}
-	return s.Repo.AnsweredUpTo(ctx, projectID)
-}
-
 // Actions lists the project's decided actions with their status and tasks, newest first, paged like Messages.
 func (s *Service) Actions(ctx context.Context, p auth.Principal, projectID string, before int64, limit int) ([]domain.ActionRecord, int64, error) {
 	refs, err := s.reach(ctx, p, projectID)

@@ -2220,6 +2220,11 @@ export interface Artifact {
   createdAt: string;
 }
 
+/** GET /api/projects/{id}/files: the files of the project's chat (KIN-699), newest first. */
+export interface ProjectFileList {
+  files: Artifact[];
+}
+
 /** The artifacts of one attempt (a plan chat turn or a task step), oldest first. */
 export interface ArtifactGroup {
   stepId: string;
@@ -3623,6 +3628,27 @@ export interface ProjectChatMessage {
   params?: OrchestratorNoticeParams;
   /** One's own messages only: the draft's key (KIN-620). */
   requestKey?: string;
+  /** KIN-704: the report this message is about. */
+  report?: OrchestratorReport;
+  /** KIN-704: files that came with the message, downloaded from the project (KIN-699). */
+  files?: OrchestratorFile[];
+}
+
+/** KIN-704: how a report stands (KIN-701). `error` is a code: why it failed, or why it still waits. */
+export interface OrchestratorReport {
+  id: string;
+  state: "queued" | "running" | "done" | "failed" | "stopped";
+  error?: string;
+  /** The project the report and its files belong to: the chat over all projects needs it. */
+  projectId?: string;
+}
+
+export interface OrchestratorFile {
+  id: string;
+  name: string;
+  size: number;
+  kind: ArtifactKind;
+  contentType: string;
 }
 
 /** Parameters of a platform message. What is under `untrusted` is other people's or the agent's text: text only. */

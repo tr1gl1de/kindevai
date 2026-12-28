@@ -124,7 +124,7 @@ func TestTheActionsAreAClosedList(t *testing.T) {
 		got = append(got, string(a))
 	}
 	b, _ := json.Marshal(got)
-	const want = `["create_task","cancel_task","interrupt_task","revise_plan","note_task","reorder","pause_task","resume_task","answer","start_task","create_issue","comment_issue","set_stage"]`
+	const want = `["create_task","cancel_task","interrupt_task","revise_plan","note_task","reorder","pause_task","resume_task","answer","start_task","create_issue","comment_issue","set_stage","create_report"]`
 	if string(b) != want {
 		t.Fatalf("%s", b)
 	}

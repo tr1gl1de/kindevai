@@ -328,6 +328,11 @@ func (r *Runs) ToolWrite(ctx context.Context, token, tool, projectID string, arg
 			defer r.mu.Unlock()
 			return r.state(run.chat).allowAuto(r.Svc.Now())
 		},
+		report: func() bool {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			return r.state(run.chat).allowReport(r.Svc.Now())
+		},
 		created: func(key string) bool { return turn.keys[key] }})
 	locked := func(a *domain.Action) (Verdict, string) {
 		turn.mu.Lock()

@@ -190,6 +190,8 @@ type projectState struct {
 	last *domain.Run
 	// autoAt is when actions ran on their own in the last hour. Replaced, never changed in place: drafts share it.
 	autoAt []time.Time
+	// reportsAt is the same of the reports that started on their own (KIN-704).
+	reportsAt []time.Time
 }
 
 // report applies a runner's report of the running run that step, runner and fence name. The channel calls it inside its
@@ -521,7 +523,7 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 		if i > 0 {
 			own.WriteString(domain.MessageBreak + "\n") // each message has its own first line
 		}
-		own.WriteString(group[i].Text + "\n")
+		own.WriteString(group[i].Words() + "\n")
 		group[i].Text = redact.Lines(group[i].Text)
 	}
 	history = history[max(len(history)-domain.MaxHistory, 0):]
@@ -992,6 +994,7 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 	actor, messageID := st.author, st.messageID
 	policy := r.policy(policyInput{external: st.external, words: st.ownerText, keys: st.keys, gate: gate,
 		allow:   func() bool { return st.allowAuto(r.Svc.Now()) },
+		report:  func() bool { return st.allowReport(r.Svc.Now()) },
 		created: turn.wasCreated})
 	var actions []domain.Routed
 	for _, raw := range reply.Actions {
@@ -1071,13 +1074,16 @@ func (r *Runs) route(ctx context.Context, book domain.ProjectBook, raw []byte) (
 
 // policyInput is what a run's policy judges an action by.
 type policyInput struct {
-	// external: an external agent asked (KIN-702). Its words are nobody's say, so whatever changes something is a card.
+	// external: an external agent asked (KIN-702). Its words are nobody's say, so whatever changes something is a card;
+	// a report changes nothing (KIN-704).
 	external bool
 	words    string              // the author's messages the run answers
 	keys     map[string][]string // task id -> the keys the UI shows for it
 	gate     *domain.Gate
 	// allow counts one action against the hourly limit.
-	allow   func() bool
+	allow func() bool
+	// report counts one report against its own.
+	report  func() bool
 	created func(key string) bool // the message's own create_issue added this tracker task
 }
 
@@ -1086,7 +1092,8 @@ type policyInput struct {
 // task titles and other people's lines can make it emit anything, and each action runs with the owner's rights. So no word
 // is read for what it asks (KIN-670); an action runs without a tap when it can be taken back, every task it touches is
 // named in the author's own words and every text it writes is theirs (domain.Gate). Cancelling, interrupting and replacing
-// a plan are a card always. The caps and the hourly rate bound what even that can do in a burst.
+// a plan are a card always. A report only reads; it needs the author's plain request (ownReport). The caps and the hourly
+// rate bound what even that can do in a burst.
 func (r *Runs) policy(in policyInput) Policy {
 	gate := in.gate
 	names := func(id string) []string { return append([]string{id}, in.keys[id]...) }
@@ -1116,6 +1123,8 @@ func (r *Runs) policy(in policyInput) Policy {
 			}
 			a.Title, a.Text = title, body
 			return true
+		case domain.ActionCreateReport:
+			return ownReport(a, in.words, gate, in.report)
 		}
 		return false // cancel_task, interrupt_task, revise_plan and whatever is added to the list later
 	}
@@ -1127,7 +1136,7 @@ func (r *Runs) policy(in policyInput) Policy {
 		switch {
 		case a.Type == domain.ActionAnswer:
 			return VerdictRun, "" // a remark: it changes nothing
-		case in.external:
+		case in.external && a.Type != domain.ActionCreateReport:
 			return VerdictHold, ""
 		case a.Choice || !runs(a) || !gate.Take(count, MaxAutoPerMessage): // of several candidates the person picks
 			return VerdictHold, ""
@@ -1140,17 +1149,8 @@ func (r *Runs) policy(in policyInput) Policy {
 
 // allowAuto counts one action that runs on its own against the project's hourly limit.
 func (st *projectState) allowAuto(now time.Time) bool {
-	var kept []time.Time // a new list: the committed state shares the old one with a draft
-	for _, t := range st.autoAt {
-		if now.Sub(t) < time.Hour {
-			kept = append(kept, t)
-		}
-	}
-	ok := len(kept) < MaxAutoPerHour
-	if ok {
-		kept = append(kept, now)
-	}
-	st.autoAt = kept
+	next, ok := hourly(st.autoAt, now, MaxAutoPerHour)
+	st.autoAt = next
 	return ok
 }
 

@@ -162,6 +162,8 @@ type projectState struct {
 	board     domain.TrackerBoard
 	// turn is what the run's tools did and may still do (KIN-654, tools.go); shared by drafts.
 	turn *turn
+	// reply is the run's answer while it is written (KIN-700, livereply.go); shared by drafts, nil without a run.
+	reply *liveReply
 	// scope is what the run covers and, for a main chat, book says which of those projects its actions are meant for.
 	// sessionScope is what the CLI session was told of: once one of them leaves the scope, the session is not continued.
 	scope        []domain.ProjectRef
@@ -562,7 +564,7 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	for a := range skip { // this run's answer moves the answered position past them, and they stay open
 		st.setGaveUp(a, open[a])
 	}
-	st.run, st.since, st.seqs = run, r.Svc.Now(), seqs
+	st.run, st.since, st.seqs, st.reply = run, r.Svc.Now(), seqs, &liveReply{}
 	st.author, st.ownerText, st.keys, st.messageID = actor, own.String(), keys, last.ID
 	input.Resumed = st.session.ID != ""
 	st.input, st.scope, st.book = input, scope, book
@@ -774,7 +776,7 @@ func (r *Runs) tick(ctx context.Context, projectID string, st *projectState) err
 func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, why domain.RunFailure, detail string) {
 	run := st.run
 	run.State = domain.RunFailed
-	st.run, st.last = nil, run
+	st.run, st.last, st.reply = nil, run, nil
 	// The next try starts a fresh CLI session (KIN-640): a resumed one grows with every message and would hit its token
 	// cap again and again. The chat's history is in the prompt either way.
 	st.session = SessionRef{}
@@ -864,7 +866,7 @@ func (r *Runs) stop(ctx context.Context, p auth.Principal, projectID, runID stri
 		return domain.Message{}, fmt.Errorf("stopping the orchestrator run: %w", err)
 	}
 	st.run.State = domain.RunStopped
-	st.run, st.last, st.failures = nil, st.run, 0
+	st.run, st.last, st.failures, st.reply = nil, st.run, 0, nil
 	st.setGaveUp(st.author.UserID, nil)
 	return m, nil
 }
@@ -945,7 +947,7 @@ func (r *Runs) Complete(ctx context.Context, step, runnerID string, fence int64,
 func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output, session string) error {
 	run := st.run
 	run.State = domain.RunAnswered
-	st.run, st.last, st.failures = nil, run, 0
+	st.run, st.last, st.failures, st.reply = nil, run, 0, nil
 	st.setGaveUp(st.author.UserID, nil)
 	if session != "" {
 		st.session = SessionRef{ID: session, RunnerID: run.RunnerID, Agent: run.Agent}
@@ -1186,20 +1188,26 @@ type Live struct {
 	// Uncovered (a main chat's run) are the projects it was not told of, as far as the reader still manages them.
 	Uncovered []domain.Uncovered
 	Tools     ToolsPage
+	// Reply is the answer while it is written (KIN-700); nil: not running, or nothing of it arrived.
+	Reply *ReplyText
 }
 
-// Live returns the run's state and its tool calls after the cursor, for anyone who may use the project.
-func (r *Runs) Live(ctx context.Context, p auth.Principal, projectID string, cursor int64) (Live, error) {
+// LiveCursors are where a reader left off: the tool calls' cursor and the reply's position.
+type LiveCursors struct{ Tools, Reply int64 }
+
+// Live returns the run's state, its tool calls and its reply after the cursors, for anyone who may use the project.
+func (r *Runs) Live(ctx context.Context, p auth.Principal, projectID string, cur LiveCursors) (Live, error) {
 	refs, err := r.Svc.reach(ctx, p, projectID)
 	if err != nil {
 		return Live{}, err
 	}
 	r.mu.Lock()
 	var run domain.Run
+	var reply *liveReply
 	if st := r.projects[projectID]; st != nil {
 		switch {
 		case st.run != nil:
-			run = *st.run
+			run, reply = *st.run, st.reply
 		case st.last != nil:
 			run = *st.last
 		}
@@ -1212,15 +1220,18 @@ func (r *Runs) Live(ctx context.Context, p auth.Principal, projectID string, cur
 	if run.State == domain.RunWaiting {
 		out.Wait = run.Wait
 	}
-	out.Tools.Next = cursor
+	out.Tools.Next = cur.Tools
 	for _, u := range run.Uncovered {
 		if within([]string{u.ProjectID}, refs) {
 			out.Uncovered = append(out.Uncovered, u)
 		}
 	}
+	if out.Running && reply != nil && within(run.Projects, refs) {
+		out.Reply = reply.after(cur.Reply)
+	}
 	// What a run of the main chat did stays with what it covered: after a project left the person's reach, not shown.
 	if r.Tools != nil && run.State != domain.RunWaiting && within(run.Projects, refs) {
-		page, err := r.Tools.Tools(ctx, run.StepID(), run.Fence, cursor, out.Running)
+		page, err := r.Tools.Tools(ctx, run.StepID(), run.Fence, cur.Tools, out.Running)
 		if err != nil {
 			return Live{}, err
 		}

@@ -4,6 +4,9 @@ import (
 	"log/slog"
 	"maps"
 
+	orchapp "github.com/tr1gl1de/kindevai/internal/orchestrator/app"
+	orchdomain "github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
+	"github.com/tr1gl1de/kindevai/internal/protocol"
 	runnersgw "github.com/tr1gl1de/kindevai/internal/runners/adapters/gateway"
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
@@ -54,4 +57,17 @@ func (w workflowThinking) Thinking(stepID string, fence, after int64) (workflowa
 		t.State = workflowapp.ThinkingHidden
 	}
 	return t, true
+}
+
+// wireOrchestratorAnswers shows the orchestrator's reply while it is written (KIN-700): the answers of its runs go to the
+// chat's own window, which knows who holds the run. Call after wireThoughts; without the live answers it does nothing.
+func wireOrchestratorAnswers(gw *runnersgw.Handler, runs *orchapp.Runs, logger *slog.Logger) {
+	if next := gw.Messages[protocol.TypeAnswer]; next != nil {
+		gw.Messages[protocol.TypeAnswer] = runnersgw.ReplyMessages(orchestratorStep, runs, next, logger)
+	}
+}
+
+func orchestratorStep(step string) bool {
+	_, ok := orchdomain.RunIDOf(step)
+	return ok
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -95,5 +96,38 @@ func TestAnswerMessages(t *testing.T) {
 	send(`{"step":"chat-1","fence":1,"text":"SECRET-ANSWER` + strings.Repeat("x", protocol.MaxAnswerText) + `"}`)
 	if len(k.got) != 2 || strings.Contains(logs.String(), "SECRET-ANSWER") {
 		t.Fatalf("got %d, logs %s", len(k.got), logs.String())
+	}
+}
+
+type replies struct{ got []string }
+
+func (r *replies) AddAnswer(connection, runnerID, step string, fence int64, text string) error {
+	r.got = append(r.got, fmt.Sprint(connection, " ", runnerID, " ", step, " ", fence, " ", text))
+	if fence != 1 {
+		return errors.New("stale")
+	}
+	return nil
+}
+
+// KIN-700: the answers of the orchestrator's runs go to their own keeper with the connection they came over, everything
+// else to the next handler; a refused or malformed one is dropped without its text in the log.
+func TestReplyMessagesTakesOnlyItsSteps(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	k, passed := &replies{}, 0
+	h := ReplyMessages(func(step string) bool { return strings.HasPrefix(step, "orch-") }, k,
+		func(context.Context, app.Session, protocol.Envelope) error { passed++; return nil },
+		slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	for _, p := range []string{`{"step":"orch-1","fence":1,"text":"SECRET-ANSWER"}`, `{"step":"orch-1","fence":2,"text":"SECRET-ANSWER"}`,
+		`{"step":"chat-1","fence":1,"text":"x"}`, `{"step":"orch-1","fence":0}`, `[`} {
+		if err := h(t.Context(), app.Session{ID: "c1", RunnerID: "r1"}, protocol.Envelope{Payload: json.RawMessage(p)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if fmt.Sprint(k.got) != "[c1 r1 orch-1 1 SECRET-ANSWER c1 r1 orch-1 2 SECRET-ANSWER]" || passed != 3 {
+		t.Fatalf("kept %v, passed on %d", k.got, passed)
+	}
+	if strings.Contains(logs.String(), "SECRET-ANSWER") {
+		t.Fatalf("logs %s", logs.String())
 	}
 }

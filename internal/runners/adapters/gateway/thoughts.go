@@ -60,3 +60,27 @@ func AnswerMessages(keep AnswersKeeper, logger *slog.Logger) map[string]MessageF
 		},
 	}
 }
+
+// RepliesKeeper takes the answers of the orchestrator's runs. connection names the runner's connection: what was sent
+// over an earlier one may have been lost.
+type RepliesKeeper interface {
+	AddAnswer(connection, runnerID, step string, fence int64, text string) error
+}
+
+// ReplyMessages handles runner.answer of the steps mine names (KIN-700) with keep, under the same terms as
+// AnswerMessages, and leaves every other message to next.
+func ReplyMessages(mine func(step string) bool, keep RepliesKeeper, next MessageFunc, logger *slog.Logger) MessageFunc {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	return func(ctx context.Context, s app.Session, env protocol.Envelope) error {
+		var m protocol.Answer
+		if decode(env.Payload, &m) != nil || m.Validate() != nil || !mine(m.Step) {
+			return next(ctx, s, env)
+		}
+		if keep.AddAnswer(s.ID, s.RunnerID, m.Step, m.Fence, m.Text) != nil {
+			logger.Debug("dropping the answer of an orchestrator run the runner does not hold", "runner", s.RunnerID, "fence", m.Fence)
+		}
+		return nil
+	}
+}

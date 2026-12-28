@@ -20,10 +20,14 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 )
 
-type onePlacer struct{ placed int }
+type onePlacer struct {
+	placed int
+	fence  int64
+}
 
-func (p *onePlacer) Place(context.Context, app.PlaceRequest) (app.Placement, bool, error) {
+func (p *onePlacer) Place(_ context.Context, r app.PlaceRequest) (app.Placement, bool, error) {
 	p.placed++
+	p.fence = r.Fence
 	return app.Placement{RunnerID: "r1", Agent: "claude", Timeout: time.Minute}, true, nil
 }
 func (*onePlacer) Cancel(context.Context, string, string, int64, string) error { return nil }
@@ -73,10 +77,22 @@ func TestPostStartsRunAndLiveServesToolsFromCursor(t *testing.T) {
 	if rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("live must not be cached")
 	}
+	// KIN-700: the reply while it is written, from the reader's position; absent before the first word.
+	if strings.Contains(rec.Body.String(), `"reply"`) {
+		t.Fatalf("a reply before its text: %s", rec.Body)
+	}
+	if err := runs.AddAnswer("c1", "r1", domain.StepPrefix+v.RunID, pl.fence, `{"reply":"Hello","actions":[{"title":"ACTION"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	rec = do(mux, "owner", "GET", live+"?toolsAfter=4&replyAfter=2", "")
+	if !strings.Contains(rec.Body.String(), `"reply":{"text":"llo","from":2,"next":5}`) || strings.Contains(rec.Body.String(), "ACTION") {
+		t.Fatalf("live reply: %s", rec.Body)
+	}
 	for _, c := range []struct {
 		user, path string
 		code       int
-	}{{"", live, 401}, {"stranger", live, 404}, {"owner", live + "?toolsAfter=-1", 400}, {"owner", live + "?toolsAfter=x", 400}} {
+	}{{"", live, 401}, {"stranger", live, 404}, {"owner", live + "?toolsAfter=-1", 400}, {"owner", live + "?toolsAfter=x", 400},
+		{"owner", live + "?replyAfter=-1", 400}, {"stranger", live + "?replyAfter=0", 404}} {
 		if rec := do(mux, c.user, "GET", c.path, ""); rec.Code != c.code {
 			t.Fatalf("%q %s: %d", c.user, c.path, rec.Code)
 		}

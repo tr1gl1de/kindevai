@@ -161,7 +161,7 @@ func (f *commitFixture) count(t *testing.T, query string, args ...any) (n int) {
 
 func (f *commitFixture) live(t *testing.T) orchapp.Live {
 	t.Helper()
-	l, err := f.runs.Live(t.Context(), asOwner, "p1", 0)
+	l, err := f.runs.Live(t.Context(), asOwner, "p1", orchapp.LiveCursors{})
 	if err != nil {
 		t.Fatal(err)
 	}

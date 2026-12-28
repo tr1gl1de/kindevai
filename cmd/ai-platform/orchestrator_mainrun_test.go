@@ -140,7 +140,7 @@ func (c mainEnv) texts(t *testing.T) []orchdomain.Message {
 
 func (c mainEnv) live(t *testing.T) orchapp.Live {
 	t.Helper()
-	l, err := c.runs.Live(t.Context(), ownerP, orchdomain.MainChat(ownerP.UserID), 0)
+	l, err := c.runs.Live(t.Context(), ownerP, orchdomain.MainChat(ownerP.UserID), orchapp.LiveCursors{})
 	if err != nil {
 		t.Fatal(err)
 	}

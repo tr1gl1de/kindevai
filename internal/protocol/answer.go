@@ -9,7 +9,8 @@ import (
 // kept nowhere: the runner sends runner.answer outside the event spool, best effort like runner.thinking (never re-sent,
 // dropped when the link is slow or events are waiting), and only when runner.authorized granted GrantAnswer; the Control
 // Plane holds a small window of it in memory while the turn runs. The answer the task chat keeps is the one
-// execution.completed reports under the turn's fence. The grant is apart from GrantThinking: an installation may show
+// execution.completed reports under the turn's fence. An orchestrator run's
+// answer (KIN-700) comes the same way. The grant is apart from GrantThinking: an installation may show
 // answers without showing what the model thinks.
 const (
 	TypeAnswer  = "runner.answer" // runner → server: Answer

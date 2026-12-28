@@ -44,10 +44,11 @@ func (k ArtifactKind) Textual() bool {
 	return k == ArtifactText || k == ArtifactMarkdown || k == ArtifactCSV || k == ArtifactJSON
 }
 
-// Artifact is one stored file an attempt returned.
+// Artifact is one stored file an attempt returned: a task's, or a project file (no task; KIN-699).
 type Artifact struct {
 	ID          string
-	TaskID      string
+	ProjectID   string
+	TaskID      string // "" for a project file
 	StepID      string // the runner channel step id: a task step or a planning run (PlanningStepPrefix)
 	Fence       int64  // the attempt
 	RunnerID    string
@@ -58,6 +59,14 @@ type Artifact struct {
 	Kind        ArtifactKind
 	ContentType string // sniffed
 	CreatedAt   time.Time
+}
+
+// Dir is the artifact's directory in the file store: its task's or, for a project file, its project's.
+func (a Artifact) Dir() string {
+	if a.TaskID == "" {
+		return a.ProjectID
+	}
+	return a.TaskID
 }
 
 // Artifact error codes (the runner reports them, the UI words them).

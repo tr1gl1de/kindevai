@@ -38,7 +38,7 @@
 | `--attachments-failed-grace` | `KINDEV_ATTACHMENTS_FAILED_GRACE` | `168h` | через сколько удалить файлы вложений задачи в FAILED и её сессии CLI на раннерах (перезапуск отменяет удаление); `0` — как terminal grace |
 | `--attachments-max-age-days` | `KINDEV_ATTACHMENTS_MAX_AGE_DAYS` | `30` | через сколько дней удалить отправленные файлы ещё открытой задачи; `0` — выключено |
 | `--artifacts-quota-mb` | `KINDEV_ARTIFACTS_QUOTA_MB` | `2048` | общий объём файлов агентов; `0` — без квоты |
-| `--artifacts-retention-days` | `KINDEV_ARTIFACTS_RETENTION_DAYS` | `0` | удалять файлы агентов старше N дней (`0` — хранить вместе с задачей) |
+| `--artifacts-retention-days` | `KINDEV_ARTIFACTS_RETENTION_DAYS` | `0` | удалять файлы агентов старше N дней (`0` — хранить вместе с задачей или проектом) |
 | `--artifact-shares` | `KINDEV_ARTIFACT_SHARES` | `true` | разрешить разовые ссылки `<public-url>/s/<token>` |
 | `--cli-usage-high-notice` | `KINDEV_CLI_USAGE_HIGH_NOTICE` | `false` | уведомлять ещё и при 90% окна лимита CLI |
 | `--live-thinking` | `KINDEV_LIVE_THINKING` | `true` | показывать вживую ход мыслей агента, пока идёт попытка; он нигде не хранится. `false`: раннеры его не передают и не запрашивают у CLI |

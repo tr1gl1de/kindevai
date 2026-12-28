@@ -105,7 +105,7 @@ export function useStopRun(projectId: ChatScope) {
           const [first, ...rest] = old.pages;
           return { ...old, pages: [{ ...first!, messages: [m, ...first!.messages] }, ...rest] };
         });
-        qc.setQueryData<RunStream>(liveKey(projectId), (old) => (old?.runId === runId ? { ...old, state: "stopped", running: false } : old));
+        qc.setQueryData<RunStream>(liveKey(projectId), (old) => (old?.runId === runId ? { ...old, state: "stopped", running: false, reply: undefined, replyAfter: 0 } : old));
       }
       void qc.invalidateQueries({ queryKey: keys.chat(projectId) });
       void qc.invalidateQueries({ queryKey: ["project-actions", projectId] });
@@ -207,12 +207,31 @@ export interface RunStream {
   tools?: ToolCalls;
   capped: boolean;
   toolsAfter: number;
+  /**
+   * KIN-703: the answer as far as it is written (untrusted). `at`: when it first showed. `base`: the newest chat line
+   * then (`undefined` while the chat is not read): an answer stored after it stands for these words.
+   */
+  reply?: { text: string; at: string; base?: number };
+  replyAfter: number;
 }
 
-/** Adds a read to what was gathered; a different run starts from nothing (its cursor is its own). */
-export function gatherRun(was: RunStream | undefined, r: OrchestratorLive): RunStream {
+/**
+ * The reply after a read (KIN-700): a part goes on from the cursor sent, or stands for all of it. A run that is answered
+ * keeps its words until the stored line is here; a stopped or failed one loses them. `newest`: the chat's last line.
+ */
+function gatherReply(was: RunStream | undefined, r: OrchestratorLive, newest: number | undefined): Pick<RunStream, "reply" | "replyAfter"> {
+  if (r.state === "answered" && !r.reply) return { reply: was?.reply, replyAfter: was?.replyAfter ?? 0 };
+  if (r.state !== "running" && r.state !== "answered" || !r.reply) return { replyAfter: 0 };
+  const goesOn = !!was?.reply && r.reply.from === was.replyAfter;
+  const text = goesOn ? was.reply!.text + r.reply.text : r.reply.text;
+  return { reply: { text, at: was?.reply?.at ?? new Date().toISOString(), base: was?.reply?.base ?? newest }, replyAfter: r.reply.next };
+}
+
+/** Adds a read to what was gathered; a different run starts from nothing (its cursors are its own). */
+export function gatherRun(was: RunStream | undefined, r: OrchestratorLive, newest?: number): RunStream {
   const same = !!was && was.runId === r.runId;
   return {
+    ...gatherReply(same ? was : undefined, r, newest),
     runId: r.runId,
     state: r.state,
     wait: r.wait,
@@ -238,13 +257,19 @@ export function useRunStream(projectId: ChatScope, enabled: boolean) {
     enabled,
     queryFn: async ({ signal }) => {
       let was = qc.getQueryData<RunStream>(key);
-      let r = await api<OrchestratorLive>("GET", `${livePath(projectId)}?toolsAfter=${was?.toolsAfter ?? 0}`, undefined, signal);
-      if (was && r.runId !== was.runId && was.toolsAfter > 0) {
+      // The chat as it was before the read: an answer stored while the read is on its way must not count as older than the
+      // words. Only a chat that was not there yet is taken as it is after it.
+      const chatNow = () => qc.getQueryData<InfiniteData<ProjectChatPage>>(keys.chat(projectId));
+      const before = chatNow();
+      const read = (tools: number, reply: number) => api<OrchestratorLive>("GET", `${livePath(projectId)}?toolsAfter=${tools}&replyAfter=${reply}`, undefined, signal);
+      let r = await read(was?.toolsAfter ?? 0, was?.replyAfter ?? 0);
+      if (was && r.runId !== was.runId && (was.toolsAfter > 0 || was.replyAfter > 0)) {
         // Another run: the old cursor means nothing to it.
         was = undefined;
-        r = await api<OrchestratorLive>("GET", `${livePath(projectId)}?toolsAfter=0`, undefined, signal);
+        r = await read(0, 0);
       }
-      return gatherRun(was, r);
+      const chat = before ?? chatNow();
+      return gatherRun(was, r, chat && (chat.pages[0]?.messages[0]?.cursor ?? 0));
     },
     retry: (n, err) => !(err instanceof ApiError && [403, 404].includes(err.status)) && n < 2,
     refetchInterval: (q) => !paused && (q.state.data?.state === "running" || q.state.data?.state === "waiting" ? (q.state.data.capped ? 200 : LIVE_POLL_MS) : LIVE_IDLE_MS),

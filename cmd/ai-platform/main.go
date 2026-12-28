@@ -22,6 +22,7 @@ import (
 	identitydomain "github.com/tr1gl1de/kindevai/internal/identity/domain"
 	"github.com/tr1gl1de/kindevai/internal/integrations/adapters/github"
 	integrations "github.com/tr1gl1de/kindevai/internal/integrations/domain"
+	chatops "github.com/tr1gl1de/kindevai/internal/operations/adapters/chat"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
@@ -342,7 +343,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	}
 	modules = append(modules, maint)
 	// KIN-644: MCP tokens and the panel's MCP server at /mcp.
-	modules = append(modules, newMCP(inst, identity, audit, projectsSvc, apv.Workflow, append(panelExtensions(trk, integ), saveDocumentTool(apv.Workflow)),
+	extensions := append(panelExtensions(trk, integ), chatops.New(orchHTTP.Runs, logger, time.Now).Extensions()...) // KIN-702 the project chat
+	extensions = append(extensions, saveDocumentTool(apv.Workflow))                                                 // KIN-701 a report's own tool
+	modules = append(modules, newMCP(inst, identity, audit, projectsSvc, apv.Workflow, extensions,
 		stepUp.HTTP.RequireStepUp, func() bool { return maint.Service.Mode().Enabled }, *publicURL, logger,
 		runToolSubject(orchestratorToolSubject(orchHTTP.Runs), agentToolSubject(agentTools, runActors),
 			reportToolSubject(files.Signer, apv.Workflow, runActors)))...)

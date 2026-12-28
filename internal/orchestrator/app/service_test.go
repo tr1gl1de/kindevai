@@ -60,6 +60,17 @@ func (r *fakeRepo) Messages(_ context.Context, pid string, before int64, limit i
 	}
 	return out, nil
 }
+func (r *fakeRepo) MessagesAfter(_ context.Context, pid string, after int64, limit int) ([]domain.Message, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []domain.Message
+	for _, m := range r.msgs {
+		if m.ProjectID == pid && m.Seq > after && len(out) < limit {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
 func (r *fakeRepo) AddAction(_ context.Context, a domain.ActionRecord) (domain.ActionRecord, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

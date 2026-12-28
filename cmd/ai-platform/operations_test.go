@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/adapters/youtrack/youtracktest"
+	chatops "github.com/tr1gl1de/kindevai/internal/operations/adapters/chat"
 	"github.com/tr1gl1de/kindevai/internal/operations/adapters/panel"
 	operations "github.com/tr1gl1de/kindevai/internal/operations/app"
+	orchapp "github.com/tr1gl1de/kindevai/internal/orchestrator/app"
 	orchdomain "github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 	projectsdb "github.com/tr1gl1de/kindevai/internal/projects/adapters/sqlite"
 	projectsapp "github.com/tr1gl1de/kindevai/internal/projects/app"
@@ -19,7 +21,7 @@ import (
 func TestEveryWriteOfTheCatalogueHasAGateRule(t *testing.T) {
 	t.Parallel()
 	e := newAcceptanceEnv(t, 0)
-	svc := &operations.Service{Extensions: panelExtensions(e.trk, e.integ)}
+	svc := &operations.Service{Extensions: append(panelExtensions(e.trk, e.integ), chatops.New(&orchapp.Runs{}, nil, time.Now).Extensions()...)}
 	writes := 0
 	for _, o := range svc.Operations(operations.Subject{CanAct: true}) {
 		if !o.Action {

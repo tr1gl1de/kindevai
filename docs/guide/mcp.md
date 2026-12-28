@@ -33,8 +33,22 @@ Use HTTPS (the `--public-url` of the panel): the token is a password to your tas
 | `tracker_article` | any | read an article of the linked YouTrack project's Knowledge Base |
 | `tracker_create`, `tracker_comment`, `tracker_set_stage` | actions | add a task, comment, move to a stage; a stage that closes a task is refused |
 | `start_task` | actions | start the agent on a tracker task, as the card's button does |
+| `ask_project` | actions | ask the project's chat with the orchestrator, in free text (Owner or project admin) |
+| `get_project_chat` | any | follow that chat: messages, the state of the answer and why it waits, action cards (Owner or project admin) |
 
 A read-only token does not get the action tools at all.
+
+## Ask the project's chat
+
+`ask_project` posts your agent's question or errand and returns a `cursor`; the answer comes later. Poll
+`get_project_chat` with `after` set to that cursor every few seconds. People ask in the same chat, so look for your own
+answer: a message with `toYou: true` and `repliesTo` equal to your cursor or later. With the code `run_failed` it is a
+failed try: `retrying: true` means keep polling, `retrying: false` that no answer comes. `state` is the chat's latest
+run, whoever asked (`waiting` with a `waitReason`, `running`, `answered`, `failed`). Send a `requestKey`: a retry with
+the same key posts nothing twice.
+
+In the chat the message is marked `[via MCP: <token name>]`. Whatever the orchestrator wants to change in answer to it
+becomes a card, even when the message names the task: a person confirms it in the panel, never a client over MCP.
 
 ## What it cannot do
 
@@ -57,7 +71,8 @@ others read. A YouTrack write can answer `queued` (not confirmed yet, the same c
 - Text coming back is masked like the rest of the panel's outgoing text (secrets are replaced), long strings are cut
   and lists are paged.
 - Limits: 30 requests at once and then one every 2 seconds per token, 60 and then one a second for all your tokens
-  together, 2 requests of a token in progress; 64 KiB per request; maintenance mode refuses
+  together, 2 requests of a token in progress; `ask_project`: 10 questions and then one a minute per token, 20 and then
+  one every 30 seconds for all your tokens; 64 KiB per request; maintenance mode refuses
   actions but serves reads.
 - Tool calls are in the audit log: who, which token, which tool, which task — never the arguments. Every action is
   recorded before it runs and with its outcome; repeats of the same read are recorded once a minute.

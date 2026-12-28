@@ -330,8 +330,9 @@ type Service struct {
 	Chats TaskChatRepository
 	// Reports stores the projects' reports (KIN-701; with Discussion for their limits and Artifacts for their files); nil
 	// turns them off.
-	Reports ReportRepository
-	Audit   AuditLog
+	ReportChat ReportPoster // optional: tells the chat that asked for a report (KIN-704)
+	Reports    ReportRepository
+	Audit      AuditLog
 	// Attachments and AttachmentFiles store the plan chat's attachments and Uploads bounds the uploads in progress
 	// (KIN-123; with Discussion); any of them nil: the chat takes text only. AttachmentLimits are
 	// domain.DefaultAttachmentLimits when zero.

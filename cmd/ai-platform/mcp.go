@@ -70,7 +70,7 @@ func panelExtensions(trk *trackerModule, integ *integrationsModule) []operations
 		}
 		return trackerops.Started{TaskID: out.TaskID, Note: out.Text}, nil
 	}
-	return append(trackerops.Extensions(trk.TaskReads.Operations()), trackerops.StartExtension(start))
+	return append(trackerops.Extensions(trk.TaskReads.Operations()), trackerops.StartExtension(start), createReportTool())
 }
 
 // startRefusal words what a start on the board or the planner refuses; the tracker's own errors pass to the adapter.

@@ -41,6 +41,7 @@ func wireOrchestratorRuns(d *sql.DB, users identityapp.UserRepository, svc *orch
 	runs := &orchapp.Runs{Svc: svc, Placer: orchestratorPlacer{wf}, Brief: orchestratorBrief{d, wf}, Tools: orchestratorTools{wf},
 		Actors: orchestratorActors{shareAccounts{users}}, Logger: logger}
 	svc.Executor = orchestratorExecutor{wf}
+	wireOrchestratorReports(svc, wf)
 	svc.Plans = orchestratorPlans{wf}
 	h.Runs = runs
 	if base, ok := ch.Executions.(runnerExecutions); ok {
@@ -280,6 +281,7 @@ type orchestratorWorkflow interface {
 	ResumeTaskAs(ctx context.Context, p auth.Principal, taskID string) (workflowdomain.Task, error)
 	RaiseTaskAs(ctx context.Context, p auth.Principal, taskID string) (workflowdomain.Task, error)
 	TaskWithPause(ctx context.Context, taskID string) (workflowdomain.Task, error)
+	CreateReport(ctx context.Context, p auth.Principal, n workflowapp.NewReport) (workflowdomain.Report, bool, error)
 }
 
 // orchestratorExecutor runs an accepted action through the workflow's own commands as the person who asked or confirmed,
@@ -339,6 +341,8 @@ func (e orchestratorExecutor) execute(ctx context.Context, actionID, projectID s
 			err = nil // planned already, by an earlier try or by hand
 		}
 		return orchdomain.Outcome{TaskID: t.ID}, err // created, whether or not it could be planned
+	case orchdomain.ActionCreateReport:
+		return orchdomain.Outcome{}, e.startReport(ctx, actionID, projectID, actor, a)
 	case orchdomain.ActionCancelTask:
 		_, err := e.wf.CancelTaskAs(ctx, actor, a.TaskID, "cancelled by the orchestrator at the owner's request")
 		return reached(err, func(t workflowdomain.Task) bool { return t.State == workflowdomain.TaskCancelled })

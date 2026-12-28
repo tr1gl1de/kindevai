@@ -53,6 +53,8 @@ const REASON_KEY = {
   wrong_state: "projectChat.actions.reason_wrong_state",
   other_project: "projectChat.actions.reason_other_project",
   not_covered: "projectChat.actions.reason_not_covered",
+  report_limit: "projectChat.actions.reason_report_limit",
+  no_repository: "projectChat.actions.reason_no_repository",
 } as const;
 const STATUS_KEY = {
   accepted: "projectChat.actions.status_accepted",

@@ -81,6 +81,29 @@ but only read it.
 - Delete tasks or projects.
 - Reach a project you do not manage, or another YouTrack project than the linked one.
 
+## Answers, reports and files { #reports }
+
+Answers are formatted as Markdown (headings, lists, tables, code blocks) and appear while they are written. Raw HTML is
+shown as text and pictures are not loaded.
+
+**For what is too large for an answer, ask for a report** in a project chat or the main chat: "Describe all of the
+business logic". An AI program reads the project's code for many minutes, changes nothing, and writes Markdown files. A
+message in the chat shows whether the report waits, is being written, is ready, failed or was stopped, with **Stop** while
+it goes on. The files of a ready report are in that message: preview or download them. A project with several repositories
+is read one repository after another and gives a table of contents and a `.zip` archive.
+
+A report starts without a card when the first line of your message plainly asks for it and says about what; otherwise you
+get a card. From one message it is one report, and at most four an hour in a chat start without a card.
+
+Limits:
+
+- Reading the code needs **Claude**. With only Codex on the project's machines the report waits and says so.
+- A project has at most 3 reports waiting or running.
+- A report has 30 minutes and 1,000,000 tokens in all, shared by its repositories. The two are changed only through the
+  API for now (`reportTimeoutSec` and `reportTokens` of `PUT /api/plan-discussion/limits`).
+- The files are Markdown (or a zip of it), not PDF. They are seen by those who see the project's chat: the Owner and the
+  project's admins.
+
 ## When it acts alone and when it asks you { #when-it-acts-alone-and-when-it-asks-you }
 
 The rule in one sentence: **it acts at once when the step can be undone and you named the task yourself.** Otherwise you

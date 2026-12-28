@@ -66,6 +66,8 @@ type answerOut struct {
 	begun  bool // under run.mu
 	buf    []byte
 	sentAt time.Time // zero: to be announced
+	now    func() time.Time
+	passed time.Time // the follower's goroutine only: when the line being written was last passed on
 }
 
 // Want says whether the Control Plane takes thinking: only then the CLIs are asked for it.
@@ -95,7 +97,10 @@ func (t *Thoughts) start(k key, known []string, answer bool) func(thoughts.Piece
 	r := &thoughtsRun{known: known}
 	r.mask = redact.NewStream(r, 0, known...) // 0: a line waits for its end, however long the model pauses
 	if answer {
-		r.answer = &answerOut{run: r}
+		r.answer = &answerOut{run: r, now: t.Now}
+		if r.answer.now == nil {
+			r.answer.now = time.Now
+		}
 		r.answer.mask = redact.NewStream(r.answer, answerIdle, known...)
 	}
 	t.mu.Lock()
@@ -246,6 +251,14 @@ func (a *answerOut) add(p thoughts.Piece) {
 		a.paragraph()
 	}
 	_, _ = a.mask.Write([]byte(p.Text))
+	// KIN-700: a line that is written for long shows as it grows; the orchestrator's answer is JSON, all in one line.
+	switch now := a.now(); {
+	case p.Start || a.passed.IsZero():
+		a.passed = now
+	case now.Sub(a.passed) >= answerIdle:
+		a.passed = now
+		_ = a.mask.Pass()
+	}
 	if p.End {
 		_ = a.mask.Flush()
 	}

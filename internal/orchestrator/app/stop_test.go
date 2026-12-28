@@ -15,7 +15,7 @@ import (
 // runID is the id of the run live shows to the owner.
 func (f *fixture) runID(t *testing.T) string {
 	t.Helper()
-	l, err := f.runs.Live(t.Context(), owner, "p1", 0)
+	l, err := f.runs.Live(t.Context(), owner, "p1", app.LiveCursors{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestStopEndsARunningRun(t *testing.T) {
 	if fmt.Sprint(f.pl.cancels) != "["+r.StepID+":stopped]" {
 		t.Fatalf("cancels %v", f.pl.cancels)
 	}
-	l, _ := f.runs.Live(t.Context(), owner, "p1", 0)
+	l, _ := f.runs.Live(t.Context(), owner, "p1", app.LiveCursors{})
 	if l.RunID != id || l.State != domain.RunStopped || l.Running {
 		t.Fatalf("live %+v", l)
 	}
@@ -301,7 +301,7 @@ func TestLiveSaysWhyTheRunWaits(t *testing.T) {
 	f := newRuns(t)
 	wait := func() domain.WaitReason {
 		t.Helper()
-		l, err := f.runs.Live(t.Context(), owner, "p1", 0)
+		l, err := f.runs.Live(t.Context(), owner, "p1", app.LiveCursors{})
 		if err != nil {
 			t.Fatal(err)
 		}

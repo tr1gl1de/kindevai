@@ -234,3 +234,32 @@ func TestChatAnswerNeverCarriesAPieceOfASecret(t *testing.T) {
 		})
 	}
 }
+
+// KIN-700: an answer in one long line (the orchestrator's is JSON) goes out while it is written, not only at its end.
+func TestAnswerInOneLineIsSentAsItGrows(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1000, 0)
+	th := &Thoughts{Now: func() time.Time { return now }}
+	k := key{"orch-1", 1}
+	add := th.beginChat(k, nil)
+	defer th.end(k)
+	taken := func() (s string) {
+		for _, m := range th.TakeAnswers() {
+			s += m.Text
+		}
+		return s
+	}
+	add(thoughts.Piece{Answer: true, Start: true, Text: `{"reply":"The first words of `})
+	if got := taken(); got != "" {
+		t.Fatalf("at once: %q", got)
+	}
+	now = now.Add(answerIdle)
+	add(thoughts.Piece{Answer: true, Text: "a long answer"})
+	if got := taken(); got != `{"reply":"The first words of ` {
+		t.Fatalf("after a second: %q", got)
+	}
+	add(thoughts.Piece{Answer: true, End: true, Text: ` ends"}`})
+	if got := taken(); got != `a long answer ends"}` {
+		t.Fatalf("at the end: %q", got)
+	}
+}

@@ -43,7 +43,7 @@ func (a artifactDocs) artifact(ctx context.Context, taskID, id string) (workflow
 	if err != nil {
 		return art, false, err
 	}
-	return art, art.TaskID == taskID, nil
+	return art, taskID != "" && art.TaskID == taskID, nil
 }
 
 // TaskArtifacts implements alertsapp.ArtifactCatalog.
@@ -70,7 +70,7 @@ func (a artifactDocs) OpenArtifact(ctx context.Context, taskID, id string) (aler
 	if !ok {
 		return alertstg.ArtifactFile{}, alertstg.ErrArtifactGone
 	}
-	f, err := a.files.Open(art.TaskID, art.ID)
+	f, err := a.files.Open(art.Dir(), art.ID)
 	if errors.Is(err, fs.ErrNotExist) {
 		return alertstg.ArtifactFile{}, alertstg.ErrArtifactGone
 	}

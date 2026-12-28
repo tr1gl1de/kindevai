@@ -34,8 +34,8 @@ func TestReviewSharesTarget(t *testing.T) {
 	}
 	data := []byte("# Research")
 	sum := sha256.Sum256(data)
-	if _, err := cp.inst.DB.ExecContext(ctx, `INSERT INTO agent_artifacts(id, task_id, step_id, fence, runner_id, name,
-		size, sha256, kind, content_type, created_at) VALUES ('a1', ?, 'S1', 1, 'r', 'research.md', ?, ?, 'markdown',
+	if _, err := cp.inst.DB.ExecContext(ctx, `INSERT INTO agent_artifacts(id, project_id, task_id, step_id, fence, runner_id, name,
+		size, sha256, kind, content_type, created_at) VALUES ('a1', 'p1', ?, 'S1', 1, 'r', 'research.md', ?, ?, 'markdown',
 		'text/markdown', '2026-12-07T00:00:00.000000000Z')`, task.ID, len(data), hex.EncodeToString(sum[:])); err != nil {
 		t.Fatal(err)
 	}

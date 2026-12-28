@@ -84,6 +84,8 @@ func (h *Handler) registerArtifacts(mux httpx.Router) {
 	mux.HandleFunc("GET /api/tasks/{id}/artifacts", h.listArtifacts)
 	mux.HandleFunc("GET /api/tasks/{id}/artifacts/{art}", h.downloadArtifact)
 	mux.HandleFunc("DELETE /api/tasks/{id}/artifacts/{art}", h.deleteArtifact)
+	mux.HandleFunc("GET /api/projects/{id}/files", h.listProjectFiles)
+	mux.HandleFunc("GET /api/projects/{id}/files/{fileId}", h.downloadProjectFile)
 }
 
 func (h *Handler) artifactFail(w http.ResponseWriter, err error) {
@@ -134,6 +136,11 @@ func (h *Handler) downloadArtifact(w http.ResponseWriter, r *http.Request) {
 		h.artifactFail(w, err)
 		return
 	}
+	h.serveArtifact(w, r, d)
+}
+
+// serveArtifact sends an opened artifact with the download headers, audited, and closes it.
+func (h *Handler) serveArtifact(w http.ResponseWriter, r *http.Request, d app.ArtifactDownload) {
 	defer func() { _ = d.File.Close() }()
 	a, f := d.Artifact, d.File
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(httpx.DownloadTimeout))

@@ -92,6 +92,8 @@ ai-runner fingerprint                                    # сверьте с к�
   `KINDEV_ARTIFACTS_QUOTA_MB`, 0 — без квоты). Список и скачивание — любому участнику проекта
   (`GET /api/tasks/{id}/artifacts[/{art}]`), удаление — Owner; удаляются вместе с задачей или раньше по
   `--artifacts-retention-days` / `KINDEV_ARTIFACTS_RETENTION_DAYS` (по умолчанию 0 — живут с задачей).
+  Файлы чата проекта (KIN-699) принадлежат проекту, а не задаче; хранилище, лимиты, квота и срок хранения общие.
+  Список и скачивание — только Owner и администраторам проекта (`GET /api/projects/{id}/files[/{fileId}]`).
   На раннере (KIN-132) каждая пишущая CLI-попытка получает outbox `$KINDEV_OUTPUTS` = `<state dir>/outputs`
   (вне worktree; Claude — `--add-dir`, Codex — writable root; путь назван в промпте). После выхода CLI его собирает
   `agent-exec` (внутри sandbox, если он есть): файлы верхнего уровня — как есть, каталоги верхнего уровня —

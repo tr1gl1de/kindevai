@@ -31,7 +31,7 @@ func TestArtifactsRoundTripAndCascade(t *testing.T) {
 		t.Fatal(err)
 	}
 	art := func(id, task, step, msg, name string, size int64, at time.Time) domain.Artifact {
-		a := domain.Artifact{ID: id, TaskID: task, StepID: step, Fence: 1, RunnerID: "r1", MessageID: msg, Name: name,
+		a := domain.Artifact{ID: id, ProjectID: "p1", TaskID: task, StepID: step, Fence: 1, RunnerID: "r1", MessageID: msg, Name: name,
 			Size: size, SHA256: "ab", Kind: domain.ArtifactMarkdown, ContentType: "text/markdown; charset=utf-8", CreatedAt: at}
 		if err := r.CreateArtifact(ctx, &a); err != nil {
 			t.Fatal(err)

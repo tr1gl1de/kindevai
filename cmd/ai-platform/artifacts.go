@@ -48,7 +48,7 @@ type artifactConfig struct {
 }
 
 // addArtifactFlags declares --artifacts-quota-mb (KINDEV_ARTIFACTS_QUOTA_MB; 0 = no quota) and
-// --artifacts-retention-days (KINDEV_ARTIFACTS_RETENTION_DAYS; 0 = kept with their task).
+// --artifacts-retention-days (KINDEV_ARTIFACTS_RETENTION_DAYS; 0 = kept with their task or project).
 func addArtifactFlags(fset *flag.FlagSet, getenv func(string) string) artifactFlags {
 	envInt := func(key string, def int64) int64 {
 		if s := getenv(key); s != "" {
@@ -64,7 +64,7 @@ func addArtifactFlags(fset *flag.FlagSet, getenv func(string) string) artifactFl
 		quotaMB: fset.Int64("artifacts-quota-mb", envInt("KINDEV_ARTIFACTS_QUOTA_MB", workflow.DefaultArtifactLimits().Quota>>20),
 			"total size of agent artifacts stored on this Control Plane, in MiB (0 = no quota)"),
 		retentionDays: fset.Int64("artifacts-retention-days", envInt("KINDEV_ARTIFACTS_RETENTION_DAYS", 0),
-			"delete agent artifacts older than this many days (0 = keep them with their task)"),
+			"delete agent artifacts older than this many days (0 = keep them with their task or project)"),
 		shares: fset.Bool("artifact-shares", envBool(getenv("KINDEV_ARTIFACT_SHARES"), true),
 			"allow external one-time/TTL share links to agent artifacts at <public-url>/s/<token> (KIN-133)"),
 		sharesEnv: getenv("KINDEV_ARTIFACT_SHARES"),

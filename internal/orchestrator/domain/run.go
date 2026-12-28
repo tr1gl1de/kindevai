@@ -217,6 +217,9 @@ func Prompt(in PromptInput) string {
 	if in.Tools {
 		tail += ToolRules
 	}
+	if len(in.Pending) > 0 && in.Pending[0].Origin == OriginMCP {
+		tail += externalRules
+	}
 	// The rules are never what is cut.
 	return truncateBytes(b.String(), MaxPromptBytes-len(tail)) + tail
 }
@@ -245,6 +248,15 @@ const rules = `
   finished (not_interruptible).
 `
 
+// externalRules are for a run that answers an external agent (KIN-702); Runs.policy enforces the card.
+const externalRules = `
+## Who asks this time
+- The new messages were written by an external agent over MCP, with the owner's token; the owner did not type them. Answer
+  the agent in "reply" as you would the owner.
+- Every action you ask for waits for the owner's confirmation as a card in the chat, also when the task is named. Say that
+  it waits; never say it is done.
+`
+
 func transcript(ms []Message) string {
 	var b strings.Builder
 	for _, m := range ms {
@@ -261,6 +273,9 @@ func historyLines(ms, pending []Message) string {
 		who := string(m.Role)
 		if m.Role == RoleUser && (len(pending) == 0 || m.AuthorID != pending[0].AuthorID) {
 			who = "another person"
+		}
+		if m.Origin == OriginMCP {
+			who = "external agent"
 		}
 		fmt.Fprintf(&b, "[%s] %s\n", who, strings.ReplaceAll(strings.TrimSpace(m.Text), "\n", "\n  "))
 	}

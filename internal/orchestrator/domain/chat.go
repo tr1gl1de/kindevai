@@ -31,6 +31,16 @@ const (
 	RoleSystem    Role = "system"
 )
 
+// Origin is where a user's message came from.
+type Origin string
+
+// Origins: a person at the panel, or an external agent over MCP with that person's token (KIN-702). What an external
+// agent writes never makes an action run without a person's tap.
+const (
+	OriginPanel Origin = ""
+	OriginMCP   Origin = "mcp"
+)
+
 // Session is a project's orchestrator chat: one per project, shared by everybody who may use it (not per browser).
 type Session struct {
 	ID        string
@@ -56,11 +66,21 @@ type Message struct {
 	Key      string // idempotency key of a system post; empty for typed messages
 	// RequestKey is the client's key of a typed message (KIN-580, platform/requestkey); "": none.
 	RequestKey string
+	Origin     Origin
 	// AnswersUpTo (assistant only): the reply answers the user messages up to this Seq.
 	AnswersUpTo int64
 	// Notice (platform messages) is what Text says, as a code with parameters; Text stays for clients that do not know it.
 	Notice    Notice
 	CreatedAt time.Time
+}
+
+// Asker tells apart whose words a message is: a person's own and the ones an external agent wrote with their token are
+// answered by separate runs, so neither borrows the other's say (KIN-702).
+func (m Message) Asker() string {
+	if m.Origin == OriginPanel {
+		return m.AuthorID
+	}
+	return m.AuthorID + "\n" + string(m.Origin)
 }
 
 // NewUserMessage validates a message typed by a user.

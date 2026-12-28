@@ -88,6 +88,8 @@ bearer_token_env_var = "KINDEVAI_MCP_TOKEN"
 | С действиями | `create_task`, `send_message`, `answer_question` (только для простых планов), `stop_task`, `continue_task` |
 | С действиями | `tracker_create`, `tracker_comment`, `tracker_set_stage` (стадию, закрывающую задачу, не поставит), `start_task` |
 | С действиями | `raise_task`, `pin_task`, `unpin_task`: порядок очереди (Owner или менеджер проекта) |
+| Любой | `get_project_chat`: чат проекта с оркестратором, для Owner и администраторов проекта |
+| С действиями | `ask_project`: поручение в этот чат свободным текстом; каждое предложенное изменение ждёт подтверждения человеком в панели |
 
 ## Чего он не может { #cannot }
 

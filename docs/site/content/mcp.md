@@ -87,6 +87,8 @@ The panel offers 22 operations. A read-only token gets the first group only; the
 | Actions | `create_task`, `send_message`, `answer_question` (simple plans only), `stop_task`, `continue_task` |
 | Actions | `tracker_create`, `tracker_comment`, `tracker_set_stage` (a stage that closes a task is refused), `start_task` |
 | Actions | `raise_task`, `pin_task`, `unpin_task`: the order of the queue (Owner or project manager) |
+| Any | `get_project_chat`: the project's chat with the orchestrator, for the Owner and project admins |
+| Actions | `ask_project`: ask that chat in free text; every change it proposes waits for a person's confirmation in the panel |
 
 ## What it cannot do { #cannot }
 

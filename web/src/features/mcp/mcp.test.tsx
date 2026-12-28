@@ -141,8 +141,8 @@ describe("MCP access (KIN-645)", () => {
   });
 
   it.each([
-    ["en", "What an agent can do", ["Read projects, tasks and task chats", "Knowledge Base", "Create tasks in the tracker, comment", "Start tasks"], "Merge into main or dev, or approve a merge"],
-    ["ru", "Что может агент", ["Видеть проекты, задачи и чаты задач", "статьи базы знаний", "Создавать задачи в трекере, комментировать", "Запускать задачи"], "Сливать в main и dev и подтверждать слияние"],
+    ["en", "What an agent can do", ["Read projects, tasks and task chats", "Knowledge Base", "Create tasks in the tracker, comment", "Start tasks", "Follow the project chat", "List and read the files agents returned", "Ask the project chat"], "Merge into main or dev, or approve a merge"],
+    ["ru", "Что может агент", ["Видеть проекты, задачи и чаты задач", "статьи базы знаний", "Создавать задачи в трекере, комментировать", "Запускать задачи", "Следить за чатом проекта", "Получать список файлов от агентов", "Поручать чату проекта"], "Сливать в main и dev и подтверждать слияние"],
   ] as const)("lists what an agent can and cannot do (%s)", async (locale, title, can, cannot) => {
     mcpServer();
     await renderApp("/account/mcp", locale);

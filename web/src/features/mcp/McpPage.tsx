@@ -23,8 +23,8 @@ import "./mcp.css";
 
 // What the operation catalogue (internal/operations) offers a token; docs/site/content/mcp.md says the same.
 const LIMITS = [
-  ["mcp.limits.can", ["mcp.limits.read.tasks", "mcp.limits.read.running", "mcp.limits.read.tracker"]],
-  ["mcp.limits.canAct", ["mcp.limits.act.tasks", "mcp.limits.act.run", "mcp.limits.act.queue", "mcp.limits.act.tracker"]],
+  ["mcp.limits.can", ["mcp.limits.read.tasks", "mcp.limits.read.running", "mcp.limits.read.tracker", "mcp.limits.read.chat", "mcp.limits.read.files"]],
+  ["mcp.limits.canAct", ["mcp.limits.act.tasks", "mcp.limits.act.run", "mcp.limits.act.queue", "mcp.limits.act.tracker", "mcp.limits.act.chat"]],
   ["mcp.limits.cannot", ["mcp.limits.no.merge", "mcp.limits.no.plans", "mcp.limits.no.settings", "mcp.limits.no.tokens"]],
 ] as const;
 

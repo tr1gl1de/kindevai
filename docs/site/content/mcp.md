@@ -91,6 +91,10 @@ The panel offers 26 operations. A read-only token gets the first group only; the
 | Any | `list_artifacts`, `read_artifact`: files agents returned for a task or, for the Owner and project admins, for the project. Text of up to 1 MiB is read in parts; `GET /mcp/artifacts/<id>` with the same token downloads a file. Secrets in text are masked either way; longer text is only in the panel |
 | Actions | `ask_project`: ask that chat in free text; every change it proposes waits for a person's confirmation in the panel |
 
+Limits to know: a text file read or downloaded over MCP comes with secrets masked; text over 1 MiB or not in UTF-8 is
+refused (`403`, download it in the panel). A change asked for in a message sent over MCP always waits for a person's tap
+in the panel; only a [report](orchestrator.md#reports), which changes nothing, may start by itself.
+
 ## What it cannot do { #cannot }
 
 No operation merges into `main` or `dev` or confirms a merge, approves a plan, answers a confirmation, changes rights,

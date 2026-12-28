@@ -236,3 +236,19 @@ func FuzzRequest(f *testing.F) {
 		}
 	})
 }
+
+// KIN-708: a client that connects is told of the project chat and of the files, and that nothing confirms a change.
+func TestInstructionsNameTheChatAndTheFiles(t *testing.T) {
+	t.Parallel()
+	for _, c := range []req{
+		{body: `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`},
+		{body: modern("server/discover", ""), headers: headers("server/discover", "")},
+	} {
+		w := do(t, newHandler(), c)
+		for _, want := range []string{"ask_project", "get_project_chat", "list_artifacts", "read_artifact", "/mcp/artifacts/", "confirm"} {
+			if !strings.Contains(w.Body.String(), want) {
+				t.Errorf("no %q in %s", want, w.Body)
+			}
+		}
+	}
+}

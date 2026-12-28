@@ -92,8 +92,9 @@ For a server with HTTPS, follow [Installation](docs/guide/installation.md).
 - Own kanban board, or tasks from YouTrack with write-back.
 - Plan, code, review, pull request into `dev`, CI, merge. Only you merge `main`.
 - Approvals, a risk policy and two autonomy levels per project.
-- A chat over all your projects, per project and per task: ask what is going on, start and create tasks.
-- Your own coding agent can work with your tasks through MCP.
+- A chat over all your projects, per project and per task: ask what is going on, start and create tasks, get reports on
+  the code as files.
+- Your own coding agent can work with your tasks, ask a project chat and take its files through MCP.
 - Several machines, several repositories per project, provisioning over SSH.
 - Managed GitHub Actions runners on your servers.
 - Network profiles and proxy for the AI programs.

@@ -5201,6 +5201,8 @@ export const en = {
         tasks: "Read projects, tasks and task chats",
         running: "See what is running and what waits for your decision",
         tracker: "Read and search tracker tasks, and read Knowledge Base articles",
+        chat: "Follow the project chat with the orchestrator, if you are the Owner or a project administrator",
+        files: "List and read the files agents returned, such as reports, and download them",
       },
       canAct: "With actions, it can also",
       act: {
@@ -5208,6 +5210,7 @@ export const en = {
         run: "Start tasks, stop and resume them",
         queue: "Raise or pin a task in the queue, if you are the Owner or a project administrator",
         tracker: "Create tasks in the tracker, comment and change their stage, except to a stage that closes a task",
+        chat: "Ask the project chat in your own words; every change it proposes waits for a person to confirm it",
       },
       cannot: "It cannot",
       no: {

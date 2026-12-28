@@ -66,7 +66,9 @@ type NoticeParams struct {
 	PullRequest int        `json:"pullRequest,omitempty"`
 	Reason      RunFailure `json:"reason,omitempty"`
 	// Retrying (run_failed only): the platform runs the messages again by itself.
-	Retrying  *bool          `json:"retrying,omitempty"`
+	Retrying *bool `json:"retrying,omitempty"`
+	// Asked (run_failed only) is the Seq of the newest message the failed run was to answer (KIN-702).
+	Asked     int64          `json:"asked,omitempty"`
 	Untrusted *UntrustedText `json:"untrusted,omitempty"`
 }
 

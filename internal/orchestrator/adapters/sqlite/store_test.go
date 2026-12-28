@@ -298,3 +298,48 @@ func TestMessageRequestKey(t *testing.T) {
 		t.Fatalf("the new message does not hold the key: %s %v", id, replayed)
 	}
 }
+
+// KIN-702: where a message came from is stored and read back on every way to it; the chat is followed from a position.
+func TestMessageOriginAndFollowing(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	d := dbtest.Open(t)
+	if _, err := d.ExecContext(ctx, "INSERT INTO projects(id, slug, name, created_at) VALUES ('p1','a','A','x'), ('p2','b','B','x')"); err != nil {
+		t.Fatal(err)
+	}
+	svc := service(d, "a")
+	n := 0
+	svc.NewID = func() string { n++; return fmt.Sprint("id", n) }
+	owner := auth.Principal{UserID: "u1", Login: "owner", Owner: true}
+	first, err := svc.PostMessage(ctx, owner, "p1", "typed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "abcdef0123456789"
+	asked, _, err := svc.PostFromMCP(ctx, owner, "p1", "asked", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.PostMessage(ctx, owner, "p2", "elsewhere"); err != nil {
+		t.Fatal(err)
+	}
+	if again, replayed, err := svc.PostFromMCP(ctx, owner, "p1", "asked", key); err != nil || !replayed || again.ID != asked.ID || again.Origin != domain.OriginMCP {
+		t.Fatalf("%+v %v %v", again, replayed, err)
+	}
+	last, err := svc.AddAssistantMessage(ctx, "p1", "answer", asked.Seq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, more, err := svc.MessagesAfter(ctx, owner, "p1", first.Seq, 1)
+	if err != nil || !more || len(list) != 1 || list[0].ID != asked.ID || list[0].Origin != domain.OriginMCP {
+		t.Fatalf("%+v %v %v", list, more, err)
+	}
+	list, more, err = svc.MessagesAfter(ctx, owner, "p1", asked.Seq, 1)
+	if err != nil || more || len(list) != 1 || list[0].ID != last.ID {
+		t.Fatalf("%+v %v %v", list, more, err)
+	}
+	list, more, err = svc.MessagesAfter(ctx, owner, "p1", 0, 2)
+	if err != nil || !more || len(list) != 2 || list[0].ID != asked.ID || list[1].ID != last.ID {
+		t.Fatalf("the newest: %+v %v %v", list, more, err)
+	}
+}

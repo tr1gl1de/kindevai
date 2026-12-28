@@ -328,7 +328,10 @@ type Service struct {
 	AgentNotes AgentNoteRepository
 	// Chats stores the task chat (KIN-417; with Discussion for its limits); nil turns it off.
 	Chats TaskChatRepository
-	Audit AuditLog
+	// Reports stores the projects' reports (KIN-701; with Discussion for their limits and Artifacts for their files); nil
+	// turns them off.
+	Reports ReportRepository
+	Audit   AuditLog
 	// Attachments and AttachmentFiles store the plan chat's attachments and Uploads bounds the uploads in progress
 	// (KIN-123; with Discussion); any of them nil: the chat takes text only. AttachmentLimits are
 	// domain.DefaultAttachmentLimits when zero.
@@ -1342,6 +1345,16 @@ func (s *Service) FinishedSteps(ctx context.Context, stepIDs []string) (map[stri
 		}
 		if _, ok := domain.ChatTurnID(id); ok { // KIN-419
 			at, done, err := s.finishedChatStep(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			if known[id] = true; done {
+				out[id] = at
+			}
+			continue
+		}
+		if _, ok := domain.ReportID(id); ok { // KIN-701
+			at, done, err := s.finishedReportStep(ctx, id)
 			if err != nil {
 				return nil, err
 			}

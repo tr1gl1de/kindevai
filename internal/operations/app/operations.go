@@ -39,6 +39,8 @@ type Subject struct {
 	OnlyTask string
 	// Admit (optional) is asked before anything else of a call of a known operation: a *Refusal stops it.
 	Admit func(ctx context.Context) error
+	// Run (optional) is the caller's own handle of the run behind the subject, for a Private operation.
+	Run any
 	// Shape (optional) is what a read answers to this subject, for a caller that may pass on less than the person sees.
 	Shape func(o Operation, result any) (any, error)
 }
@@ -301,4 +303,7 @@ type Operation struct {
 	Action      bool // changes something; false: reads
 	Right       Right
 	GateAs      string // of a write: the orchestrator's action whose gate rule covers it
+	// Private: one run's own tool (KIN-701). Only a Subject whose Only names it is offered it; it has no gate rule, and
+	// maintenance mode does not refuse it.
+	Private bool
 }

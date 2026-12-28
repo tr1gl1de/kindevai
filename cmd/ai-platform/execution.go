@@ -274,6 +274,9 @@ func assignBody(a workflowapp.Assignment) protocol.Assign {
 		if a.ChatOwner != "" { // KIN-653: the main chat's sessions are the person's, whichever project the run names
 			body.Task = protocol.MainChatTask(a.ChatOwner)
 		}
+		if a.Report { // KIN-701
+			body.Task = protocol.ProjectReportTask(a.ProjectID)
+		}
 		if body.Repository == "" {
 			body.Repository = noRepository
 		}

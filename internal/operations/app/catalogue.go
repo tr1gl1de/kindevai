@@ -222,7 +222,12 @@ func (s *Service) grouped(ctx context.Context, c Subject, a args, call *Call, gr
 	}{out, more}, nil
 }
 
-func (s Subject) offers(name string) bool { return s.Only == nil || s.Only(name) }
+func (s Subject) offers(o Operation) bool {
+	if s.Only == nil {
+		return !o.Private
+	}
+	return s.Only(o.Name)
+}
 
 // all is the catalogue with the extensions of this service.
 func (s *Service) all() []operation {
@@ -234,7 +239,7 @@ func (s *Service) all() []operation {
 		}
 		// Fails closed: an extension without a schema, without a project, or a write without a gate rule is not offered.
 		if json.Unmarshal(x.InputSchema, &schema) != nil || slices.Contains(schema.Required, "projectId") == (x.ProjectOf != nil) ||
-			x.Action != (x.GateAs != "") || x.Do == nil {
+			(x.Action && !x.Private) != (x.GateAs != "") || x.Do == nil {
 			continue
 		}
 		do := x.Do
@@ -254,7 +259,7 @@ func (s *Service) all() []operation {
 func (s *Service) Operations(c Subject) []Operation {
 	out := []Operation{}
 	for _, o := range s.all() {
-		if (!o.Action || c.CanAct) && c.offers(o.Name) {
+		if (!o.Action || c.CanAct) && c.offers(o.Operation) {
 			out = append(out, o.Operation)
 		}
 	}
@@ -277,7 +282,7 @@ func (s *Service) RunRead(ctx context.Context, c Subject, name string, raw json.
 func (s *Service) run(ctx context.Context, c Subject, name string, raw json.RawMessage,
 	do func(ctx context.Context, c Subject) (any, error)) (any, error) {
 	all := s.all()
-	i := slices.IndexFunc(all, func(o operation) bool { return o.Name == name && (!o.Action || c.CanAct) && c.offers(o.Name) })
+	i := slices.IndexFunc(all, func(o operation) bool { return o.Name == name && (!o.Action || c.CanAct) && c.offers(o.Operation) })
 	call := Call{Subject: c, Operation: name, Outcome: "refused"}
 	if i < 0 {
 		// The name is the caller's: recorded only when it is one of ours.
@@ -301,7 +306,7 @@ func (s *Service) run(ctx context.Context, c Subject, name string, raw json.RawM
 	}
 	switch {
 	case err != nil:
-	case o.Action && s.Paused != nil && s.Paused():
+	case o.Action && !o.Private && s.Paused != nil && s.Paused(): // a run that goes on may still hand over its work
 		err = Refuse("the platform is in maintenance mode: changes are paused")
 	case o.Action:
 		// Recorded before it runs: an action that cannot be audited does not happen.

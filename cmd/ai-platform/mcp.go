@@ -135,8 +135,9 @@ func newMCP(inst *bootstrap.Installation, id *identityModule, audit *auditModule
 		Files: mcpFiles(files, send),
 		Authenticate: func(ctx context.Context, value string) (operations.Subject, error) {
 			// A run's own token (KIN-654) is no person's token: it is not stored, listed or counted with them.
-			// Nor is a task attempt's or a task chat turn's (KIN-655).
-			if strings.HasPrefix(value, orchapp.RunTokenPrefix) || strings.HasPrefix(value, workflowapp.AgentTokenPrefix) {
+			// Nor is a task attempt's or a task chat turn's (KIN-655), or a report's (KIN-701).
+			if strings.HasPrefix(value, orchapp.RunTokenPrefix) || strings.HasPrefix(value, workflowapp.AgentTokenPrefix) ||
+				strings.HasPrefix(value, reportTokenPrefix) {
 				return runSubject(ctx, value)
 			}
 			t, p, err := tokens.Authenticate(ctx, value)

@@ -192,7 +192,7 @@ func (s *Service) startableNow(ctx context.Context, ready []StartEntry, paused m
 		inFlight[t.ProjectID] = append(inFlight[t.ProjectID], startItem{Task: t, Wave: s.waveTask(ctx, t, nil, rankBase+len(ready)+i, 0),
 			BlockedForRunner: t.State == domain.TaskBlocked && routedWait(t.BlockReason)})
 	}
-	held, err := s.Repo.HeldSteps(ctx)
+	held, err := s.heldSlots(ctx)
 	if err != nil {
 		return nil, err
 	}

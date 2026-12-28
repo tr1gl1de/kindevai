@@ -88,6 +88,9 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
   const live = useRunStream(projectId, !failed);
   const run = useShownData(live);
   const working = !!run?.runId && (run.state === "waiting" || run.state === "running" || run.running);
+  // KIN-703: the words of the answer as they are written, until the stored line that they became is here.
+  const written = run?.reply;
+  const reply = written && (working || written.base !== undefined) && !stored.some((m) => answers(m) && m.cursor > (written.base ?? Infinity)) ? written : undefined;
   const waiting = asked || working;
   const qc = useQueryClient();
   const acts = useProjectActions(projectId, waiting, !failed);
@@ -109,6 +112,13 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
     }
     was.current = working;
   }, [working, projectId, qc]);
+  // KIN-703: a run that follows another between two reads: the answer of the one before is read now.
+  const runId = run?.runId;
+  const ran = useRef(runId);
+  useEffect(() => {
+    if (ran.current && ran.current !== runId) void qc.invalidateQueries({ queryKey: keys.chat(projectId) });
+    ran.current = runId;
+  }, [runId, projectId, qc]);
   // KIN-635: the focus stays in the log (as in the task's feed). After a read the button is above what is being read, or
   // gone with the last page, so the log itself takes it; after a failed read nothing moved and the button keeps it.
   const olderIn = useRef<HTMLElement>(null);
@@ -169,28 +179,33 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
   const taken = new Set([...stored.map((m) => m.id), "working"]);
   const steps = run?.tools?.calls.length ? <ProjectStream tools={run.tools} capped={run.capped} running={run.running} /> : null;
   // What a finished run did stays as a quiet block; it is not an answer, so it is not announced as one.
-  const stream: ChatMessage[] = run?.runId && !working && steps
+  const stream: ChatMessage[] = run?.runId && !working && !reply && steps
     ? [{ id: `stream-${run.runId}`, author: "notice", text: "", body: steps }]
     : EMPTY;
   const all = [...lines, ...[...stream, ...tail].filter((x) => !taken.has(x.id)), ...waits.lines];
-  if (waiting) {
+  if (waiting || reply) {
     // One line from the question to the answer, under one id: said once, and nothing moves when the run appears.
-    const text = working ? runWords(run!, everywhere) : t("projectChat.waiting");
+    const text = working || reply ? runWords(run!, everywhere) : t("projectChat.waiting");
     all.push({
       id: "working",
       author: "agent",
       text,
       streaming: true,
       status: text,
-      body: working
+      // The words stand where the stored answer will, with its line over them: nothing moves when it takes their place.
+      by: reply && { id: "assistant", name: t("projectChat.orchestrator"), at: reply.at },
+      body: working || reply
         ? (
           <div className="stack">
-            <RunLine key={run!.runId} projectId={projectId} run={run!}
-              onStopped={(over) => {
-                if (over) say(t("projectChat.run.over"));
-                box.current?.focus();
-              }} />
-            {!waitSaid && <RunTodo run={run!} />}
+            {reply && <Markdown text={reply.text} breaks streaming />}
+            {working && (
+              <RunLine key={run!.runId} projectId={projectId} run={run!}
+                onStopped={(over) => {
+                  if (over) say(t("projectChat.run.over"));
+                  box.current?.focus();
+                }} />
+            )}
+            {working && !waitSaid && <RunTodo run={run!} />}
             {steps}
           </div>
         )

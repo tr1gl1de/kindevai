@@ -45,6 +45,15 @@ func (c *testClock) Add(d time.Duration) {
 // settable clock; the test plays the runner through the channel's ports.
 func chatCP(t *testing.T, dataDir string) (*controlPlane, string, *onePool, *testClock) {
 	t.Helper()
+	cp, pool, clk := openChatCP(t, dataDir)
+	runnerID, _ := cp.seed(t, "p1")
+	pool.ids = []string{runnerID}
+	return cp, runnerID, pool, clk
+}
+
+// openChatCP is chatCP over whatever dataDir holds: the same installation after a restart.
+func openChatCP(t *testing.T, dataDir string) (*controlPlane, *onePool, *testClock) {
+	t.Helper()
 	logger := slog.New(slog.DiscardHandler)
 	inst := bootstrapWhenUnlocked(t, t.Context(), dataDir)
 	t.Cleanup(func() { _ = inst.Close() })
@@ -61,9 +70,7 @@ func chatCP(t *testing.T, dataDir string) (*controlPlane, string, *onePool, *tes
 	attachScopeCheck(channel, apv.Approvals, apv.Workflow)
 	wirePlanner(apv.Workflow, inst, msg, integ)
 	cp := &controlPlane{inst: inst, wf: apv.Workflow, approvals: apv.Approvals, hub: runnersapp.NewHub(), channel: channel}
-	runnerID, _ := cp.seed(t, "p1")
-	pool.ids = []string{runnerID}
-	return cp, runnerID, pool, clk
+	return cp, pool, clk
 }
 
 func planJSON(summary, risk, scope string) string {

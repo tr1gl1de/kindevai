@@ -332,7 +332,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	wireOrchestratorTracker(orchHTTP.Runs, orchSvc, trk, integ)                                                                   // KIN-650 the chat sees and changes the tracker
 	wireOrchestratorTools(orchHTTP.Runs, channel, runnerCommands(inst), *publicURL, logger)                                       // KIN-654 the runs' panel tools
 	agentTools := &workflowapp.AgentTools{Runs: apv.Workflow}
-	wireAgentTools(agentTools, apv.Workflow, channel, runnerCommands(inst), strictReaches(netSvc), *publicURL, logger) // KIN-655
+	wireAgentTools(agentTools, apv.Workflow, channel, runnerCommands(inst), strictReaches(netSvc), *publicURL, logger)                    // KIN-655
+	wireReportTools(files.Signer, channel, runnerCommands(inst), strictReaches(netSvc), apv.Workflow.ReportOfAttempt, *publicURL, logger) // KIN-701
+	runActors := orchestratorActors{shareAccounts{identity.Users}}
 	// KIN-142 CLI usage limits: snapshots, refresh, routing preference and hold, limit alerts.
 	cliUsage := wireCLIUsage(inst, msg, audit, tel, channel, routingSvc, apv.Workflow, modules, *usageNotice)
 	maint, err := newMaintenance(ctx, inst, audit, apv.Workflow, logger) // KIN-41 maintenance mode
@@ -341,10 +343,12 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	}
 	modules = append(modules, maint)
 	// KIN-644: MCP tokens and the panel's MCP server at /mcp.
-	modules = append(modules, newMCP(inst, identity, audit, projectsSvc, apv.Workflow,
-		append(panelExtensions(trk, integ), chatops.New(orchHTTP.Runs, logger, time.Now).Extensions()...), // KIN-702 the project chat
+	extensions := append(panelExtensions(trk, integ), chatops.New(orchHTTP.Runs, logger, time.Now).Extensions()...) // KIN-702 the project chat
+	extensions = append(extensions, saveDocumentTool(apv.Workflow))                                                 // KIN-701 a report's own tool
+	modules = append(modules, newMCP(inst, identity, audit, projectsSvc, apv.Workflow, extensions,
 		stepUp.HTTP.RequireStepUp, func() bool { return maint.Service.Mode().Enabled }, *publicURL, logger,
-		runToolSubject(orchestratorToolSubject(orchHTTP.Runs), agentToolSubject(agentTools, orchestratorActors{shareAccounts{identity.Users}})))...)
+		runToolSubject(orchestratorToolSubject(orchHTTP.Runs), agentToolSubject(agentTools, runActors),
+			reportToolSubject(files.Signer, apv.Workflow, runActors)))...)
 	term, err := newTerminal(ctx, inst, msg, audit, gateway, stepUp.HTTP.RequireStepUp, termFlags, audiences, logger) // KIN-139/140
 	if err != nil {
 		return err

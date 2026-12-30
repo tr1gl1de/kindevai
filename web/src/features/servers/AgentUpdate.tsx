@@ -88,7 +88,7 @@ export function AgentUpdateCard({ runner: r, onlyAttention = false }: { runner: 
   const waiting = (pending !== undefined && !done) || running !== undefined;
   const waitingFor = pending && !done ? pending.to : running?.to;
   return (
-    <Card title={t("servers.agentCardTitle")} className="page-section agent-update">
+    <Card flat title={t("servers.agentCardTitle")} className="page-section agent-update">
       {outdated && (
         <p>{t("servers.agentBehind", { agent: r.agentVersion || r.version || "?", cp: r.controlPlaneVersion ?? "?" })}</p>
       )}

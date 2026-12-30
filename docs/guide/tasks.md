@@ -5,8 +5,8 @@
 ## Local tracker (kanban)
 
 Every project has its own board of cards (`<KEY>-<n>`, key from the project slug) with columns, priorities,
-assignees (a member or the agent), labels, estimates, Markdown descriptions, comments, `blocks`/`relates` links
-(cycles are refused) and a per-card history. Members create, edit, move and comment on cards; the Owner and the
+assignees (a member or the agent), labels, estimates, Markdown descriptions, comments, links
+(`blocks`, `parent`/`subtask`, `relates`; one parent per card, cycles are refused) and a per-card history. Members create, edit, move and comment on cards; the Owner and the
 project admin delete cards and configure columns, WIP limits, the key and the provider. Edits carry the card's
 `version` (`409` when stale); the board answers `304` to `If-None-Match`. API: `GET /api/projects/{id}/board`,
 `POST /api/projects/{id}/issues`, `GET/PATCH/DELETE /api/issues/{key}`, `POST /api/issues/{key}/move`,
@@ -35,8 +35,8 @@ and the state map.
 **Import from YouTrack** (same tab, Owner and project admin, KIN-252) is a separate, explicit action for a project on
 the built-in board that is still linked to a YouTrack project. *Check open issues* lists them with a suggested column
 for each state and what is left out; *Import* then creates one card per issue: title, description, state, priority,
-estimate, tags as labels, comments (author and date as text), links between imported issues and a reference to the
-source. It runs in small steps through the outbox, survives a restart, can be cancelled or continued, and only reads
+estimate, tags as labels, comments (author and date as text), links between imported issues (dependencies,
+parent and subtask, the rest as `relates`) and a reference to the source. It runs in small steps through the outbox, survives a restart, can be cancelled or continued, and only reads
 YouTrack. Importing again adds new issues only: existing cards are never changed, deleted ones do not come back.
 Attachments, assignees, and issues or comments with restricted visibility are not imported, and the agent never starts
 by itself. API: `GET /api/projects/{id}/tracker/import`, `POST …/import/preview|start|cancel`.

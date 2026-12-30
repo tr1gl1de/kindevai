@@ -10,18 +10,19 @@ import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage, useShownData } from "../../ui/errors";
 import { ChatWelcome, MessageList, type ChatMessage } from "../../ui/MessageList";
 import { Icon } from "../../ui/Icon";
+import { Markdown } from "../../ui/Markdown";
 import { addIcon, backIcon, queuesIcon, stepsIcon, tasksIcon } from "../../ui/icons";
-import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { useCappedWait } from "../../ui/useCappedWait";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { ActionCards, byMessage, destructive, singles } from "./ActionCards";
-import { keys, oldestFirst, readNewest, useAwaiting, useProjectActions, useProjectChat, usePostProjectMessage, useRunStream, type ChatScope } from "./api";
+import { keys, oldestFirst, readNewest, reportLines, useAwaiting, useProjectActions, useProjectChat, usePostProjectMessage, useRunStream, type ChatScope } from "./api";
 import { useWaitingLines } from "./Waiting";
 import { useProject, useProjects } from "../projects/api";
 import { Notice, useNoticeHeadline } from "./Notice";
 import { canChat } from "./panel";
 import { ProjectStream } from "./ProjectStream";
+import { MessageReport, useReportWords, useSaidReports } from "./ReportCard";
 import { RunLine, RunTodo, useRunWords } from "./RunLine";
 import { short } from "../planDiscussion/plainText";
 import { usePaused } from "../thinking/paused";
@@ -49,10 +50,14 @@ export interface ProjectChatSlots {
   tail?: ChatMessage[];
 }
 
+/** The model's own answer: the only words drawn as Markdown. A line with a code is the platform's (KIN-698). */
+const answers = (m: ProjectChatMessage) => m.role === "assistant" && !m.code;
+
 /**
  * The orchestrator's chat, one component for every scope (KIN-656): a project's (`projectId`) or the person's own over all
- * of their projects (`null`). One conversation each, the same on every device (it lives on the server). Words are text
- * only (the assistant's too); the list is the shared MessageList, the field the shared Composer.
+ * of their projects (`null`). One conversation each, the same on every device (it lives on the server). The answers
+ * are untrusted Markdown (ui/Markdown), everything else is text; the list is the shared MessageList, the field the shared
+ * Composer.
  */
 export function OrchestratorChat({ projectId, userId, screen, decorate, tail = EMPTY, onUnavailable }: {
   projectId: ChatScope;
@@ -84,6 +89,9 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
   const live = useRunStream(projectId, !failed);
   const run = useShownData(live);
   const working = !!run?.runId && (run.state === "waiting" || run.state === "running" || run.running);
+  // KIN-703: the words of the answer as they are written, until the stored line that they became is here.
+  const written = run?.reply;
+  const reply = written && (working || written.base !== undefined) && !stored.some((m) => answers(m) && m.cursor > (written.base ?? Infinity)) ? written : undefined;
   const waiting = asked || working;
   const qc = useQueryClient();
   const acts = useProjectActions(projectId, waiting, !failed);
@@ -105,6 +113,13 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
     }
     was.current = working;
   }, [working, projectId, qc]);
+  // KIN-703: a run that follows another between two reads: the answer of the one before is read now.
+  const runId = run?.runId;
+  const ran = useRef(runId);
+  useEffect(() => {
+    if (ran.current && ran.current !== runId) void qc.invalidateQueries({ queryKey: keys.chat(projectId) });
+    ran.current = runId;
+  }, [runId, projectId, qc]);
   // KIN-635: the focus stays in the log (as in the task's feed). After a read the button is above what is being read, or
   // gone with the last page, so the log itself takes it; after a failed read nothing moved and the button keeps it.
   const olderIn = useRef<HTMLElement>(null);
@@ -120,6 +135,7 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `olderPages` and `olderLeft` are the triggers
   }, [readingOlder, olderLeft, olderFailed, olderPages]);
   const headline = useNoticeHeadline();
+  const reportWords = useReportWords();
   const runWords = useRunWords();
   const box = useRef<HTMLTextAreaElement>(null);
   // Cards follow the lines on screen: older actions are read until they reach back to the oldest line shown.
@@ -135,6 +151,8 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
   const [said, setSaid] = useState({ words: "", n: 0 });
   const say = (words: string) => setSaid((last) => ({ words, n: last.n + 1 }));
   const grouped = byMessage(found);
+  const reports = reportLines(stored);
+  useSaidReports(reports, say);
   // One main button: the oldest action still waiting for a tap on a card of its own (candidates of a choice are equals).
   const primaryId = stored.flatMap((m) => singles(grouped.get(m.id) ?? [])).sort((a, b) => a.cursor - b.cursor)
     .find((a) => a.status === "pending_confirmation" && !destructive(a))?.id;
@@ -143,19 +161,27 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
     const own = decorate?.(m);
     const mine = m.role === "user" && m.authorId === userId;
     const name = m.role === "user" ? (mine ? t("projectChat.you") : t("projectChat.someone")) : undefined;
-    const notice = m.role !== "user" && !!m.code;
+    // "uncovered" is a platform line without a card of its own: its text, as it is.
+    const notice = m.role !== "user" && !!m.code && m.code !== "uncovered";
+    // KIN-705: a report's progress and files. A platform line about a report is the card itself; any other line keeps
+    // its words and has what it carries under them.
+    const attached = m.role !== "user" && m.code !== "withheld" && (!!m.report || !!m.files?.length);
+    const latest = !!m.report && reports.get(m.report.id) === m;
+    const card = attached && <MessageReport message={m} latest={latest} projectId={projectId} />;
     return {
       ...own,
-      under: cards ? <>{own?.under}<ActionCards actions={cards} projectId={projectId} projects={projects} primaryId={primaryId} stale={acts.stale} onSaid={say} /></> : own?.under,
+      under: cards || (card && !notice)
+        ? <>{own?.under}{!notice && card}{cards && <ActionCards actions={cards} projectId={projectId} projects={projects} primaryId={primaryId} stale={acts.stale} onSaid={say} />}</>
+        : own?.under,
       id: m.id,
       author: m.role === "system" ? "notice" : m.role === "user" ? "user" : "agent",
       authorName: name,
       other: m.role === "user" && !mine,
       say: m.role === "user" && !mine ? t("taskFeed.saidBy", { name: t("projectChat.someone"), text: short(m.text, 100) }) : undefined,
-      text: notice ? headline(m) : m.text,
-      // The agent's words are plain text here too: no Markdown from the model's output until it is checked (KIN-543).
-      body: notice ? <Notice message={m} /> : <p className="chat-plain-text">{m.text}</p>,
-      meta: <span>{name ?? t("projectChat.orchestrator")} · <RelativeTime iso={m.createdAt} /></span>,
+      text: notice ? (card && m.report ? reportWords(m.report, latest, m.params?.untrusted?.title) : headline(m)) : m.text,
+      // `breaks`: a line of the answer stays a line, as the plain text showed it.
+      body: notice ? (m.report ? card : <><Notice message={m} />{card}</>) : answers(m) ? <Markdown text={m.text} breaks /> : <p className="chat-plain-text">{m.text}</p>,
+      by: { id: m.role === "user" ? (m.authorId ?? m.id) : m.role, name: name ?? t("projectChat.orchestrator"), at: m.createdAt },
     };
   });
   // A platform word that already says what to do about the wait stands last: it is not said twice.
@@ -164,28 +190,33 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
   const taken = new Set([...stored.map((m) => m.id), "working"]);
   const steps = run?.tools?.calls.length ? <ProjectStream tools={run.tools} capped={run.capped} running={run.running} /> : null;
   // What a finished run did stays as a quiet block; it is not an answer, so it is not announced as one.
-  const stream: ChatMessage[] = run?.runId && !working && steps
+  const stream: ChatMessage[] = run?.runId && !working && !reply && steps
     ? [{ id: `stream-${run.runId}`, author: "notice", text: "", body: steps }]
     : EMPTY;
   const all = [...lines, ...[...stream, ...tail].filter((x) => !taken.has(x.id)), ...waits.lines];
-  if (waiting) {
+  if (waiting || reply) {
     // One line from the question to the answer, under one id: said once, and nothing moves when the run appears.
-    const text = working ? runWords(run!, everywhere) : t("projectChat.waiting");
+    const text = working || reply ? runWords(run!, everywhere) : t("projectChat.waiting");
     all.push({
       id: "working",
       author: "agent",
       text,
       streaming: true,
       status: text,
-      body: working
+      // The words stand where the stored answer will, with its line over them: nothing moves when it takes their place.
+      by: reply && { id: "assistant", name: t("projectChat.orchestrator"), at: reply.at },
+      body: working || reply
         ? (
           <div className="stack">
-            <RunLine key={run!.runId} projectId={projectId} run={run!}
-              onStopped={(over) => {
-                if (over) say(t("projectChat.run.over"));
-                box.current?.focus();
-              }} />
-            {!waitSaid && <RunTodo run={run!} />}
+            {reply && <Markdown text={reply.text} breaks streaming />}
+            {working && (
+              <RunLine key={run!.runId} projectId={projectId} run={run!}
+                onStopped={(over) => {
+                  if (over) say(t("projectChat.run.over"));
+                  box.current?.focus();
+                }} />
+            )}
+            {working && !waitSaid && <RunTodo run={run!} />}
             {steps}
           </div>
         )

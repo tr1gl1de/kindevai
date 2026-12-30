@@ -59,6 +59,21 @@ function serve(q: () => AgentQueues, p: Project = project(), me: Me = owner) {
 
 const row = async (title: string) => screen.findByRole("article", { name: title });
 const bar = async (title: string) => within(await row(title)).findByRole("group", { name: `Actions for ${title}` });
+/** KIN-680: one button is in sight on a row; the others are items of its "…" menu. */
+async function choose(user: ReturnType<typeof userEvent.setup>, title: string, action: string) {
+  const group = within(await bar(title));
+  const shown = group.queryByRole("button", { name: action });
+  if (shown) return user.click(shown);
+  await user.click(group.getByRole("button", { name: `More actions for ${title}` }));
+  await user.click(await screen.findByRole("menuitem", { name: action }));
+}
+/** What a row's "…" menu offers, closed again. */
+async function offered(user: ReturnType<typeof userEvent.setup>, title: string) {
+  await user.click(within(await bar(title)).getByRole("button", { name: `More actions for ${title}` }));
+  const names = (await screen.findAllByRole("menuitem")).map((i) => i.textContent);
+  await user.keyboard("{Escape}");
+  return names;
+}
 
 describe("which actions a row offers", () => {
   it("follows the project role and the place of the task in the queue", () => {
@@ -84,23 +99,24 @@ describe("queue controls", () => {
     await renderApp("/queues");
     await row("Second in line");
     q = queues({}, { wait: [second, first] });
-    await userEvent.setup().click(within(await bar("Second in line")).getByRole("button", { name: "Move up" }));
+    const user = userEvent.setup();
+    await choose(user, "Second in line", "Move up");
     await expectStatus("Second in line moves ahead of its priority class.");
     expect(posts).toEqual([{ path: "t4/raise", body: {} }]);
     await waitFor(() => expect(within(screen.getByRole("region", { name: /^Up next/ })).getAllByRole("article")[0]).toHaveAccessibleName("Second in line"));
-    expect(within(await bar("First in line")).queryByRole("button", { name: "Move up" })).toBeNull(); // the head has nowhere to go
+    expect(await offered(user, "First in line")).not.toContain("Move up"); // the head has nowhere to go
   });
 
   it.each([
     ["Pause", "Resume", { paused: true }],
-    ["Pin to the top", "Unpin", { pinned: true }],
+    ["Pin to the top", "More actions for Second in line", { pinned: true }],
   ])("KIN-635: after %s the focus is on the button that took its place", async (press, next, change) => {
     let q = queues();
     serve(() => q);
     await renderApp("/queues");
     await row("Second in line");
     q = queues({}, { wait: [first, { ...second, ...change }] });
-    await userEvent.setup().click(within(await bar("Second in line")).getByRole("button", { name: press }));
+    await choose(userEvent.setup(), "Second in line", press);
     const after = await within(await bar("Second in line")).findByRole("button", { name: next });
     await waitFor(() => expect(after).toHaveFocus());
   });
@@ -112,12 +128,12 @@ describe("queue controls", () => {
     const user = userEvent.setup();
     await row("Second in line");
     q = queues({}, { wait: [{ ...second, pinned: true, position: 1 }, { ...first, position: 2 }] });
-    await user.click(within(await bar("Second in line")).getByRole("button", { name: "Pin to the top" }));
+    await choose(user, "Second in line", "Pin to the top");
     await expectStatus("Second in line is pinned to the top of the queue.");
     const pinned = await row("Second in line");
     await waitFor(() => expect(pinned).toHaveTextContent("Pinned"));
     q = queues();
-    await user.click(within(await bar("Second in line")).getByRole("button", { name: "Unpin" }));
+    await choose(user, "Second in line", "Unpin");
     await expectStatus("Second in line is unpinned.");
     expect(posts.map((p) => p.path)).toEqual(["t4/pin", "t4/unpin"]);
   });
@@ -148,12 +164,12 @@ describe("queue controls", () => {
     }));
     await renderApp("/queues");
     const user = userEvent.setup();
-    await user.click(within(await bar("Add Apple Pay")).getByRole("button", { name: "Interrupt" }));
+    await choose(user, "Add Apple Pay", "Interrupt");
     const dialog = await screen.findByRole("alertdialog", { name: "Interrupt the agent" });
     expect(posts).toEqual([]); // the confirmation comes first
     await user.click(within(dialog).getByRole("button", { name: "Do not interrupt" }));
     expect(posts).toEqual([]);
-    await user.click(within(await bar("Add Apple Pay")).getByRole("button", { name: "Interrupt" }));
+    await choose(user, "Add Apple Pay", "Interrupt");
     const again = await screen.findByRole("alertdialog", { name: "Interrupt the agent" });
     await user.type(within(again).getByLabelText("Your message to the agent"), "Use OAuth");
     await user.click(within(again).getByRole("button", { name: "Send and interrupt" }));
@@ -161,17 +177,18 @@ describe("queue controls", () => {
     expect(posts).toEqual([{ path: "t1/interrupt", body: { message: "Use OAuth" } }]);
   });
 
-  it("sends a double tap once, and keeps the interrupt dialog when a poll removes the row's actions", async () => {
-    let q = queues();
+  it("sends one change once, and keeps the interrupt dialog when a poll removes the row's actions", async () => {
+    // A task nobody here may stop: moving it up is the button in sight.
+    const still = { ...second, canStop: false };
+    let q = queues({}, { wait: [first, still] });
     const posts = serve(() => q);
     await renderApp("/queues");
     await row("Second in line");
     const user = userEvent.setup();
-    const pin = within(await bar("Second in line")).getByRole("button", { name: "Pin to the top" });
-    await user.dblClick(pin);
+    await user.dblClick(within(await bar("Second in line")).getByRole("button", { name: "Move up" }));
     await waitFor(() => expect(posts.length).toBeGreaterThan(0));
-    expect(posts).toEqual([{ path: "t4/pin", body: {} }]);
-    await user.click(within(await bar("Add Apple Pay")).getByRole("button", { name: "Interrupt" }));
+    expect(posts).toEqual([{ path: "t4/raise", body: {} }]);
+    await choose(user, "Add Apple Pay", "Interrupt");
     const dialog = await screen.findByRole("alertdialog", { name: "Interrupt the agent" });
     q = queues({}, { run: [{ ...running, canStop: false, canWork: false }] }); // the next poll: no action is left on the row
     act(() => { focusManager.setFocused(false); focusManager.setFocused(true); }); // the poll
@@ -185,7 +202,7 @@ describe("queue controls", () => {
     serve(() => queues());
     server.use(http.post("/api/tasks/t4/pin", () => apiError(403, "forbidden")));
     await renderApp("/queues");
-    await userEvent.setup().click(within(await bar("Second in line")).getByRole("button", { name: "Pin to the top" }));
+    await choose(userEvent.setup(), "Second in line", "Pin to the top");
     expect(await within(await row("Second in line")).findByRole("alert")).toBeInTheDocument();
   });
 
@@ -209,8 +226,8 @@ describe("queue controls", () => {
     const now = await screen.findByRole("region", { name: /^Сейчас в работе/ });
     expect(now.querySelector("ul.queue-side")).not.toBeNull();
     expect(within(now).getAllByRole("article")).toHaveLength(2);
-    expect(within(await within(await row("Second in line")).findByRole("group")).getByRole("button", { name: "Выше" })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Прервать" })).toHaveLength(2);
+    // KIN-680: each row has one button in sight and its "…" menu.
+    expect(within(await within(await row("Second in line")).findByRole("group")).getByRole("button", { name: "Пауза" })).toBeInTheDocument();
     await expectAccessible(container);
   });
 

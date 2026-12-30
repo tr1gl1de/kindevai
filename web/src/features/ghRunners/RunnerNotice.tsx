@@ -1,6 +1,5 @@
 import { useTranslation } from "react-i18next";
 import type { GHRunner } from "../../api/types";
-import { Badge } from "../../ui/Badge";
 import { Card } from "../../ui/Card";
 import { Skeleton } from "../../ui/Skeleton";
 import { useResourcePolicy } from "./api";
@@ -21,11 +20,11 @@ export function RunnerNotice({ r }: { r: GHRunner }) {
   if (!blocked && !texts) return null;
   const waiting = !!texts && policy.isPending;
   const detail = r.reasonDetail && <p className="muted">{t("ghRunners.reasonDetail", { detail: r.reasonDetail })}</p>;
-  const tone = r.actual === "failed" || r.actual === "offline" ? "danger" : reason === "manual" ? "neutral" : "warning";
-  const badge = texts && (
-    <Badge tone={tone}>
+  // The runner's one badge stands beside its title: the reason is words (KIN-682).
+  const label = texts && (
+    <strong>
       <ReasonLabel reason={reason} />
-    </Badge>
+    </strong>
   );
   return (
     <Card
@@ -41,7 +40,7 @@ export function RunnerNotice({ r }: { r: GHRunner }) {
           {texts && (
             <div className="gh-notice-also">
               <p>
-                <span className="gh-notice-label">{t("ghRunners.noticeAlso")}</span> {badge}
+                <span className="gh-notice-label">{t("ghRunners.noticeAlso")}</span> {label}
               </p>
               {waiting ? <Skeleton lines={2} /> : <p>{[texts.why, texts.resume].filter(Boolean).join(" ")}</p>}
               {detail}
@@ -51,7 +50,7 @@ export function RunnerNotice({ r }: { r: GHRunner }) {
       ) : (
         texts && (
           <>
-            <p className="gh-reason-label">{badge}</p>
+            <p className="gh-reason-label">{label}</p>
             {waiting ? (
               <Skeleton lines={2} />
             ) : (

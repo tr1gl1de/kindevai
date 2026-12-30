@@ -59,6 +59,18 @@ p:has(> .button + .button),
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* KIN-680: the one meta line of a list row (calm-ui.md): small facts that wrap, a drawn dot between them. */
+.meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-8);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.meta-line > * + *::before {
+  content: "· " / "";
+}
 .item-about {
   gap: var(--space-4) var(--space-8);
 }

@@ -79,7 +79,9 @@ type Assignment struct {
 	TaskID      string
 	ProjectID   string
 	// ChatOwner (KIN-653) is whose main chat a run without a task is: it names the pseudo-task instead of the project.
-	ChatOwner  string
+	ChatOwner string
+	// Report (KIN-701): the run without a task writes a report of the project; it names the pseudo-task too.
+	Report     bool
 	Repository string
 	Scope      []string
 	// Agent is the AI CLI routing chose (AgentMock for mock plans, "" without routing), Model its model ("" = the
@@ -314,6 +316,12 @@ func (s *Service) Schedule(ctx context.Context) error {
 	if err := s.scheduleChats(ctx); err != nil {
 		errs = append(errs, err)
 	}
+	if err := s.scheduleReports(ctx); err != nil { // KIN-701: after the people who wait for an answer
+		errs = append(errs, err)
+	}
+	if err := s.retryReportPosts(ctx); err != nil { // KIN-704
+		errs = append(errs, err)
+	}
 	return errors.Join(errs...)
 }
 
@@ -516,7 +524,7 @@ func resumeInterrupted(st *domain.Step, a *Assignment, runnerID string) {
 
 // runnerLoad returns the candidates with their recent failures (KIN-76) and the steps each runner holds (KIN-65).
 func (s *Service) runnerLoad(ctx context.Context, cands []Candidate) ([]Candidate, map[string]int, error) {
-	held, err := s.Repo.HeldSteps(ctx)
+	held, err := s.heldSlots(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("runner load: %w", err)
 	}
@@ -836,10 +844,14 @@ func (s *Service) ReconcileRunner(ctx context.Context, runnerID string, reports 
 	if _, err := s.ExpireLeases(ctx); err != nil {
 		return err
 	}
-	var planning, chats []AttemptReport
+	var planning, chats, written []AttemptReport
 	reports = slices.DeleteFunc(slices.Clone(reports), func(r AttemptReport) bool {
 		if _, ok := domain.ChatTurnID(r.StepID); ok { // KIN-419
 			chats = append(chats, r)
+			return true
+		}
+		if _, ok := domain.ReportID(r.StepID); ok { // KIN-701
+			written = append(written, r)
 			return true
 		}
 		_, ok := domain.PlanningRunID(r.StepID)
@@ -848,7 +860,8 @@ func (s *Service) ReconcileRunner(ctx context.Context, runnerID string, reports 
 		}
 		return ok
 	})
-	planErr := errors.Join(s.reconcilePlanning(ctx, runnerID, planning), s.reconcileChats(ctx, runnerID, chats))
+	planErr := errors.Join(s.reconcilePlanning(ctx, runnerID, planning), s.reconcileChats(ctx, runnerID, chats),
+		s.reconcileReports(ctx, runnerID, written))
 	ids, err := s.Repo.ExecutionsHeldBy(ctx, runnerID)
 	if err != nil {
 		return err
@@ -942,8 +955,13 @@ func (s *Service) ReleaseRunner(ctx context.Context, runnerID, reason string) er
 		cancel = "" // it never connects again
 	}
 	msg := "runner " + reason + " by the Owner"
-	return s.releaseRunner(ctx, runnerID, cancel, func(e *domain.Execution, now time.Time) []domain.Released {
-		return e.ReleaseRunner(runnerID, msg, now, s.maxAttempts())
+	return s.Tx.InTx(ctx, func(ctx context.Context) error {
+		if _, err := s.releaseReports(ctx, cancel, func(r domain.Report) bool { return r.RunnerID == runnerID }); err != nil {
+			return err
+		}
+		return s.releaseRunner(ctx, runnerID, cancel, func(e *domain.Execution, now time.Time) []domain.Released {
+			return e.ReleaseRunner(runnerID, msg, now, s.maxAttempts())
+		})
 	})
 }
 
@@ -1126,6 +1144,11 @@ func (s *Service) RevokeBypass(ctx context.Context, projectID string) error {
 func (s *Service) StopAgent(ctx context.Context, agent string) (int, error) {
 	n := 0
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		stopped, err := s.releaseReports(ctx, CancelReasonAgentStopped, func(r domain.Report) bool { return r.Agent == agent })
+		if err != nil {
+			return err
+		}
+		n += stopped
 		ids, err := s.Repo.RunningExecutions(ctx)
 		if err != nil {
 			return err

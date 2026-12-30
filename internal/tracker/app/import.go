@@ -845,8 +845,11 @@ func (m *Imports) link(ctx context.Context, i *domain.Import, items []domain.Iss
 	if err != nil {
 		return err
 	}
-	graph, err := repo.BlocksGraph(ctx, i.ProjectID)
-	if err != nil {
+	var b boardLinks
+	if b.blocks, err = repo.BlocksGraph(ctx, i.ProjectID); err != nil {
+		return err
+	}
+	if b.parents, err = repo.Parents(ctx, i.ProjectID); err != nil {
 		return err
 	}
 	for _, it := range items {
@@ -857,7 +860,7 @@ func (m *Imports) link(ctx context.Context, i *domain.Import, items []domain.Iss
 				i.Totals.LinksSkipped++
 				continue
 			}
-			added, err := m.addLink(ctx, i, graph, from, to, l.Kind)
+			added, err := m.addLink(ctx, i, b, from, to, l.Kind)
 			if err != nil {
 				return err
 			}
@@ -872,18 +875,29 @@ func (m *Imports) link(ctx context.Context, i *domain.Import, items []domain.Iss
 	return repo.BumpBoard(ctx, i.ProjectID)
 }
 
-// addLink links two cards; a dependency that would close a cycle is added as "relates". false: already linked.
-func (m *Imports) addLink(ctx context.Context, i *domain.Import, graph map[string][]string, from, to, kind string) (bool, error) {
-	if kind == "blocked_by" {
-		from, to, kind = to, from, string(domain.LinkBlocks)
-	}
-	if kind == string(domain.LinkBlocks) &&
-		domain.CheckBlocksCycle(from, to, func(id string) []string { return graph[id] }) != nil {
-		kind = string(domain.LinkRelates)
-	}
-	l, err := domain.NewLink(from, to, domain.LinkKind(kind))
+// boardLinks are the project's links that new ones are checked against.
+type boardLinks struct {
+	blocks  map[string][]string // card -> the cards it blocks
+	parents map[string]string   // subtask -> its parent
+}
+
+// addLink links two cards as the link reads from the first one; a dependency that would close a cycle, and a parent the board
+// does not allow (a second one, a cycle), are added as "relates". false: already linked.
+func (m *Imports) addLink(ctx context.Context, i *domain.Import, b boardLinks, self, other, kind string) (bool, error) {
+	l, err := domain.NewLinkFrom(self, other, kind)
 	if err != nil {
 		return false, err
+	}
+	switch l.Kind {
+	case domain.LinkBlocks:
+		err = domain.CheckBlocksCycle(l.From, l.To, func(id string) []string { return b.blocks[id] })
+	case domain.LinkParent:
+		err = domain.CheckParent(l.From, l.To, b.parents)
+	}
+	if err != nil {
+		if l, err = domain.NewLink(l.From, l.To, domain.LinkRelates); err != nil {
+			return false, err
+		}
 	}
 	l.CreatedBy, l.CreatedAt = "user:"+i.RequestedBy, m.Board.Now()
 	if err := m.Board.Repo.AddLink(ctx, l); errors.Is(err, domain.ErrLinkExists) {
@@ -891,8 +905,11 @@ func (m *Imports) addLink(ctx context.Context, i *domain.Import, graph map[strin
 	} else if err != nil {
 		return false, err
 	}
-	if l.Kind == domain.LinkBlocks {
-		graph[l.From] = append(graph[l.From], l.To)
+	switch l.Kind {
+	case domain.LinkBlocks:
+		b.blocks[l.From] = append(b.blocks[l.From], l.To)
+	case domain.LinkParent:
+		b.parents[l.To] = l.From
 	}
 	return true, nil
 }

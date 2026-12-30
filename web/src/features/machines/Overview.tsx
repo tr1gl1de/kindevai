@@ -157,13 +157,13 @@ function Now({ runner: r, queues, managed, onOpen }: {
                   {[it.issue?.key, it.agent && agentLabel(t, it.agent), it.phase && t(`queues.phase_${it.phase}`)].filter(Boolean).join(" · ")}
                 </p>
               </div>
-              <Badge tone={it.waitReason ? "warning" : "info"}>
-                {it.waitReason
-                  ? waitLabel(t, it.waitReason)
-                  : it.startedAt
-                    ? t("queues.elapsed", { duration: formatDuration(coarse(it.elapsedMs), i18n.language) })
-                    : t("queues.starting")}
-              </Badge>
+              {it.waitReason ? (
+                <Badge tone="warning">{waitLabel(t, it.waitReason)}</Badge>
+              ) : (
+                <span className="muted small">
+                  {it.startedAt ? t("queues.elapsed", { duration: formatDuration(coarse(it.elapsedMs), i18n.language) }) : t("queues.starting")}
+                </span>
+              )}
             </li>
           ))}
           {jobs.slice(0, SHOWN).map((j) => (
@@ -176,7 +176,7 @@ function Now({ runner: r, queues, managed, onOpen }: {
                   {t("machines.githubRunner")} · <Name>{j.repository}</Name>
                 </p>
               </div>
-              <Badge tone="info">{t("ghRunners.state_busy")}</Badge>
+              <span className="muted small">{t("ghRunners.state_busy")}</span>
             </li>
           ))}
         </ul>

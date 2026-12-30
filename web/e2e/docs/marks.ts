@@ -43,7 +43,7 @@ export async function drawMarks(page: Page, boxes: Box[]) {
       number.textContent = String(i + 1);
       Object.assign(number.style, {
         position: "absolute", left: `${b.x + b.width - 11}px`, top: `${b.y - 15}px`, width: "26px", height: "26px", boxSizing: "border-box", borderRadius: "50%",
-        background: "#242420", color: "#ffb928", border: "2px solid #ffb928", font: "800 14px/22px 'Nunito Sans Variable', sans-serif", textAlign: "center",
+        background: "#242420", color: "#ffb928", border: "2px solid #ffb928", font: "600 14px/22px 'Inter Variable', sans-serif", textAlign: "center",
       });
       layer.prepend(ring); // every number above every outline
       layer.append(number);

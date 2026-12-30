@@ -129,6 +129,7 @@ type BoardIssue struct {
 	Updated       int64 // Unix ms
 	Resolved      bool
 	Restricted    bool // visible to some people only in YouTrack: the panel shows it to the Owner alone
+	Links         []BoardLink
 }
 
 // Number is the issue's number in its project.
@@ -154,6 +155,7 @@ func (i BoardIssue) Of(shortName string) (BoardIssue, bool) {
 		}
 	}
 	i.Tags = tags
+	i.Links = ownLinks(id, shortName, i.Links)
 	return i, true
 }
 

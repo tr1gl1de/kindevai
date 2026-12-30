@@ -233,6 +233,17 @@ const en = {
     sending: "The answer is on its way",
     expired: "Nobody answered in time, so the step failed.",
   },
+  relations: {
+    stopped: "Stopped",
+    phone: "On a phone",
+    self: "Show limits before a task starts",
+    epic: "Limits the owner can trust",
+    plan: "Read the limits of each program",
+    machine: "Report use from every machine",
+    report: "Weekly report of the time spent, by project and by person, with the reasons of every wait",
+    part: "Limits of one program",
+    docs: "How limits are counted",
+  },
 };
 export type Strings = { [K in keyof typeof en]: (typeof en)[K] extends string ? string : { [N in keyof (typeof en)[K]]: string } };
 
@@ -469,6 +480,17 @@ const ru: Strings = {
     answered: "Вы ответили 5 мин назад",
     sending: "Ответ отправляется",
     expired: "Никто не ответил вовремя, поэтому шаг завершился ошибкой.",
+  },
+  relations: {
+    stopped: "Остановлена",
+    phone: "На телефоне",
+    self: "Показывать лимиты до начала задачи",
+    epic: "Лимиты, которым можно верить",
+    plan: "Читать лимиты каждой программы",
+    machine: "Передавать расход с каждой машины",
+    report: "Недельный отчёт о затраченном времени по проектам и людям, с причинами каждого ожидания",
+    part: "Лимиты одной программы",
+    docs: "Как считаются лимиты",
   },
 };
 

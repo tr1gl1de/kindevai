@@ -4,7 +4,8 @@ import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import type { DiscussionAttachment, DiscussionMessage, DiscussionThread, Project, TaskDetail } from "../../api/types";
 import { json, owner, server } from "../../test/msw";
-import { expectAccessible, expectStatus, renderApp } from "../../test/render";
+import { openPlanReply } from "../../test/planReply";
+import { expectAccessible, expectStatus } from "../../test/render";
 
 const alpha: Project = { id: "p1", slug: "alpha", name: "Alpha", myRole: "owner", createdAt: "2026-11-24T10:00:00Z" };
 const detail: TaskDetail = {
@@ -74,7 +75,7 @@ describe("plan chat attachments", () => {
         return json(m, 202);
       }),
     );
-    const { container } = await renderApp("/tasks/t1");
+    const { container } = await openPlanReply();
     const user = userEvent.setup();
     const input = await screen.findByLabelText("Attach files");
     expect(input).toHaveAccessibleDescription(/Up to 3 files/);
@@ -95,7 +96,7 @@ describe("plan chat attachments", () => {
     await expectStatus("Message sent. The agent will answer here.");
     expect(posted).toEqual({ text: "", attachments: ["a1"], requestKey: expect.any(String) });
     expect(screen.queryByRole("list", { name: "Files to send" })).not.toBeInTheDocument();
-    const log = await screen.findByRole("log", { name: "Task activity" });
+    const log = await screen.findByRole("log", { name: "Messages" });
     const link = await within(log).findByRole("link", { name: "notes.md" });
     expect(link).toHaveAttribute("href", "/api/tasks/t1/discussion/attachments/a1");
   });
@@ -105,8 +106,8 @@ describe("plan chat attachments", () => {
       createdAt: "2026-11-24T10:07:00Z", updatedAt: "2026-11-24T10:07:00Z", attachments: [att({})] };
     page(() => base({ messages: [m], used: 1, drafts: [att({ id: "d1", name: "draft.zip", kind: "archive", size: 100 })],
       attachmentLimits: { maxFileBytes: 20 << 20, maxMessageBytes: 50 << 20, maxFiles: 10 } }));
-    const { container } = await renderApp("/tasks/t1", "ru");
-    const log = await screen.findByRole("log", { name: "Ход работы над задачей" });
+    const { container } = await openPlanReply("ru");
+    const log = await screen.findByRole("log", { name: "Сообщения" });
     expect(await within(log).findByRole("img", { name: "shot.png" })).toHaveAttribute("src", "/api/tasks/t1/discussion/attachments/a1");
     expect(within(log).getByText(/картинка/)).toBeInTheDocument();
     const drafts = screen.getByRole("list", { name: "Файлы к отправке" });
@@ -134,8 +135,8 @@ describe("plan chat attachments", () => {
         return new Response(null, { status: 204 });
       }),
     );
-    const { container } = await renderApp("/tasks/t1");
-    const log = await screen.findByRole("log", { name: "Task activity" });
+    const { container } = await openPlanReply();
+    const log = await screen.findByRole("log", { name: "Messages" });
     const list = await within(log).findByRole("list", { name: "Attachments" });
     expect(within(list).getByText("old.log")).toBeInTheDocument();
     expect(within(list).queryByRole("link", { name: "old.log" })).not.toBeInTheDocument();
@@ -155,8 +156,8 @@ describe("plan chat attachments", () => {
       createdAt: "2026-11-24T10:07:00Z", updatedAt: "2026-11-24T10:07:00Z",
       attachments: [att({ id: "e1", name: "old.png", purgedAt: "2026-12-24T10:00:00Z", purgeReason: "expired" }), att({ id: "a2", name: "b.png", keepUntil: "2027-01-11T10:00:00Z" })] };
     page(() => base({ messages: [m], used: 1 }));
-    await renderApp("/tasks/t1", "ru");
-    const log = await screen.findByRole("log", { name: "Ход работы над задачей" });
+    await openPlanReply("ru");
+    const log = await screen.findByRole("log", { name: "Сообщения" });
     expect(await within(log).findByText("Удалён по сроку хранения")).toBeInTheDocument();
     expect(within(log).queryByRole("img", { name: "old.png" })).not.toBeInTheDocument();
     expect(within(log).getByRole("img", { name: "b.png" })).toBeInTheDocument();
@@ -176,7 +177,7 @@ describe("plan chat attachments", () => {
       active--;
       return json(att({ id: `q${++n}`, name: `f${n}`, kind: "text" }), 201);
     }));
-    await renderApp("/tasks/t1");
+    await openPlanReply();
     const user = userEvent.setup();
     const input = await screen.findByLabelText("Attach files");
     await act(async () => {
@@ -202,7 +203,7 @@ describe("plan chat attachments", () => {
     page(() => state.th);
     server.use(http.delete("/api/tasks/t1/discussion/attachments/:id", ({ params }) =>
       params.id === "d1" ? json({ error: "internal", message: "" }, 500) : json({ error: "not_found", message: "" }, 404)));
-    const { client } = await renderApp("/tasks/t1");
+    const { client } = await openPlanReply();
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Remove one.png" }));
     expect(await screen.findByText("Could not remove the file. Try again.")).toBeInTheDocument();
@@ -217,7 +218,7 @@ describe("plan chat attachments", () => {
   it("takes dropped files", async () => {
     page(() => base());
     server.use(http.post("/api/tasks/t1/discussion/attachments", () => json(att({ id: "x", name: "dropped.txt", kind: "text" }), 201)));
-    await renderApp("/tasks/t1");
+    await openPlanReply();
     const zone = (await screen.findByLabelText("Attach files")).parentElement as HTMLElement;
     fireEvent.drop(zone, { dataTransfer: { files: [file("dropped.txt", 5)], types: ["Files"] } });
     expect(await screen.findByText("1 of 1 files uploaded")).toBeInTheDocument();
@@ -226,7 +227,7 @@ describe("plan chat attachments", () => {
   it("stops showing progress for a file the server refused and says why the message cannot go", async () => {
     page(() => base());
     server.use(http.post("/api/tasks/t1/discussion/attachments", () => json({ error: "unsupported_type", message: "" }, 415)));
-    await renderApp("/tasks/t1");
+    await openPlanReply();
     const user = userEvent.setup();
     await user.upload(await screen.findByLabelText("Attach files"), file("tool.exe", 5));
     expect(await screen.findByText("This file type is not accepted.")).toBeInTheDocument();

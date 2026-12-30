@@ -69,7 +69,7 @@ func TestAnswerInATransactionDoesNotDeadlockWithTheLoop(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			live, err := runs.Live(t.Context(), owner, "p1", 0)
+			live, err := runs.Live(t.Context(), owner, "p1", app.LiveCursors{})
 			if err != nil || live.State != domain.RunRunning {
 				t.Fatalf("%+v %v", live, err)
 			}

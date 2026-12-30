@@ -13,11 +13,12 @@ import { SelectField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage, useShownData } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { infoIcon, successIcon } from "../../ui/icons";
 import { useRunners } from "../runners/api";
 import { useNetworkTests, useRequestNetworkTest } from "./api";
 import { codeMessage, reason } from "./codes";
 
-const TONE: Record<NetworkTest["status"], Tone> = { pending: "info", ok: "success", failed: "danger", timed_out: "warning" };
+const TONE: Record<NetworkTest["status"], Tone> = { pending: "neutral", ok: "neutral", failed: "danger", timed_out: "warning" };
 const SHOWN = 5;
 
 /** The network test: from which machine, through which profile, and what the last ones found (checks under the row). */
@@ -51,7 +52,7 @@ export function NetworkTests({ profiles }: { profiles: NetworkProfile[] }) {
 
   const columns: Column<NetworkTest>[] = [
     { key: "runner", header: t("network.testRunner"), render: (x) => <strong><Name>{runnerName(x.runnerId)}</Name></strong> },
-    { key: "status", inList: "status", header: t("network.result"), render: (x) => <Badge tone={TONE[x.status]}>{t(`network.status_${x.status}`)}</Badge> },
+    { key: "status", inList: "status", header: t("network.result"), render: (x) => <Badge tone={TONE[x.status]} icon={x.status === "ok" ? successIcon : x.status === "pending" ? infoIcon : undefined}>{t(`network.status_${x.status}`)}</Badge> },
     { key: "observed", inList: "facts", header: t("network.observedIp"), render: (x) => ips(x.observedIpv4, x.observedIpv6) },
     { key: "reason", inList: "below", header: t("network.reason"), render: (x) => x.code && `${reason(t, x.code)}${x.detail ? ` (${x.detail})` : ""}` },
     { key: "profile", hideBelow: 800, header: t("network.testProfile"), render: (x) => profileName(x.profileId) },

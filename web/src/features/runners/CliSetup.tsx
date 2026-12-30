@@ -99,7 +99,8 @@ export function CliSetupCard({ runner: r, headingLevel = 2, flat }: { runner: Ru
   const name = (cli: string) => NAMES[cli] ?? cli;
   return (
     <Card title={t("cliSetup.title")} headingLevel={headingLevel} flat={flat} id="machine-clis" className="page-section cli-setup">
-      <p className="muted">{t("cliSetup.intro")}</p>
+      {/* Once one is ready there is nothing to explain. */}
+      {!states.includes("ready") && <p className="muted">{t("cliSetup.intro")}</p>}
       <FormAlert message={error} />
       {/* One region for the whole card: the steps of an install are announced, its percentage is not. */}
       <output ref={status} tabIndex={-1} className="cli-setup-status">

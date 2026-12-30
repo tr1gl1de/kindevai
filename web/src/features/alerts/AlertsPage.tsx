@@ -2,7 +2,7 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import type { Alert, AlertSeverity } from "../../api/types";
 import { Badge, LevelBadge } from "../../ui/Badge";
-import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
+import { DataTable, type Column } from "../../ui/DataTable";
 import { FilterBar } from "../../ui/FilterBar";
 import { Segmented } from "../../ui/Segmented";
 import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
@@ -90,12 +90,9 @@ function AlertTable({ items, off }: { items: Alert[]; off?: string }) {
           <span>
             <NameText>{text(a)}</NameText>
           </span>
-          {a.occurrences > 1 && <div className="muted">{t("alerts.occurrences", { count: a.occurrences })}</div>}
         </>
       ),
     },
-    // KIN-182: beside the context panel (1440 px) and on a tablet the state and project columns drop out first.
-    { key: "project", header: t("alerts.colProject"), render: (a) => a.projectName ?? t("alerts.platform"), hideBelow: 1000 },
     {
       key: "seen",
       inList: "facts",
@@ -108,8 +105,11 @@ function AlertTable({ items, off }: { items: Alert[]; off?: string }) {
       inList: "facts",
       header: t("alerts.colState"),
       render: (a) => <Badge>{t(`alerts.state_${a.state}`)}</Badge>,
-      hideBelow: 900,
     },
+    // KIN-680: last of the line's facts, so a long name never pushes the time and the state out of it.
+    { key: "project", inList: "facts", header: t("alerts.colProject"), render: (a) => a.projectName ?? t("alerts.platform") },
+    // Not in the line (three facts): it opens with the row's details.
+    { key: "occurrences", header: t("alerts.colOccurrences"), render: (a) => t("alerts.occurrences", { count: a.occurrences }) },
     {
       key: "actions",
       inList: "actions",
@@ -127,7 +127,8 @@ function AlertTable({ items, off }: { items: Alert[]; off?: string }) {
         rows={items}
         rowKey={(a) => a.id}
         rowId={(a) => `alert-${a.id}`}
-        listBelow={DENSE_LIST_BELOW}
+        // KIN-680: a list wherever its width is known: a failure is a title, one meta line and its action.
+        listBelow={Number.MAX_SAFE_INTEGER}
       />
       {actions.dialog}
     </>

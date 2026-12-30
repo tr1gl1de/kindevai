@@ -15,13 +15,13 @@ import (
 
 var _ app.ArtifactRepository = (*Repository)(nil)
 
-const artifactRowCols = `id, task_id, step_id, fence, runner_id, COALESCE(message_id, ''), name, size, sha256, kind,
+const artifactRowCols = `id, project_id, COALESCE(task_id, ''), step_id, fence, runner_id, COALESCE(message_id, ''), name, size, sha256, kind,
 	content_type, created_at`
 
 func scanAgentArtifact(row scanner) (domain.Artifact, error) {
 	var a domain.Artifact
 	var created string
-	if err := row.Scan(&a.ID, &a.TaskID, &a.StepID, &a.Fence, &a.RunnerID, &a.MessageID, &a.Name, &a.Size, &a.SHA256,
+	if err := row.Scan(&a.ID, &a.ProjectID, &a.TaskID, &a.StepID, &a.Fence, &a.RunnerID, &a.MessageID, &a.Name, &a.Size, &a.SHA256,
 		&a.Kind, &a.ContentType, &created); err != nil {
 		return a, err
 	}
@@ -49,16 +49,16 @@ func (r *Repository) agentArtifacts(ctx context.Context, q string, args ...any) 
 	return out, rows.Err()
 }
 
-// CreateArtifact inserts an artifact: domain.ErrNotFound when its task is gone, domain.ErrConflict when its attempt
+// CreateArtifact inserts an artifact: domain.ErrNotFound when its task or project is gone, domain.ErrConflict when its attempt
 // already holds the name.
 func (r *Repository) CreateArtifact(ctx context.Context, a *domain.Artifact) error {
-	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO agent_artifacts(id, task_id, step_id, fence, runner_id,
-		message_id, name, size, sha256, kind, content_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, a.TaskID, a.StepID, a.Fence, a.RunnerID, nullStr(a.MessageID), a.Name, a.Size, a.SHA256, string(a.Kind),
-		a.ContentType, ts(a.CreatedAt))
+	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO agent_artifacts(id, project_id, task_id, step_id, fence,
+		runner_id, message_id, name, size, sha256, kind, content_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.ProjectID, nullStr(a.TaskID), a.StepID, a.Fence, a.RunnerID, nullStr(a.MessageID), a.Name, a.Size, a.SHA256,
+		string(a.Kind), a.ContentType, ts(a.CreatedAt))
 	switch {
 	case db.IsForeignKeyViolation(err):
-		return fmt.Errorf("task %s: %w", a.TaskID, domain.ErrNotFound)
+		return fmt.Errorf("task or project %s: %w", a.Dir(), domain.ErrNotFound)
 	case db.IsUniqueViolation(err):
 		return fmt.Errorf("artifact %q: %w", a.Name, domain.ErrConflict)
 	case err != nil:
@@ -82,6 +82,11 @@ func (r *Repository) AgentArtifact(ctx context.Context, id string) (domain.Artif
 // TaskAgentArtifacts returns the task's artifacts, newest first.
 func (r *Repository) TaskAgentArtifacts(ctx context.Context, taskID string) ([]domain.Artifact, error) {
 	return r.agentArtifacts(ctx, `WHERE task_id = ? ORDER BY created_at DESC, id DESC`, taskID)
+}
+
+// ProjectFiles returns the project's artifacts without a task, newest first.
+func (r *Repository) ProjectFiles(ctx context.Context, projectID string) ([]domain.Artifact, error) {
+	return r.agentArtifacts(ctx, `WHERE project_id = ? AND task_id IS NULL ORDER BY created_at DESC, id DESC`, projectID)
 }
 
 // AttemptArtifacts returns the artifacts of one attempt, oldest first.

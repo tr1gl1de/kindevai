@@ -125,7 +125,7 @@ describe("Waiting for you", () => {
     await expectStatus("Alert marked as seen.");
     expect(writes).toEqual(["/api/alerts/A1/acknowledge"]);
     expect(screen.queryByRole("article", { name: /Machine r1/ })).not.toBeInTheDocument();
-    await waitFor(() => expect((document.activeElement as HTMLElement).textContent).toMatch(/^Platform.*Machine r2/));
+    await waitFor(() => expect((document.activeElement as HTMLElement).textContent).toMatch(/^Machine r2.*Platform/));
 
     await user.click(within(await entry(/Machine r2/)).getByRole("button", { name: /^More actions/ }));
     await user.click(screen.getByRole("menuitem", { name: "Resolve" }));

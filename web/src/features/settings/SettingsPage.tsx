@@ -11,9 +11,9 @@ export function SettingsPage() {
   return (
     <>
       <PageHeading>{t("nav.settings")}</PageHeading>
-      <ul className="plain-list settings-list card-rows">
+      <ul className="plain-list settings-list">
         {sections.map(({ name, to, icon }) => (
-          <li key={name} className="card">
+          <li key={name}>
             <Icon of={icon} className="nav-icon" />
             <Link to={to} aria-describedby={`settings-${name}`}>
               {t(`settings.${name}`)}

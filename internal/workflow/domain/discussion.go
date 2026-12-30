@@ -269,6 +269,8 @@ func (e *LimitError) Error() string {
 		return "the AI is still answering the previous message (or the task is being planned)"
 	case LimitPerPlan:
 		return fmt.Sprintf("the plan discussion has reached its %d messages", e.Limit)
+	case LimitActiveReports:
+		return fmt.Sprintf("the project already has %d reports waiting or being written", e.Limit)
 	case LimitStartsPerDay:
 		return fmt.Sprintf("you started the agent %d times in this project within 24 hours; try again in %s", e.Limit, e.RetryAfter.Round(time.Minute))
 	}
@@ -286,12 +288,16 @@ type DiscussionLimits struct {
 	ChatAnswerTokens  int
 	// ChatQueueTimeout: a task chat turn still QUEUED this long after it was sent FAILS with why it waited (KIN-419).
 	ChatQueueTimeout time.Duration
+	// The cap of a report's run (KIN-701): its CLI's wall time and tokens.
+	ReportTimeout time.Duration
+	ReportTokens  int
 }
 
 // DefaultDiscussionLimits are the KIN-43 defaults.
 func DefaultDiscussionLimits() DiscussionLimits {
 	return DiscussionLimits{MaxMessageChars: 4000, MaxMessagesPerPlan: 20, MaxMessagesPerHour: 30, AnswerTimeout: 10 * time.Minute,
-		ChatAnswerTimeout: DefaultChatAnswerTimeout, ChatAnswerTokens: DefaultChatAnswerTokens, ChatQueueTimeout: DefaultChatQueueTimeout}
+		ChatAnswerTimeout: DefaultChatAnswerTimeout, ChatAnswerTokens: DefaultChatAnswerTokens, ChatQueueTimeout: DefaultChatQueueTimeout,
+		ReportTimeout: DefaultReportTimeout, ReportTokens: DefaultReportTokens}
 }
 
 // Validate checks the limits' ranges.
@@ -311,6 +317,10 @@ func (l DiscussionLimits) Validate() error {
 		return invalid("chatAnswerTokens", "out_of_range")
 	case l.ChatQueueTimeout < MinChatQueueTimeout || l.ChatQueueTimeout > MaxChatQueueTimeout:
 		return invalid("chatQueueTimeout", "out_of_range")
+	case l.ReportTimeout < MinReportTimeout || l.ReportTimeout > MaxReportTimeout:
+		return invalid("reportTimeout", "out_of_range")
+	case l.ReportTokens < MinReportTokens || l.ReportTokens > MaxReportTokens:
+		return invalid("reportTokens", "out_of_range")
 	}
 	return nil
 }

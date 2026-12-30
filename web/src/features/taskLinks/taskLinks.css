@@ -1,0 +1,7 @@
+/* KIN-690: the links of the task's card, under what happens now; its heading is as quiet as the pull requests' one. */
+.task-relations h2 {
+  margin: 0 0 var(--space-4);
+}
+.task-relations p {
+  margin: 0;
+}

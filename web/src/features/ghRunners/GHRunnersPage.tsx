@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { GHRunner, GHRunnerOp } from "../../api/types";
-import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
 import { Checkbox } from "../../ui/Choice";
 import { Name } from "../../ui/CliText";
@@ -25,7 +24,7 @@ import { MissingRunnerRight } from "../integrations/RunnerRight";
 import { useRunners } from "../runners/queries";
 import { useGHRunners, useGHRunnersBulk } from "./api";
 import { ACTUAL_STATES, filterRunners, ONLINE_STATES, type Filters } from "./model";
-import { desiredLabel, opErrorMessage, ReasonLabel, reasonTexts, ResourcesCell, shownReason, StateBadge, appBlock, blockTexts } from "./parts";
+import { desiredLabel, opErrorMessage, ReasonLabel, reasonTexts, ResourcesCell, runnerStates, shownReason, appBlock, blockTexts } from "./parts";
 import { useShownData } from "../../ui/errors";
 import { closeWhenRefused, isRefused } from "../../ui/refusal";
 import "./ghRunners.css";
@@ -127,12 +126,12 @@ export function GHRunnersPage() {
       render: (r) => <StateCell r={r} />,
     },
     { key: "resources", header: t("ghRunners.colResources"), render: (r) => <ResourcesCell r={r} /> },
-    { key: "priority", header: t("ghRunners.colPriority"), sortValue: (r) => r.priority, render: (r) => r.priority, hideBelow: 1240, className: "cell-nowrap" },
+    // Not columns (KIN-682), and still ways to order the runners.
+    { key: "priority", header: t("ghRunners.colPriority"), sortOnly: true, sortValue: (r) => r.priority, render: (r) => r.priority },
     {
       key: "changed",
       header: t("ghRunners.colChanged"),
-      hideBelow: 1400,
-      className: "cell-nowrap",
+      sortOnly: true,
       sortValue: (r) => r.reportedAt ?? r.updatedAt,
       render: (r) => <RelativeTime iso={r.reportedAt ?? r.updatedAt} />,
     },
@@ -254,20 +253,20 @@ function RunnerLink({ r }: { r: GHRunner }) {
  */
 function StateCell({ r }: { r: GHRunner }) {
   const { t, i18n } = useTranslation();
-  const blocked = blockTexts(t, r);
+  const { badge, words } = runnerStates(t, r);
   const wanted = r.manualOff || r.desired !== "enabled" || !ONLINE_STATES.includes(r.actual);
   return (
     <>
-      <StateBadge state={r.actual} />
+      {badge}
       {/* KIN-619: a second state is marked, so the list's row makes room for it instead of cutting it. */}
-      {r.registration === "lost" && (
-        <span className="gh-second-state">
-          <Badge tone="danger">{t("ghRunners.registration_lost")}</Badge>
-        </span>
-      )}
-      {blocked && (
-        <span className="gh-second-state">
-          <Badge tone="warning">{blocked.badge}</Badge>
+      {words.length > 0 && (
+        <span className="gh-sub gh-second-state">
+          {words.map((w, i) => (
+            <Fragment key={w.key}>
+              {i > 0 && " · "}
+              <span className={w.muted ? "muted" : undefined}>{w.text}</span>
+            </Fragment>
+          ))}
         </span>
       )}
       {r.operation && (
@@ -305,15 +304,9 @@ function RunnerDetails({ r }: { r: GHRunner }) {
           : []),
         { key: "wanted", label: t("ghRunners.colWanted"), value: desiredLabel(t, r) },
         ...(r.usage ? [{ key: "cpu", label: t("ghRunners.cpuUsageLabel"), value: t("ghRunners.cpuOfServer", { percent: numberFormat(i18n.language, { maximumFractionDigits: 1 }).format(r.usage.cpuPercent) }) }] : []),
-        {
-          key: "github",
-          label: t("ghRunners.colGitHub"),
-          value: (
-            <Badge tone={r.registration === "registered" ? "success" : r.registration === "lost" ? "danger" : "neutral"}>
-              {t(`ghRunners.registration_${r.registration}`)}
-            </Badge>
-          ),
-        },
+        { key: "github", label: t("ghRunners.colGitHub"), value: t(`ghRunners.registration_${r.registration}`) },
+        { key: "priority", label: t("ghRunners.colPriority"), value: r.priority },
+        { key: "changed", label: t("ghRunners.colChanged"), value: <RelativeTime iso={r.reportedAt ?? r.updatedAt} /> },
         {
           key: "labels",
           label: t("ghRunners.colLabels"),

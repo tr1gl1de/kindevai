@@ -74,7 +74,7 @@ const detail = (over: Partial<TaskDetail> = {}): TaskDetail => ({
 });
 
 describe("task list", () => {
-  it("filters by project and state, and shows agent time apart from the calendar duration", async () => {
+  it("filters by project and state, and shows agent time, not the calendar duration", async () => {
     const asked: string[] = [];
     server.use(
       http.get("/api/auth/me", () => json(owner)),
@@ -95,12 +95,12 @@ describe("task list", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Tasks" })).toBeInTheDocument();
     const row = (await screen.findByRole("link", { name: "Add login" })).closest("tr") as HTMLElement;
     expect(within(row).getByText("1 min 30 sec")).toBeInTheDocument(); // agent time
-    expect(within(row).getByText("2 min")).toBeInTheDocument(); // calendar
+    expect(within(row).queryByText("2 min")).toBeNull(); // KIN-684: the calendar duration is on the task's page
     const other = screen.getByRole("link", { name: "Fix CI" }).closest("tr") as HTMLElement;
     expect(within(other).getByText("Waiting for a machine")).toBeInTheDocument();
-    expect(within(other).getByText("Not started")).toBeInTheDocument();
+    expect(within(other).getByText("No agent work")).toHaveClass("visually-hidden");
     const total = screen.getByRole("region", { name: "Agent time for this filter" });
-    expect(within(total).getByText("Accounting incomplete")).toBeInTheDocument();
+    expect(within(total).getByText(/accounting incomplete/)).toBeInTheDocument();
     // KIN-277: what is over is left out until asked for.
     const active = "CREATED,ANALYZING,READY,AWAITING_APPROVAL,BLOCKED,RUNNING,VERIFYING,FAILED";
     expect(screen.getByLabelText("State")).toHaveDisplayValue("Active");
@@ -460,7 +460,7 @@ describe("task detail", () => {
     await user.click(screen.getByRole("tab", { name: "Steps" }));
     expect(screen.getByRole("heading", { name: "Stage 1" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Stage 2" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Stage 1" }).nextElementSibling).toHaveClass("card-list", "card-rows"); // step cards are rows in compact density (KIN-467)
+    expect(screen.getByRole("heading", { name: "Stage 1" }).nextElementSibling).toHaveClass("step-rows"); // steps are rows, not cards (KIN-684)
     expect(screen.getByText(/After: backend/)).toBeInTheDocument();
     const attempts = screen.getByRole("list", { name: "Attempts of step backend" });
     // KIN-277: an attempt is one line with its agent, time and state; a failure's reason needs no opening.
@@ -480,7 +480,7 @@ describe("task detail", () => {
     const time = screen.getByRole("region", { name: "Time" });
     expect(within(time).getByText("1 min 10 sec")).toBeInTheDocument();
     expect(within(time).getByText("5 min")).toBeInTheDocument();
-    expect(within(time).getAllByText("Accounting incomplete").length).toBeGreaterThan(0);
+    expect(within(time).getAllByText(/accounting incomplete/).length).toBeGreaterThan(0);
     expect(await screen.findByRole("link", { name: "Run the plan, version 1" })).toHaveAttribute("href", "/approvals/a1");
   });
 
@@ -635,7 +635,7 @@ describe("task detail", () => {
     const prs = await screen.findByRole("region", { name: "Pull requests" });
     const link = within(prs).getByRole("link", { name: "acme/app #7" });
     expect(link).toHaveAttribute("href", "https://github.com/acme/app/pull/7");
-    expect(link.closest("ul")).toHaveClass("card-list", "card-rows"); // pull requests are rows in compact density (KIN-467)
+    expect(link.closest("ul")).toHaveClass("step-rows"); // pull requests are rows, not cards (KIN-684)
     expect(within(prs).getByText("feature/t1--s1 → dev · bbbbbbbbbb")).toBeInTheDocument();
     expect(within(prs).getByText("Opening the pull request…")).toBeInTheDocument();
     expect(within(prs).getByText("Not opened: the App is not installed")).toBeInTheDocument();

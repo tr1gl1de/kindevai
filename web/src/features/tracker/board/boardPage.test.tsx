@@ -73,8 +73,9 @@ describe("board page", () => {
     expect(keysOf("To do")).toEqual(["DEMO-1", "DEMO-2", "DEMO-3"]);
     const login = cardsOf("To do")[1]!;
     expect(within(login).getByText("High")).toBeInTheDocument();
-    expect(within(login).getByText("ui")).toBeInTheDocument();
-    expect(within(login).getByText(/Estimate 2 hr/)).toBeInTheDocument();
+    // KIN-685: labels and the estimate are on the card's own page.
+    expect(within(login).queryByText("ui")).not.toBeInTheDocument();
+    expect(within(login).queryByText(/Estimate/)).not.toBeInTheDocument();
     expect(within(login).getByText("Assigned to the agent")).toBeInTheDocument();
     expect(within(cardsOf("To do")[2]!).getByText("Blocked by DEMO-4")).toBeInTheDocument();
     expect(within(cardsOf("To do")[2]!).getByText("Assigned to anna.k")).toBeInTheDocument();
@@ -330,6 +331,14 @@ describe("board page", () => {
     expect(screen.getByLabelText("Search")).toHaveValue("");
   });
 
+  // KIN-685: cards carry no labels, so the board says which one it is filtered by (the select may sit in a sheet).
+  it("names the label the board is filtered by above the board", async () => {
+    setup();
+    await renderApp("/projects/p1/board?label=l-ui");
+    await screen.findByRole("region", { name: "To do" });
+    expect(screen.getByText("Label: ui")).toBeInTheDocument();
+  });
+
   it("explains an empty filtered board and offers to clear the filters", async () => {
     setup({ board: boardFixture({ issues: [] }) });
     await renderApp("/projects/p1/board?q=nothing");
@@ -413,6 +422,35 @@ describe("board page", () => {
     }
   });
 
+  // KIN-686: the browser takes a card with a strip in view for visible and does not scroll to it (WCAG 2.4.11).
+  it("brings the whole column of what the keyboard focuses into view, and moves nothing under a pointer", async () => {
+    setup();
+    await renderApp("/projects/p1/board");
+    await screen.findByRole("region", { name: "In progress" });
+    const box = (left: number, right: number) => () => ({ left, right, top: 0, bottom: 100, width: right - left, height: 100, x: left, y: 0 }) as DOMRect;
+    boardEl().getBoundingClientRect = box(400, 1000);
+    column("To do").getBoundingClientRect = box(990, 1190);
+    column("Backlog").getBoundingClientRect = box(300, 500);
+    const add = (name: string) => within(column(name)).getByRole("button", { name: /Add card/ });
+    const visible = vi.spyOn(Element.prototype, "matches");
+    try {
+      const keyboard = (on: boolean) => visible.mockImplementation(function (this: Element, s: string) {
+        return s === ":focus-visible" ? on : !!this.parentElement && [...this.parentElement.querySelectorAll(s)].includes(this);
+      });
+      keyboard(false);
+      act(() => add("To do").focus());
+      expect(boardEl().scrollLeft).toBe(0);
+      act(() => add("To do").blur());
+      keyboard(true);
+      act(() => add("To do").focus());
+      expect(boardEl().scrollLeft).toBe(190);
+      act(() => add("Backlog").focus());
+      expect(boardEl().scrollLeft).toBe(90);
+    } finally {
+      visible.mockRestore();
+    }
+  });
+
   it("opens a card's page from its title (KIN-246)", async () => {
     setup();
     await renderApp("/projects/p1/board");
@@ -445,7 +483,7 @@ describe("what a card says about agents and blockers (KIN-278)", () => {
     b.issues[0] = { ...b.issues[0]!, task: { id: "t1", state: "READY" } };
     b.issues[1] = { ...b.issues[1]!, task: { id: "t2", state: "READY" } };
     b.issues[2] = { ...b.issues[2]!, blockedBy: undefined, task: { id: "t3", state: "AWAITING_APPROVAL" } };
-    b.issues[3] = { ...b.issues[3]!, blocks: ["DEMO-3", "DEMO-7", "DEMO-8", "DEMO-9"] };
+    b.issues[3] = { ...b.issues[3]!, blocks: ["DEMO-3", "DEMO-7", "DEMO-8", "DEMO-9"], relations: { blocks: 4 } };
     return b;
   };
   const queued = [
@@ -472,14 +510,14 @@ describe("what a card says about agents and blockers (KIN-278)", () => {
     await renderApp("/projects/p1/board", "ru");
     await screen.findByRole("region", { name: "К выполнению" });
     expect(within(cardsOf("К выполнению")[1]!).getByText("№ 4 в очереди")).toBeInTheDocument();
-    expect(within(cardsOf("В работе")[0]!).getByText("Держит DEMO-3, DEMO-7, DEMO-8 и ещё 1")).toBeInTheDocument();
+    expect(cardsOf("В работе")[0]!).toHaveTextContent("Связи: блокирует задач: 4");
   });
 
-  it("names the cards that wait for this one", async () => {
+  it("counts the cards that wait for this one", async () => {
     setup({ board: busy() });
     await renderApp("/projects/p1/board");
     await screen.findByRole("region", { name: "In progress" });
-    expect(within(cardsOf("In progress")[0]!).getByText("Blocks DEMO-3, DEMO-7, DEMO-8 and 1 more")).toBeInTheDocument();
+    expect(cardsOf("In progress")[0]!).toHaveTextContent("Links: blocks 4");
   });
 
   it("shows the board with the task's state alone when the queue cannot be read", async () => {

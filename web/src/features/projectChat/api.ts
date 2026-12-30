@@ -20,6 +20,8 @@ export const PAGE_SIZE = 30;
 export const ACTIVE_POLL_MS = 3000;
 /** Otherwise other people's and devices' messages still show up. */
 export const IDLE_POLL_MS = 15_000;
+/** A report takes minutes: its state is read this often while it waits or runs. */
+export const REPORT_POLL_MS = 5000;
 /** A question older than this is no longer "being answered" on the page. */
 export const WAIT_MS = 2 * 60_000;
 
@@ -32,7 +34,12 @@ export function useProjectChat(projectId: ChatScope) {
     queryFn: ({ pageParam, signal }) =>
       api<ProjectChatPage>("GET", `${path(projectId)}?limit=${PAGE_SIZE}${pageParam ? `&before=${pageParam}` : ""}`, undefined, signal),
     getNextPageParam: (last) => last.nextBefore || undefined,
-    refetchInterval: (q) => !paused && (awaitingAnswer(oldestFirst(q.state.data?.pages)) ? ACTIVE_POLL_MS : IDLE_POLL_MS),
+    refetchInterval: (q) => {
+      if (paused) return false;
+      const list = oldestFirst(q.state.data?.pages);
+      if (awaitingAnswer(list)) return ACTIVE_POLL_MS;
+      return reportUnderway(list) ? REPORT_POLL_MS : IDLE_POLL_MS;
+    },
     refetchIntervalInBackground: false,
   });
   useReadOnResume(paused, () => chat.refetch({ cancelRefetch: false }));
@@ -43,6 +50,14 @@ export function useProjectChat(projectId: ChatScope) {
 export function oldestFirst(pages: ProjectChatPage[] | undefined): ProjectChatMessage[] {
   return (pages ?? []).flatMap((p) => p.messages).reverse();
 }
+
+/** The newest line about each report says how it stands. */
+export function reportLines(list: ProjectChatMessage[]): Map<string, ProjectChatMessage> {
+  return new Map(list.flatMap((m) => (m.report && m.code !== "withheld" ? [[m.report.id, m] as const] : [])));
+}
+
+export const underway = (state: string) => state === "queued" || state === "running";
+const reportUnderway = (list: ProjectChatMessage[]) => [...reportLines(list).values()].some((m) => underway(m.report!.state));
 
 /** When the question at the end stops being awaited, in ms since the epoch; null when no question is open. */
 export function awaitingUntil(list: ProjectChatMessage[]): number | null {
@@ -105,12 +120,27 @@ export function useStopRun(projectId: ChatScope) {
           const [first, ...rest] = old.pages;
           return { ...old, pages: [{ ...first!, messages: [m, ...first!.messages] }, ...rest] };
         });
-        qc.setQueryData<RunStream>(liveKey(projectId), (old) => (old?.runId === runId ? { ...old, state: "stopped", running: false } : old));
+        qc.setQueryData<RunStream>(liveKey(projectId), (old) => (old?.runId === runId ? { ...old, state: "stopped", running: false, reply: undefined, replyAfter: 0 } : old));
       }
       void qc.invalidateQueries({ queryKey: keys.chat(projectId) });
       void qc.invalidateQueries({ queryKey: ["project-actions", projectId] });
       void qc.invalidateQueries({ queryKey: liveKey(projectId) });
     },
+  });
+}
+
+/** KIN-704: ends a report the person saw queued or running. Over already (409) is no error: the chat is read again. */
+export function useStopReport(projectId: ChatScope) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (reportId: string) => {
+      try {
+        await api<unknown>("POST", `${base(projectId)}/reports/${encodeURIComponent(reportId)}/stop`);
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 409)) throw e;
+      }
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.chat(projectId) }),
   });
 }
 
@@ -207,12 +237,35 @@ export interface RunStream {
   tools?: ToolCalls;
   capped: boolean;
   toolsAfter: number;
+  /**
+   * KIN-703: the answer as far as it is written (untrusted). `at`: when it first showed. `base`: the newest chat line
+   * before the last read of a working run (`undefined` while the chat is not read): an answer stored after it stands for
+   * these words.
+   */
+  reply?: { text: string; at: string; base?: number };
+  replyAfter: number;
 }
 
-/** Adds a read to what was gathered; a different run starts from nothing (its cursor is its own). */
-export function gatherRun(was: RunStream | undefined, r: OrchestratorLive): RunStream {
+/**
+ * The reply after a read (KIN-700): a part goes on from the cursor sent, or stands for all of it. A run that is answered
+ * keeps its words until the stored line is here; a stopped or failed one loses them. `newest`: the chat's last line.
+ */
+function gatherReply(was: RunStream | undefined, r: OrchestratorLive, newest: number | undefined): Pick<RunStream, "reply" | "replyAfter"> {
+  if (r.state === "answered" && !r.reply) return { reply: was?.reply, replyAfter: was?.replyAfter ?? 0 };
+  if (r.state !== "running" && r.state !== "answered" || !r.reply) return { replyAfter: 0 };
+  const goesOn = !!was?.reply && r.reply.from === was.replyAfter;
+  const text = goesOn ? was.reply!.text + r.reply.text : r.reply.text;
+  // While the run works, a chat read before cannot hold its answer (the server stores it and ends the run as one): the
+  // newest line then is the base, so an earlier answer that a stale chat lacked is not taken for this one.
+  const after = r.state === "running" ? (newest ?? was?.reply?.base) : (was?.reply?.base ?? newest);
+  return { reply: { text, at: was?.reply?.at ?? new Date().toISOString(), base: after }, replyAfter: r.reply.next };
+}
+
+/** Adds a read to what was gathered; a different run starts from nothing (its cursors are its own). */
+export function gatherRun(was: RunStream | undefined, r: OrchestratorLive, newest?: number): RunStream {
   const same = !!was && was.runId === r.runId;
   return {
+    ...gatherReply(same ? was : undefined, r, newest),
     runId: r.runId,
     state: r.state,
     wait: r.wait,
@@ -238,13 +291,17 @@ export function useRunStream(projectId: ChatScope, enabled: boolean) {
     enabled,
     queryFn: async ({ signal }) => {
       let was = qc.getQueryData<RunStream>(key);
-      let r = await api<OrchestratorLive>("GET", `${livePath(projectId)}?toolsAfter=${was?.toolsAfter ?? 0}`, undefined, signal);
-      if (was && r.runId !== was.runId && was.toolsAfter > 0) {
+      // The chat as it was before the read: an answer stored while the read is on its way must not count as older than the
+      // words. A chat that was not there yet gives no base: a later read does.
+      const chat = qc.getQueryData<InfiniteData<ProjectChatPage>>(keys.chat(projectId));
+      const read = (tools: number, reply: number) => api<OrchestratorLive>("GET", `${livePath(projectId)}?toolsAfter=${tools}&replyAfter=${reply}`, undefined, signal);
+      let r = await read(was?.toolsAfter ?? 0, was?.replyAfter ?? 0);
+      if (was && r.runId !== was.runId && (was.toolsAfter > 0 || was.replyAfter > 0)) {
         // Another run: the old cursor means nothing to it.
         was = undefined;
-        r = await api<OrchestratorLive>("GET", `${livePath(projectId)}?toolsAfter=0`, undefined, signal);
+        r = await read(0, 0);
       }
-      return gatherRun(was, r);
+      return gatherRun(was, r, chat && (chat.pages[0]?.messages[0]?.cursor ?? 0));
     },
     retry: (n, err) => !(err instanceof ApiError && [403, 404].includes(err.status)) && n < 2,
     refetchInterval: (q) => !paused && (q.state.data?.state === "running" || q.state.data?.state === "waiting" ? (q.state.data.capped ? 200 : LIVE_POLL_MS) : LIVE_IDLE_MS),

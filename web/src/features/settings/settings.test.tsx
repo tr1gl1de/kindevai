@@ -5,10 +5,11 @@ import { json, owner, server } from "../../test/msw";
 import { renderApp } from "../../test/render";
 
 describe("settings hub", () => {
-  it("lists the sections as card-rows, so compact density turns them into rows (KIN-469)", async () => {
+  it("lists the sections as rows of one list (KIN-681)", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)));
     await renderApp("/settings");
     const list = (await screen.findByRole("link", { name: "Network" })).closest("ul");
-    expect(list).toHaveClass("settings-list", "card-rows");
+    expect(list).toHaveClass("settings-list");
+    expect(list!.querySelector(".card")).toBeNull();
   });
 });

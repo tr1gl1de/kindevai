@@ -245,3 +245,49 @@ func TestLinesEndsAPEMBlockWithoutEnd(t *testing.T) {
 		t.Errorf("a PEM block without end masked the rest: ...%q", got[len(got)-30:])
 	}
 }
+
+// Pass (KIN-700) shows a line while it grows, without its last words, and wherever it is called masks what the whole line
+// would.
+func TestStreamPassShowsAGrowingLineWithoutCuttingSecrets(t *testing.T) {
+	t.Parallel()
+	const phrase = "correct horse battery"
+	token := "ghp_" + strings.Repeat("a1B", 12)
+	for name, c := range map[string]struct {
+		line    string
+		secrets []string
+	}{
+		"key and value":   {"one two three password: hunter2 four five six seven", []string{"hunter2"}},
+		"key and scheme":  {"one two Authorization: Bearer " + token + " four five six seven", []string{token}},
+		"known phrase":    {"one two three " + phrase + " four five six seven", []string{"horse", "battery"}},
+		"quoted pair":     {`one {"password": "tango victor whiskey zulu"} four five six seven`, []string{"tango", "victor", "whiskey", "zulu"}},
+		"PEM in one line": {`one -----BEGIN RSA PRIVATE KEY-----\nMIIEabc\nQUJD -----END RSA PRIVATE KEY----- four five six`, []string{"MIIE", "QUJD"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for size := 1; size < 12; size++ {
+				var out collect
+				s := NewStream(&out, 0, phrase)
+				for i := 0; i < len(c.line); i += size {
+					_, _ = s.Write([]byte(c.line[i:min(i+size, len(c.line))]))
+					_ = s.Pass()
+				}
+				if got := out.String(); !strings.HasPrefix(got, "one ") {
+					t.Fatalf("by %d: nothing shown before the end: %q", size, got)
+				}
+				_ = s.Flush()
+				for _, secret := range c.secrets {
+					if got := out.String(); strings.Contains(got, secret) || !strings.Contains(got, Placeholder) {
+						t.Fatalf("by %d: %q", size, got)
+					}
+				}
+			}
+		})
+	}
+	var out collect
+	s := NewStream(&out, 0)
+	_, _ = s.Write([]byte("a few plain words here"))
+	_ = s.Pass()
+	if got := out.String(); got != "a few " {
+		t.Fatalf("passed %q", got)
+	}
+}

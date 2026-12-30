@@ -612,6 +612,8 @@ describe("reminders of an unfinished setup", () => {
     const { container } = await renderApp("/");
     const banner = await screen.findByRole("region", { name: "Finish setup 3/6" });
     const list = within(banner).getByRole("list", { name: "Setup checklist" });
+    expect(list.querySelector(".badge")).toBeNull(); // KIN-681: a neutral state is a plain word
+    expect(list).toHaveTextContent("To do");
     expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       "Owner accountDone", "Connect GitHubDone", "Choose a repositoryDone", "Add a machineTo do", "Sign in to Claude Code or CodexTo do", "Run the first taskTo do",
     ]);

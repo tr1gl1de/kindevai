@@ -18,6 +18,8 @@ form {
   gap: var(--space-4);
 }
 .field label {
+  font-size: var(--size-ui);
+  line-height: var(--leading-ui);
   font-weight: var(--weight-label);
 }
 /* KIN-567: a field is a clean sheet with a light edge: the surface's own ground, the edge stronger under the pointer and in
@@ -33,7 +35,7 @@ textarea {
   min-height: var(--control-h);
   padding: var(--control-pad-y) var(--space-12);
   border: var(--control-border) solid var(--field-edge);
-  border-radius: var(--radius-field); /* never a pill: a pill is an action (KIN-567) */
+  border-radius: var(--radius-field);
   width: 100%;
   transition:
     border-color var(--motion-fast) var(--ease-enter),
@@ -125,11 +127,12 @@ textarea:disabled {
     text-shadow: 0 0 8px var(--text);
   }
 }
+/* KIN-673: a hint is one muted line of meta text (docs/design/calm-ui.md). */
 .field-hint {
   margin: 0;
   color: var(--muted);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
 }
 .field-error {
   display: flex;
@@ -168,7 +171,7 @@ textarea:disabled {
   background: var(--bg);
 }
 .card .form-footer.sticky {
-  background: var(--surface);
+  background: var(--card-ground);
 }
 /* KIN-505: from 1024 px the page scrolls inside the frame's pane, which already ends above the safe area. */
 @media (min-width: 1024px) {

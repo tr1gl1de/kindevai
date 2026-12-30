@@ -1,5 +1,5 @@
 // Package httpapi exposes the orchestrator's chats and action log (KIN-531) to the Owner and a project's admin:
-// GET|POST /api/projects/{id}/orchestrator/messages, GET .../actions and .../live, POST .../stop, and the same under
+// GET|POST /api/projects/{id}/orchestrator/messages, GET .../actions and .../live, POST .../stop and .../reports/{report}/stop, and the same under
 // /api/orchestrator for the caller's own main chat (KIN-652). Actions are
 // never posted over HTTP: they come from the model's output and are decided by the app service.
 package httpapi
@@ -42,7 +42,23 @@ type MessageView struct {
 	// RequestKey is the asker's own draft key (KIN-620): with it a client tells that a message whose answer was lost
 	// arrived, though the stored text is cleaned. Never another person's.
 	RequestKey string `json:"requestKey,omitempty"`
+	// Report and Files (codes report_started, report_done and report_failed, KIN-704): how the report stands now, and the
+	// files it ended in, downloaded at /api/projects/{projectId}/files/{id}. The report's title is Params.Untrusted.Title.
+	Report *ReportView  `json:"report,omitempty"`
+	Files  []ReportFile `json:"files,omitempty"`
 }
+
+// ReportView is a report of a message. State: queued | running | done | failed | stopped. Error is a code: why it failed
+// or, while it is queued, why it waits (no_runner | runners_busy | no_agent | no_reading_agent).
+type ReportView struct {
+	ID        string `json:"id"`
+	State     string `json:"state"`
+	Error     string `json:"error,omitempty"`
+	ProjectID string `json:"projectId"`
+}
+
+// ReportFile is a file of a report; its name is the model's text.
+type ReportFile = domain.ReportFile
 
 // MessagesView is a page of messages, newest first; NextBefore (0: none) is the `before` of the next page.
 type MessagesView struct {
@@ -129,6 +145,7 @@ func (h *Handler) Register(mux httpx.Router) {
 		mux.HandleFunc("GET "+base+"/actions", h.actions)
 		mux.HandleFunc("GET "+base+"/live", h.live)
 		mux.HandleFunc("POST "+base+"/stop", h.stop)
+		mux.HandleFunc("POST "+base+"/reports/{report}/stop", h.stopReport)
 		mux.HandleFunc("POST "+base+"/actions/{action}/confirm", h.confirm)
 		mux.HandleFunc("POST "+base+"/actions/{action}/dismiss", h.dismiss)
 	}
@@ -243,7 +260,7 @@ type UncoveredView struct {
 	Reason    string `json:"reason"`
 }
 
-// LiveView is GET .../orchestrator/live?toolsAfter= (KIN-539, KIN-540): the project's current (or latest) run and its tool
+// LiveView is GET .../orchestrator/live?toolsAfter=&replyAfter= (KIN-539, KIN-540, KIN-700): the project's current (or latest) run and its tool
 // calls after the cursor. State is "" when the project has no run in memory, else waiting | running | answered | failed | stopped.
 // Wait (waiting only) is why: no_runner | runners_busy | no_agent, absent when not known.
 // RunID names the stream (stable per run); ToolsNext is what to send as toolsAfter next (a log place, not a count);
@@ -259,6 +276,18 @@ type LiveView struct {
 	Tools       any             `json:"tools,omitempty"`
 	ToolsNext   int64           `json:"toolsNext"`
 	ToolsCapped bool            `json:"toolsCapped,omitempty"`
+	// Reply is the answer while it is written; absent when the run is not running or nothing of it can be shown.
+	Reply *LiveReplyView `json:"reply,omitempty"`
+}
+
+// LiveReplyView is the running run's reply after replyAfter= (KIN-700): send Next as replyAfter next, 0 for another RunID.
+// When From is not the replyAfter that was sent the reply began anew: Text replaces what the client has. It is the
+// model's untrusted text, masked: render as text or sanitised Markdown. The chat's message, once the run is answered, is
+// the one that counts.
+type LiveReplyView struct {
+	Text string `json:"text"`
+	From int64  `json:"from"`
+	Next int64  `json:"next"`
 }
 
 func (h *Handler) live(w http.ResponseWriter, r *http.Request) {
@@ -270,20 +299,24 @@ func (h *Handler) live(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusOK, LiveView{})
 		return
 	}
-	var after int64
-	if v := r.URL.Query().Get("toolsAfter"); v != "" {
+	var cur app.LiveCursors
+	for name, to := range map[string]*int64{"toolsAfter": &cur.Tools, "replyAfter": &cur.Reply} {
+		v := r.URL.Query().Get(name)
+		if v == "" {
+			continue
+		}
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 0 {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid_page", "toolsAfter must be a non-negative number")
+			httpx.WriteError(w, http.StatusBadRequest, "invalid_page", name+" must be a non-negative number")
 			return
 		}
-		after = n
+		*to = n
 	}
 	id, ok := chat(w, r, p)
 	if !ok {
 		return
 	}
-	l, err := h.Runs.Live(r.Context(), p, id, after)
+	l, err := h.Runs.Live(r.Context(), p, id, cur)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -294,7 +327,7 @@ func (h *Handler) live(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.WriteJSON(w, http.StatusOK, LiveView{Uncovered: uncovered, RunID: l.RunID, State: string(l.State), Running: l.Running, Wait: string(l.Wait), Tools: l.Tools.Calls,
-		ToolsNext: l.Tools.Next, ToolsCapped: l.Tools.Capped})
+		ToolsNext: l.Tools.Next, ToolsCapped: l.Tools.Capped, Reply: (*LiveReplyView)(l.Reply)})
 }
 
 // StopRequest is the body of POST .../orchestrator/stop: the run the caller saw in live.
@@ -327,6 +360,29 @@ func (h *Handler) stop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, messageView(m))
+}
+
+// stopReport is POST .../orchestrator/reports/{report}/stop (KIN-704): it ends a queued or running report and its CLI and
+// returns the report. 404: no such report in the chat's projects; 409 report_over: it has ended.
+func (h *Handler) stopReport(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	id, ok := chat(w, r, p)
+	if !ok {
+		return
+	}
+	st, err := h.Service.StopReport(r.Context(), p, id, r.PathValue("report"))
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, reportView(st))
+}
+
+func reportView(r domain.ReportStatus) *ReportView {
+	return &ReportView{ID: r.ID, State: r.State, Error: r.Error, ProjectID: r.ProjectID}
 }
 
 func (h *Handler) actions(w http.ResponseWriter, r *http.Request) {
@@ -408,7 +464,14 @@ func (h *Handler) decide(w http.ResponseWriter, r *http.Request, f func(context.
 func messageView(m domain.Message) MessageView {
 	v := MessageView{ID: m.ID, Cursor: m.Seq, Role: string(m.Role), AuthorID: m.AuthorID, Text: m.Text, CreatedAt: m.CreatedAt}
 	if m.Notice.Code != "" {
-		v.Code, v.Params = string(m.Notice.Code), &m.Notice.Params
+		params := m.Notice.Params
+		if ref := params.Report; ref != nil {
+			v.Files, params.Report = ref.Files, nil
+		}
+		v.Code, v.Params = string(m.Notice.Code), &params
+	}
+	if m.Report != nil {
+		v.Report = reportView(*m.Report)
 	}
 	return v
 }
@@ -429,6 +492,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusConflict, "changed", "what was shown is no longer what would be applied")
 	case errors.Is(err, domain.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "not_waiting", "the action expired or was already decided")
+	case errors.Is(err, domain.ErrReportOver):
+		httpx.WriteError(w, http.StatusConflict, "report_over", "the report has already ended")
 	case errors.Is(err, domain.ErrRunOver):
 		httpx.WriteError(w, http.StatusConflict, "not_running", "this answer is already over")
 	case errors.Is(err, requestkey.ErrInvalid):

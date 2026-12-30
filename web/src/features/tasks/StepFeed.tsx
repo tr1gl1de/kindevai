@@ -1,5 +1,6 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router";
 import type { Step, StepState, TaskDetail, TaskRevision } from "../../api/types";
 import { Disclosure } from "../../ui/Disclosure";
 import { Icon } from "../../ui/Icon";
@@ -10,15 +11,16 @@ import { AttemptRow } from "./AttemptRow";
 import { AgentTimeValue, StepStateBadge } from "./badges";
 import { ReviewSection } from "./ReviewSection";
 import { stages, useAttemptLink } from "./StepsSection";
-import { FileLine } from "./WhatWasDone";
+import { checksWell, FileLine } from "./WhatWasDone";
 import { TestsBadge, VerdictBadge } from "./workBadges";
 import "./stepFeed.css";
 
 /**
  * The one feed of a task's steps (KIN-563): the plan, what was done, the checks and the attempts stood in three places
- * with the same facts. A step says where it stands, what was done in the agent's plain words (KIN-390), the tests, the
- * second agent's verdict and the files; the handoff, the findings and the attempts with their logs are folded and are
- * drawn only when opened, so no code stands on the page unasked. The reports are untrusted model output: plain text.
+ * with the same facts. A step says where it stands; the last one that ran says what was done in the agent's plain words
+ * (KIN-390). The checks, the files, the handoff and the attempts with their logs are folded (KIN-684), with the checks'
+ * result on the fold's row; what went wrong stands in view. No code is drawn unasked. The reports are untrusted model
+ * output: plain text.
  * `onCard` are the steps whose pull request the merge card shows: their files and verdict are said there.
  */
 export function StepFeed({ d, isOwner, onCard, planShown, told }: {
@@ -36,11 +38,16 @@ export function StepFeed({ d, isOwner, onCard, planShown, told }: {
   useFeedPlace();
   const e = d.execution;
   // A new plan that has not run yet stands above what ran under the old one.
+  const steps = stages(e?.steps ?? []).flat();
+  const last = steps.filter((s) => s.state === "SUCCEEDED").at(-1)?.id;
   const planned = d.revision && (!e || e.planRevision !== d.revision.number) ? d.revision : undefined;
   return (
     <section aria-labelledby={id} className="step-feed">
       <h2 id={id} className="visually-hidden">{t("tasks.stepsTitle")}</h2>
-      {d.revision?.summary && !planShown && <p className="step-feed-summary">{d.revision.summary}</p>}
+      {/* Folded once its steps run; a plan that has not run yet is what the reader came for. */}
+      {d.revision?.summary && !planShown && (!planned
+        ? <Disclosure title={t("tasks.planTitle")}><p className="step-feed-summary">{d.revision.summary}</p></Disclosure>
+        : <p className="step-feed-summary">{d.revision.summary}</p>)}
       {/* What another program said: once, and only on demand (KIN-393). */}
       {e?.reason && e.reason !== told && !e.steps.some((s) => s.reason === e.reason || s.attempts.some((a) => a.error === e.reason))
         && <TechnicalDetails>{e.reason}</TechnicalDetails>}
@@ -48,7 +55,7 @@ export function StepFeed({ d, isOwner, onCard, planShown, told }: {
       {planned && <Planned revision={planned} again={!!e} />}
       {e && (
         <ol className="plain-list feed-list">
-          {stages(e.steps).flat().map((s, i) => <FeedStep key={s.id} n={i + 1} d={d} s={s} isOwner={isOwner} onCard={onCard.has(s.id)} verdictSaid={onCard.size === 1 && onCard.has(s.id)} told={told} />)}
+          {steps.map((s, i) => <FeedStep key={s.id} n={i + 1} d={d} s={s} isOwner={isOwner} last={s.id === last} onCard={onCard.has(s.id)} verdictSaid={onCard.size === 1 && onCard.has(s.id)} told={told} />)}
         </ol>
       )}
     </section>
@@ -81,11 +88,13 @@ const MARK: Partial<Record<StepState, { icon: typeof doneIcon; tone: string }>> 
   CLAIMED: { icon: agentIcon, tone: "tone-info" },
 };
 
-function FeedStep({ n, d, s, isOwner, onCard, verdictSaid, told }: {
+function FeedStep({ n, d, s, isOwner, last, onCard, verdictSaid, told }: {
   n: number;
   d: TaskDetail;
   s: Step;
   isOwner: boolean;
+  /** The last step that is done: its report is the news. */
+  last: boolean;
   onCard: boolean;
   /** The merge card's verdict is this step's: it covers one step only. */
   verdictSaid: boolean;
@@ -100,7 +109,42 @@ function FeedStep({ n, d, s, isOwner, onCard, verdictSaid, told }: {
   const ended = s.state === "SUCCEEDED" || s.state === "FAILED" || s.state === "CANCELLED";
   const files = !onCard && handoff && handoff.filesTotal > 0;
   const shownVerdict = !verdictSaid && verdict;
+  // What a person should look at is not folded away: only a done step whose checks went well is.
+  const well = s.state === "SUCCEEDED" && checksWell(s);
   const reason = s.reason !== told && !s.attempts.some((a) => a.error === s.reason) ? s.reason : undefined;
+  const report = s.report ? <p className="report">{s.report}</p>
+    : running ? <p className="muted">{t("tasks.doneLater")}</p>
+    : ended && <p className="muted">{t("tasks.doneNone")}</p>;
+  const facts = (handoff || shownVerdict) && (
+    <dl className="feed-facts">
+      {handoff && (
+        <div>
+          {/* KIN-583: a later attempt failed the step: these tests are not its outcome. */}
+          <dt>{s.state === "FAILED" && s.attempts.at(-1)?.number !== handoff.attempt ? t("tasks.doneTestsAttempt", { n: handoff.attempt }) : t("tasks.doneTests")}</dt>
+          <dd><TestsBadge status={handoff.testStatus} /></dd>
+        </div>
+      )}
+      {shownVerdict && (
+        <div>
+          <dt>{t("tasks.doneReview")}</dt>
+          <dd>
+            <VerdictBadge verdict={shownVerdict.verdict} />
+            {shownVerdict.findings.length > 0 && <span className="muted">{t("workbench.deskFindings", { count: shownVerdict.findings.length })}</span>}
+          </dd>
+        </div>
+      )}
+      {files && (
+        <div>
+          <dt>{t("tasks.doneFiles")}</dt>
+          <dd><FileLine files={handoff.files} total={handoff.filesTotal} /></dd>
+        </div>
+      )}
+    </dl>
+  );
+  const checks = [
+    handoff && `${t("tasks.doneTests")}: ${t(`tasks.tests_${handoff.testStatus}`)}`,
+    shownVerdict && t(`tasks.verdict_${shownVerdict.verdict}`),
+  ].filter((x): x is string => !!x);
   return (
     <li className="feed-step" id={placeId(stepHash(s.id))} tabIndex={-1}>
       <span className={`feed-mark ${mark?.tone ?? ""}`}>
@@ -113,45 +157,27 @@ function FeedStep({ n, d, s, isOwner, onCard, verdictSaid, told }: {
         </h3>
         {s.waitReason && <p className="muted">{t(`tasks.block_${s.waitReason}`)}</p>}
         {reason && <TechnicalDetails>{reason}</TechnicalDetails>}
-        {s.report ? <p className="report">{s.report}</p>
-          : running ? <p className="muted">{t("tasks.doneLater")}</p>
-          : ended && <p className="muted">{t("tasks.doneNone")}</p>}
-        {(handoff || shownVerdict) && (
-          <dl className="feed-facts">
-            {handoff && (
-              <div>
-                {/* KIN-583: a later attempt failed the step: these tests are not its outcome. */}
-                <dt>{s.state === "FAILED" && s.attempts.at(-1)?.number !== handoff.attempt ? t("tasks.doneTestsAttempt", { n: handoff.attempt }) : t("tasks.doneTests")}</dt>
-                <dd><TestsBadge status={handoff.testStatus} /></dd>
-              </div>
-            )}
-            {shownVerdict && (
-              <div>
-                <dt>{t("tasks.doneReview")}</dt>
-                <dd>
-                  <VerdictBadge verdict={shownVerdict.verdict} />
-                  {shownVerdict.findings.length > 0 && <span className="muted">{t("workbench.deskFindings", { count: shownVerdict.findings.length })}</span>}
-                </dd>
-              </div>
-            )}
-            {files && (
-              <div>
-                <dt>{t("tasks.doneFiles")}</dt>
-                <dd><FileLine files={handoff.files} total={handoff.filesTotal} /></dd>
-              </div>
-            )}
-          </dl>
-        )}
-        <How d={d} s={s} isOwner={isOwner} told={told} />
+        {(!well || last) && report}
+        {!well && facts}
+        <How d={d} s={s} isOwner={isOwner} told={told} checks={well ? checks : undefined}>
+          {well && !last && report}
+          {well && facts}
+        </How>
       </div>
     </li>
   );
 }
 
-/** Where and how the step ran. Open by itself while something in it goes on or went wrong. */
-function How({ d, s, isOwner, told }: { d: TaskDetail; s: Step; isOwner: boolean; told?: string }) {
+/**
+ * Where and how the step ran. Open by itself while something in it goes on or went wrong, and when a link leads to the
+ * step. `checks`: how the folded checks went, said on the row.
+ */
+function How({ d, s, isOwner, told, checks = [], children }: {
+  d: TaskDetail; s: Step; isOwner: boolean; told?: string; checks?: string[]; children?: ReactNode;
+}) {
   const { t } = useTranslation();
-  const urgent = s.state === "FAILED" || s.attempts.some((a) => a.state === "RUNNING" || a.state === "UNKNOWN" || a.interruptPending);
+  const linked = useLocation().hash === stepHash(s.id);
+  const urgent = linked || s.state === "FAILED" || s.attempts.some((a) => a.state === "RUNNING" || a.state === "UNKNOWN" || a.interruptPending);
   const [open, setOpen] = useState(urgent);
   const [wasUrgent, setWasUrgent] = useState(urgent);
   if (urgent !== wasUrgent) {
@@ -160,8 +186,9 @@ function How({ d, s, isOwner, told }: { d: TaskDetail; s: Step; isOwner: boolean
   }
   const [review, setReview] = useState(false);
   return (
-    <Disclosure title={t("tasks.feedHow")} meta={s.attempts.length > 0 ? t("tasks.feedAttempts", { count: s.attempts.length }) : t("tasks.noAttempts")}
+    <Disclosure title={t("tasks.feedHow")} meta={[...checks, s.attempts.length > 0 ? t("tasks.feedAttempts", { count: s.attempts.length }) : t("tasks.noAttempts")].join(", ")}
       open={open} onOpenChange={setOpen} className="feed-how">
+      {children}
       <p className="muted small">
         {t("tasks.repository")}: <code>{s.repository}</code> · <code>{s.key}</code>
         {s.dependsOn.length > 0 && <> · {t("tasks.dependsOn", { keys: s.dependsOn.join(", ") })}</>}

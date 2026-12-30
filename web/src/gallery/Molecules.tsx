@@ -31,6 +31,7 @@ import { Meter } from "../ui/Meter";
 import { NotApplied } from "../ui/NotApplied";
 import { PathChips } from "../ui/PathChips";
 import { Popover } from "../ui/Popover";
+import { RelationTree } from "../ui/RelationTree";
 import { useNotify } from "../ui/notify";
 import { Segmented } from "../ui/Segmented";
 import { StatTile, StatTiles } from "../ui/StatTile";
@@ -77,6 +78,8 @@ export function Molecules({ s }: { s: Strings }) {
     ),
   };
   const decisionOptions = [{ id: "copy", label: s.decision.copy, detail: s.decision.copyDetail }, { id: "alter", label: s.decision.alter, detail: s.decision.alterDetail }];
+  const linked = (n: number, title: "epic" | "plan" | "machine" | "report" | "part" | "docs") => ({ id: `APP-${n}`, title: s.relations[title], to: "/", state: s.states.neutral });
+  const thisTask = { id: "APP-42", title: s.relations.self };
   const steps = [{ id: "address", label: s.steps.address }, { id: "key", label: s.steps.key }, { id: "check", label: s.steps.check }] as const;
   return (
     <>
@@ -387,6 +390,17 @@ export function Molecules({ s }: { s: Strings }) {
       </Group>
 
       <Group title={s.groups.content}>
+        <Part name="RelationTree">
+          <Specimen wide label={s.rest}>
+            <RelationTree self={thisTask} parent={{ ...linked(12, "epic"), tone: "info", state: s.states.info }} blockedBy={[{ ...linked(31, "plan"), tone: "success", state: s.states.success }, { ...linked(33, "machine"), tone: "danger", state: s.states.danger }]}
+              blocks={[{ ...linked(45, "report"), tone: "warning", state: s.states.warning }]} subtasks={Array.from({ length: 8 }, (_, i) => linked(50 + i, "part"))} related={[linked(27, "docs")]} />
+          </Specimen>
+          <Specimen label={s.relations.phone}>
+            <div className="gallery-phone">
+              <RelationTree self={thisTask} blockedBy={[{ ...linked(33, "machine"), tone: "danger", state: s.states.danger }]} blocks={[linked(45, "report")]} />
+            </div>
+          </Specimen>
+        </Part>
         <Part name="NotApplied">
           <Specimen wide label={s.invalid}>
             <NotApplied q={{ notApplied: true, error: new Error(s.reason), refetch: nothing }} />

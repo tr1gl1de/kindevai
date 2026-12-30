@@ -83,10 +83,10 @@ func (s *Store) AddMessage(ctx context.Context, m domain.Message) (domain.Messag
 		projects = string(b)
 	}
 	res, err := db.Conn(ctx, s.db).ExecContext(ctx,
-		`INSERT INTO orchestrator_messages(id, session_id, project_id, owner_id, role, author_id, text, idem_key, created_at, answers_up_to, code, params, request_key, projects)
-		 VALUES (?,?,NULLIF(?, ''),NULLIF(?, ''),?,?,?,?,?,?,?,?,?,?)
+		`INSERT INTO orchestrator_messages(id, session_id, project_id, owner_id, role, author_id, text, idem_key, created_at, answers_up_to, code, params, request_key, projects, origin)
+		 VALUES (?,?,NULLIF(?, ''),NULLIF(?, ''),?,?,?,?,?,?,?,?,?,?,?)
 		 ON CONFLICT DO NOTHING`,
-		m.ID, m.SessionID, m.ProjectID, m.OwnerID, string(m.Role), m.AuthorID, m.Text, key, m.CreatedAt.UTC().Format(tsFormat), m.AnswersUpTo, code, params, requestKey, projects)
+		m.ID, m.SessionID, m.ProjectID, m.OwnerID, string(m.Role), m.AuthorID, m.Text, key, m.CreatedAt.UTC().Format(tsFormat), m.AnswersUpTo, code, params, requestKey, projects, string(m.Origin))
 	if err != nil {
 		return domain.Message{}, fmt.Errorf("adding orchestrator message: %w", err)
 	}
@@ -107,8 +107,8 @@ func (s *Store) MessageByRequestKey(ctx context.Context, chat, authorID, key str
 	}
 	var created string
 	err := db.Conn(ctx, s.db).QueryRowContext(ctx,
-		`SELECT seq, id, session_id, text, created_at FROM orchestrator_messages WHERE chat = ? AND author_id = ? AND request_key = ?`,
-		chat, authorID, key).Scan(&m.Seq, &m.ID, &m.SessionID, &m.Text, &created)
+		`SELECT seq, id, session_id, text, created_at, origin FROM orchestrator_messages WHERE chat = ? AND author_id = ? AND request_key = ?`,
+		chat, authorID, key).Scan(&m.Seq, &m.ID, &m.SessionID, &m.Text, &created, &m.Origin)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Message{}, domain.ErrNotFound
 	}
@@ -129,10 +129,19 @@ func (s *Store) ForgetRequestKey(ctx context.Context, messageID string) error {
 
 // Messages returns the chat's messages newest first.
 func (s *Store) Messages(ctx context.Context, chat string, before int64, limit int) ([]domain.Message, error) {
+	return s.messages(ctx, `chat = ? AND (? = 0 OR seq < ?) ORDER BY seq DESC LIMIT ?`, chat, before, before, limit)
+}
+
+// MessagesAfter returns the chat's messages past a position, oldest first.
+func (s *Store) MessagesAfter(ctx context.Context, chat string, after int64, limit int) ([]domain.Message, error) {
+	return s.messages(ctx, `chat = ? AND seq > ? ORDER BY seq LIMIT ?`, chat, after, limit)
+}
+
+// messages reads the messages a condition selects; the condition is one of the texts above, never input.
+func (s *Store) messages(ctx context.Context, where string, args ...any) ([]domain.Message, error) {
 	rows, err := db.Conn(ctx, s.db).QueryContext(ctx,
 		`SELECT seq, id, session_id, COALESCE(project_id, ''), COALESCE(owner_id, ''), role, author_id, text, created_at, answers_up_to, code, params,
-		        COALESCE(request_key, ''), projects FROM orchestrator_messages
-		 WHERE chat = ? AND (? = 0 OR seq < ?) ORDER BY seq DESC LIMIT ?`, chat, before, before, limit)
+		        COALESCE(request_key, ''), projects, origin FROM orchestrator_messages WHERE `+where, args...) //nolint:gosec // see above
 	if err != nil {
 		return nil, fmt.Errorf("listing orchestrator messages: %w", err)
 	}
@@ -142,7 +151,7 @@ func (s *Store) Messages(ctx context.Context, chat string, before int64, limit i
 		var m domain.Message
 		var role, created, code, params, projects string
 		if err := rows.Scan(&m.Seq, &m.ID, &m.SessionID, &m.ProjectID, &m.OwnerID, &role, &m.AuthorID, &m.Text, &created, &m.AnswersUpTo,
-			&code, &params, &m.RequestKey, &projects); err != nil {
+			&code, &params, &m.RequestKey, &projects, &m.Origin); err != nil {
 			return nil, fmt.Errorf("reading orchestrator message: %w", err)
 		}
 		m.Role, m.Notice = domain.Role(role), domain.DecodeNotice(code, params)

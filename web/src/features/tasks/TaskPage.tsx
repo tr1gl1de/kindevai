@@ -8,7 +8,6 @@ import { Tabs } from "../../ui/Tabs";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { ErrorState, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage, useLoadFailed, useShownData } from "../../ui/errors";
-import { activityIcon, chatIcon, infoIcon, planIcon, stepsIcon } from "../../ui/icons";
 import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { page } from "../../app/page";
 import { Skeleton } from "../../ui/Skeleton";
@@ -31,6 +30,8 @@ import { DocsSection, PublicationStatus } from "./YouTrackSync";
 import { useRepositoryChoices } from "./RepositoryField";
 import { canWork } from "./taskActivity";
 import { TaskHeader } from "./TaskHeader";
+import { TaskRelations } from "../taskLinks/TaskRelations";
+import { useTaskLinks } from "../taskLinks/useTaskLinks";
 import { WhatWasDone } from "./WhatWasDone";
 import { OpenDecisions } from "../decisions/AgentDecisions";
 import { TaskTrackerActionsPanel } from "../trackeractions/TrackerActionsPanel";
@@ -122,8 +123,10 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   const chat = useTaskChat(task.id, task.state === "VERIFYING");
   const talk = useShownData(chat);
   const review = task.state === "VERIFYING" ? talk?.review : undefined;
-  useFeedPlace(!headLoading && !projects.isPending && !(d.canManage && approvals.isPending));
-  if ((d.canManage && approvals.isPending) || projects.isPending || headLoading) {
+  // KIN-690: the links stand above the tabs too; a slow read of the card does not hold the page back for long.
+  const links = useTaskLinks(task);
+  useFeedPlace(!headLoading && !links.waiting && !projects.isPending && !(d.canManage && approvals.isPending));
+  if ((d.canManage && approvals.isPending) || projects.isPending || headLoading || links.waiting) {
     return <PageSkeleton back={{ to: tasksPath(task), label: t("tasks.back") }} title={t("tasks.detailTitle")} />;
   }
 
@@ -134,7 +137,8 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
       <p className="breadcrumbs">
         <Link to={tasksPath(task)}>{t("tasks.back")}</Link>
       </p>
-      <TaskHeader d={d} projectName={projectName} approvals={requests} blockers={holds} isOwner={isOwner} decides={!review} />
+      <TaskHeader d={d} projectName={projectName} approvals={requests} blockers={holds} isOwner={isOwner} decides={!review}
+        summary={<TaskRelations projectId={task.projectId} links={links} />} />
       {unknown.length > 0 && (
         <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, unknown[0]!.error)} onRetry={() => unknown.forEach((q) => void q.refetch())} />
       )}
@@ -151,11 +155,10 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
         selected={tab}
         onSelect={select}
         tabs={[
-          { id: "activity", label: t("taskPage.activity"), icon: activityIcon, content: <Timeline d={d} approvals={requests ?? []} isOwner={isOwner} /> },
+          { id: "activity", label: t("taskPage.activity"), content: <Timeline d={d} approvals={requests ?? []} isOwner={isOwner} /> },
           {
             id: "chat",
             label: t("taskFeed.title"),
-            icon: chatIcon,
             content: (
               <ChunkErrorBoundary>
                 <Suspense fallback={<Skeleton variant="card" />}>
@@ -164,11 +167,10 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
               </ChunkErrorBoundary>
             ),
           },
-          { id: "plan", label: t("tasks.planTitle"), icon: planIcon, content: <PlanSection d={d} isOwner={isOwner} /> },
+          { id: "plan", label: t("tasks.planTitle"), content: <PlanSection d={d} isOwner={isOwner} /> },
           {
             id: "steps",
             label: t("tasks.stepsTitle"),
-            icon: stepsIcon,
             content: (
               <>
                 <PullRequestsSection prs={d.pullRequests ?? []} />
@@ -179,7 +181,6 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
           {
             id: "details",
             label: t("tasks.details"),
-            icon: infoIcon,
             content: <DetailsTab d={d} projectName={projectName} />,
           },
         ]}
@@ -211,6 +212,12 @@ function DetailsTab({ d, projectName }: { d: TaskDetail; projectName: string }) 
           {d.publication && <PublicationStatus p={d.publication} />}
           <dt>{t("tasks.exactState")}</dt>
           <dd>{t(`tasks.state_${task.state}`)}</dd>
+          {d.startedBy && (
+            <>
+              <dt>{t(d.planning ? "taskPage.startedBy" : "taskPage.createdBy")}</dt>
+              <dd>{d.startedBy}</dd>
+            </>
+          )}
           <dt>{t("tasks.createdAt")}</dt>
           <dd><RelativeTime iso={task.createdAt} /></dd>
           <dt>{t("tasks.updatedAt")}</dt>

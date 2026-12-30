@@ -20,6 +20,12 @@ type TaskHolds interface {
 	HeldTasks(ctx context.Context, projectIDs []string) (map[string]bool, error)
 }
 
+// TaskRelations counts the links of the tasks' tracker cards, by task id (KIN-688). Trusted: the caller listed the tasks
+// for p; what p may not see of a tracker is not counted.
+type TaskRelations interface {
+	Relations(ctx context.Context, p auth.Principal, tasks []domain.Task) (map[string]domain.Relations, error)
+}
+
 // TaskStanding is what places a task in a group and in the list.
 type TaskStanding struct {
 	ID        string
@@ -70,6 +76,8 @@ type TaskListItem struct {
 	// Group is the task's group of the owner's states, told when the query derived the groups (a group or Counts):
 	// the badge then says what the filter and the figures say. "" otherwise.
 	Group domain.OwnerState
+	// Relations is what the task's tracker card is linked with; zero when there is nothing to count or no card.
+	Relations domain.Relations
 }
 
 // TaskList is a page of the task list: at most MaxTaskList tasks, newest first, and the agent time of every task the
@@ -177,12 +185,18 @@ func (s *Service) ListTasks(ctx context.Context, p auth.Principal, q TaskQuery) 
 	if err != nil {
 		return TaskList{}, err
 	}
+	var related map[string]domain.Relations
+	if s.Relations != nil && len(ts) > 0 {
+		if related, err = s.Relations.Relations(ctx, p, ts); err != nil {
+			return TaskList{}, fmt.Errorf("task list: relations: %w", err)
+		}
+	}
 	groups := make(map[string]domain.OwnerState, len(open))
 	for _, t := range open {
 		groups[t.ID] = t.group
 	}
 	for _, t := range ts {
-		it := TaskListItem{Task: t, Time: times[t.ID], Group: q.Group}
+		it := TaskListItem{Task: t, Time: times[t.ID], Group: q.Group, Relations: related[t.ID]}
 		if it.Group == "" && q.Counts {
 			var ok bool
 			if it.Group, ok = groups[t.ID]; !ok { // over, or it moved on between the reads

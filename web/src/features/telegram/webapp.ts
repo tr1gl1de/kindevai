@@ -192,6 +192,8 @@ export function startTarget(startParam: string): { kind: StartKind; token: strin
 
 /** URL fragment that opens a task page at its plan chat (KIN-145); the notification's web link carries it too. */
 export const taskChatHash = "#chat";
+/** The state of a link to it that says "write": it leads to the field, past the history (KIN-684). */
+export const writeState = { write: true };
 
 /** URL fragment that opens a task page at one returned file's preview (KIN-134). */
 export const fileHash = (artifactId: string) => `#file-${artifactId}`;

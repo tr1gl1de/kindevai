@@ -1,6 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { Badge, type Tone } from "./Badge";
 import { BareButton, Button } from "./Button";
 import { Field } from "./Field";
 import { TextArea } from "./Input";
@@ -55,10 +54,8 @@ export interface DecisionCardProps {
 /** `sending` while an answer in words is on its way (not an option id: those are lowercase). */
 export const WORDS = "text:";
 
-const TONE: Record<DecisionCardState, Tone> = { open: "warning", answered: "success", expired: "neutral", cancelled: "neutral" };
-
 /**
- * The shell of every decision a person is asked for (KIN-486): the stamp and the heading on the warning band while it
+ * The shell of every decision a person is asked for (KIN-486): the heading with its icon, in the warning colour while it
  * waits, then what the caller puts under it. A question (DecisionCard), a plan and a merge (the approval page) wear it.
  */
 export function DecisionShell({ ref, state, heading, headingId, level, headingRef, context, badge, className, children }: {
@@ -80,7 +77,7 @@ export function DecisionShell({ ref, state, heading, headingId, level, headingRe
     <section ref={ref} className={["decision-card", className].filter(Boolean).join(" ")} data-state={state} aria-labelledby={headingId}>
       <header className="decision-card-head">
         <span className="decision-card-stamp" aria-hidden="true">
-          <Icon of={decisionsIcon} size={20} />
+          <Icon of={decisionsIcon} size={16} />
         </span>
         <div className="decision-card-title">
           <Heading id={headingId} ref={headingRef as Ref<HTMLHeadingElement>} tabIndex={headingRef ? -1 : undefined} className="decision-card-heading">{heading}</Heading>
@@ -94,8 +91,8 @@ export function DecisionShell({ ref, state, heading, headingId, level, headingRe
 }
 
 /**
- * A question the agent asks the person while it works (KIN-481), as a card in the chat: the stamp and the heading, the
- * question in the agent's words, the options as a ballot of full-width rows, then what became of it.
+ * A question the agent asks the person while it works (KIN-481), as a card: the heading, the
+ * question in the agent's words, the options as quiet full-width rows, then what became of it.
  * Nothing is chosen in advance and no option looks like the primary one, a confirmation of something destructive
  * included: the recommended option carries the word "Recommended" in its name (WCAG 1.4.1), not the emphasis.
  * The options are a group named by the question; each is one button named by its label (and the mark "Recommended"),
@@ -146,7 +143,7 @@ export function DecisionCard({ heading, context, question, options, recommended,
   }, [pickable]);
   const marks = (o: DecisionCardOption) => (
     <>
-      {o.id === recommended && <Badge id={`${id}-r`} className="decision-option-recommended">{t("decisionCard.recommended")}</Badge>}
+      {o.id === recommended && <span className="decision-option-recommended">{t("decisionCard.recommended")}</span>}
       {!open && o.id === answer && (
         <span className="decision-option-chosen">
           <Icon of={doneIcon} size={16} />
@@ -157,7 +154,12 @@ export function DecisionCard({ heading, context, question, options, recommended,
   );
   return (
     <DecisionShell ref={card} state={state} heading={heading} headingId={`${id}-h`} headingRef={headingRef} context={context}
-      badge={state !== "open" && <Badge tone={TONE[state]}>{t(`decisionCard.state_${state}`)}</Badge>}>
+      badge={state !== "open" && (
+        <span className="decision-card-state">
+          {state === "answered" && <Icon of={doneIcon} size={16} />}
+          {t(`decisionCard.state_${state}`)}
+        </span>
+      )}>
       <p id={`${id}-q`} className="decision-card-question">{question}</p>
       {pickable ? (
         <fieldset aria-labelledby={`${id}-q`} className="decision-card-options">
@@ -217,7 +219,7 @@ export function DecisionCard({ heading, context, question, options, recommended,
         }}>
           <Field label={t("decisionCard.wordsLabel")} hint={t("decisionCard.wordsHint")} measure="full">
             {(c) => (
-              <TextArea {...c} rows={3} value={words} maxLength={textLimit} aria-disabled={!!sending || undefined}
+              <TextArea {...c} rows={2} value={words} maxLength={textLimit} aria-disabled={!!sending || undefined}
                 onChange={(e) => setWords(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {

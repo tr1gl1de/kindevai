@@ -25,7 +25,7 @@ import (
 // newRunnerChannel wires the runner command/event channel (KIN-22): commands go into per-runner transactional
 // command logs; events are checked against the workflow's fencing tokens.
 func newRunnerChannel(inst *bootstrap.Installation, wf *workflowapp.Service, ret runners.RetentionPolicy, logger *slog.Logger) *runnersapp.Channel {
-	return &runnersapp.Channel{
+	ch := &runnersapp.Channel{
 		Repo:            runnersdb.New(inst.DB),
 		Agents:          runnersdb.New(inst.DB), // KIN-231: only command kinds the runner advertised
 		Executions:      runnerExecutions{wf},
@@ -35,6 +35,8 @@ func newRunnerChannel(inst *bootstrap.Installation, wf *workflowapp.Service, ret
 		Logger:          logger,
 		MaxStoredOutput: ret.MaxOutputBytes,
 	}
+	wf.ReportCheckout = reportCheckout(ch) // KIN-707
+	return ch
 }
 
 // reportOutputStorage shows the stored runner output against its limit in the Storage Overview and raises the
@@ -141,9 +143,18 @@ func chat(step string) bool {
 	return ok
 }
 
+// report reports a project's report (KIN-701): the runner runs it as a chat turn, the workflow's reports own it.
+func report(step string) bool {
+	_, ok := workflow.ReportID(step)
+	return ok
+}
+
 func (r runnerExecutions) CheckAttempt(ctx context.Context, runnerID, step string, fence int64) error {
 	if chat(step) {
 		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
+	}
+	if report(step) {
+		return attemptError(r.wf.CheckReportAttempt(ctx, step, runnerID, fence))
 	}
 	if planning(step) {
 		return attemptError(r.wf.CheckPlanningAttempt(ctx, step, runnerID, fence))
@@ -154,6 +165,9 @@ func (r runnerExecutions) CheckAttempt(ctx context.Context, runnerID, step strin
 func (r runnerExecutions) StartAttempt(ctx context.Context, runnerID, step string, fence int64, at time.Time, agent string) error {
 	if chat(step) { // the turn is RUNNING since its assignment
 		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
+	}
+	if report(step) {
+		return attemptError(r.wf.StartReportAttempt(ctx, step, runnerID, fence))
 	}
 	if planning(step) {
 		return attemptError(r.wf.StartPlanningAttempt(ctx, step, runnerID, fence))
@@ -167,6 +181,9 @@ func (r runnerExecutions) RenewAttempt(ctx context.Context, runnerID, step strin
 	if chat(step) { // a turn has no lease: its answer cap bounds it
 		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
 	}
+	if report(step) {
+		return attemptError(r.wf.CheckReportAttempt(ctx, step, runnerID, fence))
+	}
 	if planning(step) {
 		return attemptError(r.wf.RenewPlanningAttempt(ctx, step, runnerID, fence))
 	}
@@ -178,6 +195,9 @@ func (r runnerExecutions) CompleteAttempt(ctx context.Context, runnerID, step st
 	if chat(step) { // the channel ends chat attempts with their report (CompleteAttemptWithReport); none came
 		return attemptError(r.wf.CompleteChatAttempt(ctx, step, runnerID, fence, workflow.AgentReport{}))
 	}
+	if report(step) {
+		return attemptError(r.wf.CompleteReportAttempt(ctx, step, runnerID, fence, workflow.AgentReport{}))
+	}
 	if planning(step) {
 		return attemptError(r.wf.CompletePlanningAttempt(ctx, step, runnerID, fence))
 	}
@@ -187,6 +207,9 @@ func (r runnerExecutions) CompleteAttempt(ctx context.Context, runnerID, step st
 func (r runnerExecutions) FailAttempt(ctx context.Context, runnerID, step string, fence int64, reason string, at time.Time) error {
 	if chat(step) {
 		return attemptError(r.wf.FailChatAttempt(ctx, step, runnerID, fence, workflowapp.ChatFailure{Reason: reason}))
+	}
+	if report(step) {
+		return attemptError(r.wf.FailReportAttempt(ctx, step, runnerID, fence, workflowapp.ChatFailure{Reason: reason}))
 	}
 	if planning(step) {
 		return attemptError(r.wf.FailPlanningAttempt(ctx, step, runnerID, fence, reason))
@@ -200,16 +223,19 @@ var (
 	_ runnersapp.ReportedCompleter = runnerExecutions{}
 )
 
-// CompleteAttemptWithReport ends a chat turn with its CLI's report in the event's transaction (KIN-419): the answer is
-// stored only while the turn is RUNNING under this fence. Other attempts take the ordinary path.
+// CompleteAttemptWithReport ends a chat turn or a project's report with its CLI's report in the event's transaction
+// (KIN-419, KIN-701): the answer is stored only while it is RUNNING under this fence. Other attempts take the ordinary path.
 func (r runnerExecutions) CompleteAttemptWithReport(ctx context.Context, runnerID, step string, fence int64, _ time.Time,
 	rep *protocol.AgentReport) (bool, error) {
-	if !chat(step) {
+	if !chat(step) && !report(step) {
 		return false, nil
 	}
 	var ar workflow.AgentReport
 	if rep != nil {
 		ar = agentReport(*rep)
+	}
+	if report(step) {
+		return true, attemptError(r.wf.CompleteReportAttempt(ctx, step, runnerID, fence, ar))
 	}
 	return true, attemptError(r.wf.CompleteChatAttempt(ctx, step, runnerID, fence, ar))
 }
@@ -219,6 +245,9 @@ func (r runnerExecutions) CompleteAttemptWithReport(ctx context.Context, runnerI
 func (r runnerExecutions) FailAttemptWithCode(ctx context.Context, runnerID, step string, fence int64, code, reason string, at time.Time) error {
 	if chat(step) {
 		return attemptError(r.wf.FailChatAttempt(ctx, step, runnerID, fence, workflowapp.ChatFailure{Code: code, Reason: reason}))
+	}
+	if report(step) {
+		return attemptError(r.wf.FailReportAttempt(ctx, step, runnerID, fence, workflowapp.ChatFailure{Code: code, Reason: reason}))
 	}
 	return r.FailAttempt(ctx, runnerID, step, fence, reason, at)
 }
@@ -230,6 +259,10 @@ var _ runnersapp.AttemptRenewer = runnerExecutions{}
 func (r runnerExecutions) HoldAttemptForNetwork(ctx context.Context, runnerID, step string, fence int64, reason string, at time.Time) error {
 	if chat(step) {
 		return attemptError(r.wf.FailChatAttempt(ctx, step, runnerID, fence, workflowapp.ChatFailure{Code: workflowapp.ChatFailureNetwork,
+			Reason: reason}))
+	}
+	if report(step) {
+		return attemptError(r.wf.FailReportAttempt(ctx, step, runnerID, fence, workflowapp.ChatFailure{Code: workflowapp.ChatFailureNetwork,
 			Reason: reason}))
 	}
 	if planning(step) {
@@ -251,6 +284,10 @@ func (r runnerExecutions) HoldAttemptForCLILimit(ctx context.Context, runnerID, 
 		return attemptError(r.wf.FailChatAttempt(ctx, step, runnerID, fence, workflowapp.ChatFailure{Code: workflowapp.ChatFailureCLILimit,
 			Cause: cause, Reason: reason, ResetsAt: resetsAt}))
 	}
+	if report(step) {
+		return attemptError(r.wf.FailReportAttempt(ctx, step, runnerID, fence, workflowapp.ChatFailure{Code: workflowapp.ChatFailureCLILimit,
+			Cause: cause, Reason: reason, ResetsAt: resetsAt}))
+	}
 	if planning(step) {
 		return attemptError(r.wf.HoldPlanningForCLILimit(ctx, step, runnerID, fence, cause, reason, resetsAt))
 	}
@@ -262,6 +299,9 @@ func (r runnerExecutions) HoldAttemptForCLILimit(ctx context.Context, runnerID, 
 func (r runnerExecutions) RecordAgentReport(ctx context.Context, runnerID, step string, fence int64, rep protocol.AgentReport) error {
 	if chat(step) { // the answer comes with the turn's end (CompleteAttemptWithReport); a failed turn's usage is not kept
 		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
+	}
+	if report(step) {
+		return attemptError(r.wf.RecordReportUsage(ctx, step, runnerID, fence, agentReport(rep)))
 	}
 	if planning(step) {
 		return attemptError(r.wf.RecordPlanningReport(ctx, step, runnerID, fence, agentReport(rep), rep.Result))
@@ -294,6 +334,9 @@ var _ runnersapp.TestReporter = runnerExecutions{}
 func (r runnerExecutions) RecordTests(ctx context.Context, runnerID, step string, fence int64, t protocol.TestResult) error {
 	if chat(step) {
 		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
+	}
+	if report(step) {
+		return attemptError(r.wf.CheckReportAttempt(ctx, step, runnerID, fence))
 	}
 	if planning(step) {
 		return attemptError(r.wf.CheckPlanningAttempt(ctx, step, runnerID, fence))

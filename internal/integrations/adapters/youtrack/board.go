@@ -22,7 +22,7 @@ var _ app.BoardIssueSource = (*Client)(nil)
 const (
 	// boardFields: no description, comments or attachments, so the copy cannot hold them.
 	boardFields = "idReadable,summary,updated,resolved,project(shortName),visibility($type),tags(name)," +
-		"customFields($type,name,value(name,login,fullName))"
+		"customFields($type,name,value(name,login,fullName)),links(direction,linkType(name),issues(idReadable))"
 	agileFields = "name,projects(shortName),columnSettings(field(name),columns(presentation,isResolved,ordinal," +
 		"wipLimit(max),fieldValues(name)))"
 	projectFieldFields = "$type,field(name),bundle(values(name,ordinal,isResolved,archived))"
@@ -67,6 +67,15 @@ type boardJSON struct {
 	issueJSON
 	Visibility *visibilityJSON   `json:"visibility"`
 	Fields     []customFieldJSON `json:"customFields"`
+	Links      []struct {
+		Direction string `json:"direction"`
+		LinkType  *struct {
+			Name string `json:"name"`
+		} `json:"linkType"`
+		Issues []struct {
+			ID string `json:"idReadable"`
+		} `json:"issues"`
+	} `json:"links"`
 }
 
 func (j boardJSON) issue(field string) domain.BoardIssue {
@@ -74,6 +83,15 @@ func (j boardJSON) issue(field string) domain.BoardIssue {
 	a := assignee(j.Fields)
 	out := domain.BoardIssue{ID: s.ID, Project: s.Project, Summary: s.Summary, Priority: namedField(j.Fields, "Priority", "Приоритет").Name,
 		AssigneeLogin: a.Login, AssigneeName: a.FullName, Tags: s.Tags, Updated: s.Updated, Resolved: s.Resolved, Restricted: j.Visibility.limited()}
+	for _, l := range j.Links {
+		if l.LinkType == nil {
+			continue
+		}
+		kind := domain.LinkKindOf(l.LinkType.Name, l.Direction)
+		for _, to := range l.Issues {
+			out.Links = append(out.Links, domain.BoardLink{Kind: kind, IssueID: to.ID})
+		}
+	}
 	if field != "" {
 		out.State = namedField(j.Fields, field).Name
 	} else {

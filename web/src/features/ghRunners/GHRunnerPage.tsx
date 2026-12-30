@@ -23,7 +23,7 @@ import { cores, RUNNING } from "./model";
 import { wantsRun } from "./runnerActions";
 import { LOGS_WAIT_MS, logsAwaited, useGHRunner, useGHRunnerLogs, useGovernorDecisions, useRequestGHRunnerLogs, useNodeSchedule, useResourcePolicy } from "./api";
 import { useServerNames } from "./GHRunnersPage";
-import { opErrorMessage, ReasonLabel, StateBadge } from "./parts";
+import { opErrorMessage, ReasonLabel, runnerStates } from "./parts";
 import { useRunnerActions } from "./RunnerActions";
 import { RunnerNotice } from "./RunnerNotice";
 import { DockerRisk, RunnerSettings } from "./RunnerSettings";
@@ -62,6 +62,7 @@ function RunnerView({ r }: { r: GHRunner }) {
   const me = useMe(false).data;
   const wanted = wantedPhrase(r);
   const removed = r.desired === "removed";
+  const { badge, words } = runnerStates(t, r);
   const unit = t("ghPolicy.unitShort_gib");
   return (
     <>
@@ -70,8 +71,13 @@ function RunnerView({ r }: { r: GHRunner }) {
         title={r.name}
         status={
           <>
-            <StateBadge state={r.actual} />
-            {r.registration !== "registered" && <RegistrationBadge r={r} />}
+            {badge}
+            {words.map((w) => (
+              <span key={w.key} className={w.muted ? "muted" : undefined}>
+                {w.text}
+              </span>
+            ))}
+            {r.registration !== "registered" && r.registration !== "lost" && <span className="muted">{t(`ghRunners.registration_${r.registration}`)}</span>}
           </>
         }
         action={actions.action}
@@ -137,7 +143,7 @@ function RunnerView({ r }: { r: GHRunner }) {
                     { label: t("ghRunners.drainTimeout"), value: formatDuration(r.drainTimeoutSec * 1000, lng) },
                   ]
                 : []),
-              { label: t("ghRunners.colGitHub"), value: <RegistrationBadge r={r} /> },
+              { label: t("ghRunners.colGitHub"), value: t(`ghRunners.registration_${r.registration}`) },
               ...(r.githubRunnerId ? [{ label: t("ghRunners.githubId"), value: r.githubRunnerId }] : []),
               { label: t("ghRunners.reportedAt"), value: r.reportedAt ? <RelativeTime iso={r.reportedAt} /> : t("ghRunners.neverReported") },
               { label: t("ghRunners.created"), value: formatDateTime(r.createdAt, lng) },
@@ -157,15 +163,6 @@ function wantedPhrase(r: GHRunner) {
   const runs = RUNNING.includes(r.actual);
   if (wantsRun(r)) return runs ? undefined : "running";
   return runs ? "stopped" : undefined;
-}
-
-function RegistrationBadge({ r }: { r: GHRunner }) {
-  const { t } = useTranslation();
-  return (
-    <Badge tone={r.registration === "registered" ? "success" : r.registration === "lost" ? "danger" : "neutral"}>
-      {t(`ghRunners.registration_${r.registration}`)}
-    </Badge>
-  );
 }
 
 /** What the container uses now; its limits stand in the settings lines. */
@@ -291,7 +288,8 @@ function Events({ r }: { r: GHRunner }) {
   );
 }
 
-const DECISION_TONE = { suspend: "warning", drain: "warning", force_stop: "danger", start: "success", resume: "success", skip: "neutral" } as const;
+// A decision of the past asks nothing of anyone: only the one that killed a job is tinted (KIN-682).
+const DECISION_TONE = { suspend: "neutral", drain: "neutral", force_stop: "danger", start: "neutral", resume: "neutral", skip: "neutral" } as const;
 type DecisionAction = keyof typeof DECISION_TONE;
 const isAction = (a: string): a is DecisionAction => a in DECISION_TONE;
 

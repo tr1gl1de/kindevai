@@ -1,5 +1,5 @@
-/* KIN-406: the readable plan (PlanView.tsx). Steps are cards on one line of numbers; on a phone they stack and their
-   chips wrap (WCAG 1.4.10). */
+/* KIN-406: the readable plan (PlanView.tsx). Steps are rows on one line of numbers, parted by air; on a phone they stack
+   and their chips wrap (WCAG 1.4.10). */
 .plan-view {
   display: flex;
   flex-direction: column;
@@ -30,10 +30,7 @@
   display: grid;
   grid-template-columns: var(--space-32) minmax(0, 1fr);
   gap: var(--space-12);
-  padding: var(--space-12) var(--space-16);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+  padding-block: var(--row-pad);
 }
 .plan-step-number {
   display: inline-flex;
@@ -41,8 +38,9 @@
   justify-content: center;
   width: var(--space-32);
   height: var(--space-32);
-  border: 1px solid var(--border-strong);
   border-radius: var(--radius-full);
+  background: var(--action-fill);
+  color: var(--muted);
   font-weight: var(--weight-strong);
   font-variant-numeric: tabular-nums;
 }
@@ -93,7 +91,6 @@
   .plan-step {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-8);
-    padding: var(--space-12);
   }
 }
 /* With .row. */

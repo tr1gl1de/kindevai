@@ -31,6 +31,7 @@
   overflow-wrap: anywhere;
 }
 .meter-value {
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -43,7 +44,7 @@
   appearance: none;
   display: block;
   width: 100%;
-  height: 8px;
+  height: var(--space-4);
   border: 0;
   border-radius: var(--radius-full);
   overflow: hidden;
@@ -66,6 +67,7 @@
 }
 /* KIN-218: an allocation is a promise, not a measurement: its fill is hatched and outlined, so it never reads as usage. */
 .meter-planned .meter-track {
+  height: 6px; /* room for the hatching inside the outline */
   border: 1px solid var(--meter-fill);
 }
 .meter-planned .meter-track::-webkit-progress-value {
@@ -111,9 +113,6 @@
 .meter-track:indeterminate::-moz-progress-bar {
   background: transparent;
 }
-.meter-compact .meter-track {
-  height: 6px;
-}
 .meter-compact + .meter-compact {
   margin-block-start: var(--space-8);
 }
@@ -123,9 +122,6 @@
 .meter-mini {
   width: 48px;
   flex: none;
-}
-.meter-mini .meter-track {
-  height: 6px;
 }
 /* KIN-407: the words of a gauge near, at or over its limit (ui/LimitGauge), beside the detail line. */
 .gauge-note {

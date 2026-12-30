@@ -1,12 +1,13 @@
 import { useTranslation } from "react-i18next";
 import type { ApprovalState, RiskLevel } from "../../api/types";
 import { Badge, type Tone } from "../../ui/Badge";
+import { RISK_LOOK } from "./riskLook";
 
 const TONE: Record<ApprovalState, Tone> = { pending: "warning", approved: "success", rejected: "danger", superseded: "neutral" };
 
-/** Risk level as text (never colour alone). */
+/** The risk level by its short name, with its own icon and tone (never colour alone). */
 export function RiskBadge({ risk }: { risk: RiskLevel }) {
-  return <Badge className={`risk-${risk}`}>{risk}</Badge>;
+  return <Badge {...RISK_LOOK[risk]}>{risk}</Badge>;
 }
 
 export function StateBadge({ state }: { state: ApprovalState }) {

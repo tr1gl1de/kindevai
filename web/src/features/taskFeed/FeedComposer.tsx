@@ -233,7 +233,7 @@ export function FeedComposer({ d, talk, kind, onChoose, onSent, plan, draft, uns
                   onChoose(as);
                 }} />
             )}
-            {notes.map((n) => <p key={n}>{n}</p>)}
+            {notes.length > 0 && <p>{notes.map((n) => <span key={n}>{n} </span>)}</p>}
           </div>
         )}
         value={text} onChange={(next) => {

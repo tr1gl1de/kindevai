@@ -28,7 +28,7 @@ const golden = JSON.parse(
 const assets: Assets = {
   lockup: { light: "data:image/svg+xml;base64,TElHSFQ=", dark: "data:image/svg+xml;base64,REFSSw==" },
   avatar: "data:image/svg+xml;base64,QVZBVEFS",
-  fontCss: "@font-face{font-family:\"Nunito Sans Variable\";src:url(data:font/woff2;base64,Rk9OVA==)}",
+  fontCss: "@font-face{font-family:\"Inter Variable\";src:url(data:font/woff2;base64,Rk9OVA==)}",
 };
 
 describe("the kit's shots", () => {

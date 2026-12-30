@@ -156,7 +156,7 @@ func (b *TaskBlockers) Blockers(ctx context.Context, projectIDs []string) ([]Tas
 	if err != nil {
 		return nil, fmt.Errorf("blockers: runners: %w", err)
 	}
-	held, err := b.Service.Repo.HeldSteps(ctx)
+	held, err := b.Service.heldSlots(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("blockers: runner load: %w", err)
 	}

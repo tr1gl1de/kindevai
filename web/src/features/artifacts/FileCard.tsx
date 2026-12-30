@@ -6,7 +6,7 @@ import { BareButton, Button, buttonClass } from "../../ui/Button";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
-import { artifactUrl, fetchArtifact } from "./api";
+import { artifactUrl, fetchArtifact, type FileSource } from "./api";
 import { DeleteArtifactDialog } from "./DeleteArtifact";
 import { KindIcon } from "./kinds";
 import "./artifacts.css";
@@ -29,15 +29,15 @@ export function canShareFiles(): boolean {
 export const kindName = (t: TFunction, a: Artifact) => t(`artifacts.kinds.${a.kind}`);
 
 /** Download link styled as a button; the file name is part of its accessible name. */
-export function DownloadLink({ taskId, a, size = "sm", variant = "ghost" }: {
-  taskId: string;
+export function DownloadLink({ source, a, size = "sm", variant = "ghost" }: {
+  source: FileSource;
   a: Artifact;
   size?: "sm" | "md";
   variant?: "ghost" | "secondary";
 }) {
   const { t } = useTranslation();
   return (
-    <a href={artifactUrl(taskId, a)} download={a.name} className={buttonClass(variant, size)}
+    <a href={artifactUrl(source, a)} download={a.name} className={buttonClass(variant, size)}
       aria-label={t("artifacts.downloadName", { name: a.name })}>
       {t("artifacts.download")}
     </a>
@@ -45,14 +45,14 @@ export function DownloadLink({ taskId, a, size = "sm", variant = "ghost" }: {
 }
 
 /** Shares the file itself (fetched, then handed to the share sheet); a cancelled sheet is not an error. */
-function useShareFile(taskId: string, a: Artifact) {
+function useShareFile(source: FileSource, a: Artifact) {
   const { t } = useTranslation();
   const notify = useNotify();
   const [busy, setBusy] = useState(false);
   const share = async () => {
     setBusy(true);
     try {
-      const blob = await fetchArtifact(artifactUrl(taskId, a), new AbortController().signal);
+      const blob = await fetchArtifact(artifactUrl(source, a), new AbortController().signal);
       const file = new File([blob], a.name, { type: a.contentType || blob.type });
       await navigator.share({ files: [file], title: a.name });
     } catch (e) {
@@ -65,9 +65,9 @@ function useShareFile(taskId: string, a: Artifact) {
 }
 
 /** The device's share sheet for the file, where it can share files; nothing otherwise. */
-export function ShareButton({ taskId, a, size = "sm" }: { taskId: string; a: Artifact; size?: "sm" | "md" }) {
+export function ShareButton({ source, a, size = "sm" }: { source: FileSource; a: Artifact; size?: "sm" | "md" }) {
   const { t } = useTranslation();
-  const { busy, share } = useShareFile(taskId, a);
+  const { busy, share } = useShareFile(source, a);
   if (!canShareFiles()) return null;
   return (
     <Button variant="ghost" size={size} loading={busy} aria-label={t("artifacts.shareName", { name: a.name })}
@@ -82,18 +82,18 @@ export function ShareButton({ taskId, a, size = "sm" }: { taskId: string; a: Art
  * name opens the preview (KIN-195: its accessible name stays the file name, "Preview" is its description); Share (where possible) and the Owner's Delete, which confirms first, sit in its "…" menu.
  * The name is untrusted and rendered as text only.
  */
-export function FileCard({ taskId, a, headingLevel = 3, canLink, canDelete = false, onPreview }: {
-  taskId: string;
+export function FileCard({ source, a, headingLevel = 3, canLink = false, canDelete = false, onPreview }: {
+  source: FileSource;
   a: Artifact;
   headingLevel?: 3 | 4;
   /** The caller may create share links: Share opens the preview at its share section. */
-  canLink: boolean;
+  canLink?: boolean;
   /** The caller is the Owner (the list's canDelete): a Delete with a confirmation (KIN-159). */
   canDelete?: boolean;
   onPreview: (a: Artifact, opener: HTMLElement, share?: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const { share } = useShareFile(taskId, a);
+  const { share } = useShareFile(source, a);
   const [deleting, setDeleting] = useState<HTMLElement | null>(null);
   const H = `h${headingLevel}` as const;
   const previewId = useId();
@@ -124,11 +124,11 @@ export function FileCard({ taskId, a, headingLevel = 3, canLink, canDelete = fal
           <RelativeTime iso={a.createdAt} />
         </p>
         <div className="row file-card-actions">
-          <DownloadLink taskId={taskId} a={a} variant="secondary" />
+          <DownloadLink source={source} a={a} variant="secondary" />
           {items.length > 0 && <Menu label={t("artifacts.moreActions", { name: a.name })} items={items} />}
         </div>
       </div>
-      {deleting && <DeleteArtifactDialog taskId={taskId} a={a} anchor={deleting} onClose={() => setDeleting(null)} />}
+      {deleting && typeof source === "string" && <DeleteArtifactDialog taskId={source} a={a} anchor={deleting} onClose={() => setDeleting(null)} />}
     </div>
   );
 }

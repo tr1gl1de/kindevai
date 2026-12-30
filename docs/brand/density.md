@@ -7,14 +7,15 @@ Two densities, one set of tokens (`web/src/styles/tokens.css`). Russian: [densit
 | `--control-h` (button, field, sort button height) | 44 px (`--tap`) | 32 px |
 | `--size-control` / `--leading-control` (a control's text, KIN-485) | 16 / 24 px | 14 / 20 px |
 | `--size-ui` / `--leading-ui` (interface text, KIN-567) | 16 / 24 px | 14 / 20 px |
-| `--size-read` / `--leading-read` (chat, plans, Markdown) | 16 / 24 px | 16 / 24 px |
+| `--size-read` / `--leading-read` (chat, plans, Markdown) | 16 / 26 px | 16 / 26 px |
 | `--control-pad-y` (a control's top and bottom padding, derived) | 9 px | 5 px |
 | `--control-h-sm` (a small button, mouse only) | 32 px | 28 px |
 | `--control-pad` (button side padding) | 16 px | 12 px |
 | `--card-pad` | 16 px | 12 px |
 | `--stack-gap` (form and card grid gap) | 16 px | 8 px |
-| `--gap-section` / `--gap-head` / `--gap-text` (vertical rhythm, KIN-567) | 24 / 8 / 12 px | the same |
-| h1 / h2 / h3 | 32 / 24 / 20 px | 24 / 20 / 16 px |
+| `--gap-section` / `--gap-head` / `--gap-text` (vertical rhythm, KIN-567) | 32 / 8 / 12 px | the same |
+| `--row-pad` (over and under a list row, KIN-672) | 12 px | the same |
+| h1 / h2 / h3 | 32 / 24 / 20 px | 24 / 16 / 14 px |
 
 Rules:
 - Turn it on with `data-density="compact"` on the root or on one section; the tokens cascade.
@@ -31,20 +32,12 @@ Rules:
 - The signed-in frames (`.shell`, `.workbench`) carry `data-density="compact"` (KIN-433); sign-in, setup and the Mini App stay comfortable.
 - Opt-in: a card inside a card marked `card-section` becomes, in compact only (same media gate), a section of its parent: a divider, no frame, no lift; a tone like `warn` keeps its surface (`cards.css`).
 
-## Radius by size (KIN-470)
+## Radius by size (KIN-470, KIN-672)
 
-The bigger the element, the bigger the radius; a corner inside another is the outer radius less the gap between them (concentric). Sources: Material shape scale, Apple HIG concentric corners.
+One restrained scale, the same in both densities; no pills. The table and the policy: [calm-ui.md](../design/calm-ui.md), "Corners".
+Sources: Material shape scale, Apple HIG concentric corners.
 
-| Token | Comfortable | Compact | For |
-|---|---|---|---|
-| `--radius-xs` | 4 px | 3 px | checkbox, chip |
-| `--radius-sm` | 6 px | 5 px | state badges, menu items, tooltips, inline code, a focus ring on a row |
-| `--radius` | 10 px | 8 px | fields, segmented tracks (`--radius-field`) |
-| `--radius-lg` | 16 px | 12 px | cards (`--radius-surface`), popovers, messages, the composer |
-| `--radius-xl` | 20 px | 16 px | dialogs, sheets, the shell's panels |
-| `--radius-full` | pill | pill | buttons (`--radius-action`), tags, dots, avatars |
-
-- Compact tiers follow the same media gate as the density tokens; a sheet names a token, never a number.
-- A card inside a card: `--radius-sm`. The concentric value (`--radius-lg` less `--card-pad`) is 0 in both densities, and a square frame in a round one looks wrong, so the small tier is the floor.
+- A sheet names a token, never a number.
+- A card inside a card: `--radius-sm`. The concentric value (`--radius-lg` less `--card-pad`) is under 0, and a square frame in a round one looks wrong, so the small tier is the floor.
 - A dialog is portaled to `document.body` and takes the density of the section it was opened from (`ui/Dialog.tsx`, KIN-489); popovers, menus and tooltips mount in the body or in that dialog and carry the `data-density` of their trigger's block (`ui/overlayHost.ts`, KIN-573).
 - A corner inside the composer or another frame: `calc(outer - gap)` (`chat.css`).

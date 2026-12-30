@@ -23,7 +23,7 @@ export function YouTrackOffer({ project }: { project: Project }) {
       <h2 id="youtrack-offer">{t("integrations.youtrackOfferTitle", { project: project.name })}</h2>
       <p className="muted">{t("integrations.youtrackOffer")}</p>
       <div className="form-actions">
-        <Link className={buttonClass("primary")} to={youtrackPlace(project.id)}>
+        <Link className={buttonClass()} to={youtrackPlace(project.id)}>
           {t("integrations.youtrackOfferChoose")}
         </Link>
         <Button variant="ghost" onClick={() => setLater(true)}>

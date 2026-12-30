@@ -89,6 +89,8 @@ function setup({ issue = {}, me = owner, settings, comments = [], history = [], 
       const body = (await request.json()) as AddLinkRequest;
       sent.links.push([method, body]);
       if (body.issueKey === "DEMO-7") return json({ error: "validation", message: "link_cycle", field: "to" }, 422);
+      if (body.issueKey === "DEMO-71") return json({ error: "validation", message: "parent_cycle", field: "to" }, 422);
+      if (body.issueKey === "DEMO-72") return json({ error: "validation", message: "has_parent", field: "issueKey" }, 422);
       if (body.issueKey === "DEMO-8") return apiError(409, "link_exists");
       if (body.issueKey === "DEMO-99") return json({ error: "validation", message: "link_issue_unknown", field: "issueKey" }, 422);
       card = { ...card, links: method === "post" ? [...card.links, blocker] : card.links.filter((l) => l.issue.key !== body.issueKey) };
@@ -463,6 +465,26 @@ describe("the head of the card (KIN-278)", () => {
 });
 
 describe("links", () => {
+  // KIN-687: a parent and its subtasks are links of the card like the others, read from its side.
+  it("shows a parent and a subtask and takes them off by their kind", async () => {
+    const user = userEvent.setup();
+    const { sent } = setup({
+      issue: {
+        links: [
+          { kind: "subtask", issue: { id: "i1", key: "DEMO-1", title: "Sign-in epic", done: false } },
+          { kind: "parent", issue: { id: "i8", key: "DEMO-8", title: "Form", done: true } },
+        ],
+      },
+    });
+    await open();
+    const links = await region("Links");
+    // The kind is this card's own role: a "subtask" link leads to its parent, a "parent" link to a subtask (KIN-689).
+    expect(within(links).getByRole("list", { name: "Parent" })).toHaveTextContent("DEMO-1 Sign-in epic");
+    expect(within(links).getByRole("list", { name: "Subtasks" })).toHaveTextContent("DEMO-8 Form");
+    await user.click(within(links).getByRole("button", { name: "Remove link to DEMO-1" }));
+    await waitFor(() => expect(sent.links.at(-1)).toEqual(["delete", { kind: "subtask", issueKey: "DEMO-1" }]));
+  });
+
   it("adds and removes links and explains a refused one", async () => {
     const user = userEvent.setup();
     const { sent } = setup();
@@ -476,6 +498,10 @@ describe("links", () => {
     };
     await add("7");
     await waitFor(() => expect(other).toHaveAccessibleDescription(/DEMO-7 and DEMO-5 would wait for each other/));
+    await add("71");
+    await waitFor(() => expect(other).toHaveAccessibleDescription(/DEMO-71 and DEMO-5 would be above each other/));
+    await add("72");
+    await waitFor(() => expect(other).toHaveAccessibleDescription(/The subtask already has a parent card/));
     await add("demo-8");
     await waitFor(() => expect(other).toHaveAccessibleDescription("These cards are already linked this way."));
     await add("DEMO-99");
@@ -486,6 +512,50 @@ describe("links", () => {
     await user.click(within(links).getByRole("button", { name: "Remove link to DEMO-9" }));
     await waitFor(() => expect(within(links).getByText("No linked cards.")).toBeInTheDocument());
     expect(sent.links.at(-1)).toEqual(["delete", { kind: "blocked_by", issueKey: "DEMO-9" }]);
+  });
+});
+
+describe("links and stages on the card (KIN-691)", () => {
+  it("draws the links as a tree around the card, with the state in words", async () => {
+    setup({
+      issue: {
+        links: [
+          { kind: "blocked_by", issue: { id: "i9", key: "DEMO-9", title: "Idempotency keys", done: false } },
+          { kind: "blocks", issue: { id: "i2", key: "DEMO-2", title: "Release", done: true } },
+          { kind: "relates", issue: { id: "i3", key: "DEMO-3", title: "Docs", done: false } },
+        ],
+      },
+    });
+    const { container } = await open();
+    const links = await region("Links");
+    const tree = within(links).getByRole("list", { name: "Links of DEMO-5" });
+    expect(tree).toHaveTextContent("This task: DEMO-5 Show refund status");
+    expect(within(links).getByRole("list", { name: "Blocked by" })).toHaveTextContent("DEMO-9 Idempotency keysOpen");
+    expect(within(links).getByRole("list", { name: "Blocks" })).toHaveTextContent("DEMO-2 ReleaseDone");
+    expect(within(links).getByRole("list", { name: "Related" })).toHaveTextContent("DEMO-3 Docs");
+    await expectAccessible(container);
+  });
+
+  it("offers no removal on an archived card", async () => {
+    setup({ issue: { provider: "youtrack", youtrackProject: { key: "SHOP", href: "https://yt.example/issues/SHOP" }, links: [{ kind: "relates", issue: { id: "i3", key: "DEMO-3", title: "Docs", done: false } }] }, settings: { provider: "youtrack" } });
+    await open();
+    await region("This card is read-only");
+    const links = await region("Links");
+    expect(within(links).queryByRole("button", { name: /Remove link/ })).not.toBeInTheDocument();
+  });
+
+  it("shows where the agent's task is, under the card's name", async () => {
+    setup({ issue: { task: { id: "t3", state: "VERIFYING" } } });
+    await open();
+    const stages = screen.getByRole("list", { name: "Stages" });
+    expect(within(stages).getByRole("listitem", { current: "step" })).toHaveTextContent("Review");
+    expect(within(stages).getAllByRole("listitem")).toHaveLength(5);
+  });
+
+  it("draws no stages for a card without a task or with a stage nobody knows", async () => {
+    setup({ issue: { task: { id: "t3", state: "FAILED" } } });
+    await open();
+    expect(screen.queryByRole("list", { name: "Stages" })).not.toBeInTheDocument();
   });
 });
 

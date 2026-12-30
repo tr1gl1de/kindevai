@@ -4,21 +4,22 @@ import { Link, useSearchParams } from "react-router";
 import type { AgentQueues, QueueItem, QueueRunnerAvailability } from "../../api/types";
 import { Badge, type Tone } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
-import { Card } from "../../ui/Card";
+import { Section } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
 import { errorMessage } from "../../ui/errors";
 import { EmptyState, ErrorState } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
-import { queuesIcon, tasksIcon } from "../../ui/icons";
+import { tasksIcon } from "../../ui/icons";
 import { agentLabel } from "../../ui/labels";
 import { PageHeader } from "../../ui/PageHeader";
+import { Intro } from "../../ui/Intro";
 import { Segmented } from "../../ui/Segmented";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { Skeleton } from "../../ui/Skeleton";
 import { useProjects } from "../projects/api";
 import { useAgentQueues } from "./api";
 import { readView, splitQueue, unplaced, VIEWS, type QueueView } from "./model";
-import { GroupWork, QueueItems, type QueueNames } from "./QueueItems";
+import { GroupWork, QueueItems, useQueueActionsCode, type QueueNames } from "./QueueItems";
 import { runnerName } from "./runnerName";
 import { RunnerSlots } from "./RunnerSlots";
 import "./queues.css";
@@ -30,11 +31,11 @@ import "./queues.css";
 export function QueuesPage() {
   const { t } = useTranslation();
   const q = useAgentQueues();
-  const loading = useFirstLoad(q, useProjects()); // the projects' names are in every row
+  const loading = useFirstLoad(q, useProjects(), useQueueActionsCode()); // the projects' names and the actions are in every row
   return (
     <div className="queues-page">
-      <PageHeader back={{ to: "/inbox", label: t("nav.inbox") }} icon={queuesIcon} title={t("queues.title")} />
-      <p className="muted">{t("queues.intro")}</p>
+      <PageHeader back={{ to: "/inbox", label: t("nav.inbox") }} title={t("queues.title")} />
+      <Intro text={t("queues.intro")} more={t("queues.etaNote")} />
       {q.isPending || loading ? (
         <Skeleton variant="card" lines={4} />
       ) : !q.data ? (
@@ -71,7 +72,6 @@ function Queues({ q }: { q: AgentQueues }) {
     <>
       <Segmented label={t("queues.viewLabel")} value={view} onChange={choose} options={VIEWS.map((v) => ({ value: v, label: t(`queues.view_${v}`) }))} />
       {q.paused && <p className="warning">{t("queues.paused")}</p>}
-      {!idle && <p className="muted small">{t("queues.etaNote")}</p>}
       {view === "order" && (idle ? <Idle /> : <StartOrder q={q} waiting={waiting} names={names} />)}
       {view === "runners" && <ByRunner q={q} waiting={waiting} names={names} />}
       {view === "agents" && <ByAgent q={q} waiting={waiting} names={names} />}
@@ -137,14 +137,14 @@ function ByRunner({ q, waiting, names }: { q: AgentQueues; waiting: QueueItem[];
       )}
       <div className="queue-groups">
         {q.runners.map((r) => (
-          <Card
+          <Section
             key={r.id}
             title={<Name>{names.runner(r.id)}</Name>}
             actions={<Badge tone={AVAILABILITY_TONE[r.availability]}>{t(`queues.availability_${r.availability}`)}</Badge>}
           >
             <RunnerSlots r={r} name={names.runner(r.id)} />
             <GroupWork running={r.running} queued={r.queued} names={names} showRunner={false} />
-          </Card>
+          </Section>
         ))}
       </div>
       {rest.length > 0 && (
@@ -168,9 +168,9 @@ function ByAgent({ q, waiting, names }: { q: AgentQueues; waiting: QueueItem[]; 
       )}
       <div className="queue-groups">
         {q.agents.map((a) => (
-          <Card key={a.agent} title={agentLabel(t, a.agent)}>
+          <Section key={a.agent} title={agentLabel(t, a.agent)}>
             <GroupWork running={a.running} queued={a.queued} names={names} showRunner />
-          </Card>
+          </Section>
         ))}
       </div>
       {rest.length > 0 && (

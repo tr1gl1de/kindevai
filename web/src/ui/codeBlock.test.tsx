@@ -111,6 +111,6 @@ describe("CodeBlock fold stylesheet", () => {
     const rule = /\.code-block-folded pre \{([^}]*)\}/.exec(css)?.[1] ?? "";
     // The clear stop sits above the bottom padding (where a half line shows), not at the box's edge (100%).
     expect(rule).toMatch(/mask-image:[^;]*transparent calc\(100% - var\(--space-12\)\)\)/);
-    expect(rule).toMatch(/max-height: calc\(var\(--code-fold-height\) \+ 2 \* var\(--space-12\)\)/);
+    expect(rule).toMatch(/max-height: calc\(var\(--code-fold-height\) \+ var\(--space-4\) \+ var\(--space-12\)\)/);
   });
 });

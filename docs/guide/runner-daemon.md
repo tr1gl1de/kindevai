@@ -89,6 +89,8 @@ ai-runner fingerprint                                    # compare with the runn
   `KINDEV_ARTIFACTS_QUOTA_MB`, 0 = no quota). Every project member lists and downloads them
   (`GET /api/tasks/{id}/artifacts[/{art}]`), the Owner deletes; they go with their task, or earlier with
   `--artifacts-retention-days` / `KINDEV_ARTIFACTS_RETENTION_DAYS` (default 0 = keep with the task).
+  Files of a project's chat (KIN-699) belong to the project instead of a task and share the store, the limits, the quota
+  and the retention. Only the Owner and the project's admins list and download them (`GET /api/projects/{id}/files[/{fileId}]`).
   On the runner (KIN-132) every writing CLI attempt gets an outbox, `$KINDEV_OUTPUTS` = `<state dir>/outputs`
   (outside the worktree; Claude `--add-dir`, Codex writable root; named in the prompt). After the CLI exits
   `agent-exec` collects it (inside the sandbox when there is one): top-level files as they are, top-level

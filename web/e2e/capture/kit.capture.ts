@@ -55,16 +55,16 @@ async function dataUrl(file: string, type: string): Promise<string> {
 async function loadAssets(): Promise<Assets> {
   const brand = path.join(repo, "docs", "brand");
   // The UI font's own stylesheet, with the subsets the captions use inlined and the others dropped.
-  const fonts = path.join(repo, "web", "node_modules", "@fontsource-variable", "nunito-sans");
+  const fonts = path.join(repo, "web", "node_modules", "@fontsource-variable", "inter");
   const faces = (await readFile(path.join(fonts, "wght.css"), "utf8")).match(/@font-face\s*{[^}]*}/g) ?? [];
   let fontCss = "";
   let subsets = 0;
   for (const face of faces) {
-    const file = /url\(\.\/files\/(nunito-sans-(?:latin|latin-ext|cyrillic)-wght-normal\.woff2)\)/.exec(face)?.[1];
+    const file = /url\(\.\/files\/(inter-(?:latin|latin-ext|cyrillic)-wght-normal\.woff2)\)/.exec(face)?.[1];
     if (file) subsets++;
     if (file) fontCss += face.replace(/url\([^)]*\)/, `url(${await dataUrl(path.join(fonts, "files", file), "font/woff2")})`);
   }
-  if (subsets !== 3) throw new Error(`Nunito Sans: ${subsets} of the 3 subsets (latin, latin-ext, cyrillic) in wght.css`);
+  if (subsets !== 3) throw new Error(`Inter: ${subsets} of the 3 subsets (latin, latin-ext, cyrillic) in wght.css`);
   return {
     lockup: {
       light: await dataUrl(path.join(brand, "lockup-light.svg"), "image/svg+xml"),

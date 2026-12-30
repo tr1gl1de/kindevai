@@ -87,6 +87,6 @@ Kindevai Brand System v1.0: write the name as **Kindevai** in text (the lowercas
 logo artwork; identifiers such as `kindevai-runner` keep their spelling). Palette: Honey `#FFB928` (main action),
 Charcoal `#242420` (text), Cream `#F9F6EC` (background), Sage `#899680` (supporting graphics). Use
 `docs/brand/lockup-light.svg` on light backgrounds and `lockup-dark.svg` on dark ones; do not stretch, recolour or
-set the wordmark in a font. The web UI uses Nunito Sans and JetBrains Mono, bundled from Fontsource (SIL Open Font
-License 1.1) — the browser never loads fonts from a third-party CDN. Icons are
+set the wordmark in a font. The web UI uses Inter, Source Serif 4 and JetBrains Mono, bundled from Fontsource
+(SIL Open Font License 1.1) — the browser never loads fonts from a third-party CDN. Icons are
 [Lucide](https://lucide.dev) (ISC); its notice ships with the app as `/third-party-licenses.txt`.

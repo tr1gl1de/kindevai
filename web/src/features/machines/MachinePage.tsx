@@ -11,8 +11,6 @@ import { DescriptionList } from "../../ui/DescriptionList";
 import { errorMessage } from "../../ui/errors";
 import { FormAlert, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { formatBytes, formatDateTime } from "../../ui/format";
-import type { IconNode } from "../../ui/Icon";
-import { accessIcon, activityIcon, ghRunnersIcon, limitsIcon, overviewIcon, storageIcon } from "../../ui/icons";
 import { useNotify } from "../../ui/notify";
 import { PageHeader } from "../../ui/PageHeader";
 import { Segmented } from "../../ui/Segmented";
@@ -25,6 +23,7 @@ import { useNodeSchedule } from "../ghRunners/api";
 import { useRunnerChecks } from "../network/runnerChecks";
 import { useProjects } from "../projects/api";
 import { useAgentQueues } from "../queues/api";
+import { useQueueActionsCode } from "../queues/QueueItems";
 import { RunnerWork } from "../queues/RunnerWork";
 import {
   useRunner,
@@ -55,14 +54,6 @@ import "./machines.css";
 
 const TABS = ["overview", "work", "github", "limits", "storage", "access"] as const;
 export type MachineTab = (typeof TABS)[number];
-const TAB_ICONS: Record<MachineTab, IconNode> = {
-  overview: overviewIcon,
-  work: activityIcon,
-  github: ghRunnersIcon,
-  limits: limitsIcon,
-  storage: storageIcon,
-  access: accessIcon,
-};
 
 /** What there is to see: a machine that waits for approval has done nothing yet, a revoked one never will again. */
 const tabsOf = (r: Runner): readonly MachineTab[] =>
@@ -153,7 +144,6 @@ function Machine({ runner: r }: { runner: Runner }) {
         tabs={ids.map((x) => ({
           id: x,
           label: x === "github" && github > 0 ? `${t("machines.tab_github")} · ${github}` : t(`machines.tab_${x}`),
-          icon: TAB_ICONS[x],
           content: content[x],
         }))}
       />
@@ -169,7 +159,7 @@ type Metrics = ReturnType<typeof useNodeMetrics>;
 const Waiting = () => <Skeleton variant="card" lines={6} />;
 
 function Work({ runner: r, metrics }: { runner: Runner; metrics: Metrics }) {
-  if (useFirstLoad(metrics, useAgentQueues())) return <Waiting />;
+  if (useFirstLoad(metrics, useAgentQueues(), useProjects(), useQueueActionsCode())) return <Waiting />;
   return (
     <Columns>
       <RunnerWork runnerId={r.id} />
@@ -213,6 +203,7 @@ function Storage({ runner: r }: { runner: Runner }) {
   return (
     <div className="stack machine-stack">
       <Card
+        flat
         title={t("machines.disksTitle")}
         actions={
           <Segmented
@@ -246,7 +237,7 @@ function Access({ runner: r, metrics, atTerminal }: { runner: Runner; metrics: M
       {works && (
         <Columns>
           <Projects runner={r} />
-          <EgressCheckSection runner={r} />
+          <EgressCheckSection runner={r} flat />
         </Columns>
       )}
       {r.status === "approved" && <TerminalSection runner={r} />}
@@ -322,7 +313,7 @@ function Lifecycle({ runner: r }: { runner: Runner }) {
   }
 
   return (
-    <Card title={t("runners.accessTitle")}>
+    <Card flat title={t("runners.accessTitle")}>
       <p className="muted">{t("runners.accessHint")}</p>
       <FormAlert message={error} />
       <div className="form-actions">

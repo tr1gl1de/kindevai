@@ -46,6 +46,14 @@ describe("tracker action cards", () => {
     await expectAccessible(container);
   });
 
+  // On a touch screen the link is a flex row (`a.tap-link`): loose words lost the space after the key (KIN-686).
+  it("keeps the key and the title one run of text inside the link", async () => {
+    const { list } = await show([act("a1", { issue })]);
+    const link = within(list).getByRole("link", { name: /DAB-85/ });
+    expect([...link.childNodes].map((n) => n.nodeName.toLowerCase())).toEqual(["span", "svg"]);
+    expect(link).toHaveTextContent("DAB-85 <img src=x> Login");
+  });
+
   it("links nothing for an address that is not http(s)", async () => {
     const { list } = await show([act("a1", { issue: { key: "DAB-85", url: "javascript:alert(1)" }, proposal: { text: "x" } })]);
     expect(within(list).getByText("DAB-85")).toBeInTheDocument();

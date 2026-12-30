@@ -118,7 +118,8 @@ func TestCardContextPackage(t *testing.T) {
 	m.addCard(3, "wip", domain.AssigneeAgent)
 	m.addCard(2, "todo", "")
 	m.addCard(4, "done", "")
-	m.links = []domain.Link{{From: "i2", To: "i3", Kind: domain.LinkBlocks}, {From: "i3", To: "i4", Kind: domain.LinkRelates}}
+	m.links = []domain.Link{{From: "i2", To: "i3", Kind: domain.LinkBlocks}, {From: "i3", To: "i4", Kind: domain.LinkRelates},
+		{From: "i2", To: "i3", Kind: domain.LinkParent}, {From: "i3", To: "i4", Kind: domain.LinkParent}}
 	m.comments = []domain.Comment{
 		{IssueID: "i3", AuthorKind: domain.AuthorUser, Body: "Use the new validator", CreatedAt: t0},
 		{IssueID: "i3", AuthorKind: domain.AuthorAgent, Body: "agent output", CreatedAt: t0},
@@ -127,7 +128,8 @@ func TestCardContextPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Card text i3", "Use the new validator", "is blocked by DEMO-2: Card i2", "relates to DEMO-4: Card i4"} {
+	for _, want := range []string{"Card text i3", "Use the new validator", "is blocked by DEMO-2: Card i2", "relates to DEMO-4: Card i4",
+		"is a subtask of DEMO-2: Card i2", "is the parent of DEMO-4: Card i4"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("context lacks %q:\n%s", want, got)
 		}

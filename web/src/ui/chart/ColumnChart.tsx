@@ -10,7 +10,7 @@ export interface ChartColumn {
 }
 
 /**
- * One series of amounts as columns from zero, in the accent colour (KIN-270): for a short run of equal steps, such as
+ * One series of amounts as thin columns from zero, the tallest in the accent colour (KIN-270, KIN-675): for a short run of equal steps, such as
  * days. The tallest column fills the plot, so name its value in `middle`.
  */
 export function ColumnChart({ columns, label, middle, data }: {
@@ -22,7 +22,7 @@ export function ColumnChart({ columns, label, middle, data }: {
   const [hover, setHover] = useState<number | null>(null);
   const n = columns.length;
   const max = Math.max(...columns.map((c) => c.value), 0) || 1;
-  const gap = n > 14 ? 0.2 : 0.3; // of a slot: the surface seen between columns
+  const gap = n > 14 ? 0.4 : 0.5; // of a slot: the surface seen between columns
   const active = hover === null ? undefined : columns[hover];
   return (
     <ChartFrame

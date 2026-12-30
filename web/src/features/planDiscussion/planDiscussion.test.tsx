@@ -18,6 +18,7 @@ import type {
 } from "../../api/types";
 import { createQueryClient } from "../../app/queryClient";
 import { apiError, json, owner, server } from "../../test/msw";
+import { openPlanReply } from "../../test/planReply";
 import { expectAccessible, expectStatus, fill, renderApp, renderWithI18n } from "../../test/render";
 import { DiscussionPanel } from "./DiscussionPanel";
 import { lookAtThePage } from "../../test/time";
@@ -154,7 +155,7 @@ describe("plan discussion on the task page", () => {
     expect(within(card).getByText("The agent created version 2 of the plan from this answer.")).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "Changes since version 1" })).toHaveAttribute("href", "/tasks/t1/plan/revisions/2");
     expect(within(card).getByText(/needs approval again/i)).toBeInTheDocument();
-    expect(within(panel).getByText("1 of 20 messages used")).toBeInTheDocument();
+    expect(within(panel).queryByText(/messages used/)).not.toBeInTheDocument(); // plenty left (KIN-679)
     await expectAccessible(container);
   });
 
@@ -201,10 +202,10 @@ describe("plan discussion on the task page", () => {
         return json(pending, 202);
       }),
     );
-    await renderApp("/tasks/t1");
+    await openPlanReply();
     const user = userEvent.setup();
     const box = await screen.findByLabelText("Message to the agent");
-    expect(screen.getByText("0 / 20")).toBeInTheDocument();
+    expect(screen.queryByText("0 / 20")).toBeNull(); // counted only near the limit (KIN-679)
     expect(screen.getByText("No messages yet. Ask the agent to change or explain the plan.")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Send" }));
@@ -224,7 +225,7 @@ describe("plan discussion on the task page", () => {
     await expectStatus("Message sent. The agent will answer here.");
     expect(posted).toEqual({ text: "Add tests", requestKey: expect.any(String) });
     expect(box).toHaveValue("");
-    const log = await screen.findByRole("log", { name: "Task activity" });
+    const log = await screen.findByRole("log", { name: "Messages" });
     expect(await within(log).findByText("The agent is answering")).toBeInTheDocument();
     expect(screen.getByText(/The agent is answering the last message/)).toBeInTheDocument();
 
@@ -247,7 +248,7 @@ describe("plan discussion on the task page", () => {
         ),
       ),
     );
-    await renderApp("/tasks/t1");
+    await openPlanReply();
     const user = userEvent.setup();
     const box = await screen.findByLabelText("Message to the agent");
     await fill(user, box, "One more idea");
@@ -305,8 +306,8 @@ describe("plan discussion on the task page", () => {
     server.use(http.get("/api/auth/me", () => json(member)));
     taskPage(thread({ canWrite: false, messages: [msg({}), msg({ id: "m4", text: "Queued one", status: "PENDING" })] }),
       task({ canManage: false }));
-    const { container } = await renderApp("/tasks/t1");
-    const panel = await screen.findByRole("region", { name: "Activity" });
+    const { container } = await renderApp("/tasks/t1?tab=plan");
+    const panel = await screen.findByRole("region", { name: "Plan discussion" });
     expect(await within(panel).findByText("Split the API step in two")).toBeInTheDocument();
     expect(within(panel).queryByLabelText("Message to the agent")).not.toBeInTheDocument();
     expect(within(panel).getByText(/task's author, the Owner and project admins can write/)).toBeInTheDocument();
@@ -318,7 +319,7 @@ describe("plan discussion on the task page", () => {
   it("tells a project admin when the plan cannot change in the task's state", async () => {
     server.use(http.get("/api/auth/me", () => json(member)));
     taskPage(thread({ canWrite: false }), task({ task: { ...task().task, state: "RUNNING" } }));
-    await renderApp("/tasks/t1");
+    await renderApp("/tasks/t1?tab=plan");
     const reason = await screen.findByText(/The plan can be discussed while the task is ready or waiting for approval/);
     expect(screen.queryByLabelText("Message to the agent")).not.toBeInTheDocument();
     // KIN-188: a chat nobody can write in says one thing — why — as a plain line, without the empty text or the counter.
@@ -338,7 +339,8 @@ describe("plan discussion on the task page", () => {
     expect(await within(panel).findByRole("alert")).toBeInTheDocument();
     fail = false;
     await user.click(within(panel).getByRole("button", { name: "Try again" }));
-    expect(await within(panel).findByLabelText("Message to the agent")).toBeInTheDocument();
+    await waitFor(() => expect(within(panel).queryByRole("alert")).toBeNull());
+    expect(screen.getByRole("link", { name: "Write in the task chat" })).toBeInTheDocument();
   });
 
   it("follows what the AI thinks while it answers (KIN-371)", async () => {
@@ -349,7 +351,7 @@ describe("plan discussion on the task page", () => {
       return json({ state: "waiting", from: 0, next: 0, active: true });
     }));
     taskPage(thread({ inFlight: true, used: 1, messages: [msg({ status: "DELIVERED" })], running: { stepId: "planner_r1", fence: 3, agent: "claude" } }));
-    await renderApp("/tasks/t1");
+    await openPlanReply();
     expect(await screen.findByText("thinking now")).toBeInTheDocument();
     expect(asked[0]).toBe("planner_r1/3");
   });
@@ -363,7 +365,7 @@ describe("plan discussion on the task page", () => {
       cancelled = params.id as string;
       return json({ ...busy.messages[0], status: "CANCELLED" });
     }));
-    await renderApp("/tasks/t1");
+    await openPlanReply();
     const user = userEvent.setup();
     const stop = await screen.findByRole("button", { name: "Stop" });
     expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
@@ -377,21 +379,21 @@ describe("plan discussion on the task page", () => {
     const busy = thread({ inFlight: true, used: 1, messages: [msg({ status: "DELIVERED" })] });
     taskPage(busy);
     server.use(http.get("/api/tasks/t1/discussion", () => (fail ? apiError(500, "internal") : json(busy))));
-    await renderApp("/tasks/t1");
+    await openPlanReply();
     const user = userEvent.setup();
     const box = await screen.findByLabelText("Message to the agent");
     await fill(user, box, "Half-written idea");
     fail = true;
     expect(await screen.findByText(/Could not refresh the discussion/)).toBeInTheDocument();
     expect(screen.getByLabelText("Message to the agent")).toHaveValue("Half-written idea");
-    expect(screen.getByRole("log", { name: "Task activity" })).toHaveTextContent("Split the API step in two");
+    expect(screen.getByRole("log", { name: "Messages" })).toHaveTextContent("Split the API step in two");
   });
 
   it("is translated to Russian", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)));
     taskPage(answered, task(), [approval()]);
-    const { container } = await renderApp("/tasks/t1", "ru");
-    const panel = await screen.findByRole("region", { name: "Ход работы" });
+    const { container } = await openPlanReply("ru");
+    const panel = await screen.findByRole("region", { name: "Обсуждение плана" });
     expect(await within(panel).findByRole("article", { name: "Версия 2" })).toBeInTheDocument();
     expect(within(panel).getByLabelText("Сообщение агенту")).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Отправить" })).toBeInTheDocument();
@@ -457,6 +459,17 @@ describe("plan discussion as a chat (KIN-430)", () => {
     );
   }
 
+  it("says who, when and which version once per turn, and again for another colleague or another version (KIN-677)", async () => {
+    approvalPage(thread({ messages: [
+      msg({ id: "a", author: "u7", text: "one" }), msg({ id: "b", author: "u7", text: "two" }),
+      msg({ id: "c", author: "u8", text: "three" }), msg({ id: "d", author: "u8", text: "four", planRevision: 2 }),
+    ] }));
+    await renderApp("/approvals/a1");
+    const log = await screen.findByRole("log", { name: "Messages" });
+    const heads = ["one", "two", "three", "four"].map((words) => within(log).getByText(words).closest("article")!.querySelector(".message-meta")?.textContent ?? "");
+    expect(heads.map((h) => /About version (\d)/.exec(h)?.[1])).toEqual(["1", undefined, "1", "2"]);
+  });
+
   it("shows the thread as a chat: the person's words, the answer as Markdown, the new revision as a notice, actions on each", async () => {
     approvalPage(answered);
     const { container } = await renderApp("/approvals/a1");
@@ -471,7 +484,7 @@ describe("plan discussion as a chat (KIN-430)", () => {
     expect(within(notice!).getByRole("article", { name: "Version 2" })).toBeInTheDocument();
     expect(within(question!).getByRole("button", { name: "Copy message" })).toBeInTheDocument();
     expect(within(answer!).getByRole("button", { name: "Copy message" })).toBeInTheDocument();
-    expect(within(panel).getByText("1 of 20 messages used")).toBeInTheDocument();
+    expect(within(panel).queryByText(/messages used/)).not.toBeInTheDocument(); // plenty left (KIN-679)
     await expectAccessible(container);
   });
 
@@ -814,24 +827,22 @@ describe("plan discussion composer cue", () => {
   ] as const)("names the field, shows a placeholder and a separate counter (%s)", async (lng, name, placeholder, over) => {
     server.use(http.get("/api/auth/me", () => json(owner)));
     taskPage(thread({ limits: { ...limits, maxMessageChars: 5 } }));
-    await renderApp("/tasks/t1", lng);
+    await openPlanReply(lng);
     const box = await screen.findByRole("textbox", { name });
     expect(box).toHaveAttribute("placeholder", placeholder);
     const form = box.closest("form")!;
-    const counter = within(form).getByText("0 / 5", { selector: ".composer-counter" });
-    expect(counter).toHaveClass("composer-counter");
-    expect(box.getAttribute("aria-describedby")).toContain(counter.id);
+    expect(form.querySelector(".composer-counter")).toBeNull(); // counted only near the limit (KIN-679)
     const status = within(form).getByRole("status");
     expect(status).toBeEmptyDOMElement();
-    expect(counter).not.toHaveClass("over");
-    expect(counter.closest(".composer-hint")).toBeNull();
-    expect(box.closest("form")!.querySelector(".composer-hint")).not.toContainElement(counter);
     await userEvent.type(box, "abcdefg");
+    const counter = within(form).getByText(/^7 \/ 5/, { selector: ".composer-counter" });
+    expect(box.getAttribute("aria-describedby")).toContain(counter.id);
+    expect(counter.closest(".composer-hint")).toBeNull();
     expect(counter).toHaveClass("over");
     expect(counter).toHaveTextContent(over);
     expect(status).toHaveTextContent(over);
     await userEvent.clear(box);
-    expect(counter).not.toHaveClass("over");
+    expect(form.querySelector(".composer-counter")).toBeNull();
     expect(status).toBeEmptyDOMElement();
   });
 });

@@ -13,8 +13,9 @@
 }
 .request-restored {
   padding: var(--space-8) var(--space-12);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: var(--well);
 }
 /* KIN-580: a line over a chat field about its draft. Empty, it takes no room and no gap of the column it stands in. */
 .draft-notices:empty {
@@ -25,14 +26,15 @@
   margin: 0;
   color: var(--muted);
 }
-/* KIN-609: words whose field is gone: set apart from what is shown as sent, quiet, as long as they need to be. */
+/* KIN-609: words whose field is gone: in a well, set apart from what is shown as sent, as long as they need to be. */
 .draft-left {
   display: grid;
   gap: var(--gap-text);
   margin: 0;
   padding: var(--space-12);
-  border: 1px dashed var(--field-edge);
-  border-radius: var(--radius);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: var(--well);
 }
 .draft-left > p {
   margin: 0;
@@ -102,8 +104,7 @@
   margin: var(--space-8) 0 0;
 }
 .request-next {
-  padding-top: var(--space-12);
-  border-top: 1px solid var(--border);
+  margin-top: var(--space-8);
 }
 .request-left {
   flex: 1 1 100%;

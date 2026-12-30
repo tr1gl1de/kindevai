@@ -15,7 +15,7 @@ import { estimateText } from "./model";
 
 const SHOWN = 8;
 const PRIORITIES: readonly string[] = ["critical", "high", "normal", "low"] satisfies IssuePriority[];
-const LINKS: readonly string[] = ["blocks", "blocked_by", "relates"] satisfies IssueLinkKind[];
+const LINKS: readonly string[] = ["blocks", "blocked_by", "parent", "subtask", "relates"] satisfies IssueLinkKind[];
 
 /** One history event as a sentence; unknown fields and values (a newer server) still read. */
 export function eventText(t: TFunction, lng: string, ev: IssueEvent, columns: readonly BoardColumn[]): string {
@@ -76,7 +76,7 @@ export function History({ issue, columns }: { issue: IssueDetail; columns: reado
   const actor = (ev: IssueEvent) =>
     ev.actor === "agent" ? t("issue.agent") : ev.actor === "system" ? t("issue.system") : ev.actorName || t("issue.someone");
   return (
-    <Card title={t("issue.history")} className="issue-history">
+    <Card title={t("issue.history")} className="issue-history" flat>
       {history.isPending && <Skeleton variant="text" />}
       {history.isError && <ErrorState message={errorMessage(t, history.error)} onRetry={() => void history.refetch()} />}
       <ol className="plain-list touch-links">

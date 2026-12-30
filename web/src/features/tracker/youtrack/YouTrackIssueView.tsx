@@ -1,6 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
-import type { YouTrackIssueDetail, YouTrackIssuePage } from "../../../api/types";
+import type { YouTrackIssue, YouTrackIssueDetail, YouTrackIssuePage } from "../../../api/types";
 import { Badge } from "../../../ui/Badge";
 import { Button } from "../../../ui/Button";
 import { Card, Section } from "../../../ui/Card";
@@ -15,7 +14,7 @@ import { Skeleton } from "../../../ui/Skeleton";
 import { Tag } from "../../../ui/Tag";
 import { Markdown } from "../../../ui/Markdown";
 import { useReadAgain } from "./api";
-import { issueHref } from "./model";
+import { IssueRelations } from "./IssueRelations";
 import { RunAgent } from "./RunAgent";
 import "../styles";
 
@@ -31,6 +30,7 @@ export function YouTrackIssueView({ projectId, page }: { projectId: string; page
       <Card
         className="issue-text"
         title={t("issue.description")}
+        flat
       >
         {detail ? (
           <>
@@ -47,7 +47,7 @@ export function YouTrackIssueView({ projectId, page }: { projectId: string; page
       </Card>
       <div className="issue-side">
         <RunAgent projectId={projectId} issue={issue} />
-        <Card title={t("issue.details")}>
+        <Card title={t("issue.details")} flat>
           <DescriptionList
             items={[
               { label: t("youtrackIssues.state"), value: issue.state || "—" },
@@ -62,7 +62,7 @@ export function YouTrackIssueView({ projectId, page }: { projectId: string; page
           />
         </Card>
       </div>
-      {detail && <Rest projectId={projectId} detail={detail} href={page.href} />}
+      {detail && <Rest projectId={projectId} issue={issue} detail={detail} href={page.href} />}
     </div>
   );
 }
@@ -98,7 +98,7 @@ function ReadAt({ projectId, page }: { projectId: string; page: YouTrackIssuePag
   );
 }
 
-function Rest({ projectId, detail, href }: { projectId: string; detail: YouTrackIssueDetail; href: string }) {
+function Rest({ projectId, issue, detail, href }: { projectId: string; issue: YouTrackIssue; detail: YouTrackIssueDetail; href: string }) {
   const { t, i18n } = useTranslation();
   const me = useMe(false).data;
   // KIN-643: what is only listed here folds, with how much there is in its row.
@@ -125,26 +125,10 @@ function Rest({ projectId, detail, href }: { projectId: string; detail: YouTrack
       )}
       {detail.links.length > 0 && (
         <Section block title={t("issue.links")} fold={fold("links", detail.links.length)}>
-          <ul className="plain-list touch-links">
-            {detail.links.map((l) => (
-              <li key={`${l.relation} ${l.issueId}`}>
-                <span className="muted">{l.relation}</span>{" "}
-                {l.here ? (
-                  <Link to={issueHref(projectId, l.issueId)}>
-                    {l.issueId} {l.summary}
-                  </Link>
-                ) : (
-                  <ExternalLink href={l.href}>
-                    {l.issueId} {l.summary}
-                  </ExternalLink>
-                )}
-                {l.resolved && <> <Badge tone="success">{t("youtrackIssues.resolved")}</Badge></>}
-              </li>
-            ))}
-          </ul>
+          <IssueRelations projectId={projectId} issue={issue} links={detail.links} />
         </Section>
       )}
-      <Card title={t("issue.comments")} className="issue-comments">
+      <Card title={t("issue.comments")} className="issue-comments" flat>
         {detail.olderComments && (
           <p className="muted small">
             {t("youtrackIssues.olderComments")} <ExternalLink href={href}>{t("youtrackIssues.open")}</ExternalLink>

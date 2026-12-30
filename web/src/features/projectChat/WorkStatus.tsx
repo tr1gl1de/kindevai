@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import type { Blocker, QueueItem } from "../../api/types";
 import { BareButton, Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
-import { closedIcon, successIcon } from "../../ui/icons";
+import { closedIcon } from "../../ui/icons";
 import { agentLabel } from "../../ui/labels";
 import { useAgentQueues } from "../queues/api";
 import { isHeld } from "../queues/model";
@@ -77,19 +77,15 @@ export function WorkStatus({ projectId, projects, waiting, waitingKnown, paused 
       </p>
     ) : <p className="work-status-bar" aria-hidden="true" />;
   } else if (idle) {
-    row = (
-      <p className="work-status-bar muted">
-        <Icon of={successIcon} size={16} />
-        <span>{t("projectChat.status.idle")}</span>
-      </p>
-    );
+    // Nothing to say (calm-ui): the row keeps its room, so a new read moves nothing; a reader hears it from the output.
+    row = <p className="work-status-bar" aria-hidden="true" />;
   } else {
     row = (
       <BareButton ref={toggle} className="work-status-bar work-status-toggle" aria-expanded={open} aria-controls={open ? listId : undefined}
         onClick={() => setOpen(!open)}>
-        <span className="work-status-count">{t("projectChat.status.running")} <b>{counts.running}</b></span>
-        <span className="work-status-count" data-attention={counts.waiting > 0 || undefined}>{t("projectChat.status.waiting")} <b>{counts.waiting}</b></span>
-        <span className="work-status-count">{t("projectChat.status.queued")} <b>{counts.queued}</b></span>
+        {counts.running > 0 && <span className="work-status-count">{t("projectChat.status.running")} <b>{counts.running}</b></span>}
+        {counts.waiting > 0 && <span className="work-status-count" data-attention>{t("projectChat.status.waiting")} <b>{counts.waiting}</b></span>}
+        {counts.queued > 0 && <span className="work-status-count">{t("projectChat.status.queued")} <b>{counts.queued}</b></span>}
         <Icon of={closedIcon} size={16} className="work-status-chevron" />
       </BareButton>
     );

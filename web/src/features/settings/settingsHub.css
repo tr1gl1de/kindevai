@@ -19,11 +19,10 @@
 }
 .settings-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
-  gap: var(--space-16);
+  max-width: var(--width-form);
   margin: var(--space-16) 0 0;
 }
-/* The card is one target: the link covers it. */
+/* A row is one target: the link covers it. KIN-681: rows without boxes or lines, parted by their padding. */
 .settings-list > li {
   position: relative;
   display: grid;
@@ -32,6 +31,8 @@
   align-items: center;
   gap: var(--space-4) var(--space-12);
   margin: 0;
+  padding: var(--row-pad) var(--space-8);
+  border-radius: var(--radius);
 }
 .settings-list a {
   color: var(--text);
@@ -45,7 +46,7 @@
   border-radius: inherit;
 }
 .settings-list > li:hover {
-  border-color: var(--border-strong);
+  background: var(--state-hover);
 }
 .settings-list p {
   grid-column: 2;
@@ -82,6 +83,7 @@
     font-weight: var(--weight-strong);
   }
   .settings-nav a[aria-current="page"] {
+    background: var(--action-fill);
     font-weight: var(--weight-strong);
   }
 }
@@ -104,14 +106,5 @@
 @media (pointer: coarse) {
   .settings-nav a {
     min-height: var(--tap);
-  }
-}
-/* KIN-469: in compact density the sections are rows (card-rows in cards.css), one under another, not a grid of tiles. */
-@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
-  :root:not([data-tg]) [data-density="compact"] .settings-list.card-rows {
-    grid-template-columns: 1fr;
-  }
-  :root:not([data-tg]) [data-density="compact"] .settings-list.card-rows > li:hover {
-    border-color: var(--border);
   }
 }

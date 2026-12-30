@@ -7,6 +7,7 @@ import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
+import { Disclosure } from "../../ui/Disclosure";
 import { EmptyState, ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage, useShownData } from "../../ui/errors";
 import { useListMotion } from "../../ui/motion/useListMotion";
@@ -42,9 +43,12 @@ export function NetworkPage() {
   return (
     <>
       <PageHeader title={t("network.title")} action={list && !loading && !none && create} />
-      <p className="muted">
-        {t("network.intro")} <Link to="/machines">{t("network.introMachines")}</Link>
-      </p>
+      <p className="muted">{t("network.intro")}</p>
+      <Disclosure className="learn-more" title={t("ui.learnMore")}>
+        <p className="muted">
+          {t("network.introMore")} <Link to="/machines">{t("network.introMachines")}</Link>
+        </p>
+      </Disclosure>
       {!loading && <EgressCheckNotice runners={runners.data ?? []} />}
       {failed ? (
         <ErrorState message={errorMessage(t, profiles.error)} onRetry={() => void profiles.refetch()} />
@@ -99,7 +103,7 @@ function ProfileList({ profiles, onEdit }: { profiles: NetworkProfile[]; onEdit:
       key: "enforcement",
       inList: "status",
       header: t("network.enforcement"),
-      render: (p) => <Badge tone={p.enforcement === "strict" ? "info" : "neutral"}>{t(`network.enforcement_${p.enforcement}`)}</Badge>,
+      render: (p) => <Badge>{t(`network.enforcement_${p.enforcement}`)}</Badge>,
     },
     {
       key: "proxy",

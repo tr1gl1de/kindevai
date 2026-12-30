@@ -9,6 +9,8 @@ import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { EmptyState, FormAlert } from "../../ui/feedback";
 import { FilterText } from "../../ui/FilterBar";
+import type { IconNode } from "../../ui/Icon";
+import { infoIcon, successIcon } from "../../ui/icons";
 import { Menu } from "../../ui/Menu";
 import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
@@ -22,18 +24,18 @@ const SEARCH_FROM = 8;
 /** How many repositories a sentence names before it only counts. */
 const NAMED = 3;
 
-type State = { tone: Tone; label: string };
+type State = { tone: Tone; label: string; icon?: IconNode };
 
 /** Where the repository stands, in two or three words; what to do about it is in `problemOf`. */
 function stateOf(t: TFunction, r: ProjectRepository): State {
   const gh = r.github;
   if (!gh || gh.sync.status === "none") return { tone: "neutral", label: t("repositories.state_unread") };
-  if (gh.sync.status === "pending") return { tone: "info", label: t("repositories.state_reading") };
+  if (gh.sync.status === "pending") return { tone: "neutral", icon: infoIcon, label: t("repositories.state_reading") };
   if (gh.sync.status === "failed") return { tone: "danger", label: t("repositories.state_failed") };
   if (gh.branchMissing) return { tone: "danger", label: t("repositories.state_branchMissing", { branch: r.integrationBranch }) };
   // A plan without branch rules is told once over the list: on every row it would hide what can be mended.
   if (gh.protection === "unprotected" && !gh.noBranchRules) return { tone: "warning", label: t("repositories.state_unprotected") };
-  return { tone: "success", label: t("repositories.state_ok") };
+  return { tone: "neutral", icon: successIcon, label: t("repositories.state_ok") };
 }
 
 /** What keeps agents from working there: always in view. An unprotected main is told once, over the list. */
@@ -120,7 +122,7 @@ export function RepositoryList({ project, repositories }: { project: Project; re
       render: (r) => (
         <span className="repo-name">
           <span>
-            {r.fullName} {r.main && <Badge tone="info">{t("repositories.main")}</Badge>}
+            {r.fullName} {r.main && <span className="muted small">{t("repositories.main")}</span>}
           </span>
           {r.description && <span className="muted small repo-about">{r.description}</span>}
         </span>
@@ -140,7 +142,7 @@ export function RepositoryList({ project, repositories }: { project: Project; re
       header: t("repositories.state"),
       render: (r) => {
         const s = stateOf(t, r);
-        return <Badge tone={s.tone}>{s.label}</Badge>;
+        return <Badge tone={s.tone} icon={s.icon}>{s.label}</Badge>;
       },
     },
     {

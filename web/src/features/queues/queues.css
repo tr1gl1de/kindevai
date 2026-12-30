@@ -19,34 +19,26 @@
 .queue-items {
   margin: var(--space-8) 0 0;
 }
-.queue-item {
-  border-top: 1px solid var(--border);
-}
 .queue-item article {
   display: flex;
   gap: var(--space-12);
-  padding: var(--space-12) 0;
+  padding: var(--row-pad) 0;
 }
 .queue-position {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-full);
-  font-weight: var(--weight-strong);
+  min-width: 2ch;
+  align-self: flex-start;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 /* Facts in a row, not running text: no reading width, so they do not wrap (and move the list) as the fonts arrive. */
 .content .queue-item .item-about {
   max-width: none;
 }
-/* What unfolds under a line of badges stands clear of it. */
-.queue-item details {
-  margin-top: var(--space-8);
-}
+
 
 /* KIN-544: running work side by side, row actions and a runner's slots. Small buttons keep their 44px touch targets (buttons.css). */
 .queue-items.queue-side {
@@ -56,6 +48,9 @@
 }
 .queue-actions {
   margin-top: var(--space-4);
+}
+.queue-extra .disclosure {
+  flex-basis: 100%;
 }
 .queue-actions-bar {
   display: flex;

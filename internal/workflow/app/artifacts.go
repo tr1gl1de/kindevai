@@ -20,13 +20,16 @@ import (
 // authorized by a token bound to the runner and the attempt) while the attempt is still current; they are typed by
 // their bytes, bounded per file, per attempt and by the installation's quota, and stored with their task. Every
 // member of the task's project lists and downloads them; the Owner deletes one. Rows go with their task; the sweep
-// removes files without a row and, with a retention, artifacts older than it.
+// removes files without a row and, with a retention, artifacts older than it. A project file (projectfiles.go) is an
+// artifact without a task: same store, limits, quota, retention and sweep.
 
 // ArtifactRepository stores artifact rows on the caller's transaction.
 type ArtifactRepository interface {
 	CreateArtifact(ctx context.Context, a *domain.Artifact) error                     // domain.ErrConflict: the name is taken in the attempt
 	AgentArtifact(ctx context.Context, id string) (domain.Artifact, error)            // domain.ErrNotFound
 	TaskAgentArtifacts(ctx context.Context, taskID string) ([]domain.Artifact, error) // newest first
+	// ProjectFiles are the project's artifacts without a task, newest first.
+	ProjectFiles(ctx context.Context, projectID string) ([]domain.Artifact, error)
 	AttemptArtifacts(ctx context.Context, stepID string, fence int64) ([]domain.Artifact, error)
 	DeleteArtifact(ctx context.Context, id string) error
 	// ArtifactUsage is the size and count of every stored artifact.
@@ -94,34 +97,50 @@ func (s *Service) artifactLimits() domain.ArtifactLimits {
 // ArtifactLimitsInUse are the artifact limits this process applies.
 func (s *Service) ArtifactLimitsInUse() domain.ArtifactLimits { return s.artifactLimits() }
 
-func (s *Service) reserveArtifact(ctx context.Context, runner string, size int64, lim domain.ArtifactLimits) (func(), error) {
-	g := s.ArtifactUploads
+// reserve takes a place and the room for size, and says how much room is taken with it. ok false: too many uploads.
+func (g *ArtifactGate) reserve(runner string, size int64) (reserved int64, ok bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.uploads >= MaxConcurrentArtifactUploads || g.byRunner[runner] >= MaxRunnerArtifactUploads {
-		return nil, &domain.ArtifactError{Code: domain.ArtifactUploadBusy}
-	}
-	if lim.Quota > 0 {
-		used, _, err := s.Artifacts.ArtifactUsage(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if used+g.reserved+size > lim.Quota {
-			return nil, &domain.ArtifactError{Code: domain.ArtifactQuotaExceeded, Limit: lim.Quota}
-		}
+		return 0, false
 	}
 	g.uploads++
 	g.byRunner[runner]++
 	g.reserved += size
-	return func() {
-		g.mu.Lock()
-		defer g.mu.Unlock()
-		g.uploads--
-		if g.byRunner[runner]--; g.byRunner[runner] <= 0 {
-			delete(g.byRunner, runner)
+	return g.reserved, true
+}
+
+func (g *ArtifactGate) release(runner string, size int64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.uploads--
+	if g.byRunner[runner]--; g.byRunner[runner] <= 0 {
+		delete(g.byRunner, runner)
+	}
+	g.reserved -= size
+}
+
+// reserveArtifact reads the usage without the gate's lock: a report stores its files inside a transaction, which holds
+// the only database connection, so whoever waited for that connection with the lock held would never get it (KIN-701).
+// The room is taken before the usage is read, so two uploads cannot both take the last of the quota.
+func (s *Service) reserveArtifact(ctx context.Context, runner string, size int64, lim domain.ArtifactLimits) (func(), error) {
+	g := s.ArtifactUploads
+	reserved, ok := g.reserve(runner, size)
+	if !ok {
+		return nil, &domain.ArtifactError{Code: domain.ArtifactUploadBusy}
+	}
+	release := func() { g.release(runner, size) }
+	if lim.Quota > 0 {
+		used, _, err := s.Artifacts.ArtifactUsage(ctx)
+		if err == nil && used+reserved > lim.Quota {
+			err = &domain.ArtifactError{Code: domain.ArtifactQuotaExceeded, Limit: lim.Quota}
 		}
-		g.reserved -= size
-	}, nil
+		if err != nil {
+			release()
+			return nil, err
+		}
+	}
+	return release, nil
 }
 
 // artifactOwner resolves the attempt a runner uploads for: its task and (a plan chat turn) the message it answers.
@@ -169,6 +188,28 @@ func (s *Service) CheckArtifactAttempt(ctx context.Context, at ArtifactAttempt) 
 // stored); the manifest's size and SHA-256 must match the bytes received; the limits refuse with
 // *domain.ArtifactError (quota_exceeded, file_too_large, attempt_too_large, too_many_files, checksum_mismatch, …).
 func (s *Service) StoreArtifact(ctx context.Context, at ArtifactAttempt, m ArtifactManifest, body io.Reader) (domain.Artifact, error) {
+	return s.storeArtifact(ctx, at, m, body, func(ctx context.Context) (artifactPlace, error) {
+		taskID, msg, err := s.artifactOwner(ctx, at)
+		if err != nil {
+			return artifactPlace{}, err
+		}
+		t, err := s.Repo.Task(ctx, taskID)
+		if err != nil {
+			return artifactPlace{}, err
+		}
+		return artifactPlace{project: t.ProjectID, task: t.ID, message: msg}, nil
+	})
+}
+
+// artifactPlace is where an attempt's artifacts belong: a project and, for a task's attempt, the task and the plan
+// chat message it answers.
+type artifactPlace struct{ project, task, message string }
+
+// storeArtifact receives, checks and stores one file of an attempt. place says where it belongs while the attempt is
+// current (domain.ErrStaleFence otherwise); it is asked before the body is read and again in the transaction that
+// stores the row.
+func (s *Service) storeArtifact(ctx context.Context, at ArtifactAttempt, m ArtifactManifest, body io.Reader,
+	place func(context.Context) (artifactPlace, error)) (domain.Artifact, error) {
 	if err := s.artifactsOn(); err != nil {
 		return domain.Artifact{}, err
 	}
@@ -176,7 +217,7 @@ func (s *Service) StoreArtifact(ctx context.Context, at ArtifactAttempt, m Artif
 		return domain.Artifact{}, err
 	}
 	lim := s.artifactLimits()
-	taskID, _, err := s.artifactOwner(ctx, at)
+	at0, err := place(ctx)
 	if err != nil {
 		return domain.Artifact{}, err
 	}
@@ -207,9 +248,9 @@ func (s *Service) StoreArtifact(ctx context.Context, at ArtifactAttempt, m Artif
 	if err != nil {
 		return domain.Artifact{}, err
 	}
-	a := domain.Artifact{ID: s.NewID(), TaskID: taskID, StepID: at.Step, Fence: at.Fence, RunnerID: at.Runner,
+	a := domain.Artifact{ID: s.NewID(), ProjectID: at0.project, TaskID: at0.task, StepID: at.Step, Fence: at.Fence, RunnerID: at.Runner,
 		Kind: kind, ContentType: ct, CreatedAt: s.now()}
-	size, sum, err := s.ArtifactFiles.Write(ctx, taskID, a.ID, io.MultiReader(bytes.NewReader(head), body), m.Size)
+	size, sum, err := s.ArtifactFiles.Write(ctx, a.Dir(), a.ID, io.MultiReader(bytes.NewReader(head), body), m.Size)
 	if errors.Is(err, ErrFileTooLarge) {
 		return domain.Artifact{}, &domain.ArtifactError{Code: domain.ArtifactChecksum}
 	}
@@ -217,19 +258,19 @@ func (s *Service) StoreArtifact(ctx context.Context, at ArtifactAttempt, m Artif
 		return domain.Artifact{}, err
 	}
 	if size != m.Size || sum != m.SHA256 {
-		_ = s.ArtifactFiles.Remove(taskID, a.ID)
+		_ = s.ArtifactFiles.Remove(a.Dir(), a.ID)
 		return domain.Artifact{}, &domain.ArtifactError{Code: domain.ArtifactChecksum}
 	}
 	a.Size, a.SHA256 = size, sum
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
-		taskID2, msg, err := s.artifactOwner(ctx, at)
+		now, err := place(ctx)
 		if err != nil {
 			return err
 		}
-		if taskID2 != taskID {
+		if now.project != at0.project || now.task != at0.task {
 			return domain.ErrStaleFence
 		}
-		a.MessageID = msg
+		a.MessageID = now.message
 		stored, err := s.Artifacts.AttemptArtifacts(ctx, at.Step, at.Fence)
 		if err != nil {
 			return err
@@ -245,22 +286,29 @@ func (s *Service) StoreArtifact(ctx context.Context, at ArtifactAttempt, m Artif
 		if err := s.Artifacts.CreateArtifact(ctx, &a); err != nil {
 			return err
 		}
-		t, err := s.Repo.Task(ctx, taskID)
-		if err != nil {
+		if err := s.record(ctx, artifactEntry(auditapp.Runner(at.Runner, at.Runner), KindArtifactStored, a)); err != nil {
 			return err
 		}
-		if err := s.record(ctx, auditapp.Entry{Actor: auditapp.Runner(at.Runner, at.Runner), Kind: KindArtifactStored,
-			ProjectID: t.ProjectID, Subject: "task:" + t.ID, Details: artifactDetails(a)}); err != nil {
-			return err
+		if a.TaskID == "" {
+			return nil
 		}
 		// KIN-132/KIN-144: the "artifact returned" notice, once per stored file (the notifier groups a task's events).
-		return s.ArtifactsReturned(ctx, t.ID, a.ID, []string{a.Name}, []string{a.ID})
+		return s.ArtifactsReturned(ctx, a.TaskID, a.ID, []string{a.Name}, []string{a.ID})
 	})
 	if err != nil {
-		_ = s.ArtifactFiles.Remove(taskID, a.ID)
+		_ = s.ArtifactFiles.Remove(a.Dir(), a.ID)
 		return domain.Artifact{}, err
 	}
 	return a, nil
+}
+
+// artifactEntry is the audit entry of an artifact: about its task or, for a project file, its project.
+func artifactEntry(by auditapp.Actor, kind string, a domain.Artifact) auditapp.Entry {
+	subject := "task:" + a.TaskID
+	if a.TaskID == "" {
+		subject = "project:" + a.ProjectID
+	}
+	return auditapp.Entry{Actor: by, Kind: kind, ProjectID: a.ProjectID, Subject: subject, Details: artifactDetails(a)}
 }
 
 func artifactDetails(a domain.Artifact) map[string]string {
@@ -323,12 +371,21 @@ func (s *Service) answerArtifacts(ctx context.Context, taskID string, msgs []dom
 	return out, nil
 }
 
+// ArtifactClient is a program that gets artifacts with a person's MCP token.
+type ArtifactClient struct {
+	ID, Name string // the token's
+	Via      string // how: each way is a download of its own in the audit
+}
+
 // ArtifactDownload is an artifact opened for download: its file, and what RecordArtifactDownload audits.
 type ArtifactDownload struct {
 	Artifact domain.Artifact
 	File     AttachmentReader
-	by       auth.Principal
-	project  string
+	// Client is the program of the person the file goes to (KIN-706); zero: the panel.
+	Client ArtifactClient
+	// SentName and SentTag (its ETag) are of what File holds when that is not the stored file as it is: a masked one.
+	SentName, SentTag string
+	by                auth.Principal
 }
 
 // OpenArtifact opens an artifact for any member of its task's project (domain.ErrNotFound otherwise). Opening is
@@ -349,11 +406,15 @@ func (s *Service) OpenArtifact(ctx context.Context, p auth.Principal, taskID, id
 	if a.TaskID != t.ID {
 		return ArtifactDownload{}, domain.ErrNotFound
 	}
-	f, err := s.ArtifactFiles.Open(a.TaskID, a.ID)
+	return s.openArtifact(p, a)
+}
+
+func (s *Service) openArtifact(p auth.Principal, a domain.Artifact) (ArtifactDownload, error) {
+	f, err := s.ArtifactFiles.Open(a.Dir(), a.ID)
 	if err != nil {
 		return ArtifactDownload{}, err
 	}
-	return ArtifactDownload{Artifact: a, File: f, by: p, project: t.ProjectID}, nil
+	return ArtifactDownload{Artifact: a, File: f, by: p}, nil
 }
 
 // ArtifactResumeWindow is how long a range of an artifact counts as part of the same user's audited download of it.
@@ -365,12 +426,15 @@ const ArtifactResumeWindow = time.Hour
 // a flood of entries. A failed audit returns its error: the caller must not send the file then.
 func (s *Service) RecordArtifactDownload(ctx context.Context, d ArtifactDownload, partial bool) error {
 	now := s.Now()
-	key := d.by.UserID + "\x00" + d.Artifact.ID
+	key := d.by.UserID + "\x00" + d.Artifact.ID + "\x00" + d.Client.ID + "\x00" + d.Client.Via
 	if partial && s.ArtifactDownloads.recent(key, now) {
 		return nil
 	}
-	if err := s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(d.by), Kind: KindArtifactDownloaded,
-		ProjectID: d.project, Subject: "task:" + d.Artifact.TaskID, Details: artifactDetails(d.Artifact)}); err != nil {
+	entry := artifactEntry(auditapp.UserActor(d.by), KindArtifactDownloaded, d.Artifact)
+	if d.Client != (ArtifactClient{}) {
+		entry.Details["client"], entry.Details["client_id"], entry.Details["via"] = d.Client.Name, d.Client.ID, d.Client.Via
+	}
+	if err := s.record(ctx, entry); err != nil {
 		return err
 	}
 	s.ArtifactDownloads.audited(key, now)
@@ -448,13 +512,12 @@ func (s *Service) DeleteArtifact(ctx context.Context, p auth.Principal, taskID, 
 		if err := s.Artifacts.DeleteArtifact(ctx, id); err != nil {
 			return err
 		}
-		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindArtifactDeleted,
-			ProjectID: t.ProjectID, Subject: "task:" + t.ID, Details: artifactDetails(a)})
+		return s.record(ctx, artifactEntry(auditapp.UserActor(p), KindArtifactDeleted, a))
 	})
 	if err != nil {
 		return err
 	}
-	_ = s.ArtifactFiles.Remove(a.TaskID, a.ID) // best effort: the orphan sweep removes a file left behind
+	_ = s.ArtifactFiles.Remove(a.Dir(), a.ID) // best effort: the orphan sweep removes a file left behind
 	return nil
 }
 
@@ -476,7 +539,7 @@ func (s *Service) ArtifactStorage(ctx context.Context) (ArtifactUsage, error) {
 }
 
 // SweepArtifacts removes artifacts older than ArtifactRetention (when set) and stored files without a row (their
-// task was deleted, or an upload never committed) older than an hour. It returns how many files it removed.
+// task or project was deleted, or an upload never committed) older than an hour. It returns how many files it removed.
 func (s *Service) SweepArtifacts(ctx context.Context) (int, error) {
 	if err := s.artifactsOn(); err != nil {
 		return 0, err
@@ -497,7 +560,7 @@ func (s *Service) SweepArtifacts(ctx context.Context) (int, error) {
 				if err := s.expireArtifact(ctx, a); err != nil {
 					return removed, err
 				}
-				if err := s.ArtifactFiles.Remove(a.TaskID, a.ID); err != nil {
+				if err := s.ArtifactFiles.Remove(a.Dir(), a.ID); err != nil {
 					failed = append(failed, err)
 					continue
 				}
@@ -508,7 +571,7 @@ func (s *Service) SweepArtifacts(ctx context.Context) (int, error) {
 			}
 		}
 	}
-	type file struct{ task, name string }
+	type file struct{ dir, name string }
 	var batch []file
 	flush := func() error {
 		ids := make([]string, 0, len(batch))
@@ -523,7 +586,7 @@ func (s *Service) SweepArtifacts(ctx context.Context) (int, error) {
 			if known[f.name] && !strings.HasSuffix(f.name, ".part") {
 				continue
 			}
-			if err := s.ArtifactFiles.Remove(f.task, f.name); err != nil {
+			if err := s.ArtifactFiles.Remove(f.dir, f.name); err != nil {
 				failed = append(failed, err)
 				continue
 			}
@@ -532,11 +595,11 @@ func (s *Service) SweepArtifacts(ctx context.Context) (int, error) {
 		batch = batch[:0]
 		return nil
 	}
-	err := s.ArtifactFiles.Walk(func(task, name string, mod time.Time) error {
+	err := s.ArtifactFiles.Walk(func(dir, name string, mod time.Time) error {
 		if now.Sub(mod) < orphanGrace {
 			return nil
 		}
-		if batch = append(batch, file{task, name}); len(batch) >= sweepBatch {
+		if batch = append(batch, file{dir, name}); len(batch) >= sweepBatch {
 			return flush()
 		}
 		return nil
@@ -553,19 +616,16 @@ func (s *Service) SweepArtifacts(ctx context.Context) (int, error) {
 // expireArtifact deletes an artifact past the retention and records it (the system acts).
 func (s *Service) expireArtifact(ctx context.Context, a domain.Artifact) error {
 	return s.Tx.InTx(ctx, func(ctx context.Context) error {
+		if _, err := s.Artifacts.AgentArtifact(ctx, a.ID); errors.Is(err, domain.ErrNotFound) {
+			return nil // went with its task or project meanwhile
+		} else if err != nil {
+			return err
+		}
 		if err := s.Artifacts.DeleteArtifact(ctx, a.ID); err != nil {
 			return err
 		}
-		t, err := s.Repo.Task(ctx, a.TaskID)
-		if errors.Is(err, domain.ErrNotFound) {
-			return nil // went with its task meanwhile
-		}
-		if err != nil {
-			return err
-		}
-		d := artifactDetails(a)
-		d["reason"] = "retention"
-		return s.record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindArtifactDeleted, ProjectID: t.ProjectID,
-			Subject: "task:" + t.ID, Details: d})
+		e := artifactEntry(auditapp.System(), KindArtifactDeleted, a)
+		e.Details["reason"] = "retention"
+		return s.record(ctx, e)
 	})
 }

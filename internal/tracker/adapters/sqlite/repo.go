@@ -669,6 +669,54 @@ func (r *Repository) BlocksGraph(ctx context.Context, projectID string) (map[str
 	return out, rows.Err()
 }
 
+// Parents lists a project's parent links as subtask -> parent.
+func (r *Repository) Parents(ctx context.Context, projectID string) (map[string]string, error) {
+	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT k.to_issue, k.from_issue FROM tracker_links k
+		JOIN tracker_issues i ON i.id = k.from_issue WHERE i.project_id = ? AND k.kind = 'parent'`, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("loading parent links: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var child, parent string
+		if err := rows.Scan(&child, &parent); err != nil {
+			return nil, err
+		}
+		out[child] = parent
+	}
+	return out, rows.Err()
+}
+
+// LinkEnds implements app.Repository (KIN-688): one query whatever the number of cards.
+func (r *Repository) LinkEnds(ctx context.Context, issueIDs []string) ([]domain.LinkEnd, error) {
+	ids, err := json.Marshal(append([]string{}, issueIDs...))
+	if err != nil {
+		return nil, fmt.Errorf("loading card relations: %w", err)
+	}
+	rows, err := r.conn(ctx).QueryContext(ctx, `WITH wanted(id) AS (SELECT value FROM json_each(?1)),
+		ends(self, other, kind) AS (
+			SELECT from_issue, to_issue, kind FROM tracker_links WHERE kind IN ('blocks', 'parent') AND from_issue IN (SELECT id FROM wanted)
+			UNION ALL SELECT to_issue, from_issue, CASE kind WHEN 'blocks' THEN 'blocked_by' ELSE 'subtask' END
+				FROM tracker_links WHERE kind IN ('blocks', 'parent') AND to_issue IN (SELECT id FROM wanted))
+		SELECT e.self, e.kind, sc.category = 'done', oc.category = 'done' FROM ends e
+		JOIN tracker_issues s ON s.id = e.self JOIN tracker_columns sc ON sc.id = s.column_id
+		JOIN tracker_issues o ON o.id = e.other JOIN tracker_columns oc ON oc.id = o.column_id`, string(ids))
+	if err != nil {
+		return nil, fmt.Errorf("loading card relations: %w", err)
+	}
+	defer rows.Close()
+	var out []domain.LinkEnd
+	for rows.Next() {
+		var e domain.LinkEnd
+		if err := rows.Scan(&e.Issue, &e.Kind, &e.SelfDone, &e.OtherDone); err != nil {
+			return nil, fmt.Errorf("loading card relations: %w", err)
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 // OpenBlockers maps the cards onto the cards that block them and are not in a done column.
 func (r *Repository) OpenBlockers(ctx context.Context, issueIDs []string) (map[string][]string, error) {
 	out := map[string][]string{}

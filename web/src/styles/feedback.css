@@ -33,7 +33,7 @@
 }
 .skeleton-block {
   display: block;
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm); /* a bar in place of words */
   background: color-mix(in srgb, var(--text) 10%, transparent);
   animation: skeleton-pulse calc(var(--motion-slow) * 5) var(--ease-move) infinite alternate;
 }

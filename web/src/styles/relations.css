@@ -1,0 +1,307 @@
+/* KIN-689: where a task is (ui/StageTrack) and what it is linked with (ui/RelationTree, ui/RelationCount). No cards, no
+   badges: marks on thin lines of --field-edge. Marks are drawn with borders, which forced colours keep. */
+
+/* The stages: one line, never wrapped. */
+.stage-track {
+  container: stage-track / inline-size;
+  inline-size: 100%;
+  max-inline-size: var(--width-form);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.stage-track > ol {
+  display: flex;
+}
+.stage-track > ol > li {
+  position: relative;
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+}
+.stage-track > ol > li:first-child {
+  flex-grow: 0;
+}
+.stage-track > ol > li[data-shown] {
+  flex-shrink: 1; /* where even one name is too long, it is cut, the marks are not */
+}
+/* The way to a stage: solid once passed, dashed ahead. */
+.stage-track > ol > li:not(:first-child)::before {
+  content: "";
+  flex: 1 1 0;
+  min-width: var(--space-8);
+  margin-inline-start: var(--space-4);
+  border-block-start: 1px solid var(--field-edge);
+}
+.stage-track > ol > li[data-is="ahead"]::before {
+  border-block-start-style: dashed;
+}
+.stage-mark {
+  flex: none;
+  box-sizing: border-box;
+  inline-size: 8px;
+  block-size: 8px;
+  border: 1.5px solid var(--field-edge);
+  border-radius: var(--radius-full);
+}
+[data-is="done"] > .stage-mark {
+  border-width: 4px;
+  border-color: var(--muted);
+}
+[data-is="current"] > .stage-mark {
+  inline-size: 12px;
+  block-size: 12px;
+  border-width: 3.5px;
+  border-color: var(--accent);
+}
+.stage-name {
+  position: relative;
+  white-space: nowrap;
+}
+.stage-name > .visually-hidden {
+  inset-inline-start: 0; /* at the start: at the end it would widen the line, or cut the name */
+}
+.stage-track li[data-shown] > .stage-name,
+.stage-count,
+.relation-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stage-track li[data-shown] > .stage-name {
+  color: var(--text);
+  font-weight: var(--weight-label);
+}
+.stage-word {
+  flex: none;
+  color: var(--text);
+  white-space: nowrap;
+}
+.stage-sign {
+  flex: none;
+  color: var(--muted);
+}
+.stage-sign[data-tone="success"] {
+  color: var(--success);
+}
+.stage-sign[data-tone="warning"] {
+  color: var(--warn-border);
+}
+.stage-sign[data-tone="danger"] {
+  color: var(--danger);
+}
+/* Five names no longer fit: only the one that matters is seen, the rest stay for a screen reader. */
+@container stage-track (max-width: 35rem) {
+  .stage-track > ol > li:not([data-shown]) > .stage-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* In a row: a thick piece for what is passed, the current one in its colour, a hairline ahead. */
+.stage-short {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  max-width: 100%;
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.stage-segments {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--hairline);
+}
+.stage-segments > i {
+  inline-size: 8px;
+  border-block-start: 3px solid var(--field-edge);
+}
+.stage-segments > i[data-is="ahead"] {
+  border-block-start-width: 1px;
+}
+.stage-segments > i[data-is="current"] {
+  border-color: var(--accent);
+}
+.stage-segments[data-tone="neutral"] > i[data-is="current"] {
+  border-color: var(--muted);
+}
+.stage-segments[data-tone="warning"] > i[data-is="current"] {
+  border-color: var(--warn-border);
+}
+.stage-segments[data-tone="danger"] > i[data-is="current"] {
+  border-color: var(--danger);
+}
+.stage-count {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The neighbours of a task: one line down the left, this task on it, each kind on a branch of its own. */
+.relations {
+  container: relations / inline-size;
+  inline-size: 100%;
+  font-size: var(--size-ui);
+  line-height: var(--leading-ui);
+}
+.relation-tree > li {
+  --half-row: calc(var(--control-h) / 2);
+  position: relative;
+  margin: 0;
+  padding-inline-start: var(--space-24);
+}
+.relation-tree > li::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 5px;
+  border-inline-start: 1px solid var(--field-edge);
+}
+.relation-tree > li:first-child::before {
+  inset-block-start: var(--half-row);
+}
+.relation-tree > li:last-child::before {
+  inset-block-end: auto;
+  block-size: var(--half-row);
+}
+.relation-group::after {
+  content: "";
+  position: absolute;
+  inset-block-start: var(--half-row);
+  inset-inline-start: 5px;
+  inline-size: 12px;
+  border-block-start: 1px solid var(--field-edge);
+}
+.relation-self {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--control-h);
+  font-weight: var(--weight-label);
+}
+.relation-self::after {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--half-row) - 5px);
+  inset-inline-start: 0;
+  border: 5.5px solid var(--accent);
+  border-radius: var(--radius-full);
+}
+.relation-group {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  column-gap: var(--space-8);
+}
+.relation-kind {
+  display: flex;
+  align-self: start;
+  align-items: center;
+  min-height: var(--control-h);
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.relation-node {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  min-height: var(--control-h);
+  margin: 0;
+}
+.relation-node > a,
+.relation-text {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  color: var(--text);
+}
+.relation-node > a {
+  min-height: var(--control-h);
+  border-radius: var(--radius);
+  text-decoration: none;
+}
+.relation-node > a:is(:hover, :focus-visible) > .relation-title {
+  text-decoration: underline;
+}
+.relation-id {
+  flex: none;
+  color: var(--muted);
+  font-weight: var(--weight-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.relation-title {
+  min-width: 0;
+  white-space: nowrap;
+}
+/* One dot a task, told by its shape too: empty, half full while it goes on, full when it ended or waits for a person (then
+   the word stands in the row). */
+.relation-dot {
+  flex: none;
+  box-sizing: border-box;
+  inline-size: 8px;
+  block-size: 8px;
+  border: 1.5px solid var(--muted);
+  border-radius: var(--radius-full);
+}
+.relation-dot[data-tone="info"] {
+  border-color: var(--info);
+  background: linear-gradient(to right, var(--info) 50%, transparent 50%);
+}
+.relation-dot:is([data-tone="success"], [data-tone="warning"], [data-tone="danger"]) {
+  border-width: 4px;
+}
+.relation-dot[data-tone="success"] {
+  border-color: var(--success);
+}
+.relation-dot[data-tone="warning"] {
+  border-color: var(--warn-border);
+}
+.relation-dot[data-tone="danger"] {
+  border-color: var(--danger);
+}
+.relation-state {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.relation-more {
+  min-height: var(--control-h);
+  padding-inline: var(--space-16) var(--space-8);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.relation-more:hover {
+  color: var(--text);
+}
+/* On a phone the name of a kind stands over its tasks. */
+@container relations (max-width: 30rem) {
+  .relation-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* In a row of a list. */
+.relation-count {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-variant-numeric: tabular-nums;
+}

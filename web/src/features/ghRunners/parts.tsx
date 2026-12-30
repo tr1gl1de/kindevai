@@ -31,6 +31,20 @@ export function StateBadge({ state }: { state: GHRunnerActual }) {
   return <Badge tone={STATE_TONE[state] ?? "neutral"}>{t(`ghRunners.state_${state}`, { defaultValue: state })}</Badge>;
 }
 
+/**
+ * One badge per runner (KIN-682), the same on the list and on the runner's page: a failure leads (a lost registration,
+ * then failed or offline), then what GitHub withholds from the App, then the state. The rest is said in words.
+ */
+export function runnerStates(t: TFunction, r: GHRunner) {
+  const blocked = blockTexts(t, r);
+  const state = t(`ghRunners.state_${r.actual}`, { defaultValue: r.actual });
+  const app = blocked ? [{ key: "app", text: blocked.badge, muted: false }] : [];
+  const was = { key: "state", text: state, muted: true };
+  if (r.registration === "lost") return { badge: <Badge tone="danger">{t("ghRunners.registration_lost")}</Badge>, words: [...app, was] };
+  if (STATE_TONE[r.actual] !== "danger" && blocked) return { badge: <Badge tone="warning">{blocked.badge}</Badge>, words: [was] };
+  return { badge: <StateBadge state={r.actual} />, words: app };
+}
+
 /** What the Control Plane wants of the runner: the Owner's stop wins over the desired state. */
 export function desiredLabel(t: TFunction, r: GHRunner): string {
   if (r.desired === "removed") return t("ghRunners.desired_removed");

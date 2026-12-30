@@ -96,7 +96,7 @@ export const slogan: Text = {
 export interface Assets {
   lockup: Record<Theme, string>;
   avatar: string;
-  /** @font-face rules of the UI font (Nunito Sans Variable) with the files inlined. */
+  /** @font-face rules of the UI font (Inter Variable) with the files inlined. */
   fontCss: string;
 }
 
@@ -109,7 +109,7 @@ function page(a: Assets, theme: Theme, size: { width: number; height: number }, 
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${a.fontCss}
 *{box-sizing:border-box;margin:0}
 html,body{width:${size.width}px;height:${size.height}px;background:${p.ground};color:${p.text};
-font-family:"Nunito Sans Variable",system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+font-family:"Inter Variable",system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
 .stage{position:relative;width:100%;height:100%;padding:56px 80px;display:flex;flex-direction:column}
 .top{display:flex;align-items:center;justify-content:space-between;height:40px}
 .top img{height:40px}

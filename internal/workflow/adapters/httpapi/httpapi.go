@@ -589,6 +589,33 @@ type ListItemView struct {
 	Time TimeView `json:"time"`
 	// Group is the task's group of the owner's states, told with group= and counts=1 (KIN-627).
 	Group string `json:"group,omitempty"`
+	// Relations is what the task's tracker card is linked with; absent when there is nothing to count (KIN-688).
+	Relations *RelationsView `json:"relations,omitempty"`
+}
+
+// RelationsView has the shape of a board card's relations (the tracker's RelationsView).
+type RelationsView struct {
+	BlockedBy int           `json:"blockedBy,omitempty"`
+	Blocks    int           `json:"blocks,omitempty"`
+	Subtasks  *SubtasksView `json:"subtasks,omitempty"`
+	Parent    bool          `json:"parent,omitempty"`
+}
+
+// SubtasksView is how many subtasks are done.
+type SubtasksView struct {
+	Done  int `json:"done"`
+	Total int `json:"total"`
+}
+
+func relationsView(r domain.Relations) *RelationsView {
+	if r == (domain.Relations{}) {
+		return nil
+	}
+	v := &RelationsView{BlockedBy: r.BlockedBy, Blocks: r.Blocks, Parent: r.Parent}
+	if r.Subtasks > 0 {
+		v.Subtasks = &SubtasksView{Done: r.SubtasksDone, Total: r.Subtasks}
+	}
+	return v
 }
 
 // ListView is GET /api/tasks: a page of at most app.MaxTaskList tasks, newest first, and the agent time of every task
@@ -864,7 +891,8 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, it := range l.Tasks {
-		out.Tasks = append(out.Tasks, ListItemView{TaskView: taskView(it.Task), Time: timeView(it.Time), Group: string(it.Group)})
+		out.Tasks = append(out.Tasks, ListItemView{TaskView: taskView(it.Task), Time: timeView(it.Time), Group: string(it.Group),
+			Relations: relationsView(it.Relations)})
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

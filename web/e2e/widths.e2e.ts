@@ -142,8 +142,8 @@ for (const { name, query } of longSet) {
     await open(page, v, { name: "audit-set", path: () => `/audit?${query}` });
     for (const label of [t.workbench.toggleLeft, t.workbench.toggleRight]) {
       const toggle = page.getByRole("button", { name: label });
-      if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
-      await expect(toggle).toHaveAttribute("aria-pressed", "true");
+      if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
     }
     await settle(page);
     const bar = page.locator(".filter-bar");
@@ -175,7 +175,7 @@ test("a short time stays beside the state when it fits", async ({ page }, info) 
   await open(page, info.project.metadata as Variant, screens.find((x) => x.name === "alerts")!);
   const line = page.locator(".data-list-line").first();
   const time = line.locator(".data-list-fact").first();
-  await line.locator(".data-list-facts").evaluate((facts) => facts.lastElementChild!.querySelector(":not(.visually-hidden)")!.append(" — and a state with a very long name"));
+  await line.locator(".data-list-facts").evaluate((facts) => facts.querySelector(".badge")!.append(" — and a state with a very long name"));
   const room = await line.evaluate((el) => el.clientWidth - el.querySelector(".data-list-status")!.getBoundingClientRect().width);
   const needs = await time.evaluate((el) => el.scrollWidth);
   test.skip(needs + 8 > room, "no room for this time in this language");

@@ -106,6 +106,8 @@ const DELIMITER_SO_FAR = /^[\s|:-]*$/;
  */
 export function holdUnfinished(text: string): string {
   const parts = split(text);
+  // A newline at the very end says nothing yet: the rows before it are still the last ones. A blank line does.
+  if (parts.length > 1 && parts.at(-1)!.line === "") parts.pop();
   let start = parts.length;
   while (start > 0 && !parts[start - 1]!.code && ROW.test(parts[start - 1]!.line)) start--;
   if (start === parts.length) return text;

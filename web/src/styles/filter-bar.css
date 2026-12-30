@@ -10,6 +10,12 @@
 .filter-bar .segmented {
   margin: 0;
 }
+/* KIN-673: a quiet line of filters: small muted names over the fields. */
+.filter-bar .field > label {
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  color: var(--muted);
+}
 .filter-bar > .field {
   flex: 1 1 7rem; /* five fit on one line beside the context panel */
   min-width: 0;

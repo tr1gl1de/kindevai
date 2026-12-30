@@ -280,7 +280,7 @@ func TestRunFailuresCarryCodes(t *testing.T) {
 			}
 			continue
 		}
-		if d := n.Params.Untrusted.Detail; !strings.HasPrefix(d, "task_merged") || strings.ContainsRune(d, 0x1b) || len([]rune(d)) > domain.MaxNoticeDetail {
+		if d := n.Params.Untrusted.Detail; !strings.HasPrefix(d, "task_merged") || strings.ContainsRune(d, 0x1b) || len([]rune(d)) > domain.MaxNoticeLine {
 			t.Errorf("detail %q", d)
 		}
 	}

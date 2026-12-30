@@ -109,3 +109,15 @@ func TestPromptMarksOtherPeoplesLines(t *testing.T) {
 		t.Errorf("a line of someone else reads as a request:\n%s", p)
 	}
 }
+
+func TestPromptAsksForAMarkdownReply(t *testing.T) {
+	t.Parallel()
+	for name, in := range map[string]domain.PromptInput{
+		"project": {Pending: []domain.Message{{Role: domain.RoleUser, Text: "hi"}}},
+		"main":    {Pending: []domain.Message{{Role: domain.RoleUser, Text: "hi"}}, Projects: []domain.ProjectFacts{}},
+	} {
+		if p := domain.Prompt(in); !strings.Contains(p, `"reply" is shown as Markdown`) {
+			t.Errorf("%s: no formatting rule:\n%s", name, p)
+		}
+	}
+}

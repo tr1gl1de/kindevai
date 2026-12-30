@@ -182,6 +182,7 @@ func (h *Handler) board(w http.ResponseWriter, r *http.Request) {
 		}
 		v := cardView(i, i.Key(b.Settings.Key).String(), b.BlockedBy[i.ID], t, b.Names)
 		v.Blocks = b.Blocks[i.ID]
+		v.Relations = relationsView(b.Relations[i.ID])
 		v.Blockers = cardBlockers(b.Blockers[i.ID])
 		out.Issues = append(out.Issues, v)
 	}
@@ -584,4 +585,16 @@ func (h *Handler) deleteLabel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// relationsView is nil when there is nothing to count.
+func relationsView(r domain.Relations) *RelationsView {
+	if r == (domain.Relations{}) {
+		return nil
+	}
+	v := &RelationsView{BlockedBy: r.BlockedBy, Blocks: r.Blocks, Parent: r.Parent}
+	if r.Subtasks > 0 {
+		v.Subtasks = &SubtasksView{Done: r.SubtasksDone, Total: r.Subtasks}
+	}
+	return v
 }

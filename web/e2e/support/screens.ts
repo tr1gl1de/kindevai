@@ -404,7 +404,7 @@ const youtrackDetail = {
   descriptionCut: false, reporter: "Maria Sokolova", createdAt: "2026-11-28T10:00:00Z", olderComments: false,
   comments: [{ author: "Anna Kovalenko", at: "2026-11-30T09:20:00Z", text: "The provider already returns a token. We need `customer_id` in the request.", cut: false }],
   attachments: [{ name: "saved-card.png", mime: "image/png", size: 184_320 }],
-  links: [{ relation: "depends on", issueId: "PAY-44", summary: "Send receipts by e-mail", resolved: true, href: "https://youtrack.example.com/issue/PAY-44", here: true }],
+  links: [{ kind: "blocked_by", relation: "depends on", issueId: "PAY-44", summary: "Send receipts by e-mail", resolved: true, href: "https://youtrack.example.com/issue/PAY-44", here: true }],
 };
 const youtrack = (status: object = {}): Screen["answer"] => ({
   path: /^\/api\/projects\/[^/]+\/(board|youtrack\/(board|issues|run-choices|issues\/PAY-\d+))$/,

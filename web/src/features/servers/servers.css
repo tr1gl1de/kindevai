@@ -1,7 +1,4 @@
 /* KIN-218: Servers and "Add server via SSH". Brand tokens only (Brand System v1.0). */
-.server-meter-cell {
-  min-width: 120px;
-}
 .server-cell-meter .meter {
   flex: 1 1 auto;
 }
@@ -16,7 +13,7 @@
 }
 .server-allocation-source {
   margin: 0 0 var(--space-8);
-  font-weight: var(--weight-strong);
+  color: var(--muted);
 }
 .server-live {
   margin-top: var(--space-12);
@@ -64,9 +61,8 @@
   max-height: 320px;
   overflow: auto;
   padding: var(--space-12);
-  border-radius: var(--radius);
-  background: var(--terminal-bg);
-  color: var(--terminal-fg);
+  border-radius: var(--radius-lg);
+  background: var(--well);
   font-family: var(--font-mono);
   font-size: var(--size-code);
   line-height: var(--leading-code);

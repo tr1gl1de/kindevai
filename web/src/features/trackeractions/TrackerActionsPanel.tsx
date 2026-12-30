@@ -9,7 +9,7 @@ import { useTrackerActions } from "./api";
 import "./trackeractions.css";
 
 const WORKING = ["RUNNING", "VERIFYING", "BLOCKED"];
-const TONES: Record<TrackerAction["status"], Tone> = { applied: "success", rejected: "danger", pending: "warning" };
+const TONES: Record<TrackerAction["status"], Tone> = { applied: "success", rejected: "danger", pending: "neutral" };
 /** The reason codes the Control Plane writes; any other one is shown as "other". */
 export const TRACKER_REASONS = [
   "kind", "issue_format", "other_project", "stage_required", "stage_format", "unexpected_stage", "commit_required", "commit_format",
@@ -46,7 +46,7 @@ export function TrackerActionsPanel({ taskId, live }: { taskId: string; live: bo
   const list = q.data?.actions ?? [];
   if (list.length === 0) return null;
   return (
-    <Card title={t("trackerActions.title")} className="tracker-actions" headingLevel={3}>
+    <Card title={t("trackerActions.title")} className="tracker-actions" headingLevel={3} flat>
       <ul className="plain-list tracker-list">
         {list.map((a, i) => (
           <ActionRow key={`${a.createdAt}-${i}`} a={a} />
@@ -68,7 +68,8 @@ function ActionRow({ a }: { a: TrackerAction }) {
           {what}
           {a.issue && <code className="tracker-issue">{a.issue}</code>}
         </span>
-        <Badge tone={TONES[a.status]}>{t(`trackerActions.status_${a.status}`)}</Badge>
+        {/* Waiting for a merge is the one pending action a person has to move on. */}
+        <Badge tone={a.status === "pending" && a.reason === "awaiting_merge" ? "warning" : TONES[a.status]}>{t(`trackerActions.status_${a.status}`)}</Badge>
       </div>
       {reason && <p className="tracker-reason">{t(`trackerActions.reason_${reason}`)}</p>}
       {a.text && (

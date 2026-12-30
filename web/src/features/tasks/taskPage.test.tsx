@@ -6,6 +6,7 @@ import type {
   Approval, BlockerList, DiscussionMessage, DiscussionThread, Health, Me, Project, PullRequest, Step, TaskDetail,
 } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
+import { openPlanReply } from "../../test/planReply";
 import { expectAccessible, expectStatus, renderApp } from "../../test/render";
 import { formatTime } from "../../ui/format";
 import { devBuild } from "../demo/build";
@@ -246,10 +247,10 @@ describe("task header (KIN-159)", () => {
     expect(h.querySelector(".task-action-hint")).toBeNull();
   });
 
-  it("shows one line under an empty activity log when the viewer cannot write", async () => {
+  it("shows one line under an empty plan discussion when the viewer cannot write", async () => {
     page(awaiting({ canManage: false, canMergeWithoutCI: false }), { me: member });
-    await renderApp("/tasks/t1");
-    const panel = await screen.findByRole("region", { name: "Activity" });
+    await renderApp("/tasks/t1?tab=plan");
+    const panel = await screen.findByRole("region", { name: "Plan discussion" });
     expect(await within(panel).findByText(/task's author, the Owner and project admins can write/)).toBeInTheDocument();
     expect(within(panel).queryByText(/No messages yet/)).not.toBeInTheDocument();
     expect(within(panel).queryByText(/messages used/)).not.toBeInTheDocument();
@@ -360,9 +361,9 @@ describe("task header (KIN-159)", () => {
     expect(within(h).queryByRole("link", { name: "Review and approve" })).toBeNull();
   });
 
-  it("has one main button, also with the chat open", async () => {
+  it("has one main button, also with the reply to the plan open", async () => {
     page(awaiting(), { approvals: [approval], messages: [msg({})] });
-    const { container } = await renderApp("/tasks/t1");
+    const { container } = await openPlanReply();
     expect(await screen.findByRole("button", { name: "Send" })).not.toHaveClass("primary");
     expect(container.querySelectorAll("main .button.primary")).toHaveLength(1);
   });
@@ -441,9 +442,9 @@ describe("task header (KIN-159)", () => {
     expect(within(h).getByRole("status")).toBe(status);
   });
 
-  it("shows members no actions and the chat read-only, with the reason", async () => {
+  it("shows members no actions and the plan discussion read-only, with the reason", async () => {
     page(awaiting({ canManage: false, canMergeWithoutCI: false }), { me: member, messages: [msg({})] });
-    await renderApp("/tasks/t1");
+    await renderApp("/tasks/t1?tab=plan");
     const h = await header();
     expect(within(h).queryByRole("button")).toBeNull();
     expect(await screen.findByText(/task's author, the Owner and project admins can write/)).toBeInTheDocument();
@@ -456,7 +457,10 @@ describe("task header (KIN-159)", () => {
     const h = await header();
     expect(within(h).getByRole("button", { name: /cancel/i })).toBeInTheDocument();
     expect(within(h).queryByRole("link", { name: /approve|request/i })).toBeNull();
-    expect(within(h).getByText("ivan")).toBeInTheDocument();
+    // KIN-684: who started it is among the details, not in the header.
+    expect(within(h).queryByText("ivan")).toBeNull();
+    await userEvent.click(screen.getByRole("tab", { name: "Details" }));
+    expect(await screen.findByText("ivan")).toBeInTheDocument();
   });
 
   it.each([
@@ -539,8 +543,9 @@ describe("task timeline (KIN-159)", () => {
     expect(within(prItem).getByRole("link", { name: "#7" })).toBeInTheDocument();
     expect(within(prItem).getByText("Merged")).toBeInTheDocument();
 
-    // The composer follows the timeline.
-    expect(screen.getByLabelText("Message to the agent")).toBeInTheDocument();
+    // KIN-684: the timeline is read here, written in the task's one chat.
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByRole("link", { name: "Write in the task chat" })).toHaveAttribute("href", "/tasks/t1#chat");
     await expectAccessible(container);
   });
 

@@ -33,8 +33,47 @@ Use HTTPS (the `--public-url` of the panel): the token is a password to your tas
 | `tracker_article` | any | read an article of the linked YouTrack project's Knowledge Base |
 | `tracker_create`, `tracker_comment`, `tracker_set_stage` | actions | add a task, comment, move to a stage; a stage that closes a task is refused |
 | `start_task` | actions | start the agent on a tracker task, as the card's button does |
+| `ask_project` | actions | ask the project's chat with the orchestrator, in free text (Owner or project admin) |
+| `get_project_chat` | any | follow that chat: messages, the state of the answer and why it waits, action cards (Owner or project admin) |
+| `list_artifacts` | any | files agents returned: the project's own, such as reports of its chat (Owner or project admin), or a task's |
+| `read_artifact` | any | read a text file of up to 1 MiB in parts |
 
 A read-only token does not get the action tools at all.
+
+## Ask the project's chat
+
+`ask_project` posts your agent's question or errand and returns a `cursor`; the answer comes later. Poll
+`get_project_chat` with `after` set to that cursor every few seconds. People ask in the same chat, so look for your own
+answer: a message with `toYou: true` and `repliesTo` equal to your cursor or later. With the code `run_failed` it is a
+failed try: `retrying: true` means keep polling, `retrying: false` that no answer comes. `state` is the chat's latest
+run, whoever asked (`waiting` with a `waitReason`, `running`, `answered`, `failed`). Send a `requestKey`: a retry with
+the same key posts nothing twice.
+
+In the chat the message is marked `[via MCP: <token name>]`. Whatever the orchestrator wants to change in answer to it
+becomes a card, even when the message names the task: a person confirms it in the panel, never a client over MCP.
+
+A report is the exception, as it only reads. A message that plainly asks for one in its first line ("Describe all of the
+business logic") starts it without a card: one per message, four an hour in a chat. It takes many minutes and needs Claude on a
+machine of the project; the limits of reports are in [Chats](../site/content/orchestrator.md#reports). The message
+with the code `report_done` or `report_failed` has `report` (`id`, `state`, `error`) and the `files` it ended in: get them as below.
+
+## Get the files
+
+`list_artifacts` with a `projectId` lists the project's files, with a `taskId` as well the files of that task, newest
+first. `read_artifact` answers a text file (Markdown, CSV, JSON, plain text) in parts of about 7000 characters: call it
+again with `offset` set to `next` until there is no `next`. The parts joined are the whole file, with secrets masked.
+
+Files of other kinds (images, PDF, archives) go over HTTP, with the same token:
+
+```sh
+curl -OJ -H "Authorization: Bearer $KINDEVAI_MCP_TOKEN" https://kindevai.example.com/mcp/artifacts/<id>
+```
+
+A text file can be downloaded this way too, whole and **with secrets masked**, so its size may differ from the listed one.
+Text over 1 MiB, or not valid UTF-8, is not masked and therefore not sent: `403`, download it in the panel. Other kinds
+are sent as stored and are not searched for secrets. The answer is always an attachment and `Range` resumes it. A file
+outside the token's projects, or one you may not see now, is a plain `404`. Downloads and readings are in the audit log
+with the token and the way (`read_artifact` or `http`); a resumed one is one entry an hour.
 
 ## What it cannot do
 
@@ -54,10 +93,11 @@ others read. A YouTrack write can answer `queued` (not confirmed yet, the same c
   tokens. Revoking a token works at once.
 - What a client writes (titles, descriptions, messages) is stored like your own words, marked
   `[via MCP: <token name>]` (in the tracker: in the description and in comments), and treated by agents as untrusted data. It does not widen rights or autonomy.
-- Text coming back is masked like the rest of the panel's outgoing text (secrets are replaced), long strings are cut
+- Text that tools return is masked like the rest of the panel's outgoing text (secrets are replaced), long strings are cut
   and lists are paged.
 - Limits: 30 requests at once and then one every 2 seconds per token, 60 and then one a second for all your tokens
-  together, 2 requests of a token in progress; 64 KiB per request; maintenance mode refuses
+  together, 2 requests of a token in progress; `ask_project`: 10 questions and then one a minute per token, 20 and then
+  one every 30 seconds for all your tokens; 2 downloads at once per person, 4 in all; 64 KiB per request; maintenance mode refuses
   actions but serves reads.
 - Tool calls are in the audit log: who, which token, which tool, which task — never the arguments. Every action is
   recorded before it runs and with its outcome; repeats of the same read are recorded once a minute.
@@ -65,5 +105,6 @@ others read. A YouTrack write can answer `queued` (not confirmed yet, the same c
 ## Protocol
 
 Streamable HTTP at `/mcp`, `POST` only, one JSON answer per request: no streams, no sessions, no open connections.
+Files are at `/mcp/artifacts/<id>`, `GET` and `HEAD` only.
 Protocol revisions `2026-07-28`, `2025-11-25` and `2025-06-18`. A browser request from a foreign `Origin` is
 refused. A missing, unknown, expired or revoked token gets a bare `401`.

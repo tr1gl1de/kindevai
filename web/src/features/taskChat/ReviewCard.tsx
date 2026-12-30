@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Badge, type Tone } from "../../ui/Badge";
+import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { DecisionShell } from "../../ui/DecisionCard";
 import { ExternalLink } from "../../ui/ExternalLink";
@@ -14,8 +14,8 @@ import "./reviewCard.css";
 
 const MAX_COMMENT = 4000;
 const MAX_CI_LINE = 160;
-// The tones of the pull request's own CI badge (tasks/workBadges): one state, one colour. No CI claims nothing.
-const CI_TONE: Record<ReviewCardData["ci"], Tone> = { passed: "success", failed: "danger", pending: "info", waived: "neutral" };
+// A badge only for a CI that failed or still runs (the tones of the pull request's own badge, tasks/workBadges, KIN-583);
+// a passed or waived one is plain words (calm-ui).
 
 export interface ReviewCardProps {
   card: ReviewCardData;
@@ -114,7 +114,8 @@ export function ReviewCard({ card, onMerge, onRework, busy = null, error, level 
 
   return (
     <DecisionShell state="open" heading={t("reviewCard.title")} headingId={`${id}-h`} level={level}
-      badge={<Badge tone={CI_TONE[card.ci]}>{t(`reviewCard.ci_${card.ci}`)}</Badge>}>
+      badge={card.ci === "failed" || card.ci === "pending" ? <Badge tone={card.ci === "failed" ? "danger" : "info"}>{t(`reviewCard.ci_${card.ci}`)}</Badge>
+        : <span className="muted small">{t(`reviewCard.ci_${card.ci}`)}</span>}>
       <div className="review-card-body">
       <ul className="review-card-pulls plain-list">
         {card.pulls.map((p) => (
@@ -138,7 +139,8 @@ export function ReviewCard({ card, onMerge, onRework, busy = null, error, level 
       <p className="row review-card-reviewer">
         {card.reviewer ? (
           <>
-            <Badge tone={card.reviewer.verdict === "approve" ? "success" : "warning"}>{t(`reviewCard.verdict_${card.reviewer.verdict}`)}</Badge>{" "}
+            {card.reviewer.verdict === "approve" ? <span>{t("reviewCard.verdict_approve")}</span>
+              : <Badge tone="warning">{t(`reviewCard.verdict_${card.reviewer.verdict}`)}</Badge>}{" "}
             {card.reviewer.findings > 0 && <span>{t("reviewCard.findings", { count: card.reviewer.findings })}</span>}
             {card.reviewer.summary && <span className="review-card-summary">{card.reviewer.summary}</span>}
           </>

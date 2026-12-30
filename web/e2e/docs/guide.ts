@@ -141,7 +141,9 @@ export const shots: Shot[] = [
     screen: visual("integrations-github-new"),
     act: async (page, t) => page.getByRole("button", { name: t("githubConnect.connect") }).click(),
     crop: (page, t) => page.getByRole("form", { name: t("githubConnect.form") }),
-    marks: [at("githubConnect.account", (s, t) => s.getByRole("radiogroup", { name: t("githubConnect.account") })), choice("githubConnect.administration"), button("githubConnect.connect")],
+    marks: [at("githubConnect.account", (s, t) => s.getByRole("radiogroup", { name: t("githubConnect.account") })), choice("githubConnect.administration"),
+      // The page behind the dialog has a button of the same name (KIN-686).
+      at("githubConnect.connect", (s, t) => s.getByRole("form", { name: t("githubConnect.form") }).getByRole("button", { name: t("githubConnect.connect"), exact: true }))],
   },
   {
     key: "github-install",
@@ -411,8 +413,8 @@ export const shots: Shot[] = [
     act: async (page, t) => {
       await page.goto("/tasks?state=all");
       await page.getByRole("link", { name: "Save cards for returning customers" }).first().click();
-      // KIN-563: the finished task's steps (a lazy chunk) with what the agent reported and who checked it.
-      await page.getByRole("region", { name: t("tasks.stepsTitle"), exact: true }).getByText(t("tasks.doneReview"), { exact: true }).first().waitFor();
+      // KIN-563: the finished task's steps (a lazy chunk): what the agent reported, and the row its checks are folded in (KIN-684).
+      await page.getByRole("region", { name: t("tasks.stepsTitle"), exact: true }).getByText(t("tasks.feedHow"), { exact: true }).first().waitFor();
     },
     crop: main,
     height: 900,

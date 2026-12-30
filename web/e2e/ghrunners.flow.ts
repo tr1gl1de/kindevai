@@ -287,7 +287,8 @@ test("the runner page says why it stands, asks before an action and edits one se
   await expect(ask).toBeHidden();
 
   const settings = page.getByRole("region", { name: "Settings of this runner" });
-  const line = settings.locator("details", { has: page.getByRole("heading", { name: "Priority" }) });
+  await settings.getByText("More settings").click();
+  const line = settings.locator("details.gh-line", { has: page.getByRole("heading", { name: "Priority" }) });
   await expect(line.locator("summary")).toContainText("30");
   await line.locator("summary").click();
   const exact = line.getByRole("spinbutton", { name: "Priority: exact value" });

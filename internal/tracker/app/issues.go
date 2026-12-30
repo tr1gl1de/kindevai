@@ -32,7 +32,7 @@ type IssueDetails struct {
 
 // LinkDetails is a link seen from the card.
 type LinkDetails struct {
-	Kind  string // blocks | blocked_by | relates
+	Kind  string // blocks | blocked_by | parent | subtask | relates (domain.Link.KindFrom)
 	Issue domain.Issue
 	Key   string
 	Done  bool
@@ -402,10 +402,7 @@ func (s *Service) details(ctx context.Context, p project, i domain.Issue) (Issue
 		if !ok {
 			continue
 		}
-		kind := string(l.Kind)
-		if l.Kind == domain.LinkBlocks && l.To == i.ID {
-			kind = "blocked_by"
-		}
+		kind := l.KindFrom(i.ID)
 		ld := LinkDetails{Kind: kind, Issue: o, Key: o.Key(p.settings.Key).String(),
 			Done: cols[o.ColumnID].Category == domain.CategoryDone}
 		d.Links = append(d.Links, ld)

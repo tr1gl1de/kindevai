@@ -36,11 +36,11 @@ export function MessageArtifacts({ taskId, files }: { taskId: string; files: Art
       <ul className="plain-list stack file-cards" aria-label={t("artifacts.answerFiles")}>
         {files.map((a) => (
           <li key={a.id}>
-            <FileCard taskId={taskId} a={a} headingLevel={4} canLink={canLink} canDelete={canDelete} onPreview={p.show} />
+            <FileCard source={taskId} a={a} headingLevel={4} canLink={canLink} canDelete={canDelete} onPreview={p.show} />
           </li>
         ))}
       </ul>
-      {p.open && <ArtifactPreview taskId={taskId} a={p.open.a} opener={p.open.opener} share={p.open.share} canDelete={canDelete} onClose={p.close} />}
+      {p.open && <ArtifactPreview source={taskId} a={p.open.a} opener={p.open.opener} share={p.open.share} canDelete={canDelete} onClose={p.close} />}
     </>
   );
 }
@@ -110,7 +110,7 @@ export function ArtifactsPanel({ taskId, stepTitles = {}, flat }: { taskId: stri
             <ul className="plain-list stack file-cards">
               {g.artifacts.map((a) => (
                 <li key={a.id}>
-                  <FileCard taskId={taskId} a={a} headingLevel={4} canLink={canLink} canDelete={canDelete} onPreview={p.show} />
+                  <FileCard source={taskId} a={a} headingLevel={4} canLink={canLink} canDelete={canDelete} onPreview={p.show} />
                 </li>
               ))}
             </ul>
@@ -122,7 +122,7 @@ export function ArtifactsPanel({ taskId, stepTitles = {}, flat }: { taskId: stri
   return (
     <Card title={t("artifacts.title")} flat={flat} className="artifacts-panel">
       {body}
-      {p.open && <ArtifactPreview taskId={taskId} a={p.open.a} opener={p.open.opener} share={p.open.share} canDelete={canDelete} onClose={p.close} />}
+      {p.open && <ArtifactPreview source={taskId} a={p.open.a} opener={p.open.opener} share={p.open.share} canDelete={canDelete} onClose={p.close} />}
     </Card>
   );
 }

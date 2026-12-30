@@ -15,8 +15,11 @@ export default {
       {
         "font-weight": [/^var\(--weight-[a-z]+\)$/, /^(?:inherit|initial|unset|revert|revert-layer)$/],
         font: ["inherit"],
+        // KIN-672: a size and a face are the tokens' too.
+        "font-size": [/^var\(--size-[a-z0-9]+\)$/, "inherit"],
+        "font-family": [/^var\(--font-(?:ui|display|mono)\)$/, "inherit", '"Kindevai Consolas"'],
       },
-      { message: (property, value) => `"${property}: ${value}": a weight is a --weight-* role of src/styles/tokens.css` },
+      { message: (property, value) => `"${property}: ${value}": use a --weight-*, --size-* or --font-* role of src/styles/tokens.css` },
     ],
     "declaration-property-value-disallowed-list": [
       {

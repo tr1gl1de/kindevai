@@ -39,6 +39,8 @@ type Subject struct {
 	OnlyTask string
 	// Admit (optional) is asked before anything else of a call of a known operation: a *Refusal stops it.
 	Admit func(ctx context.Context) error
+	// Run (optional) is the caller's own handle of the run behind the subject, for a Private operation.
+	Run any
 	// Shape (optional) is what a read answers to this subject, for a caller that may pass on less than the person sees.
 	Shape func(o Operation, result any) (any, error)
 }
@@ -62,7 +64,10 @@ const (
 // checks the person's own rights and words its refusals.
 type Extension struct {
 	Operation
-	Do func(ctx context.Context, c Subject, args json.RawMessage, call *Call) (any, error)
+	// ProjectOf names the project of the arguments when the schema has no projectId (KIN-706); it is admitted all the
+	// same. ErrNotFound: no such thing.
+	ProjectOf func(ctx context.Context, args json.RawMessage) (string, error)
+	Do        func(ctx context.Context, c Subject, args json.RawMessage, call *Call) (any, error)
 }
 
 // Origin is where the call comes from, for the audit log and the mark on what it writes.
@@ -286,6 +291,8 @@ const (
 	RightStop  Right = "stop"  // pause and continue the task
 	RightQueue Right = "queue" // order the queue (Owner or project manager)
 	RightEdit  Right = "edit"  // change the cards of the project's tracker
+	// RightManageAI: use the project's chat with the orchestrator (Owner or project admin).
+	RightManageAI Right = "manage_ai"
 )
 
 // Operation describes one operation: what a transport needs to offer it.
@@ -296,4 +303,7 @@ type Operation struct {
 	Action      bool // changes something; false: reads
 	Right       Right
 	GateAs      string // of a write: the orchestrator's action whose gate rule covers it
+	// Private: one run's own tool (KIN-701). Only a Subject whose Only names it is offered it; it has no gate rule, and
+	// maintenance mode does not refuse it.
+	Private bool
 }

@@ -224,7 +224,7 @@ type ImportItem struct {
 
 // ImportLink is a link of an imported issue, seen from it.
 type ImportLink struct {
-	Kind string `json:"kind"` // blocks | blocked_by | relates
+	Kind string `json:"kind"` // blocks | blocked_by | parent | subtask | relates
 	To   string `json:"to"`   // external id
 }
 
@@ -253,8 +253,19 @@ type SourceLink struct {
 	TargetToSource string // e.g. "depends on"
 }
 
-// Kind maps the link onto the board's kinds: dependencies block, every other type relates.
+// Kind maps the link onto the board's kinds. YouTrack's own types Subtask and Depend are known by their name, which is
+// the same in every language; another type blocks when it is worded so, and relates otherwise.
 func (l SourceLink) Kind() string {
+	switch name := strings.TrimSpace(l.Type); {
+	case strings.EqualFold(name, "Subtask") && l.Outward:
+		return string(LinkParent)
+	case strings.EqualFold(name, "Subtask"):
+		return kindSubtask
+	case strings.EqualFold(name, "Depend") && l.Outward:
+		return string(LinkBlocks)
+	case strings.EqualFold(name, "Depend"):
+		return kindBlockedBy
+	}
 	word := func(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 	blocks := func(s string) bool { return s == "blocks" || s == "is required for" }
 	blocked := func(s string) bool { return s == "depends on" || s == "is blocked by" || s == "blocked by" }
@@ -271,7 +282,7 @@ func (l SourceLink) Kind() string {
 	if sourceBlocks == l.Outward {
 		return string(LinkBlocks)
 	}
-	return "blocked_by"
+	return kindBlockedBy
 }
 
 // ImportTitle makes a card title of an issue summary: one line of printable characters, cut to the limit; fallback

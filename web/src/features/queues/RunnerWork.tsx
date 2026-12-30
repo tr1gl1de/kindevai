@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Button, buttonClass } from "../../ui/Button";
-import { Card } from "../../ui/Card";
+import { Section } from "../../ui/Card";
 import { errorMessage } from "../../ui/errors";
 import { Loading } from "../../ui/feedback";
 import { useProjects } from "../projects/api";
@@ -18,9 +18,8 @@ export function RunnerWork({ runnerId }: { runnerId: string }) {
   const projects = useProjects();
   const r = q.data?.runners.find((x) => x.id === runnerId);
   return (
-    <Card
+    <Section
       title={t("queues.runnerWork")}
-      className="page-section"
       actions={<Link className={buttonClass("ghost", "sm")} to="/queues?view=runners"><Icon of={queuesIcon} size={16} />{t("queues.openQueue")}</Link>}
     >
       {q.isPending ? (
@@ -46,6 +45,6 @@ export function RunnerWork({ runnerId }: { runnerId: string }) {
           />
         </>
       )}
-    </Card>
+    </Section>
   );
 }

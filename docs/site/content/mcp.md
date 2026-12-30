@@ -78,7 +78,7 @@ you may do now, and its requests are limited in rate and in how many run at once
 
 ## What your agent can do { #tools }
 
-The panel offers 22 operations. A read-only token gets the first group only; the other group needs a token with actions.
+The panel offers 26 operations. A read-only token gets the first group only; the other group needs a token with actions.
 
 | Token | Operations |
 |---|---|
@@ -87,6 +87,13 @@ The panel offers 22 operations. A read-only token gets the first group only; the
 | Actions | `create_task`, `send_message`, `answer_question` (simple plans only), `stop_task`, `continue_task` |
 | Actions | `tracker_create`, `tracker_comment`, `tracker_set_stage` (a stage that closes a task is refused), `start_task` |
 | Actions | `raise_task`, `pin_task`, `unpin_task`: the order of the queue (Owner or project manager) |
+| Any | `get_project_chat`: the project's chat with the orchestrator, for the Owner and project admins |
+| Any | `list_artifacts`, `read_artifact`: files agents returned for a task or, for the Owner and project admins, for the project. Text of up to 1 MiB is read in parts; `GET /mcp/artifacts/<id>` with the same token downloads a file. Secrets in text are masked either way; longer text is only in the panel |
+| Actions | `ask_project`: ask that chat in free text; every change it proposes waits for a person's confirmation in the panel |
+
+Limits to know: a text file read or downloaded over MCP comes with secrets masked; text over 1 MiB or not in UTF-8 is
+refused (`403` on download; download it in the panel). A change asked for in a message sent over MCP always waits for a person's tap
+in the panel; only a [report](orchestrator.md#reports), which changes nothing, may start by itself.
 
 ## What it cannot do { #cannot }
 

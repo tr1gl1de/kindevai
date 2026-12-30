@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Blocker, TaskList, TaskListItem, WaitReason } from "../../api/types";
@@ -10,6 +11,8 @@ import { FilterBar } from "../../ui/FilterBar";
 import { Icon } from "../../ui/Icon";
 import { integrationsIcon, projectsIcon } from "../../ui/icons";
 import { Intro } from "../../ui/Intro";
+import { RelationCount } from "../../ui/RelationCount";
+import { StageTrack } from "../../ui/StageTrack";
 import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
 import { errorMessage, useLoadFailed } from "../../ui/errors";
@@ -21,8 +24,9 @@ import { useProjects } from "../projects/api";
 import { useRequestLimits } from "../request/api";
 import { RequestDialog } from "../request/RequestDialog";
 import { BY_HOLD, useTaskPages, useTasks } from "./api";
-import { AgentTimeValue, CalendarValue, TaskStateBadge } from "./badges";
+import { AgentTimeValue, TaskStateBadge } from "./badges";
 import { groupFromAddress, groupWord, inGroup, OWNER_STATES, ownerState } from "./ownerState";
+import { stageOf } from "./stage";
 import { useHolds } from "./useHolds";
 import "./tasks.css";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -104,8 +108,9 @@ export function TasksPage() {
         <RequestDialog target={{ kind: "task", projects: manageable, projectId: projectId || undefined }} onClose={close} />
       )}
       {/* With no task at all there is nothing to filter or to add up (Carbon, empty states). */}
-      {!empty && <FilterBar
+      {!empty && <div className="task-filters"><FilterBar
         label={t("tasks.filters")}
+        named={[names.get(projectId), state && (state === ALL ? t("tasks.allStates") : groupWord(t, state, owner))].filter((x) => !!x) as string[]}
         active={[projectId, state].filter(Boolean).length}
         onClear={() => changeParams((p) => ["projectId", "state"].forEach((k) => p.delete(k)))}
       >
@@ -126,14 +131,15 @@ export function TasksPage() {
             </option>
           ))}
         </SelectField>
-      </FilterBar>}
+      </FilterBar>
+        {list.data && !listFailed && list.data.total.status !== "none" && <AgentTimeSummary total={list.data.total} />}
+      </div>}
       {list.isPending || late || (byHold && holdsLoading) || (noActive && every.isLoading) ? (
         <Skeleton variant="table" columns={4} />
       ) : listFailed || !list.data ? (
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
       ) : (
         <>
-          {!empty && <AgentTimeSummary total={list.data.total} />}
           {byHold && !known && <p className="muted">{t("tasks.holdsUnknown")}</p>}
           {shown.length === 0 ? (
             finished ? (
@@ -207,7 +213,7 @@ function useOlderPages(list: ReturnType<typeof useTaskPages>, filter: string) {
   return { listRef, more, added: last.added.length, error: last.error };
 }
 
-/** KIN-182: the filter's agent time as a compact summary line above the list (it was a card that pushed the list down). */
+/** KIN-182, KIN-684: the filter's agent time, at the end of the filters' own row; nothing where no agent worked. */
 function AgentTimeSummary({ total }: { total: TaskList["total"] }) {
   const { t } = useTranslation();
   const id = useId();
@@ -233,7 +239,7 @@ function TaskTable({ items, names, holds }: { items: TaskListItem[]; names: Map<
       key: "task",
       header: t("tasks.colTask"),
       linkText: (task) => task.title,
-      render: (task) => task.youtrackIssue && <div className="muted">{task.youtrackIssue}</div>,
+      render: (task) => keyLine(t, task, holds.get(task.id)),
       sortValue: (task) => task.title,
       className: "cell-main",
     },
@@ -253,20 +259,20 @@ function TaskTable({ items, names, holds }: { items: TaskListItem[]; names: Map<
         <>
           <TaskStateBadge state={task.state} reason={task.blockReason} holds={holds.get(task.id)} group={task.group} />
           <WhyWaits reason={task.blockReason} holds={holds.get(task.id)} />
+          <RowStage task={task} holds={holds.get(task.id)} />
         </>
       ),
       sortValue: (task) => OWNER_STATES.indexOf(inGroup(ownerState(task.state, { reason: task.blockReason, holds: holds.get(task.id) }), task.group).state),
     },
-    // KIN-182: beside the context panel (1440 px) and on a tablet the plan, created and calendar columns drop out first.
-    { key: "revision", header: t("tasks.colRevision"), render: (task) => task.planRevision || "—", hideBelow: 1000, className: "cell-nowrap" },
+    // KIN-684: the plan's version and the calendar time are on the task's page.
     {
       key: "agentTime",
       className: "cell-nowrap",
       header: t("tasks.colAgentTime"),
-      render: (task) => <AgentTimeValue ms={task.time.agentMs} status={task.time.agentStatus} />,
+      render: (task) => (task.time.agentStatus === "none" ? <Nothing name={t("tasks.work_none")} />
+        : <AgentTimeValue ms={task.time.agentMs} status={task.time.agentStatus} />),
       sortValue: (task) => task.time.agentMs,
     },
-    { key: "calendar", header: t("tasks.colCalendar"), render: (task) => <CalendarValue time={task.time} />, hideBelow: 1100, className: "cell-nowrap" },
     {
       key: "created",
       inList: "facts",
@@ -287,6 +293,42 @@ function TaskTable({ items, names, holds }: { items: TaskListItem[]; names: Map<
         rowHref={(task) => `/tasks/${encodeURIComponent(task.id)}`}
         listBelow={DENSE_LIST_BELOW}
       />
+    </div>
+  );
+}
+
+/** No value: a dash to look past, and what it means for a screen reader. */
+function Nothing({ name }: { name: string }) {
+  return (
+    <span className="muted">
+      <span aria-hidden="true">—</span>
+      <span className="visually-hidden">{name}</span>
+    </span>
+  );
+}
+
+/** Under the title: the issue the task came from and how many cards it is linked with; nothing when there is neither. */
+function keyLine(t: TFunction, task: TaskListItem, holds?: Blocker[]) {
+  // The cards the line under the state already names are not counted again (the board's cards do the same).
+  const named = whatHolds(t, holds).lead?.kind === "dependency";
+  const links = task.relations && { ...task.relations, blockedBy: named ? undefined : task.relations.blockedBy };
+  const linked = !!links && !!(links.parent || links.blockedBy || links.blocks || links.subtasks?.total);
+  if (!task.youtrackIssue && !linked) return undefined;
+  return (
+    <div className="muted">
+      {task.youtrackIssue}
+      {linked && <> <RelationCount {...links} /></>}
+    </div>
+  );
+}
+
+/** Where the task is, short. A finished one is the state's word alone; how it goes there is the badge's to say. */
+function RowStage({ task, holds }: { task: TaskListItem; holds?: Blocker[] }) {
+  const stage = stageOf(task, holds);
+  if (!stage || stage === "done") return null;
+  return (
+    <div className="task-row-stage">
+      <StageTrack compact at={stage} />
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
 import { DataTable, type Column } from "../../ui/DataTable";
+import { Disclosure } from "../../ui/Disclosure";
 import { TextField } from "../../ui/Field";
 import { SecretField } from "../../ui/SecretField";
 import { Slider } from "../../ui/Slider";
@@ -224,7 +225,9 @@ function Webhook({ settings, onDone }: { settings: IntakeSettings; onDone: () =>
       }
     >
       <p>{t("intake.webhookAbout")}</p>
-      <p className="muted small webhook-call">{t("intake.webhookHint", { path: `${window.location.origin}${settings.webhookPath}`, header: settings.webhookHeader })}</p>
+      <Disclosure className="learn-more" title={t("intake.webhookHow")}>
+        <p className="muted small webhook-call">{t("intake.webhookHint", { path: `${window.location.origin}${settings.webhookPath}`, header: settings.webhookHeader })}</p>
+      </Disclosure>
       <SecretField
         ref={register("webhookSecret")}
         label={t("intake.webhookSecret")}
@@ -315,6 +318,9 @@ function UserLinks({ links }: { links: YouTrackUserLink[] }) {
         <div>
           <h4>{t("intake.usersTitle")}</h4>
           <p className="muted small">{t("intake.usersHint")}</p>
+          <Disclosure className="learn-more" title={t("ui.learnMore")}>
+            <p className="muted small">{t("intake.usersMore")}</p>
+          </Disclosure>
         </div>
         <Button size="sm" onClick={() => setAdding(true)}>
           {t("intake.linkUser")}

@@ -54,8 +54,10 @@ with `cd $ROOT` (it reads `.env` itself — never read or print `.env`). `TT` = 
     leave no background watchers.
 
 ## CI wait
-A foreground command is cut off at 10 minutes, so wait in bounded rounds:
-`timeout 540 gh pr checks <pr> --watch --interval 20; echo exit=$?`. Exit 124 = still running → repeat. Otherwise
+A foreground command is cut off at 10 minutes, so wait in bounded rounds: run
+`gh pr checks <pr> --watch --interval 20` as a plain command with the Bash tool's `timeout` set to 600000. Do not wrap it
+in `timeout` (or `watch`, `nohup`…): the git guard hook cannot check a wrapped `gh` and blocks it. Cut off = still
+running → repeat. Otherwise
 read `gh pr checks <pr>`: merge-ready only when every check except `visual` is `pass` (a failing or pending `visual`
 does not block). Never merge on a timeout, an error or a pending required check. No background `--watch` loops.
 

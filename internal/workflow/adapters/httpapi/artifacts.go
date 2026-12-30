@@ -84,6 +84,8 @@ func (h *Handler) registerArtifacts(mux httpx.Router) {
 	mux.HandleFunc("GET /api/tasks/{id}/artifacts", h.listArtifacts)
 	mux.HandleFunc("GET /api/tasks/{id}/artifacts/{art}", h.downloadArtifact)
 	mux.HandleFunc("DELETE /api/tasks/{id}/artifacts/{art}", h.deleteArtifact)
+	mux.HandleFunc("GET /api/projects/{id}/files", h.listProjectFiles)
+	mux.HandleFunc("GET /api/projects/{id}/files/{fileId}", h.downloadProjectFile)
 }
 
 func (h *Handler) artifactFail(w http.ResponseWriter, err error) {
@@ -134,6 +136,18 @@ func (h *Handler) downloadArtifact(w http.ResponseWriter, r *http.Request) {
 		h.artifactFail(w, err)
 		return
 	}
+	h.serveArtifact(w, r, d)
+}
+
+// SendAttachment sends an opened artifact to a client outside the panel (KIN-706): as the panel's download, never inline.
+func (h *Handler) SendAttachment(w http.ResponseWriter, r *http.Request, d app.ArtifactDownload) {
+	plain := r.Clone(r.Context())
+	plain.URL.RawQuery = ""
+	h.serveArtifact(w, plain, d)
+}
+
+// serveArtifact sends an opened artifact with the download headers, audited, and closes it.
+func (h *Handler) serveArtifact(w http.ResponseWriter, r *http.Request, d app.ArtifactDownload) {
 	defer func() { _ = d.File.Close() }()
 	a, f := d.Artifact, d.File
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(httpx.DownloadTimeout))
@@ -149,7 +163,11 @@ func (h *Handler) downloadArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	hd := w.Header()
 	hd.Set("Content-Type", ct)
-	if cd := mime.FormatMediaType(disposition, map[string]string{"filename": a.Name}); cd != "" {
+	name, tag := a.Name, a.SHA256
+	if d.SentTag != "" {
+		name, tag = d.SentName, d.SentTag
+	}
+	if cd := mime.FormatMediaType(disposition, map[string]string{"filename": name}); cd != "" {
 		hd.Set("Content-Disposition", cd)
 	} else {
 		hd.Set("Content-Disposition", disposition)
@@ -157,7 +175,7 @@ func (h *Handler) downloadArtifact(w http.ResponseWriter, r *http.Request) {
 	hd.Set("X-Content-Type-Options", "nosniff")
 	hd.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	hd.Set("Cache-Control", "private, no-cache")
-	hd.Set("ETag", `"`+a.SHA256+`"`)
+	hd.Set("ETag", `"`+tag+`"`)
 	// KIN-198: audited by what the response sends, decided when http.ServeContent picks its status.
 	aw := &auditedDownload{ResponseWriter: w, audit: func(code int) error {
 		if r.Method != http.MethodGet || code != http.StatusOK && code != http.StatusPartialContent {

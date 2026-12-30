@@ -344,7 +344,7 @@ func (s *Service) UseShare(ctx context.Context, token string, c ShareClient) (do
 	if err != nil {
 		return a, nil, err
 	}
-	f, err := s.ArtifactFiles.Open(a.TaskID, a.ID)
+	f, err := s.ArtifactFiles.Open(a.Dir(), a.ID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return a, nil, ErrShareGone
 	}

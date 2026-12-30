@@ -1374,6 +1374,8 @@ export interface AgentTime {
 
 export interface TaskListItem extends Task {
   time: TaskTime;
+  /** What the task's tracker card is linked with; absent when there is nothing to count (KIN-688). */
+  relations?: RelationSummary;
   /** The task's group as the server's filter and figures have it (KIN-627). */
   group?: "preparing" | "waiting" | "working" | "done" | "failed" | "closed";
 }
@@ -2027,6 +2029,9 @@ export interface DiscussionLimits {
   chatAnswerTimeoutSec?: number;
   chatAnswerTokens?: number;
   chatQueueTimeoutSec?: number;
+  /** The cap of a project report's run (KIN-701); 0 or absent in a PUT keeps the stored value. */
+  reportTimeoutSec?: number;
+  reportTokens?: number;
 }
 
 export interface DiscussionThread {
@@ -2216,6 +2221,11 @@ export interface Artifact {
   /** ?inline=1 is allowed. */
   inline: boolean;
   createdAt: string;
+}
+
+/** GET /api/projects/{id}/files: the files of the project's chat (KIN-699), newest first. */
+export interface ProjectFileList {
+  files: Artifact[];
 }
 
 /** The artifacts of one attempt (a plan chat turn or a task step), oldest first. */
@@ -2682,7 +2692,25 @@ export type IssuePriority = "critical" | "high" | "normal" | "low";
 /** "agent" (the platform's agent under the current routing) or "user:<id>". */
 export type IssueAssignee = "agent" | `user:${string}`;
 export type CommentAuthorKind = "user" | "agent" | "system";
-export type IssueLinkKind = "blocks" | "blocked_by" | "relates";
+/**
+ * A link as seen from the issue that lists it (KIN-687): the issue "blocks" the other one, is "blocked_by" it, is its
+ * "parent" (the other one is a subtask), is its "subtask" (the other one is the parent), or "relates" to it.
+ */
+export type IssueLinkKind = "blocks" | "blocked_by" | "parent" | "subtask" | "relates";
+
+/**
+ * A card's links in numbers (KIN-688), for list rows and cards; each part is absent when there is nothing to count. Links
+ * that only relate are not counted, nor is what the reader may not see or what belongs to another project.
+ */
+export interface RelationSummary {
+  /** Open issues blocking this one. */
+  blockedBy?: number;
+  /** Open issues this one blocks while it is open itself. */
+  blocks?: number;
+  subtasks?: { done: number; total: number };
+  /** It is a subtask. */
+  parent?: boolean;
+}
 
 /** A workflow task's tracker issue; href links to YouTrack or /issues/<key> when known. */
 export interface IssueRef {
@@ -2741,6 +2769,8 @@ export interface IssueCard {
   repository?: string;
   blockedBy?: string[];
   blocks?: string[];
+  /** The links in numbers; on the board only. */
+  relations?: RelationSummary;
   task?: IssueTask;
   /** What holds the card now; on the board only (KIN-244), GET /api/blockers?issue=<key> has the details. */
   blockers?: CardBlocker[];
@@ -2808,6 +2838,8 @@ export interface YouTrackIssue {
   resolved: boolean;
   /** Only some people see it in YouTrack; the Owner alone gets it. */
   restricted?: boolean;
+  /** Its links in numbers; on the board and the list. */
+  relations?: RelationSummary;
   task?: IssueTask;
   blockers?: CardBlocker[];
   /** A card somebody moved: on its way to YouTrack, or refused, with YouTrack's own sentence if it gave one (untrusted). */
@@ -2857,7 +2889,8 @@ export interface YouTrackIssueDetail {
   comments: { author: string; at: string; text: string; cut: boolean; restricted?: boolean }[];
   olderComments: boolean;
   attachments: { name: string; mime?: string; size: number }[];
-  links: { relation: string; issueId: string; summary?: string; resolved: boolean; href: string; here: boolean }[];
+  /** kind: what the link means; relation: YouTrack's own wording, in the language of the instance. */
+  links: { kind: IssueLinkKind; relation: string; issueId: string; summary?: string; resolved: boolean; href: string; here: boolean }[];
 }
 
 /** GET /api/projects/{id}/youtrack/run-choices. */
@@ -3598,6 +3631,27 @@ export interface ProjectChatMessage {
   params?: OrchestratorNoticeParams;
   /** One's own messages only: the draft's key (KIN-620). */
   requestKey?: string;
+  /** KIN-704: the report this message is about. */
+  report?: OrchestratorReport;
+  /** KIN-704: files that came with the message, downloaded from the project (KIN-699). */
+  files?: OrchestratorFile[];
+}
+
+/** KIN-704: how a report stands (KIN-701). `error` is a code: why it failed, or why it still waits. */
+export interface OrchestratorReport {
+  id: string;
+  state: "queued" | "running" | "done" | "failed" | "stopped";
+  error?: string;
+  /** The project the report and its files belong to: the chat over all projects needs it. */
+  projectId?: string;
+}
+
+export interface OrchestratorFile {
+  id: string;
+  name: string;
+  size: number;
+  kind: ArtifactKind;
+  contentType: string;
 }
 
 /** Parameters of a platform message. What is under `untrusted` is other people's or the agent's text: text only. */
@@ -3623,6 +3677,11 @@ export interface OrchestratorLive {
   toolsNext: number;
   /** More calls wait (cut by the size cap): read again at once. */
   toolsCapped?: boolean;
+  /**
+   * KIN-700: the reply while it is written, after `replyAfter=`; absent when there is nothing to show. Send `next` as
+   * `replyAfter` next. A `from` other than the `replyAfter` sent: `text` replaces what was read before. Untrusted text.
+   */
+  reply?: { text: string; from: number; next: number };
 }
 
 export interface UncoveredProject {

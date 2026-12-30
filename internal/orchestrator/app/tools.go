@@ -165,6 +165,7 @@ type toolRun struct {
 	scope                         []domain.ProjectRef
 	turn                          *turn
 	uncovered                     []string // projects of the chat the run was not told of
+	external                      bool
 }
 
 // lookup finds the running run a token was made for; domain.ErrStaleRun for every other token.
@@ -194,7 +195,7 @@ func (r *Runs) lookup(token string) (toolRun, error) {
 				}
 			}
 		}
-		return toolRun{uncovered: left, chat: chat, runID: run.ID, messageID: st.messageID, words: st.ownerText, author: st.author, keys: st.keys,
+		return toolRun{external: st.external, uncovered: left, chat: chat, runID: run.ID, messageID: st.messageID, words: st.ownerText, author: st.author, keys: st.keys,
 			book: st.book.Clone(), board: st.board, scope: scope, turn: st.turn}, nil
 	}
 	return toolRun{}, domain.ErrStaleRun
@@ -321,11 +322,16 @@ func (r *Runs) ToolWrite(ctx context.Context, token, tool, projectID string, arg
 	if len(actions) == 0 {
 		return nil, fmt.Errorf("%w: %s", ErrToolRefused, NotCovered)
 	}
-	policy := r.policy(policyInput{words: run.words, keys: run.keys, gate: turn.gate,
+	policy := r.policy(policyInput{external: run.external, words: run.words, keys: run.keys, gate: turn.gate,
 		allow: func() bool {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			return r.state(run.chat).allowAuto(r.Svc.Now())
+		},
+		report: func() bool {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			return r.state(run.chat).allowReport(r.Svc.Now())
 		},
 		created: func(key string) bool { return turn.keys[key] }})
 	locked := func(a *domain.Action) (Verdict, string) {

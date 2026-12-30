@@ -14,6 +14,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/identity/app"
 	identity "github.com/tr1gl1de/kindevai/internal/identity/domain"
 	mcphttp "github.com/tr1gl1de/kindevai/internal/mcpserver/adapters/httpapi"
+	artifactops "github.com/tr1gl1de/kindevai/internal/operations/adapters/artifacts"
 	"github.com/tr1gl1de/kindevai/internal/operations/adapters/panel"
 	trackerops "github.com/tr1gl1de/kindevai/internal/operations/adapters/tracker"
 	operations "github.com/tr1gl1de/kindevai/internal/operations/app"
@@ -27,6 +28,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/server"
 	trackerapp "github.com/tr1gl1de/kindevai/internal/tracker/app"
 	tracker "github.com/tr1gl1de/kindevai/internal/tracker/domain"
+	workflowhttp "github.com/tr1gl1de/kindevai/internal/workflow/adapters/httpapi"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
@@ -70,7 +72,7 @@ func panelExtensions(trk *trackerModule, integ *integrationsModule) []operations
 		}
 		return trackerops.Started{TaskID: out.TaskID, Note: out.Text}, nil
 	}
-	return append(trackerops.Extensions(trk.TaskReads.Operations()), trackerops.StartExtension(start))
+	return append(trackerops.Extensions(trk.TaskReads.Operations()), trackerops.StartExtension(start), createReportTool())
 }
 
 // startRefusal words what a start on the board or the planner refuses; the tracker's own errors pass to the adapter.
@@ -114,6 +116,8 @@ func newMCP(inst *bootstrap.Installation, id *identityModule, audit *auditModule
 			origins = append(origins, strings.ToLower(o))
 		}
 	}
+	files := artifactops.New(workflow) // KIN-706
+	send := &workflowhttp.Handler{Service: workflow, Logger: logger}
 	api := &identityhttp.MCPTokensHandler{Service: tokens, StepUp: stepUp, Logger: logger,
 		ServerURL: func(r *http.Request) string {
 			if o := taskLinkBase(publicURL); o != "" {
@@ -127,11 +131,13 @@ func newMCP(inst *bootstrap.Installation, id *identityModule, audit *auditModule
 		}}
 	endpoint := mcphttp.New(mcphttp.Handler{
 		Operations: &operations.Service{Logger: logger, Panel: &panel.Panel{ProjectsService: projectsSvc, Workflow: workflow},
-			Audit: mcpAudit{audit.Service}, Paused: paused, Extensions: extensions},
+			Audit: mcpAudit{audit.Service}, Paused: paused, Extensions: append(extensions, files.Extensions()...)},
+		Files: mcpFiles(files, send),
 		Authenticate: func(ctx context.Context, value string) (operations.Subject, error) {
 			// A run's own token (KIN-654) is no person's token: it is not stored, listed or counted with them.
-			// Nor is a task attempt's or a task chat turn's (KIN-655).
-			if strings.HasPrefix(value, orchapp.RunTokenPrefix) || strings.HasPrefix(value, workflowapp.AgentTokenPrefix) {
+			// Nor is a task attempt's or a task chat turn's (KIN-655), or a report's (KIN-701).
+			if strings.HasPrefix(value, orchapp.RunTokenPrefix) || strings.HasPrefix(value, workflowapp.AgentTokenPrefix) ||
+				strings.HasPrefix(value, reportTokenPrefix) {
 				return runSubject(ctx, value)
 			}
 			t, p, err := tokens.Authenticate(ctx, value)
@@ -146,4 +152,16 @@ func newMCP(inst *bootstrap.Installation, id *identityModule, audit *auditModule
 		},
 		Origins: origins, Version: version, Logger: logger}, time.Now)
 	return []server.Module{api, endpoint}
+}
+
+// mcpFiles sends the files of read_artifact over HTTP (KIN-706) with the headers of the panel's downloads, text masked.
+func mcpFiles(files *artifactops.Artifacts, send *workflowhttp.Handler) *mcphttp.Files {
+	return &mcphttp.Files{Operation: artifactops.Read,
+		Open: func(ctx context.Context, c operations.Subject, id string, call *operations.Call) (http.Handler, error) {
+			d, err := files.Download(ctx, c, id, call)
+			if err != nil {
+				return nil, err
+			}
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { send.SendAttachment(w, r, d) }), nil
+		}}
 }

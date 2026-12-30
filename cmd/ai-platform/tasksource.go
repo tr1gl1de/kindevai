@@ -60,6 +60,17 @@ func agentWork(t *trackerapp.TaskSummary) *integrationsapp.TaskAgentWork {
 	return &integrationsapp.TaskAgentWork{TaskID: t.TaskID, State: t.State, BlockReason: t.BlockReason}
 }
 
+// linkRelation words a card's link for an agent: a bare "parent" would read as "the other card is the parent".
+func linkRelation(kind string) string {
+	switch kind {
+	case "parent":
+		return "parent_of"
+	case "subtask":
+		return "subtask_of"
+	}
+	return kind
+}
+
 func labelNames(labels []tracker.Label, ids []string) []string {
 	var out []string
 	for _, l := range labels {
@@ -107,7 +118,7 @@ func (b builtInTasks) Task(ctx context.Context, p auth.Principal, projectID, key
 		out.Assignee = string(d.Issue.Assignee)
 	}
 	for _, l := range d.Links {
-		link := integrationsapp.TaskLink{Relation: l.Kind, Key: l.Key, Title: l.Issue.Title, Resolved: l.Done}
+		link := integrationsapp.TaskLink{Relation: linkRelation(l.Kind), Key: l.Key, Title: l.Issue.Title, Resolved: l.Done}
 		if l.Issue.ProjectID != projectID {
 			link.Title = ""
 		}

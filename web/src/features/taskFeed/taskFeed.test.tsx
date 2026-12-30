@@ -597,6 +597,25 @@ describe("the one chat of a task (KIN-435)", () => {
     expect(await field()).toBeEnabled();
   });
 
+  it("waits for the approvals too: the line about the plan that waits does not come in later (KIN-686)", async () => {
+    let answer = () => {};
+    const held = new Promise<void>((done) => (answer = done));
+    serve({ talk: discuss, plan: thread([said("m1", "user", "Split it", "10:00")]) });
+    const approval = { id: "a1", taskId: "t1", scope: "execute", state: "pending", planRevision: 1, requestedAt: at("10:10") };
+    server.use(http.get("/api/approvals", async () => {
+      await held;
+      return json([approval]);
+    }));
+    const task = feedTask({ revision, canManage: true, task: { state: "AWAITING_APPROVAL" } });
+    const { container, client } = await renderFeed(task);
+    await waitFor(() => expect(client.getQueryState(["discussion", "t1"])?.status ?? client.isFetching()).toBeTruthy());
+    await waitFor(() => expect(client.isFetching()).toBe(1)); // only the approvals are out
+    expect(container.querySelector(".task-feed > .skeleton")).not.toBeNull();
+    expect(screen.queryByText("Split it")).toBeNull();
+    answer();
+    expect(within(await history()).getAllByRole("article")).toHaveLength(2);
+  });
+
   it("reads earlier messages once, by the message they come before; the poll reads the newest page only", async () => {
     const asked: string[] = [];
     const q = (id: string, text: string, time: string) => ({ id, role: "user", author: "u1", text, createdAt: at(time) });

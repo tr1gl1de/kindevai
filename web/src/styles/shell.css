@@ -26,7 +26,6 @@
   gap: var(--space-8) var(--space-16);
   min-height: var(--header);
   padding: var(--space-8) var(--space-16);
-  border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
 /* The Kindevai lockup: inline SVG whose Charcoal/Cream strokes take the text colour (BrandLogo.tsx). */
@@ -50,7 +49,6 @@
   grid-area: sidebar;
   flex-direction: column;
   gap: var(--hairline);
-  background: var(--surface);
 }
 :is(.sidebar, .nav-sheet, .project-tree) a {
   display: flex;

@@ -31,6 +31,16 @@ const (
 	RoleSystem    Role = "system"
 )
 
+// Origin is where a user's message came from.
+type Origin string
+
+// Origins: a person at the panel, or an external agent over MCP with that person's token (KIN-702). What an external
+// agent writes never makes an action run without a person's tap.
+const (
+	OriginPanel Origin = ""
+	OriginMCP   Origin = "mcp"
+)
+
 // Session is a project's orchestrator chat: one per project, shared by everybody who may use it (not per browser).
 type Session struct {
 	ID        string
@@ -56,11 +66,23 @@ type Message struct {
 	Key      string // idempotency key of a system post; empty for typed messages
 	// RequestKey is the client's key of a typed message (KIN-580, platform/requestkey); "": none.
 	RequestKey string
+	Origin     Origin
 	// AnswersUpTo (assistant only): the reply answers the user messages up to this Seq.
 	AnswersUpTo int64
 	// Notice (platform messages) is what Text says, as a code with parameters; Text stays for clients that do not know it.
-	Notice    Notice
+	Notice Notice
+	// Report is how the report of Notice stands, looked up when the message is read (KIN-704); not stored.
+	Report    *ReportStatus
 	CreatedAt time.Time
+}
+
+// Asker tells apart whose words a message is: a person's own and the ones an external agent wrote with their token are
+// answered by separate runs, so neither borrows the other's say (KIN-702).
+func (m Message) Asker() string {
+	if m.Origin == OriginPanel {
+		return m.AuthorID
+	}
+	return m.AuthorID + "\n" + string(m.Origin)
 }
 
 // NewUserMessage validates a message typed by a user.
@@ -101,6 +123,9 @@ const (
 	// ReasonNotCovered (KIN-653): the run was not told of the project, as no machine could be.
 	ReasonNotCovered   = "not_covered"
 	ReasonNeedsConfirm = "needs_confirmation"
+	// Why a report was not started (KIN-704): the project has nothing to read, or as many under way as it may.
+	ReasonNoRepository = "no_repository"
+	ReasonReportLimit  = "report_limit"
 	// ReasonInterrupted: the action was interrupted before its outcome was stored and is not run again by itself: whether it
 	// took effect is not known (KIN-592).
 	ReasonInterrupted = "interrupted"
@@ -230,6 +255,9 @@ var ErrRefused = errors.New("refused")
 
 // ErrRunOver: the run to stop is not the project's current one (answered, failed or stopped already, or never its).
 var ErrRunOver = errors.New("the orchestrator run is not active")
+
+// ErrReportOver: the report to stop has ended already.
+var ErrReportOver = errors.New("the report is not active")
 
 // ErrStaleRun: the runner's report is not about the project's current run (another fence, runner or state); the
 // runner is told to stop it.

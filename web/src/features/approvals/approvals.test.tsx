@@ -76,6 +76,25 @@ describe("approval center (owner)", () => {
     expect(screen.queryByText("hidden_characters")).not.toBeInTheDocument();
   });
 
+  // KIN-686: a sensitive change must not look like a small one where it is approved.
+  it.each([["L2", "tone-warning"], ["L3", "tone-danger"]] as const)("marks risk %s by its word, an icon and a tone, on the decision and in the list", async (risk, tone) => {
+    const a = { ...exec, risk };
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/approvals", () => json([a])),
+      http.get("/api/approvals/a2", () => json(detail(a, true))),
+    );
+    const marked = (el: HTMLElement) => {
+      expect(el).toHaveClass("badge", tone);
+      expect(el.querySelector("svg")).not.toBeNull();
+    };
+    const page = await renderApp("/approvals/a2");
+    marked(await screen.findByText(risk, { selector: ".badge" }));
+    page.unmount();
+    await renderApp("/approvals");
+    (await screen.findAllByText(risk, { selector: ".badge" })).forEach(marked);
+  });
+
   // KIN-325: above the buttons, because it is part of what is approved.
   it("says which repositories the plan changes and why before the decision", async () => {
     const d = detail(exec, true);

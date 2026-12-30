@@ -133,11 +133,11 @@ func mcpIDs(list any) []string {
 
 var (
 	mcpReadTools = []string{"list_projects", "list_tasks", "get_task", "get_task_messages", "list_running", "list_waiting",
-		"tracker_task", "tracker_search", "tracker_list", "tracker_article"}
+		"tracker_task", "tracker_search", "tracker_list", "tracker_article", "get_project_chat", "list_artifacts", "read_artifact"}
 	mcpActTools = []string{"list_projects", "list_tasks", "get_task", "get_task_messages", "create_task", "send_message",
 		"answer_question", "stop_task", "continue_task", "list_running", "list_waiting", "raise_task", "pin_task", "unpin_task",
 		"tracker_task", "tracker_search", "tracker_list", "tracker_article", "tracker_create", "tracker_comment",
-		"tracker_set_stage", "start_task"}
+		"tracker_set_stage", "start_task", "ask_project", "get_project_chat", "list_artifacts", "read_artifact"}
 )
 
 // Nothing of these may ever be a tool (KIN-651): merging, approvals, rights and members, secrets, runners, integrations,
@@ -396,4 +396,51 @@ func TestMCPTrackerEndToEnd(t *testing.T) {
 		}
 	}
 
+}
+
+// KIN-702: the chat of a project on the served Control Plane: who may ask it and read it, and what is recorded.
+func TestMCPProjectChatEndToEnd(t *testing.T) {
+	t.Parallel()
+	s := startSecServer(t, false)
+	project := func(name, slug string) string {
+		return s.owner.must(201, "POST", "/api/projects", map[string]string{"name": name, "slug": slug}).body["id"].(string)
+	}
+	shop, secret := project("Shop", "shop"), project("Secret", "secret")
+	_, mia := s.user(t, "mia")
+	s.owner.must(200, "PUT", "/api/projects/"+shop+"/members/mia", map[string]string{"role": "member"})
+	act, _ := newToken(t, s, s.owner, secOwnerPass, "act", shop)
+	read, _ := newToken(t, s, s.owner, secOwnerPass, "read")
+	member, _ := newToken(t, s, mia, secUserPass, "act")
+
+	// The project's chat (KIN-702): for those who may manage the project's AI, not for a member.
+	question := map[string]any{"projectId": shop, "text": "Why is the total wrong?", "requestKey": "0b9b6f0e-4a53-4c0f-9a4e-2f6a7b8c9d02"}
+	asked := act.must("ask_project", question)
+	if again := act.must("ask_project", question); again["messageId"] != asked["messageId"] || again["repeated"] != true {
+		t.Fatalf("a retry asked again: %v", again)
+	}
+	chat, _ := json.Marshal(read.must("get_project_chat", map[string]any{"projectId": shop}))
+	if n := strings.Count(string(chat), "[via MCP: laptop act] Why is the total wrong?"); n != 1 {
+		t.Fatalf("%d questions in the chat: %s", n, chat)
+	}
+	for tool, args := range map[string]map[string]any{"get_project_chat": {}, "ask_project": {"text": "x"}} {
+		args["projectId"] = shop
+		if _, msg := member.call(tool, args); msg != "not found" {
+			t.Fatalf("%s of a member: %q", tool, msg)
+		}
+		args["projectId"] = secret
+		if _, msg := act.call(tool, args); msg != "not found" {
+			t.Fatalf("%s outside the token: %q", tool, msg)
+		}
+	}
+	if _, msg := read.call("ask_project", question); msg != "unknown tool" {
+		t.Fatalf("a read token asked: %q", msg)
+	}
+	panelChat := s.owner.must(200, "GET", "/api/projects/"+shop+"/orchestrator/messages", nil)
+	if !strings.Contains(panelChat.raw, "[via MCP: laptop act] Why is the total wrong?") {
+		t.Fatalf("the panel's chat: %s", panelChat.raw)
+	}
+	audit := s.owner.must(200, "GET", "/api/audit?kind=mcp.tool_called", nil)
+	if !strings.Contains(audit.raw, "ask_project") || !strings.Contains(audit.raw, "get_project_chat") || strings.Contains(audit.raw, "Why is the total") {
+		t.Fatalf("audit %s", audit.raw)
+	}
 }

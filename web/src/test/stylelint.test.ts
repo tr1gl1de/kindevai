@@ -80,6 +80,9 @@ describe("stylesheet lint", () => {
   // KIN-573: a weight is one of the roles, by itself: no number, keyword, arithmetic or fallback gets past.
   it.each([
     "font-weight: 600",
+    "font-size: 15px",
+    "font-size: 0.9em",
+    "font-family: Georgia, serif",
     "font-weight: 400",
     "font-weight: bold",
     "font-weight: normal",

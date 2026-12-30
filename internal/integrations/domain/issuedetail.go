@@ -49,10 +49,43 @@ type DetailAttachment struct {
 // DetailLink is a link to another issue, worded as seen from this one ("depends on").
 type DetailLink struct {
 	Relation   string
+	Kind       LinkKind
 	IssueID    string
 	Summary    string
 	Resolved   bool
 	Restricted bool
+}
+
+// LinkKind says what a link means, as seen from the issue it was read with.
+type LinkKind string
+
+const (
+	LinkParent    LinkKind = "parent"  // the issue is the parent of the other one
+	LinkSubtask   LinkKind = "subtask" // the issue is a subtask of the other one
+	LinkBlocks    LinkKind = "blocks"
+	LinkBlockedBy LinkKind = "blocked_by"
+	LinkRelates   LinkKind = "relates"
+)
+
+// LinkKindOf maps a YouTrack link type, by its name, and the link's direction (OUTWARD: the issue is the source). The name is
+// the same in every language, the wording is not. Types other than Subtask and Depend only relate.
+func LinkKindOf(typeName, direction string) LinkKind {
+	var source, target LinkKind
+	switch name := strings.TrimSpace(typeName); {
+	case strings.EqualFold(name, "Subtask"):
+		source, target = LinkParent, LinkSubtask
+	case strings.EqualFold(name, "Depend"):
+		source, target = LinkBlocks, LinkBlockedBy
+	default:
+		return LinkRelates
+	}
+	switch direction {
+	case "OUTWARD":
+		return source
+	case "INWARD":
+		return target
+	}
+	return LinkRelates
 }
 
 // Bounded returns the details within their bounds, the names on one line.

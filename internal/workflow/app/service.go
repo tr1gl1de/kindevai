@@ -310,6 +310,7 @@ type Service struct {
 	// context package from the outbox handler (with Outbox); nil: planners get the task title only.
 	// Holds tells the task list what holds its tasks (KIN-627); nil: only the states and their reasons do.
 	Holds        TaskHolds
+	Relations    TaskRelations // nil: the task list says nothing about links (KIN-688)
 	Planning     PlanningRepository
 	IssueContext IssueContextSource
 	// TestCommands gives a repository's test command for the review loop's implementer attempts (KIN-35); nil: none.
@@ -327,7 +328,14 @@ type Service struct {
 	AgentNotes AgentNoteRepository
 	// Chats stores the task chat (KIN-417; with Discussion for its limits); nil turns it off.
 	Chats TaskChatRepository
-	Audit AuditLog
+	// Reports stores the projects' reports (KIN-701; with Discussion for their limits and Artifacts for their files); nil
+	// turns them off.
+	Reports ReportRepository
+	// ReportCheckout says whether the runner prepared a checkout for a report's attempt (KIN-707); nil: not checked.
+	ReportCheckout func(ctx context.Context, runnerID, stepID string, fence int64) (bool, error)
+	// ReportChat tells the chat that asked for a report (KIN-704); nil: nobody is told.
+	ReportChat *ReportChat
+	Audit      AuditLog
 	// Attachments and AttachmentFiles store the plan chat's attachments and Uploads bounds the uploads in progress
 	// (KIN-123; with Discussion); any of them nil: the chat takes text only. AttachmentLimits are
 	// domain.DefaultAttachmentLimits when zero.
@@ -1341,6 +1349,16 @@ func (s *Service) FinishedSteps(ctx context.Context, stepIDs []string) (map[stri
 		}
 		if _, ok := domain.ChatTurnID(id); ok { // KIN-419
 			at, done, err := s.finishedChatStep(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			if known[id] = true; done {
+				out[id] = at
+			}
+			continue
+		}
+		if _, ok := domain.ReportID(id); ok { // KIN-701
+			at, done, err := s.finishedReportStep(ctx, id)
 			if err != nil {
 				return nil, err
 			}

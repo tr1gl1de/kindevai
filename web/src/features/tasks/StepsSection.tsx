@@ -66,7 +66,7 @@ export function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }
             {stages(e.steps).map((stage, i) => (
               <li key={i}>
                 <h3 className="heading-text">{t("tasks.stage", { n: i + 1 })}</h3>
-                <ul className="card-list card-rows">
+                <ul className="plain-list step-rows">
                   {stage.map((s) => (
                     <StepCard key={s.id} taskId={d.task.id} s={s} isOwner={isOwner} />
                   ))}
@@ -83,7 +83,7 @@ export function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }
 function StepCard({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: boolean }) {
   const { t } = useTranslation();
   return (
-    <li className="card step-card" id={placeId(stepHash(s.id))} tabIndex={-1}>
+    <li className="step-card" id={placeId(stepHash(s.id))} tabIndex={-1}>
       <div className="page-head">
         <h4>
           {s.title} <code className="muted">{s.key}</code>

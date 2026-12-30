@@ -37,6 +37,16 @@ func (r runnerScope) CheckChanges(ctx context.Context, runnerID, step string, fe
 		}
 		return attemptError(r.wf.ChatChangedFiles(ctx, step, runnerID, fence, files))
 	}
+	if report(step) { // KIN-701: and so may a report
+		if len(ch.Files) == 0 && ch.FilesTotal == 0 && !ch.Truncated {
+			return attemptError(r.wf.CheckReportAttempt(ctx, step, runnerID, fence))
+		}
+		files := make([]string, 0, len(ch.Files))
+		for _, f := range ch.Files {
+			files = append(files, f.Path)
+		}
+		return attemptError(r.wf.ReportChangedFiles(ctx, step, runnerID, fence, files))
+	}
 	if planning(step) {
 		if len(ch.Files) == 0 && ch.FilesTotal == 0 && !ch.Truncated {
 			return nil
@@ -76,6 +86,9 @@ func (r runnerScope) CheckChanges(ctx context.Context, runnerID, step string, fe
 func (r runnerScope) ChangesMissing(ctx context.Context, runnerID, step string, fence int64) error {
 	if chat(step) { // never reached: the channel ends a chat attempt with its report before the changes check
 		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
+	}
+	if report(step) {
+		return attemptError(r.wf.CheckReportAttempt(ctx, step, runnerID, fence))
 	}
 	if planning(step) {
 		return attemptError(r.wf.CompletePlanningAttempt(ctx, step, runnerID, fence))

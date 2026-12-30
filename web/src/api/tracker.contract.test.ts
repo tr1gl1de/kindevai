@@ -199,6 +199,7 @@ const samples = {
       {
         ...card,
         blocks: ["DEMO-5"],
+        relations: { blockedBy: 1, blocks: 1, subtasks: { done: 1, total: 2 }, parent: true },
         blockers: [
           {
             kind: "runner_offline",
@@ -239,6 +240,8 @@ const samples = {
     links: [
       { kind: "blocked_by", issue: { id: "i-1", key: "DEMO-1", title: "Design", done: false } },
       { kind: "relates", issue: { id: "i-3", key: "DEMO-3", title: "Docs", done: true } },
+      { kind: "subtask", issue: { id: "i-4", key: "DEMO-4", title: "Accounts", done: false } },
+      { kind: "parent", issue: { id: "i-5", key: "DEMO-5", title: "Form", done: true } },
     ],
     canRun: true,
     canManage: true,

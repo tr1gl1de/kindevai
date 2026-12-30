@@ -1,7 +1,5 @@
 .project-tree-wrap {
-  margin-top: var(--space-16);
-  padding-top: var(--space-8);
-  border-top: 1px solid var(--border);
+  margin-top: var(--space-24);
 }
 .tree-title {
   margin: 0;

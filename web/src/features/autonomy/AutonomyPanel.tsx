@@ -72,7 +72,7 @@ export function AutonomyPanel({ projectId, isOwner }: { projectId: string; isOwn
 function Now({ a }: { a: ProjectAutonomy }) {
   const { t } = useTranslation();
   return (
-    <Card title={levelLabel(t, a.project)} headingLevel={3}>
+    <Card title={levelLabel(t, a.project)} headingLevel={3} flat>
       {a.pause && <p className="muted">{t("autonomy.whenResumed")}</p>}
       <WhatHappens s={a.project} />
       {a.exposures.length > 0 && (loosens(ASK, a.project) || a.repositories.some((r) => loosens(ASK, r.inForce))) && (
@@ -140,7 +140,7 @@ function MainProtection({ repositories }: { repositories?: ProjectRepository[] }
   const safe = !!repositories?.length && !open && !unknown && !noRules;
   const onlyNoRules = !!noRules && !open && !unknown;
   return (
-    <Card title={t(safe ? "autonomy.mainProtected" : onlyNoRules ? "autonomy.mainNoRulesTitle" : "autonomy.mainTitle")} headingLevel={3} tone={safe ? undefined : "warn"}>
+    <Card title={t(safe ? "autonomy.mainProtected" : onlyNoRules ? "autonomy.mainNoRulesTitle" : "autonomy.mainTitle")} headingLevel={3} tone={safe ? undefined : "warn"} flat={safe}>
       <p>{t("autonomy.mainText")}</p>
       {open && <p>{t("autonomy.mainOpen", { repositories: open })}</p>}
       {noRules && <p>{t("autonomy.mainNoRules", { repositories: noRules })}</p>}
@@ -190,7 +190,7 @@ function PerRepository({ a, onChange }: { a: ProjectAutonomy; onChange: (reposit
       : []),
   ];
   return (
-    <Card title={t("autonomy.repositories")} headingLevel={3}>
+    <Card title={t("autonomy.repositories")} headingLevel={3} flat>
       <p className="muted">{t("autonomy.repositoriesHint")}</p>
       <DataTable caption={t("autonomy.repositories")} columns={columns} rows={a.repositories} rowKey={(r) => r.repository} />
     </Card>
@@ -277,7 +277,7 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
 
   // "project": the repository follows the project's level (no draft of its own).
   const choice = (mode: AutonomyLevel | "project", label: string, hint: string) => (
-    <Radio key={mode} className="autonomy-choice" value={mode} note={hint}>
+    <Radio key={mode} value={mode} note={hint}>
       <strong>{label}</strong>
     </Radio>
   );
@@ -393,7 +393,7 @@ function DecideField({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }
     <RadioGroup layout="spaced" className="autonomy-question" legend={t("autonomy.decideLegend")} name={`${id}-decide`}
       value={d.autoDecide ? "take" : "wait"} onValueChange={(v) => onChange({ ...d, autoDecide: v === "take" })}>
       {(["wait", "take"] as const).map((v) => (
-        <Radio key={v} className="autonomy-choice" value={v} note={t(`autonomy.decideHint_${v}`)}>
+        <Radio key={v} value={v} note={t(`autonomy.decideHint_${v}`)}>
           <strong>{t(`autonomy.decide_${v}`)}</strong>
         </Radio>
       ))}
@@ -417,7 +417,7 @@ function BypassField({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }
       </Checkbox>
       {on && (
         <div className="autonomy-bypass-means">
-          <p id={warnId} className="autonomy-bypass-warning">
+          <p id={warnId}>
             <strong>{t("autonomy.bypassWarnTitle")}</strong> {t("autonomy.bypassWarn")}
           </p>
           <p id={id}>

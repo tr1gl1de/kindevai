@@ -40,7 +40,7 @@ export function TerminalSessionsSection({ runner }: { runner: Runner }) {
   }
 
   return (
-    <Card title={t("runners.terminalSessions")} className="page-section">
+    <Card flat title={t("runners.terminalSessions")} className="page-section">
       <FormAlert message={error} />
       {failed ? (
         <ErrorState message={errorMessage(t, sessions.error)} onRetry={() => void sessions.refetch()} />

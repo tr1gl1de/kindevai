@@ -70,7 +70,7 @@ function Files({ issueKey, data }: { issueKey: string; data: CardFiles }) {
                 <a href={url} download={a.name} className="attachment-name touch-link">{a.name}</a>
                 <span className="muted">{meta}</span>
                 {a.canDelete && (
-                  <Button variant="danger" size="sm" aria-label={t("cardAttachments.deleteName", { name: a.name })}
+                  <Button variant="ghost" size="sm" aria-label={t("cardAttachments.deleteName", { name: a.name })}
                     onClick={() => setConfirming(a)}>
                     {t("cardAttachments.delete")}
                   </Button>

@@ -297,7 +297,7 @@ describe("business IDE layout", () => {
   });
 });
 
-// Brandbook §04: h1 32/40, h2 24/32, h3 20/28, body 16/24, compact 14/20, caption 12/18, code 13/21.
+// Comfortable (touch, Mini App): h1 32/40 (28/36 on a phone), h2 24/32, h3 20/28, interface 16/24. Compact: direction.test.ts.
 const SCALE: Record<string, [string, string]> = {
   h1: ["32px", "40px"],
   h2: ["24px", "32px"],
@@ -310,7 +310,7 @@ const SCALE: Record<string, [string, string]> = {
   control: ["16px", "24px"],
   // KIN-567: text by role; compact density sets the interface to the compact step (direction.test.ts).
   ui: ["16px", "24px"],
-  read: ["16px", "24px"],
+  read: ["16px", "26px"],
 };
 
 describe("type scale", () => {
@@ -322,7 +322,7 @@ describe("type scale", () => {
   // KIN-353: WCAG 1.4.8 (line height) and HIG (no text under 11 pt); headings are short and sit tighter.
   it("keeps running text at 1.5 and nothing under 12 px", () => {
     const px = (v: string) => Number.parseInt(v, 10);
-    for (const step of ["body", "caption", "code"]) expect(px(SCALE[step]![1]) / px(SCALE[step]![0])).toBeGreaterThanOrEqual(1.5);
+    for (const step of ["body", "caption", "code", "read"]) expect(px(SCALE[step]![1]) / px(SCALE[step]![0])).toBeGreaterThanOrEqual(1.5);
     for (const sentence of ["p.small", "p.field-hint", "p.field-error"]) expect(decl(sentence, "line-height")).toBe("1.5"); // the compact step
     expect(Math.min(...Object.values(SCALE).map(([size]) => px(size)))).toBe(12);
   });
@@ -379,19 +379,6 @@ describe("motion", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("flattens a nested card only on opt-in, behind the compact gate, and keeps a tone (KIN-433)", () => {
-    const rulesOf = all.filter((r) => r.selector.includes("card-section"));
-    expect(rulesOf.length).toBeGreaterThan(0);
-    for (const r of rulesOf) {
-      expect(r.media).toContain("(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))");
-      expect(r.selector).toContain(":root:not([data-tg]) [data-density=\"compact\"]");
-      expect(r.selector).toContain(":not(.warn)");
-      expect(r.decls.transform).toBe("none");
-    }
-    // KIN-470: a plain nested card only gets the concentric radius, nothing else changes.
-    for (const r of all.filter((x) => /\.card \.card(,|$)/.test(x.selector))) expect(Object.keys(r.decls)).toEqual(["border-radius"]);
-  });
-
   it("turns a list of cards into rows only on opt-in, behind the compact gate (KIN-466)", () => {
     const rowRules = all.filter((r) => r.selector.includes("card-rows"));
     expect(rowRules.length).toBeGreaterThan(0);
@@ -408,17 +395,11 @@ describe("motion", () => {
     expect(rowRules.some((r) => r.decls.transform === "none" && r.decls["border-radius"] === "0")).toBe(true);
   });
 
-  it("stacks the settings hub as rows only in compact density, behind the gate (KIN-469)", () => {
-    const r = all.find((x) => x.selector.includes(".settings-list.card-rows"));
-    expect(r?.media).toContain("(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))");
-    expect(r?.selector).toContain(":root:not([data-tg]) [data-density=\"compact\"]");
-    expect(r?.decls["grid-template-columns"]).toBe("1fr");
-  });
-
-  it("keeps the compact settings row divider on hover (KIN-469)", () => {
-    const r = all.find((x) => x.selector.includes(".settings-list.card-rows > li:hover"));
-    expect(r?.media).toContain("(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))");
-    expect(r?.decls["border-color"]).toBe("var(--border)");
+  it("lists the settings hub as rows in one column in every density (KIN-681)", () => {
+    const rows = all.filter((x) => x.selector.includes(".settings-list"));
+    expect(rows.filter((x) => x.decls["grid-template-columns"]?.includes("repeat("))).toEqual([]);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.flatMap((x) => Object.keys(x.decls).filter((d) => /^border(-(top|bottom|block|block-start|block-end))?(-(width|style|color))?$/.test(d)))).toEqual([]);
   });
 
   it("draws the machine load meters without boxes (KIN-486)", () => {
@@ -426,9 +407,9 @@ describe("motion", () => {
   });
 
   it("gives feedback to press, hover, state change, toasts, the drawer, skeletons and new timeline items (KIN-161)", () => {
-    // KIN-485: a key goes down by its lip; cards stay where they are (a hover lift on every card is a template, not feedback).
-    expect(decl(".button:active:not(:disabled)", "transform")).toBe("translateY(var(--lip))");
-    expect(decl(".button", "transition")).toMatch(/transform var\(--motion-fast\)/);
+    // KIN-673: a press is a veil, nothing moves; cards stay where they are (a hover lift on every card is a template, not feedback).
+    expect(decl(".button:active:not(:disabled)", "background-image")).toContain("var(--state-press)");
+    expect(decl(".button", "transition")).toMatch(/background-color var\(--motion-fast\)/);
     expect(find(".cards > .card:hover", "@media (hover: hover)")).toEqual([]);
     expect(decl(".badge", "transition")).toMatch(/background-color var\(--motion-base\)/);
     expect(decl(".notice", "animation")).toMatch(/notice-in var\(--motion-base\)/);
@@ -517,21 +498,18 @@ describe("atoms (KIN-485)", () => {
     }
   });
 
-  it("gives the main key a lip; only floating layers cast a shadow, cards stay flat", () => {
+  it("gives a button no depth; only floating layers cast a shadow, cards stay flat", () => {
     expect(decl(".button", "box-shadow")).toBeUndefined();
-    expect(decl(".button.primary", "box-shadow")).toBe("var(--shadow-lip)");
-    expect(decl(".button:active:not(:disabled)", "box-shadow")).toBe("none");
+    expect(decl(".button.primary", "box-shadow")).toBeUndefined();
     expect(find(".card").some((r) => r.decls["box-shadow"] !== undefined)).toBe(false);
     for (const sel of [".menu", ".popover", ".tooltip", ".dialog"]) expect([sel, decl(sel, "box-shadow")]).toEqual([sel, "var(--shadow-float)"]);
     // Shadows are inked with the brand's darkest colour in both themes, never a new colour.
     expect(decl(":root", "--shadow-ink")).toBe("var(--terminal-bg)");
   });
 
-  it("tints a state badge with its own tone and keeps the text in the text colour", () => {
-    for (const tone of ["info", "success", "danger"]) {
-      expect(decl(`.tone-${tone}`, "background-color")).toBe(`color-mix(in srgb, var(--${tone}) var(--tint), transparent)`);
-      expect(decl(`.tone-${tone}`, "color")).toBeUndefined();
-    }
+  it("tints only a warning or a failure, the words in the text colour (KIN-675)", () => {
+    for (const tone of ["info", "success"]) expect(decl(`.tone-${tone}`, "background-color")).toBeUndefined();
+    expect(decl(".tone-danger", "background-color")).toBe("color-mix(in srgb, var(--danger) var(--tint), transparent)");
     expect(decl(".tone-warning", "background-color")).toBe("var(--warn-tint)"); // KIN-567: with its own text roles
   });
 
@@ -570,20 +548,20 @@ describe("atoms (KIN-485)", () => {
   it("keeps the buttons under a list of facts off its last row (KIN-567)", () => {
     expect(decl(".details + .form-actions", "margin-block-start")).toBe("var(--space-12)");
   });
-  // KIN-567: an icon has a shape of its own: no frame and no fill at rest, the text colour; the veil answers the pointer.
-  it("draws an icon ghost in the text colour, without a frame", () => {
-    expect(decl(".button.ghost.icon-button", "color")).toBe("var(--text)");
+  // KIN-567, KIN-673: an icon has a shape of its own: no frame and no fill at rest, as quiet as a ghost's words.
+  it("draws an icon ghost quiet, without a frame", () => {
+    expect(decl(".button.ghost", "color")).toBe("var(--muted)");
     expect(all.filter((r) => r.selector.includes(".button.ghost.icon-button") && (r.decls["border-color"] ?? r.decls.background))).toEqual([]);
     expect(decl(".button.ghost:hover:not(:disabled)", "background-color")).toBe("var(--state-hover)");
   });
 
-  it("edges floating layers with a hairline in light and --border-strong in dark, where shadows do not show", () => {
-    expect(decl(":root", "--float-edge")).toBe("var(--border)");
+  it("edges floating layers only on dark, with --border-strong, where shadows do not show", () => {
+    expect(decl(":root", "--overlay-edge")).toBe("transparent");
     for (const sel of [':root:not([data-theme="light"])', ':root[data-theme="dark"]']) {
       const media = sel.includes("not") ? "@media (prefers-color-scheme: dark)" : "";
-      expect([sel, decl(sel, "--float-edge", media)]).toEqual([sel, "var(--border-strong)"]);
+      expect([sel, decl(sel, "--overlay-edge", media)]).toEqual([sel, "var(--border-strong)"]);
     }
-    for (const sel of [".menu", ".popover", ".dialog"]) expect([sel, decl(sel, "border")]).toEqual([sel, "1px solid var(--float-edge)"]);
+    for (const sel of [".menu", ".popover", ".dialog"]) expect([sel, decl(sel, "border")]).toEqual([sel, "1px solid var(--overlay-edge)"]);
     // A transparent frame, which forced colours draw.
     expect(decl(".tooltip", "border")).toBe("1px solid transparent");
   });

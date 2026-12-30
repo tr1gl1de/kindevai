@@ -46,6 +46,24 @@
         "title": "Docs",
         "done": true
       }
+    },
+    {
+      "kind": "subtask",
+      "issue": {
+        "id": "i-4",
+        "key": "DEMO-4",
+        "title": "Accounts",
+        "done": false
+      }
+    },
+    {
+      "kind": "parent",
+      "issue": {
+        "id": "i-5",
+        "key": "DEMO-5",
+        "title": "Form",
+        "done": true
+      }
     }
   ],
   "canRun": true,

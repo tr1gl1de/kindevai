@@ -78,8 +78,8 @@ function AppCheck({ check }: { check: ConnectionCheck }) {
       text = t("github.checkNone");
   }
   return (
-    <p className="check-result" aria-live="polite" aria-busy={check.status === "pending"}>
-      <strong>{t(`integrations.checkLabel_${check.status}`)}</strong> {text}
+    <p className={check.status === "failed" ? "check-result" : "check-result muted"} aria-live="polite" aria-busy={check.status === "pending"}>
+      <span>{t(`integrations.checkLabel_${check.status}`)}</span> {text}
       {check.checkedAt && check.status !== "pending" && (
         <span className="muted"> {t("integrations.checkedAt", { date: formatDateTime(check.checkedAt, i18n.language) })}</span>
       )}
@@ -92,7 +92,7 @@ function SetupGuide() {
   const { t } = useTranslation();
   const webhookUrl = `${window.location.origin}/api/webhooks/github`;
   return (
-    <Disclosure variant="section" className="card github-guide" title={t("github.guideTitle")}>
+    <Disclosure variant="section" className="github-guide" title={t("github.guideTitle")}>
       <p>
         <strong>{t("github.guideOnGitHub")}</strong>{" "}
         <ExternalLink href="https://github.com/settings/apps">{t("github.privateKeyLink")}</ExternalLink>
@@ -141,7 +141,7 @@ export function GitHubAppStatus({ app, fold }: { app: GitHubApp; fold?: boolean 
   const { t, i18n } = useTranslation();
   return (
     <>
-      <p>{t("github.connected", { id: app.appId })}</p>
+      <p className="muted">{t("github.connected", { id: app.appId })}</p>
       <AppCheck check={app.check} />
       <p className="muted">
         {app.lastDeliveryAt
@@ -230,7 +230,11 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
   const otherApp = !!app && appId.trim() !== "" && appId.trim() !== String(app.appId);
   const fields = (
     <>
-      {app && <p className="muted">{t("githubCandidate.changeHint")}</p>}
+      {app && (
+        <p className="muted">
+          {t("githubCandidate.changeHint")} {t("githubCandidate.changeAccess")}
+        </p>
+      )}
       <TextField
         ref={register("appId")}
         label={t("github.appId")}

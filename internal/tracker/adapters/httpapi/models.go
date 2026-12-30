@@ -55,6 +55,7 @@ type IssueCardView struct {
 	Repository      string         `json:"repository,omitempty"` // where the agent starts; none: the project's main one
 	BlockedBy       []string       `json:"blockedBy,omitempty"`  // keys of open (not done) cards blocking this one
 	Blocks          []string       `json:"blocks,omitempty"`     // keys of open cards this open one blocks, on the board only (KIN-278)
+	Relations       *RelationsView `json:"relations,omitempty"`  // the links in numbers, on the board only (KIN-688)
 	Task            *IssueTaskView `json:"task,omitempty"`
 	// Blockers is what holds the card now, on the board only (KIN-244; GET /api/blockers has the details).
 	Blockers  []CardBlockerView `json:"blockers,omitempty"`
@@ -99,9 +100,10 @@ type LinkedIssueView struct {
 	Done  bool   `json:"done"`
 }
 
-// LinkView is a link seen from the card: it blocks the other card, is blocked by it, or relates to it.
+// LinkView is a link seen from the card: it blocks the other card, is blocked by it, is its parent, is its subtask, or
+// relates to it.
 type LinkView struct {
-	Kind  string          `json:"kind"` // blocks | blocked_by | relates
+	Kind  string          `json:"kind"` // blocks | blocked_by | parent | subtask | relates
 	Issue LinkedIssueView `json:"issue"`
 }
 
@@ -231,7 +233,7 @@ type RunIssueResponse struct {
 
 // AddLinkRequest is POST /api/issues/{key}/links (DELETE takes the same body).
 type AddLinkRequest struct {
-	Kind     string `json:"kind"` // blocks | blocked_by | relates
+	Kind     string `json:"kind"` // blocks | blocked_by | parent | subtask | relates
 	IssueKey string `json:"issueKey"`
 }
 
@@ -303,4 +305,18 @@ type AttachmentErrorBody struct {
 	Error   string `json:"error"`
 	Message string `json:"message"`
 	Limit   int64  `json:"limit,omitempty"`
+}
+
+// RelationsView is a card's links in numbers (KIN-688); absent when there is nothing to count.
+type RelationsView struct {
+	BlockedBy int           `json:"blockedBy,omitempty"` // open cards blocking it
+	Blocks    int           `json:"blocks,omitempty"`    // open cards it blocks while it is open
+	Subtasks  *SubtasksView `json:"subtasks,omitempty"`
+	Parent    bool          `json:"parent,omitempty"` // it is a subtask
+}
+
+// SubtasksView is how many of a card's subtasks are done.
+type SubtasksView struct {
+	Done  int `json:"done"`
+	Total int `json:"total"`
 }

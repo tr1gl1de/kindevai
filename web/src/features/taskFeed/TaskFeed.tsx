@@ -47,10 +47,12 @@ export function TaskFeed({ taskId, userId, as, heading = false }: { taskId: stri
   const titleId = useId();
   const root = useFillView<HTMLElement>(as === "screen");
   // A chat link to the classic page (#chat, KIN-145): the tab stands under the header, so it is brought into view.
-  const { hash, key } = useLocation();
+  // "Write in the task chat" (writeState) leads on to its field: Feed focuses it, maybe before this effect.
+  const { hash, key, state } = useLocation();
   const linked = as === "tab" && hash === taskChatHash && !!q.data;
+  const write = linked && (state as { write?: unknown } | null)?.write === true ? key : undefined;
   useEffect(() => {
-    if (!linked) return;
+    if (!linked || root.current?.querySelector("textarea:focus")) return;
     root.current?.scrollIntoView?.({ block: "start" });
     root.current?.focus({ preventScroll: true });
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `key` is the trigger: the same link pressed again
@@ -63,13 +65,14 @@ export function TaskFeed({ taskId, userId, as, heading = false }: { taskId: stri
       ) : failed || !q.data ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : (
-        <Feed key={`${userId}/${taskId}`} d={q.data} userId={userId} />
+        <Feed key={`${userId}/${taskId}`} d={q.data} userId={userId} write={write} />
       )}
     </section>
   );
 }
 
-function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
+/** `write`: the key of the link that asked for the field; it takes the focus once it is there. */
+function Feed({ d, userId, write }: { d: TaskDetail; userId: string; write?: string }) {
   const onPage = useMatch("/tasks/:id") !== null; // the page has the forms of the agent's questions, and tells of them
   const { t } = useTranslation();
   const taskId = d.task.id;
@@ -84,7 +87,8 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
   const plan = useShownData(planQ);
   const notes = useShownData(notesQ);
   const decisions = useShownData(decisionsQ);
-  const approvals = useShownData(useTaskApprovals(taskId, manages));
+  const approvalsQ = useTaskApprovals(taskId, manages);
+  const approvals = useShownData(approvalsQ);
   const talk = useShownData(talkQ);
   useRefreshOnNews(taskId, plan);
 
@@ -183,7 +187,7 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
   };
   const drawn = (l: FeedLine) => lineMessage(l, {
     t, taskId, userId, revision: d.task.planRevision, canAnswer: !!decisions?.canAnswer, canDeleteFiles: plan?.canDeleteAttachments,
-    tellsDecisions: !onPage, retrying: retry.isPending, held: d.task.state === "BLOCKED" || d.task.state === "VERIFYING", retryable: plan && retryableId(plan),
+    tellsDecisions: !onPage, asks: waiting[0]?.key, retrying: retry.isPending, held: d.task.state === "BLOCKED" || d.task.state === "VERIFYING", retryable: plan && retryableId(plan),
     // An edited message is a new one of its kind: offered only while that can be sent.
     onEdit: (key) => (may("question") && idle && key === lastQuestion?.key ? edit("question")
       : may("plan") && !plan?.inFlight && key === lastPlan?.key ? edit("plan") : undefined),
@@ -252,15 +256,24 @@ function Feed({ d, userId }: { d: TaskDetail; userId: string }) {
   }
   if (unsentLine) shown.push(unsentLine);
   // Last of all, what waits for the person: a decision, or a task that stands still.
-  const hold = holdKnown ? holdMessage(t, d, blockers, onPage) : undefined;
+  const hold = holdKnown ? holdMessage(t, d, blockers, onPage, waiting.length === 0) : undefined;
   for (const m of [...waiting.map(drawn), hold]) if (m) shown.push({ ...m, tail: true });
 
   // One placeholder for the first reads, so that nothing is put above what is already on screen; not for long, and once.
-  const reading = [chatQ, notesQ, talkQ, ...(d.revision ? [planQ] : []), ...(LIVE.includes(d.task.state) ? [decisionsQ] : [])]
+  const reading = [chatQ, notesQ, talkQ, ...(d.revision ? [planQ] : []), ...(LIVE.includes(d.task.state) ? [decisionsQ] : []), ...(manages ? [approvalsQ] : [])]
     .some((q) => q.isPending && q.errorUpdateCount === 0) || (stopped && !holdKnown);
   const holding = useCappedWait(reading);
   const [open, setOpen] = useState(false);
   if (!holding && !open) setOpen(true);
+  const asked = useRef<string>(undefined);
+  const fieldThere = open && !!talk;
+  useEffect(() => {
+    if (!write || !fieldThere || asked.current === write) return;
+    asked.current = write;
+    const at = document.activeElement;
+    // The person has gone on while the chat was loading: their place stays.
+    if (!at || at === document.body || at.classList.contains("task-feed")) box.current?.focus();
+  }, [write, fieldThere]);
   if (!open) return <Skeleton variant="card" />;
 
   return (

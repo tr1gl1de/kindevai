@@ -11,6 +11,7 @@ import { DataTable, type Column } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
 import { errorMessage, useShownData } from "../../ui/errors";
+import { Intro } from "../../ui/Intro";
 import { useLastShown } from "../../ui/lastShown";
 import { NotApplied } from "../../ui/NotApplied";
 import { closeWhenRefused } from "../../ui/refusal";
@@ -95,7 +96,7 @@ export function ReviewPage() {
       <PageHeading>
         {data ? t("review.title", { date: formatDateTime(data.since, lang) }) : t("review.titlePlain")}
       </PageHeading>
-      <p className="muted">{t("review.intro")}</p>
+      <Intro text={t("review.intro")} more={t("review.introMore")} />
       <WindowForm
         range={range}
         since={since}
@@ -112,6 +113,7 @@ export function ReviewPage() {
       {data && (
         <>
           <Card
+            flat
             title={t("review.createdTitle")}
             className="page-section"
             actions={
@@ -135,7 +137,7 @@ export function ReviewPage() {
               </>
             )}
           </Card>
-          <Card title={t("review.changesTitle")} className="page-section">
+          <Card flat title={t("review.changesTitle")} className="page-section">
             <p className="muted">
               {t("review.changesIntro")} <Link to="/audit">{t("review.openAudit")}</Link>
             </p>
@@ -185,7 +187,7 @@ function WindowForm({ range, since, onApply }: { range: Window; since?: string; 
   }
 
   return (
-    <form noValidate onSubmit={onSubmit} aria-label={t("review.windowLabel")} className="card form-card filters">
+    <form noValidate onSubmit={onSubmit} aria-label={t("review.windowLabel")} className="form-card filters">
       <FormAlert message={customError ? t("form.summary", { count: 1 }) : undefined} />
       <SelectField label={t("review.window")} value={draft} onChange={(e) => setDraft(e.target.value as Window)}>
         <option value="24h">{t("review.window_24h")}</option>
@@ -208,7 +210,7 @@ function WindowForm({ range, since, onApply }: { range: Window; since?: string; 
         />
       )}
       <div className="form-actions">
-        <Button type="submit" variant="primary">
+        <Button type="submit">
           {t("review.apply")}
         </Button>
       </div>
@@ -227,8 +229,6 @@ function itemName(t: T, it: ReviewItem): string {
 function actionLabel(t: T, it: ReviewItem): string {
   return it.type === "account" ? t("review.disable") : t("review.revoke");
 }
-
-const STATE_TONE = { active: "warning", inactive: "success", protected: "neutral" } as const;
 
 function itemColumns(t: T, lang: string, projects: Map<string, string>, busy: boolean, onRevoke: (it: ReviewItem) => void, off?: string): Column<ReviewItem>[] {
   return [
@@ -257,7 +257,9 @@ function itemColumns(t: T, lang: string, projects: Map<string, string>, busy: bo
       key: "state",
       inList: "status",
       header: t("review.state"),
-      render: (it) => <Badge tone={STATE_TONE[it.state]}>{t(`review.state_${it.state}`)}</Badge>,
+      render: (it) =>
+        // A badge only for what needs a person; a settled state is a plain word (KIN-681).
+        it.state === "active" ? <Badge tone="warning">{t("review.state_active")}</Badge> : <span className="muted">{t(`review.state_${it.state}`)}</span>,
     },
     {
       key: "action",

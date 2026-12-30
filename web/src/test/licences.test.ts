@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 interface Locked {
+  version?: string;
   license?: string;
   dev?: boolean;
   dependencies?: Record<string, string>;
@@ -42,6 +43,19 @@ describe("licences", () => {
     expect(seen.size).toBeGreaterThan(0);
     const notMit = [...seen].filter((n) => !["MIT", "0BSD"].includes(lock.packages[`node_modules/${n}`]?.license ?? ""));
     expect(notMit).toEqual([]);
+  });
+
+  // KIN-672: the OFL asks that its text and the copyright travel with the fonts, which ship in the binary.
+  it("ships the notice and the licence of every font", () => {
+    const { dependencies } = JSON.parse(readFileSync("package.json", "utf8")) as { dependencies: Record<string, string> };
+    const fonts = Object.keys(dependencies).filter((n) => n.startsWith("@fontsource"));
+    expect(fonts).toHaveLength(3);
+    const notices = readFileSync("public/third-party-licenses.txt", "utf8");
+    for (const f of fonts) {
+      expect(notices).toContain(`${f} ${lock.packages[`node_modules/${f}`]!.version}\n`);
+      expect(notices).toContain(readFileSync(`node_modules/${f}/LICENSE`, "utf8").trim());
+    }
+    expect(notices).toContain("Reserved Font Name 'Source'"); // in the font's own name table, not in the package's LICENSE
   });
 
   it("never installs React Bits", () => {

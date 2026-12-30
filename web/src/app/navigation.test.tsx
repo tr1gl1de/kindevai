@@ -79,7 +79,7 @@ describe("the menu on a desktop", () => {
     waits();
     await renderApp("/");
     const link = await within(await screen.findByRole("navigation", { name: "Main" })).findByRole("link", { name: "Waiting for you 3 items" });
-    expect(link.querySelector(".badge")).toHaveTextContent(/^3/);
+    expect(link.querySelector(".nav-count")).toHaveTextContent(/^3/);
   });
 
   it("keeps decisions, blockers and failures one click away as filters of one page", async () => {

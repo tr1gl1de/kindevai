@@ -23,7 +23,8 @@ import { clip, EXCERPT, flags, own, safeUrl } from "./text";
 /** How many tasks of one action stand open: the rest are folded (a reorder names up to a hundred). */
 const SHOWN_TASKS = 5;
 
-const TONE: Record<OrchestratorAction["status"], Tone> = { accepted: "info", applied: "success", rejected: "warning", failed: "danger", pending_confirmation: "warning", dismissed: "neutral" };
+/** Only what needs the person or went wrong has a tone; a state that is merely so is plain words (calm-ui). */
+const TONE: Partial<Record<OrchestratorAction["status"], Tone>> = { rejected: "warning", failed: "danger", pending_confirmation: "warning" };
 const TYPE_KEY = {
   create_task: "projectChat.actions.type_create_task",
   cancel_task: "projectChat.actions.type_cancel_task",
@@ -33,6 +34,7 @@ const TYPE_KEY = {
   reorder: "projectChat.actions.type_reorder",
   pause_task: "projectChat.actions.type_pause_task",
   resume_task: "projectChat.actions.type_resume_task",
+  create_report: "projectChat.actions.type_create_report",
   answer: "projectChat.actions.type_answer",
   // KIN-656: the tracker actions of KIN-650.
   start_task: "projectChat.actions.type_start_task",
@@ -52,6 +54,8 @@ const REASON_KEY = {
   wrong_state: "projectChat.actions.reason_wrong_state",
   other_project: "projectChat.actions.reason_other_project",
   not_covered: "projectChat.actions.reason_not_covered",
+  report_limit: "projectChat.actions.reason_report_limit",
+  no_repository: "projectChat.actions.reason_no_repository",
 } as const;
 const STATUS_KEY = {
   accepted: "projectChat.actions.status_accepted",
@@ -71,6 +75,7 @@ const DONE_KEY = {
   reorder: "projectChat.actions.done_reorder",
   pause_task: "projectChat.actions.done_pause_task",
   resume_task: "projectChat.actions.done_resume_task",
+  create_report: "projectChat.actions.done_create_report",
   answer: "projectChat.actions.done_answer",
   start_task: "projectChat.actions.done_start_task",
   create_issue: "projectChat.actions.done_create_issue",
@@ -87,6 +92,7 @@ const CONFIRM_KEY = {
   reorder: "projectChat.actions.confirm_reorder",
   pause_task: "projectChat.actions.confirm_pause_task",
   resume_task: "projectChat.actions.confirm_resume_task",
+  create_report: "projectChat.actions.confirm_create_report",
   answer: "projectChat.actions.confirm_answer",
   start_task: "projectChat.actions.confirm_start_task",
   create_issue: "projectChat.actions.confirm_create_issue",
@@ -122,10 +128,10 @@ function Issue({ issue }: { issue: NonNullable<OrchestratorAction["issue"]> }) {
   if (issue.key === "…") return <p className="chat-plain-text muted small action-issue">{t("projectChat.actions.creating")}</p>;
   const href = safeUrl(issue.url);
   const words = (
-    <>
+    <span>
       <span className="action-issue-key">{issue.key}</span>
       {issue.title && ` ${clip(issue.title, 200)}`}
-    </>
+    </span>
   );
   return <p className="chat-plain-text action-issue">{href ? <ExternalLink className="tap-link chat-task-link" href={href}>{words}</ExternalLink> : words}</p>;
 }
@@ -133,6 +139,10 @@ function Issue({ issue }: { issue: NonNullable<OrchestratorAction["issue"]> }) {
 function Stage({ name }: { name?: string }) {
   const { t } = useTranslation();
   return name ? <p className="chat-plain-text small">{t("projectChat.actions.newStage", { stage: clip(name) })}</p> : null;
+}
+
+function State({ tone, children }: { tone?: Tone; children: ReactNode }) {
+  return tone ? <Badge tone={tone}>{children}</Badge> : <span className="muted small">{children}</span>;
 }
 
 /** Steps that cannot be undone by a second tap: no main button, and words that cannot be mixed up (KIN-582). */
@@ -293,13 +303,14 @@ export function ActionCard({ action: a, projectId, project, primary = false, sta
   const done = a.status === "applied" || a.status === "accepted";
   const tracker = !!type && TRACKER.has(type);
   // Every action but create_task and the tracker's is about a task that must be there; a rejection already says why.
-  const gone = !!type && !tracker && tasks.length === 0 && (type === "create_task" ? a.status === "applied" : done || pending);
+  const report = type === "create_report";
+  const gone = !!type && !tracker && !report && tasks.length === 0 && (type === "create_task" ? a.status === "applied" : done || pending);
   const goneLine = gone && <p className="chat-plain-text muted small">{t("projectChat.actions.taskGone")}</p>;
   const wrongState = a.reason === "wrong_state";
   const result = a.result && !wrongState && <ResultNote result={a.result} />;
   // Why it cannot be confirmed: nothing to show, or a plan with nothing to compare it with.
   const unreadable = !gone && (tracker ? (shown(type, a) ? undefined : "projectChat.actions.unreadable")
-    : !q ? "projectChat.actions.unreadable" : type === "revise_plan" && !q.planRevision ? "projectChat.actions.noPlan" : undefined);
+    : !q || (report && !q.title && !q.text) ? "projectChat.actions.unreadable" : type === "revise_plan" && !q.planRevision ? "projectChat.actions.noPlan" : undefined);
   const issue = a.issue && <Issue issue={a.issue} />;
   const where = project && a.projectId && <ProjectName id={a.projectId} name={project} />;
   // A new issue that is to be worked on at once: the start is a card of its own only after the issue exists.
@@ -351,6 +362,7 @@ export function ActionCard({ action: a, projectId, project, primary = false, sta
           <span>{t(DONE_KEY[type])}</span>
         </p>
         {issue}
+        {report && q?.title && <p className="chat-plain-text action-card-title">{q.title}</p>}
         {tasks.length > 0 && <Tasks tasks={tasks} numbered={type === "reorder"} />}
         {(type === "note_task" || type === "answer" || type === "comment_issue") && q?.text && <Words text={q.text} />}
         {type === "revise_plan" && q?.steps && <Plan proposal={q} />}
@@ -367,9 +379,9 @@ export function ActionCard({ action: a, projectId, project, primary = false, sta
       <>
         <div className="action-card-head">
           <span className="action-card-type">{pending && type ? t("projectChat.actions.proposes", { action: label.toLowerCase() }) : label}</span>
-          <Badge tone={TONE[a.status] ?? "neutral"}>
+          <State tone={TONE[a.status]}>
             {tracker && a.status === "accepted" ? t("projectChat.actions.status_queued") : status ? t(STATUS_KEY[status]) : t("projectChat.actions.type_unknown")}
-          </Badge>
+          </State>
         </div>
         {issue}
         {tasks.length > 0 && <Tasks tasks={tasks} numbered={type === "reorder"} />}
@@ -388,6 +400,7 @@ export function ActionCard({ action: a, projectId, project, primary = false, sta
         {pending && projectId !== undefined && (
           <>
             {!gone && <p className="chat-plain-text small">{t(!type ? "projectChat.actions.needsReload" : unreadable || (type === "create_task" ? "projectChat.actions.needsConfirmCreate"
+              : report ? "projectChat.actions.needsConfirmReport"
               : tracker ? "projectChat.actions.needsConfirmTracker" : "projectChat.actions.needsConfirm"))}</p>}
             <div className="actions">
               {type && !gone && !unreadable && (
@@ -408,7 +421,7 @@ export function ActionCard({ action: a, projectId, project, primary = false, sta
   const tile = made || filed;
   const line = !tile && !!type && a.status === "applied";
   return (
-    <li ref={card} data-action={a.id} tabIndex={-1} className={tile ? "stack action-tile" : line ? "stack action-line" : `stack action-card status-${a.status}`}>
+    <li ref={card} data-action={a.id} data-decides={(!tile && !line && pending) || undefined} tabIndex={-1} className={tile ? "stack action-tile" : line ? "stack action-line" : `stack action-card status-${a.status}`}>
       {body}
     </li>
   );
@@ -458,7 +471,7 @@ function Choice({ actions, projectId, projects, stale, onSaid, onGone }: {
     }
   };
   return (
-    <li ref={box} tabIndex={-1} className="action-card">
+    <li ref={box} data-decides tabIndex={-1} className="action-card">
       <FieldGroup className="stack action-choice" legend={t(creating ? "projectChat.actions.pickProject" : "projectChat.actions.pickOne")}>
       {creating && title && <p className="chat-plain-text action-card-title">{title}</p>}
       {text && <Words text={text} />}

@@ -6,7 +6,7 @@
 // surfaces must stay readable with any Telegram palette (KIN-114, at the end).
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { FILLS } from "../features/telegram/client";
+import { applyThemeParams, FILLS } from "../features/telegram/client";
 import { baseCss } from "./baseCss";
 
 const srcDir = fileURLToPath(new URL("..", import.meta.url));
@@ -93,7 +93,8 @@ const PAIRS: [string, string[], number][] = [
   ["--field-edge", SURFACES, UI], // KIN-567: the edge of a field and of a box, the fill of a chart and a meter
   ["--success", SURFACES, UI], // success badge icons and borders (KIN-120); the badge text names the state
   ["--info", SURFACES, UI], // info badge icons and borders (KIN-120)
-  ["--warn-text", ["--warn-bg"], TEXT], // text on warning surfaces (KIN-114)
+  ["--warn-text", SURFACES, TEXT], // text on warning surfaces (KIN-114)
+  ["--attention-text", ["--bg", "--surface"], TEXT], // KIN-686: the count of what waits, in the rail and the tab bar
   ["--warn-muted", ["--warn-bg"], TEXT], // hints on warning surfaces
   ["--warn-link", ["--warn-bg"], TEXT], // links on warning surfaces, e.g. the maintenance banner
   // KIN-140: the runner terminal is a dark screen in both themes; xterm draws its text, ANSI colours and cursor on it.
@@ -129,6 +130,14 @@ describe.each(Object.entries(themes))("%s theme", (_, t) => {
     expect(t[fg]).toMatch(/^#[0-9a-fA-F]{6}$/);
     expect(t[bg]).toMatch(/^#[0-9a-fA-F]{6}$/);
     expect(ratio(t[fg]!, t[bg]!)).toBeGreaterThanOrEqual(min);
+  });
+
+  // KIN-672: tone parts, a line only whispers; it is still there where it is the last sign (a table's rows).
+  it("keeps the decorative line quiet on every ground: seen, at most 1.45:1", () => {
+    for (const bg of ["--bg", "--surface"]) {
+      expect(ratio(t["--border"]!, t[bg]!)).toBeGreaterThan(1.15);
+      expect(ratio(t["--border"]!, t[bg]!)).toBeLessThanOrEqual(1.45);
+    }
   });
 
   it("checks or exempts every colour token it declares", () => {
@@ -195,6 +204,8 @@ const MIXES: Record<string, { of: string; text: string[] }> = {
   "--action-fill": { of: "--text", text: ["--text", "--muted", "--link"] },
   "--state-selected": { of: "--primary", text: ["--text", "--muted"] },
   "--state-hover": { of: "--text", text: ["--text", "--muted", "--control"] }, // --control: the edge of a hovered option
+  // KIN-672: raw text on a well: code in its syntax colours, a log's errors, a file's icon.
+  "--well": { of: "--text", text: ["--text", "--muted", "--link", "--accent", "--danger", "--syntax-keyword", "--syntax-string", "--syntax-number", "--syntax-comment", "--syntax-title", "--syntax-deleted"] },
   "--state-press": { of: "--text", text: ["--text"] },
 };
 
@@ -219,11 +230,8 @@ describe.each(Object.entries(themes))("%s theme, mixed fills (KIN-567)", (theme,
     const filled = over(t[of]!, mix.part, t[ground]!);
     const hovered = over(t["--text"]!, share("--state-hover").part, filled);
     // Muted words on a track (a segment not chosen) turn to --text under the pointer, so only --text meets the veil.
-    for (const bg of fg === "--muted" ? [filled] : [filled, hovered]) expect(ratio(t[fg]!, bg)).toBeGreaterThanOrEqual(TEXT);
-  });
-
-  it.each(SURFACES)("the ring of a toggle that is on has 3:1, with a margin, on its fill over %s", (ground) => {
-    expect(ratio(t["--muted"]!, over(t["--text"]!, share("--action-fill").part, t[ground]!))).toBeGreaterThanOrEqual(UI * 1.4);
+    // Code is never a target itself, so its syntax colours do not meet the veil either.
+    for (const bg of fg === "--muted" || fg.startsWith("--syntax-") ? [filled] : [filled, hovered]) expect(ratio(t[fg]!, bg)).toBeGreaterThanOrEqual(TEXT);
   });
 
   it.each(WARN_TINT)("%s on a warning badge has 4.5:1", (fg) => {
@@ -239,10 +247,9 @@ describe.each(Object.entries(themes))("%s theme, mixed fills (KIN-567)", (theme,
     for (const part of parts) expect(ratio(t[fill]!, over(t[fill]!, part, t["--surface"]!))).toBeGreaterThanOrEqual(UI);
   });
 
-  it("the ring of a switch that is on has 3:1 on its thumb and on the track around it", () => {
-    const raised = over(t["--text"]!, Number(/--thumb-raised: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(css)![1]) / 100, t["--surface"]!);
-    const track = over(t["--text"]!, share("--action-fill").part, t["--bg"]!);
-    for (const bg of [theme === "light" ? t["--surface"]! : raised, track]) expect(ratio(t["--muted"]!, bg)).toBeGreaterThanOrEqual(UI);
+  // KIN-673: a toggle that is on is a --surface sheet with a --field-edge ring (direction.test.ts).
+  it.each(["--bg", "--surface"])("the ring of a toggle that is on has 3:1 on its sheet and on %s around it", (ground) => {
+    for (const bg of [t["--surface"]!, t[ground]!]) expect(ratio(t["--field-edge"]!, bg)).toBeGreaterThanOrEqual(UI);
   });
 
   it("the word on a raised thumb has 4.5:1", () => {
@@ -269,9 +276,10 @@ it("tells the Mini App the shares of the fills", () => {
   expect(FILLS).toEqual({ action: share("--action-fill"), press: share("--state-press"), selected: share("--state-selected"), hover: share("--state-hover") });
 });
 
-// KIN-631: a badge in a muted line would take that colour, too faint on its tint.
-it("writes a badge in the text colour wherever it stands", () => {
-  expect(rules(css).find((r) => r.selector === ".badge")!.body).toMatch(/(^|[;\s])color: var\(--text\)/);
+// KIN-631: a muted word on a tint is too faint; a plain badge has no tint and is muted (KIN-675).
+it("writes a tinted badge in the text colour wherever it stands", () => {
+  const toned = rules(css).filter((r) => /\.tone-(warning|danger)/.test(r.selector) && !r.selector.includes(".badge-icon"));
+  expect(toned.some((r) => /(^|[;\s])color: var\(--text\)/.test(r.body) && r.selector.includes(".tone-danger"))).toBe(true);
 });
 
 describe.each(Object.keys(sheets))("%s", (file) => {
@@ -336,6 +344,11 @@ const TELEGRAM_PALETTES: Record<string, { theme: keyof typeof themes; params: Re
   "Telegram dark": {
     theme: "dark",
     params: { bg_color: "#17212b", secondary_bg_color: "#232e3c", text_color: "#f5f5f5", hint_color: "#708499", link_color: "#6ab3f3", button_color: "#5288c1", button_text_color: "#ffffff" },
+  },
+  // KIN-694: a button the colour of the page, so the selected tint is no darker than the page and the neutral fills are.
+  "pale button light": {
+    theme: "light",
+    params: { bg_color: "#ffffff", secondary_bg_color: "#f4f4f5", text_color: "#000000", hint_color: "#707579", link_color: "#2481cc", button_color: "#f0f0f0", button_text_color: "#000000" },
   },
   // A palette that would make warning text vanish if any of it reached a warning surface.
   // Telegram's background picks the theme (applyThemeParams), so its light/dark side always matches the theme.
@@ -414,6 +427,74 @@ describe.each(Object.entries(TELEGRAM_PALETTES))("warning surfaces with the %s p
   it.each(nested)("%s on a nested %s fill (%s on %s) has at least 4.5:1", (_fg, _fill, fg, bg) => {
     expect(ratio(fg, bg)).toBeGreaterThanOrEqual(TEXT);
   });
+});
+
+// KIN-694: Telegram's hint colour alone misses 4.5:1 (#707579 is 4.2:1 on #f4f4f5), so the Mini App never paints it raw:
+// applyThemeParams (features/telegram/client.ts) nudges it before --muted reads it. Checked here as the browser resolves
+// it, over every resting and pressed ground muted words stand on: the page, the surface (a card), and one fill mixed over
+// either. Fills stacked on fills are not among them: muted words do not go there (docs/design/calm-ui.md).
+function inMiniApp(params: Record<string, string>): Record<string, string> {
+  const set: Record<string, string> = {};
+  const style = Object.assign([] as string[], {
+    setProperty: (name: string, value: string) => void (set[name.slice("--tg-theme-".length).replaceAll("-", "_")] = value),
+    removeProperty: () => "",
+  });
+  applyThemeParams(JSON.stringify(params), { style, dataset: {} } as unknown as HTMLElement);
+  return set;
+}
+
+function mixed(token: string, scopes: Record<string, string>[], params: Record<string, string>, ground: string): string {
+  const m = new RegExp(`${token}: color-mix\\(in srgb, var\\((--[\\w-]+)\\) (\\d+)%, transparent\\)`).exec(css)!;
+  const [top, part] = [resolve(`var(${m[1]})`, scopes, params), Number(m[2]) / 100];
+  return `#${[1, 3, 5].map((i) => Math.round(parseInt(top.slice(i, i + 2), 16) * part + parseInt(ground.slice(i, i + 2), 16) * (1 - part)).toString(16).padStart(2, "0")).join("")}`;
+}
+
+describe.each(Object.entries(TELEGRAM_PALETTES))("muted words with the %s palette (KIN-694)", (_, { theme, params }) => {
+  const scopes = [rawThemes[theme]];
+  const tg = inMiniApp(params);
+  const muted = resolve("var(--muted)", scopes, tg);
+  const grounds = ["--bg", "--surface"].flatMap((name) => {
+    const ground = resolve(`var(${name})`, scopes, tg);
+    const fills = ["--well", "--action-fill", "--state-press", "--state-selected"].map((fill) => [`${fill} over ${name}`, mixed(fill, scopes, tg, ground)] as const);
+    return [[name, ground] as const, ...fills];
+  });
+
+  it.each(grounds)("reach 4.5:1 on the resting or pressed ground %s", (_name, ground) => {
+    expect(ratio(muted, ground)).toBeGreaterThanOrEqual(TEXT);
+  });
+});
+
+// KIN-686: the count of what waits for the person stands on the page (the rail) or the surface (the tab bar), at rest,
+// under the pointer, and on the fill of the current place. It is told from the words beside it by its colour as well.
+describe.each([["light", "light", {}], ["dark", "dark", {}], ...Object.entries(TELEGRAM_PALETTES).map(([name, p]) => [name, p.theme, inMiniApp(p.params)] as const)] as [string, keyof typeof rawThemes, Record<string, string>][])(
+  "the count of what waits, %s (KIN-686)", (_, theme, tg) => {
+    const scopes = [rawThemes[theme]];
+    const attention = resolve("var(--attention-text)", scopes, tg);
+    const grounds = ["--bg", "--surface"].flatMap((name) => {
+      const ground = resolve(`var(${name})`, scopes, tg);
+      const current = mixed("--action-fill", scopes, tg, ground);
+      return [[name, ground], [`${name}, hovered`, mixed("--state-hover", scopes, tg, ground)],
+        [`${name}, current`, current], [`${name}, current and hovered`, mixed("--state-hover", scopes, tg, current)]] as const;
+    });
+    it.each(grounds)("has 4.5:1 on %s", (_name, ground) => {
+      expect(ratio(attention, ground)).toBeGreaterThanOrEqual(TEXT);
+    });
+    it("is a colour of its own, not the text's", () => {
+      expect(attention).not.toBe(resolve("var(--text)", scopes, tg));
+    });
+  });
+
+it("takes the attention colour from the brand's warning, for that count alone (KIN-686)", () => {
+  for (const t of Object.values(themes)) expect(t["--attention-text"]).toBe(t["--warn-link"]);
+  const users = Object.values(sheets).flatMap((sheet) => rules(sheet).filter((r) => /var\(--attention-text\)/.test(r.body)).map((r) => r.selector));
+  expect(users).toEqual([":is(.wb-rail, .tab-link) .nav-count"]);
+});
+
+// KIN-675, KIN-694: a plain badge is muted in the Mini App as everywhere; no sheet works around the hint colour.
+it("keeps a plain badge muted in the Mini App too", () => {
+  const sheetRules = rules(sheets["styles.css"]!);
+  expect(sheetRules.filter((r) => r.selector.includes("data-tg") && r.selector.includes(".badge"))).toEqual([]);
+  expect(declarations(sheetRules.find((r) => r.selector === ".badge")!.body)).toContainEqual(["color", "var(--muted)"]);
 });
 
 // KIN-186: checkboxes, radios and ranges take the brand control colour, never the browser's default blue — set once for

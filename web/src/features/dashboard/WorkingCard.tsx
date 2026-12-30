@@ -77,7 +77,7 @@ function Row({ i, now, host }: { i: QueueItem; now: string; host?: string }) {
         {host || null}
         {i.startedAt && formatDuration(coarse(Math.max(0, Date.parse(now) - Date.parse(i.startedAt))), i18n.language)}
       </Facts>
-      {i.phase && <Badge tone="info">{t(`queues.phase_${i.phase}`)}</Badge>}
+      {i.phase && <Badge>{t(`queues.phase_${i.phase}`)}</Badge>}
     </li>
   );
 }

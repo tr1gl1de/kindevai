@@ -34,7 +34,7 @@ export function Comments({ issue, me }: { issue: IssueDetail; me: Me }) {
   // KIN-574: what was read stays through a failed read, and the app says it may be old; a failed further page is said here.
   const all = useShownData({ ...comments, notApplied: comments.isFetchNextPageError })?.pages.flat() ?? [];
   return (
-    <Card title={t("issue.comments")} className="issue-comments">
+    <Card title={t("issue.comments")} className="issue-comments" flat>
       {comments.isPending && <Skeleton variant="text" />}
       {comments.isError && !comments.data && <ErrorState message={errorMessage(t, comments.error)} onRetry={() => void comments.refetch()} />}
       {comments.data && all.length === 0 && <p className="muted">{t("issue.noComments")}</p>}

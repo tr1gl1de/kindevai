@@ -37,6 +37,7 @@ export { default as limitsIcon } from "lucide/dist/esm/icons/gauge.mjs";
 export { default as accessIcon } from "lucide/dist/esm/icons/key-round.mjs";
 export { default as planIcon } from "lucide/dist/esm/icons/map.mjs";
 export { default as stepsIcon } from "lucide/dist/esm/icons/list-tree.mjs";
+export { default as relationsIcon } from "lucide/dist/esm/icons/waypoints.mjs";
 
 // Sorting of a column, and which way a figure moved since the period it is compared with
 export { default as sortNoneIcon } from "lucide/dist/esm/icons/chevrons-up-down.mjs";

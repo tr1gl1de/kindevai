@@ -61,8 +61,8 @@ export const issuePage = (over: Partial<YouTrackIssuePage> = {}): YouTrackIssueP
     olderComments: false,
     attachments: [{ name: "mock-up.png", mime: "image/png", size: 2048 }],
     links: [
-      { relation: "depends on", issueId: "SHOP-2", summary: "Issue 2", resolved: true, href: "https://yt.example/issue/SHOP-2", here: true },
-      { relation: "relates to", issueId: "OPS-9", resolved: false, href: "https://yt.example/issue/OPS-9", here: false },
+      { kind: "blocked_by", relation: "depends on", issueId: "SHOP-2", summary: "Issue 2", resolved: true, href: "https://yt.example/issue/SHOP-2", here: true },
+      { kind: "relates", relation: "relates to", issueId: "OPS-9", resolved: false, href: "https://yt.example/issue/OPS-9", here: false },
     ],
   },
   ...over,

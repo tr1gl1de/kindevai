@@ -315,14 +315,14 @@ function PolicyForm({ runner, current, reload, schedule }: FormProps) {
   return (
     <form className="gh-policy" onSubmit={(e) => void submit(e)} noValidate aria-label={t("ghPolicy.formLabel")}>
       <FormAlert message={tried && errorCount ? t("form.summary", { count: errorCount }) : failed.join(" ") || undefined} />
-      <Card title={t("ghPolicy.budgetTitle")}>
+      <Card flat title={t("ghPolicy.budgetTitle")}>
         <p className="muted">{t("ghPolicy.budgetIntro")}</p>
         <div className="gh-budget">
           <div className="gh-budget-limits">{BUDGET.map(slider)}</div>
           <BudgetFacts budget={budget.data} hwThreads={threads} hwMemory={totalMemory} cpuMillis={draft.budget.cpuMillis} memoryBytes={draft.budget.memoryBytes} gib={gib} />
         </div>
       </Card>
-      <Card title={t("ghPolicy.loadTitle")}>
+      <Card flat title={t("ghPolicy.loadTitle")}>
         <Checkbox
           checked={pause}
           onCheckedChange={(on) => setEdit((e) => ({ ...e, pause: on === pauses(current.policy) ? undefined : on }))}
@@ -337,7 +337,7 @@ function PolicyForm({ runner, current, reload, schedule }: FormProps) {
           </Checkbox>
         )}
       </Card>
-      <Card title={t("ghPolicy.scheduleTitle")}>
+      <Card flat title={t("ghPolicy.scheduleTitle")}>
         {planned ? (
           <PlanFields value={planned} onChange={(patch) => setPlanEdit((p) => ({ ...p, ...patch }))} showErrors={tried} />
         ) : schedule.isError ? (
@@ -346,7 +346,7 @@ function PolicyForm({ runner, current, reload, schedule }: FormProps) {
           <Skeleton lines={4} />
         )}
       </Card>
-      <Disclosure variant="section" className="card gh-advanced-policy" open={open} onOpenChange={setOpen} title={t("ghPolicy.advanced")} headingLevel={2} meta={summary()}>
+      <Disclosure variant="section" className="gh-advanced-policy" open={open} onOpenChange={setOpen} title={t("ghPolicy.advanced")} headingLevel={2} meta={summary()}>
         {problem && <p className="warning">{problem}</p>}
         <p>{t("ghPolicy.advancedIntro")}</p>
         {own.length ? (

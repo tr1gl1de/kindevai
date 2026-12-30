@@ -1,8 +1,6 @@
 .empty-state {
   text-align: center;
   padding: var(--space-32) var(--space-16);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-lg);
 }
 /* KIN-162: room from whatever precedes it (a table, a form). */
 * + .empty-state {
@@ -14,6 +12,7 @@
   line-height: var(--leading-h3);
 }
 .empty-state p {
+  color: var(--muted);
   margin-inline: auto;
   max-inline-size: 40rem;
 }
@@ -33,9 +32,8 @@
   margin: 0 auto;
   color: var(--text);
 }
-/* KIN-486: a small empty list inside a part of a page: the part's line is its frame, so it has none of its own. */
+/* KIN-486: a small empty list inside a part of a page: quiet and to the start, under its heading. */
 .empty-state.empty-state-inline {
-  border: 0;
   padding: var(--space-8) 0;
   text-align: start;
 }

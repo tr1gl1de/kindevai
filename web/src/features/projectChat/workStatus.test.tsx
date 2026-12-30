@@ -53,7 +53,7 @@ const phone = () => {
   restore = stubViewport(390);
 };
 const region = (name = "Main chat") => screen.findByRole("region", { name }, { timeout: 15_000 });
-const toggle = (chat: HTMLElement) => within(chat).findByRole("button", { name: /Running/ });
+const toggle = (chat: HTMLElement) => within(chat).findByRole("button", { name: /Running|Waiting for you|Queued/ });
 
 describe("the status line over a chat", () => {
   it("counts what runs, waits for the person and is queued, over all their projects, without a message", async () => {
@@ -90,18 +90,18 @@ describe("the status line over a chat", () => {
     await renderApp("/");
     const chat = await region();
     const bar = await toggle(chat);
-    expect(bar).toHaveTextContent("Running 0Waiting for you 0Queued 1");
+    expect(bar).toHaveTextContent(/^Queued 1$/);
     await userEvent.setup().click(bar);
     expect(within(chat).getByText("Waits for CI or the merge")).toBeInTheDocument();
     expect(within(chat).queryByText("Nothing is running or waiting for you")).toBeNull();
   });
 
-  it("says calmly that nothing runs or waits", async () => {
+  it("shows nothing when nothing runs or waits, and still says so to a screen reader", async () => {
     phone();
     serve();
     await renderApp("/");
     const chat = await region();
-    expect((await within(chat).findAllByText("Nothing is running or waiting for you")).length).toBeGreaterThan(0);
+    expect(await within(chat).findByText("Nothing is running or waiting for you")).toHaveProperty("tagName", "OUTPUT");
     expect(within(chat).queryByRole("button", { name: /Running/ })).toBeNull();
   });
 
@@ -110,7 +110,7 @@ describe("the status line over a chat", () => {
     serve({ running: [item("1"), item("2", { projectId: "p2" })] });
     await renderApp("/projects/p1/chat");
     const chat = await region("Project chat");
-    expect(await toggle(chat)).toHaveTextContent("Running 1Waiting for you 0Queued 0");
+    expect(await toggle(chat)).toHaveTextContent(/^Running 1$/);
     expect(within(chat).getByText("Project: Shop")).toBeInTheDocument();
     expect(within(chat).getByRole("link", { name: "All projects" })).toBeInTheDocument();
   });

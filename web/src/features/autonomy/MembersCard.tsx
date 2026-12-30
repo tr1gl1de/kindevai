@@ -28,7 +28,7 @@ export function MembersCard({ projectId, a }: { projectId: string; a: ProjectAut
   }
   const own = () => Object.fromEntries(a.repositories.flatMap((r) => (r.own ? [[r.repository, pick(r.own)]] : [])));
   return (
-    <Card title={t("memberStarts.title")} headingLevel={3}>
+    <Card title={t("memberStarts.title")} headingLevel={3} flat>
       <Choice
         on={m.enabled}
         state={t(m.enabled ? "memberStarts.on" : m.decided ? "memberStarts.off" : "memberStarts.undecided")}

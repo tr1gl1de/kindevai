@@ -33,8 +33,9 @@ export function useTabRow(list: HTMLElement | null, find: (key: string) => HTMLE
     const left = at.left - box.left + now;
     const right = at.right - box.left + now;
     let to = from;
-    if (left < from) to = left - fade;
-    else if (right > from + box.width) to = right - box.width + fade;
+    // A side that has more fades: a tab under it is not in view, though it fits (KIN-686).
+    if (left < from + (from > 0 ? fade : 0)) to = left - fade;
+    else if (right > from + box.width - (from < end ? fade : 0)) to = right - box.width + fade;
     to = Math.min(Math.max(to, 0), end);
     placed.current = { from, to };
     if (to !== now) row.scrollTo?.({ left: to });

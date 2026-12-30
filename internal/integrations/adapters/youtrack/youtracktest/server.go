@@ -57,8 +57,9 @@ type Attachment struct {
 	Size       int64
 }
 
-// Link is a link to another issue: its direction and how it reads from each side.
+// Link is a link to another issue: its direction, its type's name (SourceToTarget when empty) and how it reads from each side.
 type Link struct {
+	Name                                      string
 	Direction, SourceToTarget, TargetToSource string
 	Issues                                    []string
 }
@@ -308,7 +309,7 @@ func (s *Server) issue(i *Issue) map[string]any {
 			}
 		}
 		links = append(links, map[string]any{"direction": l.Direction, "issues": to,
-			"linkType": map[string]any{"name": l.SourceToTarget, "sourceToTarget": l.SourceToTarget, "targetToSource": l.TargetToSource}})
+			"linkType": map[string]any{"name": cmp.Or(l.Name, l.SourceToTarget), "sourceToTarget": l.SourceToTarget, "targetToSource": l.TargetToSource}})
 	}
 	prefix, _, _ := strings.Cut(i.ID, "-")
 	return map[string]any{"id": "2-" + i.ID, "idReadable": i.ID, "summary": i.Summary, "description": i.Description, "created": i.Created,

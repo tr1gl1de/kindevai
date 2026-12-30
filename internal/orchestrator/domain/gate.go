@@ -359,6 +359,9 @@ func (g *Gate) AllowCreatedStart() bool { return g.take(ActionStartTask, MaxTrac
 // AllowCreatedTask counts one task created without a tap, up to limit.
 func (g *Gate) AllowCreatedTask(limit int) bool { return g.take(ActionCreateTask, limit) }
 
+// AllowReport counts one report started without a tap.
+func (g *Gate) AllowReport() bool { return g.take(ActionCreateReport, MaxReportsPerRun) }
+
 // closes reports a stage that closes a task, by the board or by a closed task that is in it.
 func (g *Gate) closes(stage string) bool {
 	return slices.ContainsFunc(g.board.Closing, func(s string) bool { return strings.EqualFold(s, stage) }) ||

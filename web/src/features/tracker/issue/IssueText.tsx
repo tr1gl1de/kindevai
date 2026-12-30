@@ -49,6 +49,7 @@ export function IssueText({ issue, me }: { issue: IssueDetail; me: string }) {
     <Card
       className="issue-text"
       title={t("issue.description")}
+      flat
       actions={
         !editing && !isArchived(issue) && (
           <Button ref={opener} variant="ghost" size="sm" onClick={() => setEditing(true)}>

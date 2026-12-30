@@ -14,7 +14,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../../api/client";
 import type { Board, BoardColumn, IssueCard, QueueItem } from "../../../api/types";
@@ -60,6 +60,19 @@ interface CardEvents {
   menuMove: (card: IssueCard, columnId: string, where: "top" | "bottom") => void;
   /** Closes the note of a refused move, on a board that keeps such notes. */
   dismiss?: (card: IssueCard) => void;
+}
+
+/**
+ * KIN-686: the browser takes a card with a strip in view for visible and does not scroll the row of columns to it, so what
+ * the keyboard focused could lie past the edge. Only the row scrolls, and only for the keyboard: under a pointer nothing moves.
+ */
+function wholeColumn(e: FocusEvent<HTMLElement>) {
+  const column = e.target.closest(".board-column");
+  if (!column || !e.target.matches(":focus-visible")) return;
+  const row = e.currentTarget;
+  const [at, view] = [column.getBoundingClientRect(), row.getBoundingClientRect()];
+  if (at.left < view.left) row.scrollLeft += at.left - view.left;
+  else if (at.right > view.right) row.scrollLeft += at.right - view.right;
 }
 
 /**
@@ -475,7 +488,7 @@ export function BoardView({
         }}
         accessibility={{ announcements, screenReaderInstructions: { draggable: t("board.instructions") } }}
       >
-        <div ref={boardRef} className="board-grid" data-one-column={oneColumn || undefined}>
+        <div ref={boardRef} className="board-grid" data-one-column={oneColumn || undefined} onFocus={wholeColumn}>
           {view.columns.map((col) => {
             if (shown && shown !== col.id) return null;
             const cards = columnCards(view, col.id);
@@ -509,7 +522,7 @@ export function BoardView({
         <DragOverlay dropAnimation={reducedMotion() ? null : DROP}>
           {dragged ? (
             <div className="board-card board-card-overlay" data-waits={needsPerson(dragged) || undefined}>
-              <BoardCardBody card={dragged} boardLabels={board.labels} work={dragged.task && work.get(dragged.task.id)} mine={isMine(mine, dragged)} />
+              <BoardCardBody card={dragged} work={dragged.task && work.get(dragged.task.id)} mine={isMine(mine, dragged)} />
             </div>
           ) : null}
         </DragOverlay>
@@ -606,7 +619,7 @@ function BoardColumnView({
       <header className="section-head board-column-head">
         <h2 id={headingId}>{title}</h2>
         {column.wipLimit ? (
-          <span className={wip === "over" ? "board-column-count warn-surface" : "board-column-count"} data-wip={wip}>
+          <span className="board-column-count" data-wip={wip}>
             <span aria-hidden="true">{t("board.wip", { count: column.count, limit: column.wipLimit })}</span>
             <span className="visually-hidden">{t("board.wipLabel", { count: column.count, limit: column.wipLimit })}</span>
           </span>
@@ -636,7 +649,6 @@ function BoardColumnView({
               key={c.id}
               card={c}
               columns={board.columns}
-              labels={board.labels}
               work={c.task && work.get(c.task.id)}
               refused={refused[c.id]}
               mine={isMine(mine, c)}
@@ -691,7 +703,6 @@ const ROOM = { duration: DURATION.base, easing: EASE.move };
 interface CardProps {
   card: IssueCard;
   columns: BoardColumn[];
-  labels: Board["labels"];
   work?: QueueItem[];
   refused?: string;
   mine: boolean;
@@ -708,7 +719,7 @@ interface CardProps {
 }
 
 const SortableCard = memo(function SortableCard(props: CardProps) {
-  const { card, labels, work, refused, mine, editable, picked, dragging } = props;
+  const { card, work, refused, mine, editable, picked, dragging } = props;
   const { setNodeRef, listeners, transform, transition } = useSortable({ id: card.id, disabled: !editable, transition: reducedMotion() ? null : ROOM });
   const style = { transform: CSS.Translate.toString(transform), transition };
   return (
@@ -722,7 +733,7 @@ const SortableCard = memo(function SortableCard(props: CardProps) {
       data-dragging={dragging || undefined}
       {...(editable ? listeners : {})}
     >
-      <BoardCardBody card={card} boardLabels={labels} work={work} refused={refused} mine={mine} link onDismiss={props.events.dismiss && (() => props.events.dismiss?.(card))} href={props.cardHref?.(card)} actions={editable && <CardActions {...props} />} />
+      <BoardCardBody card={card} work={work} refused={refused} mine={mine} link onDismiss={props.events.dismiss && (() => props.events.dismiss?.(card))} href={props.cardHref?.(card)} actions={editable && <CardActions {...props} />} />
     </li>
   );
 });

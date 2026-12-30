@@ -58,7 +58,7 @@ async function askAndWatch(page: import("@playwright/test").Page, question: stri
   await expect(chat.getByRole("button", { name: "Stop" })).toBeVisible();
   // Done: the stored answer, its code block, what it took; Send is back.
   await expect(log.getByText("make lint test build")).toBeVisible({ timeout: 60_000 });
-  await expect(log.getByText(/claude · claude-opus-4-5 · took/).last()).toBeVisible({ timeout: 30_000 });
+  await expect(log.getByText(/claude-opus-4-5 · took/).last()).toBeVisible({ timeout: 30_000 });
   await expect(log.getByText("Thinking")).toHaveCount(0);
   await expect(chat.getByRole("button", { name: "Ask", exact: true })).toBeVisible();
 }
@@ -109,7 +109,7 @@ test("ask while the agent works, on a phone 320 px wide: the answer comes, the w
   const log = chat.getByRole("log");
   await expect(log.getByText(question)).toBeVisible();
   await expect(modes.getByRole("radio", { name: "Instruct" })).toBeChecked();
-  await expect(log.getByText(/claude · claude-opus-4-5 · took/).last()).toBeVisible({ timeout: 90_000 });
+  await expect(log.getByText(/claude-opus-4-5 · took/).last()).toBeVisible({ timeout: 90_000 });
   expect(await work()).toEqual(before);
   await context.close();
 });

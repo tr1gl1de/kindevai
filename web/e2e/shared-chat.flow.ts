@@ -60,12 +60,21 @@ async function behaves(page: Page, chat: Locator, names = PLAN) {
   await expect(log.getByRole("article")).toHaveCount(before); // nothing was sent
 }
 
+/** KIN-684: on the task page the plan is answered on demand: its field opens with the button. */
+async function planReply(page: Page): Promise<Locator> {
+  const region = page.getByRole("region", { name: "Plan discussion" });
+  await expect(region.locator("form.composer")).toHaveCount(0);
+  await region.getByRole("button", { name: "Reply to the plan" }).click();
+  await expect(region.getByRole("textbox", { name: PLAN.box })).toBeFocused();
+  return region;
+}
+
 test("the plan discussion on the task page is the shared chat", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page);
   await openTask(page, "classic");
   await page.getByRole("tab", { name: "Plan" }).click();
-  await behaves(page, page.getByRole("region", { name: "Plan discussion" }));
+  await behaves(page, await planReply(page));
 });
 
 test("the workbench talk holds the same chat while the plan may change", async ({ page }) => {
@@ -178,7 +187,7 @@ for (const height of [844, 500]) {
     await longThread(page);
     await openTask(page, "classic");
     await page.getByRole("tab", { name: "Plan" }).click();
-    await bounded(page, page.getByRole("region", { name: "Plan discussion" }));
+    await bounded(page, await planReply(page));
 
     await openTask(page, "ide");
     await page.goto(`${new URL(page.url()).pathname}/talk`);

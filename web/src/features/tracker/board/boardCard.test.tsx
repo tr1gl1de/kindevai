@@ -99,8 +99,56 @@ describe("a board card", () => {
     expect(c).toHaveTextContent("In progress"); // it ends by itself
   });
 
-  it("has no more elements than it had before KIN-586", async () => {
+  it("has no more elements than it had before KIN-586, the stage track aside", async () => {
     const [c] = await renderCards([full("c1", {})]);
-    expect(elements(c!)).toBeLessThanOrEqual(58);
+    expect(elements(c!) - elements(c!.querySelector(".stage-short")!) - 1).toBeLessThanOrEqual(58);
+  });
+});
+
+describe("the links and the stage of a board card (KIN-691)", () => {
+  const facts = (c: HTMLElement) => [...c.querySelector(".board-card-meta")!.children].map((e) => e.className);
+
+  it("counts its links in words instead of naming the cards it blocks", async () => {
+    const [c] = await renderCards([full("c1", { priority: "normal", assignee: undefined, blockers: undefined, task: undefined, blocks: ["DEMO-9"], relations: { blocks: 1, parent: true, subtasks: { done: 1, total: 3 } } })]);
+    expect(c).toHaveTextContent("Links: has a parent, blocks 1, subtasks done 1 of 3");
+    expect(c).not.toHaveTextContent("DEMO-9");
+  });
+
+  it("keeps the restricted mark, then the links, priority and assignee, two facts in all", async () => {
+    const [plain, restricted, none] = await renderCards([
+      full("c1", { blocks: undefined, relations: { blocks: 2 } }),
+      full("c2", { labelIds: [" restricted"], relations: { blocks: 2 } }),
+      full("c3", { priority: "normal", assignee: undefined }),
+    ]);
+    expect(facts(plain!)).toEqual(["board-card-key", "relation-count", "board-priority"]);
+    expect(facts(restricted!)).toEqual(["board-card-key", "board-card-fact", "relation-count"]);
+    expect(facts(none!)).toEqual(["board-card-key"]);
+  });
+
+  it("does not count the blockers that the card's own line already names", async () => {
+    const [named, both, other] = await renderCards([
+      full("c1", { blockers: undefined, task: undefined, blockedBy: ["DEMO-4"], relations: { blockedBy: 1 } }),
+      full("c2", { blockers: [{ ...hold("dependency", "user"), blockedBy: "DEMO-4" }], task: undefined, blockedBy: ["DEMO-4"], relations: { blockedBy: 1, blocks: 1 } }),
+      full("c3", { blockedBy: ["DEMO-4"], relations: { blockedBy: 1 } }),
+    ]);
+    expect(named!.querySelector(".relation-count")).toBeNull();
+    expect(both).toHaveTextContent("Links: blocks 1");
+    expect(both).not.toHaveTextContent("Links: blocked by");
+    expect(other).toHaveTextContent("Links: blocked by 1"); // the line is about the plan, not the link
+  });
+
+  it("shows the stage of a card with an agent's task, without saying its state twice", async () => {
+    const [approval, running, done, unknown, none] = await renderCards([
+      full("c1", {}),
+      full("c2", { task: { id: "t2", state: "RUNNING" }, blockers: undefined }),
+      full("c3", { task: { id: "t3", state: "COMPLETED" }, blockers: undefined }),
+      full("c4", { task: { id: "t4", state: "FAILED" }, blockers: undefined }),
+      full("c5", { task: undefined, blockers: undefined }),
+    ]);
+    expect(approval!.querySelector(".board-card-task")).toHaveTextContent("Stage 2 of 5: Approval");
+    expect(running!.querySelector(".board-card-task")).toHaveTextContent("Stage 3 of 5: Work");
+    expect(running!.querySelector(".stage-sign")).toBeNull();
+    expect(approval!.querySelector(".stage-sign")).toBeNull();
+    for (const c of [done, unknown, none]) expect(c!.querySelector(".stage-short")).toBeNull();
   });
 });

@@ -2,16 +2,16 @@
    or a danger mark on a failure), the title and the brand tagline. */
 .auth-card {
   width: 100%;
-  max-width: 440px;
+  max-width: 400px;
   margin: 0 auto;
   padding: var(--space-16);
 }
 .auth-hero {
   text-align: center;
-  margin-bottom: var(--space-16);
+  margin-bottom: var(--space-24);
 }
 .auth-hero .kibi {
-  width: 72px;
+  width: 64px;
 }
 .auth-tagline {
   margin: var(--space-4) 0 0;
@@ -35,9 +35,8 @@
   flex: 1 1 100%; /* the whole width, so the command keeps "setup-token" whole; Copy goes under it */
   min-width: 0;
   padding: var(--space-8) var(--space-12);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+  border-radius: var(--radius-lg);
+  background: var(--well);
   overflow-wrap: break-word; /* between the command's words, never inside "setup-token" */
 }
 /* The reason an auth screen failed, under its hero's danger mark. */
@@ -89,6 +88,7 @@
   z-index: -1;
   overflow: hidden;
   pointer-events: none;
+  opacity: 0.5; /* decoration: it must not compete with the form (KIN-681) */
 }
 .comb svg {
   display: block;
@@ -106,7 +106,7 @@
   animation: comb-cell calc(var(--motion-slow) * 2) var(--ease-enter) backwards;
 }
 .comb path:nth-child(3n + 1) {
-  fill: color-mix(in srgb, var(--primary) 14%, transparent);
+  fill: color-mix(in srgb, var(--primary) 8%, transparent);
 }
 @keyframes comb-cell {
   from {

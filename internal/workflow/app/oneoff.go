@@ -27,6 +27,9 @@ type OneOffRun struct {
 	Resume       string
 	ResumeRunner string
 	ResumeAgent  string
+	// Attachments are files the run's CLI gets to read (the runner downloads them outside the checkout): those of the
+	// chat messages it answers. Untrusted data: the run stays RoleChat, read-only, whatever they hold.
+	Attachments []domain.Attachment
 }
 
 // OneOffPlacement says where a run was sent.
@@ -76,7 +79,7 @@ func (s *Service) PlaceOneOff(ctx context.Context, r OneOffRun) (OneOffPlacement
 		if err := s.Dispatcher.Assign(ctx, cand.ID, Assignment{StepID: r.StepID, StepKey: chatStepKey, Fence: r.Fence,
 			ExecutionID: r.StepID, ProjectID: r.ProjectID, Repository: start, Agent: choice.Agent, Model: choice.Model,
 			Role: RoleChat, Prompt: r.Prompt, Resume: resume, Timeout: lim.ChatAnswerTimeout,
-			MaxTokens: int64(lim.ChatAnswerTokens)}); err != nil {
+			MaxTokens: int64(lim.ChatAnswerTokens), Attachments: r.Attachments}); err != nil {
 			return fmt.Errorf("sending the run: %w", err)
 		}
 		out = OneOffPlacement{RunnerID: cand.ID, Agent: choice.Agent, Resumed: resume != "", Timeout: int64(lim.ChatAnswerTimeout.Seconds())}

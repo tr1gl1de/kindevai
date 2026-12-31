@@ -93,7 +93,7 @@ For a server with HTTPS, follow [Installation](docs/guide/installation.md).
 - Plan, code, review, pull request into `dev`, CI, merge. Only you merge `main`.
 - Approvals, a risk policy and two autonomy levels per project.
 - A chat over all your projects, per project and per task: ask what is going on, start and create tasks, get reports on
-  the code as files.
+  the code as files. Slash commands (`/tasks`, `/waiting`, `/new`…), attached files and pasted screenshots.
 - Your own coding agent can work with your tasks, ask a project chat and take its files through MCP.
 - Several machines, several repositories per project, provisioning over SSH.
 - Managed GitHub Actions runners on your servers.

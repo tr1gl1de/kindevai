@@ -93,7 +93,8 @@ The panel offers 26 operations. A read-only token gets the first group only; the
 
 Limits to know: a text file read or downloaded over MCP comes with secrets masked; text over 1 MiB or not in UTF-8 is
 refused (`403` on download; download it in the panel). A change asked for in a message sent over MCP always waits for a person's tap
-in the panel; only a [report](orchestrator.md#reports), which changes nothing, may start by itself.
+in the panel; only a [report](orchestrator.md#reports), which changes nothing, may start by itself. Such a message is never read as a
+[command](orchestrator.md#commands), and it carries no files.
 
 ## What it cannot do { #cannot }
 

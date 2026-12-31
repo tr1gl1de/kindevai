@@ -91,7 +91,8 @@ export function usePostMessage() {
 /** Where an attachment downloads (images also preview from here). */
 export const attachmentUrl = (taskId: string, id: string) => `${path(taskId)}/attachments/${encodeURIComponent(id)}`;
 
-const attachmentCodes: AttachmentErrorCode[] = ["file_too_large", "message_too_large", "too_many_files", "unsupported_type",
+/** Every code of a refused file (the contract tests pin them to the Go golden files). */
+export const attachmentCodes: AttachmentErrorCode[] = ["file_too_large", "message_too_large", "too_many_files", "unsupported_type",
   "empty_file", "quota_exceeded", "upload_busy", "drafts_too_large"];
 
 /** The attachment code an error carries, if any. */

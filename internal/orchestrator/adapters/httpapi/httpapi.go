@@ -1,5 +1,5 @@
 // Package httpapi exposes the orchestrator's chats and action log (KIN-531) to the Owner and a project's admin:
-// GET|POST /api/projects/{id}/orchestrator/messages, GET .../actions and .../live, POST .../stop and .../reports/{report}/stop, and the same under
+// GET|POST /api/projects/{id}/orchestrator/messages, GET .../actions, .../commands and .../live, POST .../stop and .../reports/{report}/stop, and the same under
 // /api/orchestrator for the caller's own main chat (KIN-652). Actions are
 // never posted over HTTP: they come from the model's output and are decided by the app service.
 package httpapi
@@ -42,10 +42,29 @@ type MessageView struct {
 	// RequestKey is the asker's own draft key (KIN-620): with it a client tells that a message whose answer was lost
 	// arrived, though the stored text is cleaned. Never another person's.
 	RequestKey string `json:"requestKey,omitempty"`
+	// Attachments (a user's message) are the files it was sent with, each downloaded at .../orchestrator/attachments/{id}
+	// of the same chat (attachments.go).
+	Attachments []AttachmentView `json:"attachments,omitempty"`
 	// Report and Files (codes report_started, report_done and report_failed, KIN-704): how the report stands now, and the
 	// files it ended in, downloaded at /api/projects/{projectId}/files/{id}. The report's title is Params.Untrusted.Title.
 	Report *ReportView  `json:"report,omitempty"`
 	Files  []ReportFile `json:"files,omitempty"`
+	// Command (a user's message) is the name of the command the message is, e.g. "help": the platform answered it with
+	// the message that follows (codes command_* and chat_cleared), not the orchestrator. Absent for an ordinary message.
+	Command string `json:"command,omitempty"`
+}
+
+// CommandView is a command of the chat: "/" + Name at the start of a message. Description is the platform's English
+// wording, for a client that has none of its own for the name. Argument: the command needs a text after its name.
+type CommandView struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Argument    bool   `json:"argument,omitempty"`
+}
+
+// CommandsView is GET .../orchestrator/commands: the commands the chat takes, in the order to offer them.
+type CommandsView struct {
+	Commands []CommandView `json:"commands"`
 }
 
 // ReportView is a report of a message. State: queued | running | done | failed | stopped. Error is a code: why it failed
@@ -72,6 +91,9 @@ type PostMessageRequest struct {
 	// RequestKey (8–64 of [A-Za-z0-9_-], optional, KIN-580): a retry of the same draft returns the first message (200)
 	// instead of a second (201).
 	RequestKey string `json:"requestKey,omitempty"`
+	// Attachments are the ids of the caller's uploads to send with the message (POST .../orchestrator/attachments): with
+	// at least one, Text may be empty. 400 unknown_attachment when one is not the caller's unsent upload in this chat.
+	Attachments []string `json:"attachments,omitempty"`
 }
 
 // ActionView is one decided action. The payload is the model's own text: shown, never interpreted by the client.
@@ -142,12 +164,14 @@ func (h *Handler) Register(mux httpx.Router) {
 	for _, base := range []string{"/api/projects/{id}/orchestrator", "/api/orchestrator"} {
 		mux.HandleFunc("GET "+base+"/messages", h.messages)
 		mux.HandleFunc("POST "+base+"/messages", h.post)
+		mux.HandleFunc("GET "+base+"/commands", h.commands)
 		mux.HandleFunc("GET "+base+"/actions", h.actions)
 		mux.HandleFunc("GET "+base+"/live", h.live)
 		mux.HandleFunc("POST "+base+"/stop", h.stop)
 		mux.HandleFunc("POST "+base+"/reports/{report}/stop", h.stopReport)
 		mux.HandleFunc("POST "+base+"/actions/{action}/confirm", h.confirm)
 		mux.HandleFunc("POST "+base+"/actions/{action}/dismiss", h.dismiss)
+		h.registerAttachments(mux, base)
 	}
 }
 
@@ -234,12 +258,12 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	m, replayed, err := h.Service.PostMessageKeyed(r.Context(), p, id, req.Text, req.RequestKey)
+	m, replayed, err := h.Service.PostMessageWith(r.Context(), p, id, req.Text, req.RequestKey, req.Attachments)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
-	if h.Runs != nil {
+	if h.Runs != nil && m.Command == "" { // the platform answered a command itself: no run is started for it
 		// The run acts for the caller authenticated here, never for anything in the text. A failure to start does not
 		// lose the message: it stays in the chat and the next message starts the run again.
 		if err := h.Runs.Kick(r.Context(), p, id); err != nil {
@@ -251,6 +275,29 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusOK
 	}
 	httpx.WriteJSON(w, status, messageView(m))
+}
+
+// commands is GET .../orchestrator/commands: the catalog of the chat's commands, for whoever may use the chat. 404: no
+// such project for the caller.
+func (h *Handler) commands(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	id, ok := chat(w, r, p)
+	if !ok {
+		return
+	}
+	list, err := h.Service.Commands(r.Context(), p, id)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	out := CommandsView{Commands: make([]CommandView, 0, len(list))}
+	for _, c := range list {
+		out.Commands = append(out.Commands, CommandView{Name: string(c.Name), Description: c.Description, Argument: c.Argument})
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 // UncoveredView is a project a main chat's run left out; reason: no_runner | no_agent | other_machine.
@@ -462,7 +509,7 @@ func (h *Handler) decide(w http.ResponseWriter, r *http.Request, f func(context.
 }
 
 func messageView(m domain.Message) MessageView {
-	v := MessageView{ID: m.ID, Cursor: m.Seq, Role: string(m.Role), AuthorID: m.AuthorID, Text: m.Text, CreatedAt: m.CreatedAt}
+	v := MessageView{ID: m.ID, Cursor: m.Seq, Role: string(m.Role), AuthorID: m.AuthorID, Text: m.Text, CreatedAt: m.CreatedAt, Command: m.Command}
 	if m.Notice.Code != "" {
 		params := m.Notice.Params
 		if ref := params.Report; ref != nil {
@@ -473,6 +520,7 @@ func messageView(m domain.Message) MessageView {
 	if m.Report != nil {
 		v.Report = reportView(*m.Report)
 	}
+	v.Attachments = attachmentViews(m.Attachments)
 	return v
 }
 
@@ -500,6 +548,7 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_request_key", "the request key is not 8-64 letters, digits, '-' or '_'")
 	case errors.Is(err, domain.ErrInvalidMessage):
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_message", "the message is empty or too long")
+	case attachmentFail(w, err):
 	default:
 		h.logger().Error("orchestrator request failed", "err", err)
 		httpx.WriteError(w, http.StatusInternalServerError, "internal", "internal error")

@@ -67,6 +67,9 @@ type Message struct {
 	// RequestKey is the client's key of a typed message (KIN-580, platform/requestkey); "": none.
 	RequestKey string
 	Origin     Origin
+	// Command is the name of the command the message is (command.go), "" for an ordinary one. The platform answers a
+	// command itself: no run takes it up, and the CLI is not told of it.
+	Command string
 	// AnswersUpTo (assistant only): the reply answers the user messages up to this Seq.
 	AnswersUpTo int64
 	// Notice (platform messages) is what Text says, as a code with parameters; Text stays for clients that do not know it.
@@ -74,6 +77,8 @@ type Message struct {
 	// Report is how the report of Notice stands, looked up when the message is read (KIN-704); not stored.
 	Report    *ReportStatus
 	CreatedAt time.Time
+	// Attachments are the files the message was sent with (attachment.go), read with the chat; not stored in the row.
+	Attachments []Attachment
 }
 
 // Asker tells apart whose words a message is: a person's own and the ones an external agent wrote with their token are

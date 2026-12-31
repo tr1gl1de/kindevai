@@ -3,6 +3,8 @@ import type { ProjectChatMessage } from "../../api/types";
 import { Disclosure } from "../../ui/Disclosure";
 import { Icon, type IconNode } from "../../ui/Icon";
 import { errorIcon, infoIcon, queuesIcon, successIcon } from "../../ui/icons";
+import type { ChatScope } from "./api";
+import { CommandReply, commandReply, useCommandHeadline } from "./Commands";
 import { MachinesWay } from "./RunLine";
 import { TaskLink } from "./TaskLink";
 import { clip, EXCERPT, own } from "./text";
@@ -36,7 +38,10 @@ function waitsFor(m: ProjectChatMessage): keyof typeof WAIT_HEAD | undefined {
 /** The headline of a platform message in the person's language: neutral words for a code this page does not know. */
 export function useNoticeHeadline() {
   const { t } = useTranslation();
+  const command = useCommandHeadline();
   return (m: ProjectChatMessage) => {
+    const answered = command(m);
+    if (answered) return answered;
     const wait = waitsFor(m);
     if (wait) return t(WAIT_HEAD[wait]);
     const code = own(CODE_KEY, m.code);
@@ -47,10 +52,12 @@ export function useNoticeHeadline() {
 /**
  * A platform message (KIN-572) by its code: what happened, to which task, why, and the link to it. Title, summary and
  * detail are other people's or the agent's text. The task id is the platform's own value, so it may be a link.
+ * A reply to a command of the chat (Commands.tsx) is drawn by its own component; it needs the chat it stands in.
  */
-export function Notice({ message: m }: { message: ProjectChatMessage }) {
+export function Notice({ message: m, projectId, projects }: { message: ProjectChatMessage; projectId: ChatScope; projects?: Map<string, string> }) {
   const { t } = useTranslation();
   const headline = useNoticeHeadline();
+  if (commandReply(m)) return <CommandReply message={m} projectId={projectId} projects={projects} />;
   const wait = waitsFor(m);
   const code = wait ? undefined : own(CODE_KEY, m.code);
   const p = m.params ?? {};

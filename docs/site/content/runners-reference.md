@@ -89,7 +89,7 @@ Running it again is safe.
 
 ## Install Claude Code or Codex { #cli-install }
 
-The runner needs **one** of the two CLIs. By default you install it yourself; nothing is ever installed on its own. The machine's page and **Add machine** show for each CLI whether it is installed, whether the service sees it, whether it is
+The runner needs **one** of the two CLIs. By default you install it yourself; an AI CLI is never installed on its own (Go and Node.js are another matter: see [tools a task needs](#sdk)). The machine's page and **Add machine** show for each CLI whether it is installed, whether the service sees it, whether it is
 signed in, and the next step. If one is missing:
 
 - **From the panel** — **Install Claude Code** / **Install Codex**. Owner only, after a confirmation and a step-up, one
@@ -156,6 +156,145 @@ A Linux system service runs as
 `kindevai-runner` and cannot read a CLI in your home directory: install it for the whole machine
 (`sudo npm install -g @openai/codex`). Add only directories that nobody but you or root can write to: the runner runs what it finds there.
 
+## Go, Node.js and other tools a task needs { #sdk }
+
+A step of a plan can need tools: `go`, `node`, `npm`, `python3`, `git`, `make`, `docker`. A task used to wait with
+"no runner of this project has go" whenever the tool was not on the `PATH` of the runner's **service**, also when it was
+installed one folder further. Now the runner gets a tool in three ways, in this order:
+
+1. **On the service's `PATH`**, as before. This always comes first.
+2. **Found beside the `PATH`**: the standard install folders and the version managers, see the table.
+3. **Installed by the runner itself**: only Go and Node.js (with npm), only when a step needs one and the machine has
+   none.
+
+The card **Capabilities** on the machine's page shows every tool with its version and where it comes from: no note for
+the `PATH`, "found outside the program's PATH", "installed by Kindevai", or "Not on the machine: it installs it by
+itself when a step needs it".
+
+### Where the runner looks { #sdk-find }
+
+| Tool | Places, in this order |
+|---|---|
+| `go` | `/usr/local/go/bin`, `~/sdk/go*`, Homebrew, mise, asdf, `~/.local/bin`, `~/go/bin` |
+| `node`, `npm` | nvm, fnm, Volta, mise, asdf, Homebrew, `~/.local/bin` |
+| `python3` | pyenv, mise, asdf, Homebrew, `~/.local/bin` |
+| `docker` | Homebrew, `~/.local/bin`, `~/.docker/bin` |
+| `git`, `make` | Homebrew, `~/.local/bin` |
+| all of them, last | `/usr/local/bin`, `/usr/bin` |
+
+`~` is the home of the user the service runs as: a Linux system service runs as `kindevai-runner` and does not see the
+version managers of your own account. Of a version manager the highest installed version is taken. Homebrew means
+`/opt/homebrew` on macOS, `/home/linuxbrew/.linuxbrew` and `~/.linuxbrew` on Linux.
+
+The list is fixed: no task, repository or panel setting adds a folder to it. A file is taken only when it is an
+executable regular file, when its symbolic links stay inside the installation it was found in, and when the file and its
+folders belong to root or to the runner's user and nobody else can write there. A tool that is found is used as it is,
+whatever version the repository names.
+
+Found tools are put on the `PATH` of the AI program **after** the service's own `PATH`. Inside the
+[strict sandbox](#sandbox) only the system folders exist, so a tool from your home or from Homebrew does not count
+there; the runner installs Go or Node.js for such a step instead.
+
+The AI programs themselves (`claude`, `codex`) are not looked for this way: for them see
+[A CLI the service cannot find](#cli-path).
+
+### What the runner installs { #sdk-install }
+
+| | Go | Node.js (with npm and npx) |
+|---|---|---|
+| Downloaded from | `go.dev`, `dl.google.com` | `nodejs.org` |
+| Checked | SHA-256 from the official index | SHA-256 from `SHASUMS256.txt`, whose signature is checked with the Node.js release keys built into the runner |
+| Versions | 1.21 and newer, below 2 | 20 and newer, below 40 |
+| Without a version in the repository | the newest stable release | the newest LTS release |
+
+Nothing else is installed. `python3`, `git`, `make` and `docker` have no official build that works without root: the
+runner only looks for them, and a step that needs a missing one waits as before, until you install it.
+
+**Which version.** The repository chooses only the version, and only inside the range of the table:
+
+- Go: the `toolchain` line of `go.mod`, then `.go-version`, then the `go` line of `go.mod`. The `go` line names the
+  oldest Go that builds the module, so the newest Go that satisfies it is taken.
+- Node.js: `.nvmrc`, then `.node-version`, then `engines.node` of `package.json`.
+
+`1.27.5` asks for exactly that version; `22`, `1.27`, `>=20 <23` or `^22.3.0` for the newest published one that fits.
+Anything else in these files (an alias such as `lts/*`, a pre-release, an address, a command) says nothing, and the
+default version is installed. A version outside the range, or one that was never published, is refused with the code
+`version`. No file of the repository, no text of a task and no output of an AI program can name an address, a command
+or a folder.
+
+**How.** The download is `https` only and only from the hosts of the table; a redirect elsewhere is refused. It goes
+through the proxy of the runner's default [network profile](network.md) (the profile's allowlist applies to agents, not
+to this), and a strict profile without its proxy is refused. An archive that does not match its checksum or signature,
+holds links or paths that lead out of it, or is larger than 400 MB (1 GB unpacked) is discarded and nothing is changed.
+The release is unpacked into `<data dir>/sdks/<sdk>/<version>`, a folder of the runner's user that others cannot
+write, without root; the system and your own installs are not touched. It is then started once (`go version`,
+`node --version`) and made read-only. 1 GB must be free; one install takes 20 minutes at most.
+
+**Afterwards.** The AI program gets the SDK's folder on its `PATH`; in the strict sandbox that folder is shown read-only.
+The runner reports its capabilities again at once, without a restart, so tasks that waited for the tool start by
+themselves. The next task reuses the same release and downloads nothing; two tasks that ask for the same release at
+once cause one download. The three most recently used versions of an SDK stay; an older one is removed once nothing has
+used it for 24 hours, and never while a task runs with it. A default version is compared with the official index again
+after 30 days.
+
+**What you see.** The task's chat says which machine installed what, which version, from where and with which SHA-256.
+The audit log has the same under "Machine installed an SDK for a task". On the machine, every install and every reuse
+is a line of `<data dir>/sdk-installs.jsonl`: time, SDK, version, source, file, SHA-256 and the task. To remove the
+SDKs, stop the service and delete `<data dir>/sdks` (the folders are read-only: `chmod -R u+w` first).
+
+Supported: Linux, WSL2 and macOS on x64 and arm64. On Alpine (musl) Node.js exists for x64 only, and not in every
+version.
+
+### When an install fails { #sdk-failed }
+
+The AI program is not started, and the step does not use its retry budget. If another machine of the project has the
+tool or can install it, the step goes there. Otherwise the task waits under **Waiting for you → Blockers** with "The machine could not
+install an SDK", the reason and what to do; the same is written into the task's chat and the audit log. After you fixed it,
+restart the service: the step goes on by itself once the machine reports its tools again, 10 minutes after the failure
+at the earliest.
+
+| Code | Reason | What to do |
+|---|---|---|
+| `disabled` | The install is off on this machine: `--sdk-install=off`, or the service runs as root | Install the SDK yourself, or [turn the install on](#sdk-off) |
+| `platform` | There is no official build for the machine's system | Install the SDK yourself |
+| `version` | The version the repository asks for is outside the range or is not published | Install that version yourself, or change the version in the repository |
+| `source` | The download left the official hosts: a redirect, or a proxy that rewrites addresses | Check the machine's proxy and network profile |
+| `network_profile` | The network profile cannot be applied to the download: a strict profile needs its proxy | Fix the profile on the machine's page |
+| `proxy` | The profile's proxy refused the download or failed | Fix the proxy |
+| `download` | The official site could not be reached | Check the network, and that the proxy lets `go.dev`, `dl.google.com` and `nodejs.org` through |
+| `verification` | The archive did not match its official checksum or signature and was discarded | Check the network and the proxy: the download may have been replaced |
+| `package` | The archive is not what the SDK looks like and was discarded | Check the network and the proxy |
+| `no_space` | The disk is full | Free space on the machine |
+| `directory` | The runner cannot write its SDK folder, or the folder is open to other users | Fix the owner and permissions of the data directory |
+| `does_not_run` | The installed SDK does not start on this machine | Install the SDK yourself |
+| `interrupted` | The service stopped during the install | Start it again |
+| `timeout` | The download took too long | Check the network |
+| `internal` | Anything else | The runner's log has the details |
+
+The panel shows only these codes, never an error text: the details, with addresses and paths, stay in the runner's log.
+
+### Turn the install off { #sdk-off }
+
+The install is on by default: only Go and Node.js, only from their official sites, verified, without root. Looking for
+installed tools cannot be turned off and installs nothing. There are two switches, and either one is enough:
+
+- **For a project**, by the Owner: **Projects** → the project → **Autonomy** → **Missing SDKs** →
+  **Stop installing SDKs**. See [What the agent may do alone](autonomy.md#sdk).
+- **For a machine**, by whoever runs it: start the runner with `--sdk-install=off`, or set it for the service so that
+  upgrades keep it (`systemctl --user edit kindevai-runner`, system service: `sudo systemctl edit kindevai-runner`),
+  then restart the service:
+
+    ```ini
+    [Service]
+    Environment=KINDEV_RUNNER_SDK_INSTALL=off
+    ```
+
+A runner that runs as root never installs an SDK, whatever is set. With the install off, the SDKs already installed
+stay and are still used, and a step that needs a tool no machine has waits until you install it, as before.
+
+A runner and a panel of different releases work together: an older panel ignores what the runner would install and
+keeps waiting for a machine that has the tool; an older runner installs nothing.
+
 ## Strict egress sandbox (Linux, WSL2) { #sandbox }
 
 The CLI permission bypass (`--dangerously-skip-permissions` and the like) is allowed with or without the sandbox (the sandbox is optional; a strict profile you assign must still verify).
@@ -215,6 +354,7 @@ Keep runners on the Control Plane's release. **Machines** marks an older agent w
 | `--repo-seed owner/name=/abs/path` | fill a large repository's first mirror from a local checkout |
 | `--self-update=system\|user` | allow **Update the program** from the panel (set by `install.sh` with systemd; empty turns it off) |
 | `--cli-install=on\|off` | let the Owner [install Claude Code or Codex](#cli-install) here from the panel (on by default) |
+| `--sdk-install=on\|off` | let the runner [install a missing Go or Node.js](#sdk-install) for a step by itself (on by default; never as root) |
 | `--allow-terminal` | let the Owner open a shell on this host from the panel (off by default; **outside the sandbox**) |
 | `--ci-workloads`, `--allow-host-socket`, `--dind-image-repos` | GitHub Actions runners, see [GitHub Actions runners](github-runners.md) |
 

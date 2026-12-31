@@ -144,7 +144,8 @@ ai-runner fingerprint                                    # compare with the runn
   `{"scenario":"success|fail|flaky|crash|hang|gate"}` plans it with a fixed one-step plan on the project's first
   repository (L1, so it starts without an approval unless the risk policy raises it), and `GET /api/tasks[/{id}]` shows
   the task with its steps and attempts; `POST /api/tasks/{id}/cancel` `{"reason":"…"}` stops it. The scheduler assigns
-  READY steps only to APPROVED, connected, reachable runners granted the project, with the step's capabilities and
+  READY steps only to APPROVED, connected, reachable runners granted the project, with the step's capabilities (a tool the
+  runner has, found beside its `PATH` or, for Go and Node.js, would install itself: [step tools](network.md)) and
   no critical volume; without one the task is `BLOCKED` (reason `runner`) until one appears. Among those it prefers a
   runner without 2+ failed or lost attempts in the last hour, then the emptier disk (ok, warning, high), then the
   fewest held steps; a runner gets 6 workflow steps at once by default; `ai-runner run --max-parallel-steps N` or the Owner's per-runner

@@ -85,6 +85,7 @@
 | `--workspace-min-free-mib` | — | `2048` | сколько свободного места нужно перед подготовкой рабочей копии |
 | `--cli-home` | `KINDEV_RUNNER_CLI_HOME` | `HOME` пользователя | отдельный каталог для логинов CLI |
 | `--cli-install` | `KINDEV_RUNNER_CLI_INSTALL` | `on` | [установка Claude Code / Codex из панели](runners-reference.md#cli-install): `on` или `off` |
+| `--sdk-install` | `KINDEV_RUNNER_SDK_INSTALL` | `on` | самому [ставить недостающий Go или Node.js для шага](runners-reference.md#sdk-install): `on` или `off`. Под root никогда, что бы ни было задано. У владельца проекта есть [свой переключатель](autonomy.md#sdk) |
 | `--max-parallel-steps` | — | `0` (без своего лимита) | сколько шагов назначать одновременно; потолок панели `--runner-slot-ceiling` действует всегда |
 | `--commit-identity` | `KINDEV_RUNNER_COMMIT_IDENTITY` | ваши имя и почта git | `Имя <почта>`: автор и коммиттер всех коммитов задач на этой машине. Без него: `user.name` и `user.email` из каталога программ ИИ, иначе бот GitHub App, иначе нейтральное имя |
 | `--agent-hooks` | `KINDEV_RUNNER_AGENT_HOOKS` | выключено | разрешить программам ИИ запускать хуки этой машины в задачах, где можно менять код; в запусках только для чтения — никогда, хуки репозитория не запускаются. [Разрешения агента их не ограничивают](security.md#machine-extensions) |

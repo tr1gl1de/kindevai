@@ -98,6 +98,8 @@ For a server with HTTPS, follow [Installation](docs/guide/installation.md).
 - Several machines, several repositories per project, provisioning over SSH.
 - Managed GitHub Actions runners on your servers.
 - Network profiles and proxy for the AI programs.
+- Machines find the Go, Node.js and other tools already installed on them, and install a missing Go or Node.js by
+  themselves (official sites only, verified, without root), so a task does not wait for you. Can be turned off.
 - Passkeys, Telegram sign-in, notifications, audit log.
 - Backup, restore, one-command upgrade with rollback.
 - Web UI in English and Russian, also as a Telegram Mini App.

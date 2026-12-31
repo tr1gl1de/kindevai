@@ -85,6 +85,7 @@ All commands take `--data-dir` (default `/var/lib/kindevai-runner` as root, othe
 | `--workspace-min-free-mib` | — | `2048` | free space needed before a workspace is prepared |
 | `--cli-home` | `KINDEV_RUNNER_CLI_HOME` | the user's `HOME` | dedicated home for CLI logins |
 | `--cli-install` | `KINDEV_RUNNER_CLI_INSTALL` | `on` | [install of Claude Code / Codex from the panel](runners-reference.md#cli-install): `on` or `off` |
+| `--sdk-install` | `KINDEV_RUNNER_SDK_INSTALL` | `on` | [install a missing Go or Node.js for a step](runners-reference.md#sdk-install) by itself: `on` or `off`. Never as root, whatever is set. A project's Owner has [a switch too](autonomy.md#sdk) |
 | `--max-parallel-steps` | — | `0` (no own limit) | most workflow steps assigned at once; the panel's `--runner-slot-ceiling` still applies |
 | `--commit-identity` | `KINDEV_RUNNER_COMMIT_IDENTITY` | your git identity | `Name <email>`: author and committer of every commit of a task on this machine. Without it: `user.name` and `user.email` of the CLI home, else the GitHub App's bot, else a neutral name |
 | `--agent-hooks` | `KINDEV_RUNNER_AGENT_HOOKS` | off | let the AI programs run this machine's own hooks in tasks that may edit; never in read-only runs, and the repository's hooks never run. [They are not limited by the agent's permissions](security.md#machine-extensions) |

@@ -33,6 +33,28 @@ function keyboardInset(viewport: VisualViewport): number {
   return Math.round(Math.min(Math.max(0, inset), window.innerHeight * MAX_INSET));
 }
 
+/** A line of a clipboard's text that only points at a file: an address or a path, never a sentence. */
+const pointsAtFile = (line: string, names: ReadonlySet<string>) =>
+  /^(https?|file|blob|data):\S+$/i.test(line) || names.has(line) || names.has(line.slice(Math.max(line.lastIndexOf("/"), line.lastIndexOf("\\")) + 1));
+
+/**
+ * The files a paste brings, or none when its text is what was meant. A screenshot is a file alone. "Copy image" in a
+ * browser and a file copied in a file manager put the picture's address or the file's name beside it as text: the file
+ * is meant, and that text is not pasted. Excel and Word put a picture of the copied text beside it (with rich text, or
+ * HTML that has words): there the text is what was meant, and the browser pastes it.
+ */
+export function pastedFiles(data: DataTransfer | null): File[] {
+  const files = [...(data?.files ?? [])];
+  if (!data || !files.length) return [];
+  const text = data.getData("text/plain").trim();
+  if (!text) return files;
+  if ([...(data.types ?? [])].includes("text/rtf")) return [];
+  const html = data.getData("text/html");
+  if (html && new DOMParser().parseFromString(html, "text/html").body.textContent?.trim()) return [];
+  const names = new Set(files.map((f) => f.name));
+  return text.split(/\r?\n/).every((line) => pointsAtFile(line.trim(), names)) ? files : [];
+}
+
 /**
  * How Enter behaves here, named by the line that says it: a new line on a touch screen and in the Telegram Mini App
  * (features/telegram/webapp.ts marks the root), else send. A touch screen has no known hardware keyboard, so its line
@@ -208,9 +230,7 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
     send();
   };
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    // Excel and Word put a picture of the text beside it: text, when there is any, is what was meant.
-    const text = e.clipboardData?.getData("text/plain") ?? "";
-    const files = attachments && !text ? [...(e.clipboardData?.files ?? [])] : [];
+    const files = attachments ? pastedFiles(e.clipboardData) : [];
     if (!files.length) return;
     e.preventDefault();
     attachments!.onFiles(files);

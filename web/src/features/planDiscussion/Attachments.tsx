@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AttachmentErrorCode, AttachmentLimits, DiscussionAttachment } from "../../api/types";
 import { isApiError } from "../../api/client";
@@ -41,8 +41,26 @@ let seq = 0;
 const nextKey = () => `f${++seq}`;
 const fromDraft = (a: DiscussionAttachment): DraftItem => ({ key: a.id, name: a.name, size: a.size, type: "", progress: 1, attachment: a });
 
-/** The composer's attachments: the drafts the server already holds plus the files picked now. */
+/** Where a chat keeps the files of the message being written: the same object while the chat is the same. */
+export interface DraftStore {
+  upload: (file: File, onProgress: (p: number) => void) => Upload;
+  remove: (id: string) => Promise<unknown>;
+}
+
+/** The plan chat's attachments in its composer. */
 export function useDraftAttachments(taskId: string, limits: AttachmentLimits | undefined, drafts: DiscussionAttachment[] | undefined) {
+  const store = useMemo<DraftStore>(() => ({
+    upload: (file, onProgress) => uploadAttachment(taskId, file, onProgress),
+    remove: (id) => removeAttachment(taskId, id),
+  }), [taskId]);
+  return useDraftFiles(store, limits, drafts);
+}
+
+/**
+ * A composer's attachments in any chat that keeps drafts (`store`): the drafts the server already holds, when it lists
+ * them, plus the files picked now.
+ */
+export function useDraftFiles(store: DraftStore, limits: AttachmentLimits | undefined, drafts?: DiscussionAttachment[]) {
   const [items, setItems] = useState<DraftItem[]>(() => (drafts ?? []).map(fromDraft));
   // The list as of now: two picks before a render must see each other, or they bypass the limits.
   const now = useRef(items);
@@ -78,7 +96,7 @@ export function useDraftAttachments(taskId: string, limits: AttachmentLimits | u
         if (free <= 0) return;
         if (!item.file || item.upload || item.attachment || item.error) continue;
         free--;
-        const up = uploadAttachment(taskId, item.file, (p) => update(item.key, (i) => ({ ...i, progress: p })));
+        const up = store.upload(item.file, (p) => update(item.key, (i) => ({ ...i, progress: p })));
         update(item.key, (i) => ({ ...i, upload: up }));
         up.done
           .then(
@@ -94,7 +112,7 @@ export function useDraftAttachments(taskId: string, limits: AttachmentLimits | u
       }
     };
     start();
-  }, [commit, taskId, update]);
+  }, [commit, store, update]);
 
   const add = useCallback(
     (files: File[]) => {
@@ -132,11 +150,11 @@ export function useDraftAttachments(taskId: string, limits: AttachmentLimits | u
         return;
       }
       update(key, (i) => ({ ...i, removing: true, removeFailed: false }));
-      removeAttachment(taskId, item.attachment.id).then(drop, (e: unknown) =>
+      store.remove(item.attachment.id).then(drop, (e: unknown) =>
         isApiError(e) && e.status === 404 ? drop() : update(key, (i) => ({ ...i, removing: false, removeFailed: true })),
       );
     },
-    [commit, taskId, update],
+    [commit, store, update],
   );
 
   /** The message was sent with ids: exactly those rows go. */
@@ -229,45 +247,55 @@ export function DraftFiles({ items, onRemove, disabled }: {
 }
 
 /**
- * The files of a sent message: download links, image previews. A removed file (KIN-229) keeps its name and size and
- * says why it is gone; a manager may delete a stored one (confirmed first).
+ * The files of a sent message in any chat: download links (`url`), image previews. A removed file (KIN-229) keeps its
+ * name and size and says why it is gone; with `onDelete` a stored one has Delete.
  */
-export function MessageAttachments({ taskId, files, canDelete }: { taskId: string; files: DiscussionAttachment[]; canDelete?: boolean }) {
+export function SentFiles({ files, url, onDelete }: {
+  files: DiscussionAttachment[];
+  url: (id: string) => string;
+  onDelete?: (a: DiscussionAttachment) => void;
+}) {
   const { t, i18n } = useTranslation();
+  return (
+    <ul className="attachment-list message-attachments" aria-label={t("planDiscussion.attachments.title")}>
+      {files.map((a) => {
+        const meta = `${formatBytes(a.size, i18n.language)} · ${kindLabel(t, a.kind)}`;
+        if (a.purgedAt) {
+          return (
+            <li key={a.id} className="attachment-item purged">
+              <span className="attachment-name">{a.name}</span>
+              <span className="muted">{meta}</span>
+              <span className="muted small">{t(`planDiscussion.attachments.purged.${a.purgeReason ?? "deleted"}`)}</span>
+            </li>
+          );
+        }
+        return (
+          <li key={a.id} className="attachment-item">
+            {a.kind === "image" && <img src={url(a.id)} alt={a.name} loading="lazy" className="attachment-thumb" />}
+            <a href={url(a.id)} download={a.name} className="attachment-name touch-link">{a.name}</a>
+            <span className="muted">{meta}</span>
+            {a.keepUntil && (
+              <span className="muted">{t("planDiscussion.attachments.keptUntil", { date: formatDay(a.keepUntil, i18n.language) })}</span>
+            )}
+            {onDelete && (
+              <Button variant="danger" size="sm" aria-label={t("planDiscussion.attachments.deleteName", { name: a.name })}
+                onClick={() => onDelete(a)}>
+                {t("planDiscussion.attachments.delete")}
+              </Button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** The files of a sent message of the plan chat; a manager may delete a stored one (confirmed first). */
+export function MessageAttachments({ taskId, files, canDelete }: { taskId: string; files: DiscussionAttachment[]; canDelete?: boolean }) {
   const [confirming, setConfirming] = useState<DiscussionAttachment>();
   return (
     <>
-      <ul className="attachment-list message-attachments" aria-label={t("planDiscussion.attachments.title")}>
-        {files.map((a) => {
-          const meta = `${formatBytes(a.size, i18n.language)} · ${kindLabel(t, a.kind)}`;
-          if (a.purgedAt) {
-            return (
-              <li key={a.id} className="attachment-item purged">
-                <span className="attachment-name">{a.name}</span>
-                <span className="muted">{meta}</span>
-                <span className="muted small">{t(`planDiscussion.attachments.purged.${a.purgeReason ?? "deleted"}`)}</span>
-              </li>
-            );
-          }
-          const url = attachmentUrl(taskId, a.id);
-          return (
-            <li key={a.id} className="attachment-item">
-              {a.kind === "image" && <img src={url} alt={a.name} loading="lazy" className="attachment-thumb" />}
-              <a href={url} download={a.name} className="attachment-name touch-link">{a.name}</a>
-              <span className="muted">{meta}</span>
-              {a.keepUntil && (
-                <span className="muted">{t("planDiscussion.attachments.keptUntil", { date: formatDay(a.keepUntil, i18n.language) })}</span>
-              )}
-              {canDelete && (
-                <Button variant="danger" size="sm" aria-label={t("planDiscussion.attachments.deleteName", { name: a.name })}
-                  onClick={() => setConfirming(a)}>
-                  {t("planDiscussion.attachments.delete")}
-                </Button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <SentFiles files={files} url={(id) => attachmentUrl(taskId, id)} onDelete={canDelete ? setConfirming : undefined} />
       {confirming && <DeleteSentDialog taskId={taskId} a={confirming} onClose={() => setConfirming(undefined)} />}
     </>
   );

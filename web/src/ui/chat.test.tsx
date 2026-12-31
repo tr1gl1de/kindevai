@@ -345,6 +345,42 @@ describe("Composer", () => {
     expect(onFiles).not.toHaveBeenCalled();
   });
 
+  it("takes a pasted screenshot, and a copied image or file whose address or name comes along as text", async () => {
+    const onFiles = vi.fn<(files: File[]) => void>();
+    await renderWithI18n(<Box attachments={{ onFiles }} />);
+    const box = screen.getByRole("textbox", { name: "Message" });
+    const paste = (files: File[], data: Record<string, string> = {}) =>
+      fireEvent.paste(box, { clipboardData: { files, types: [...Object.keys(data), "Files"], getData: (type: string) => data[type] ?? "" } });
+
+    expect(paste([file("image.png")])).toBe(false); // a screenshot: the file alone
+    expect(onFiles).toHaveBeenLastCalledWith([expect.objectContaining({ name: "image.png" })]);
+    // "Copy image" in a browser: the picture, its address as text and as HTML without words.
+    expect(paste([file("cat.png")], { "text/plain": "https://example.com/cat.png", "text/html": '<img src="https://example.com/cat.png" alt="">' })).toBe(false);
+    expect(onFiles).toHaveBeenLastCalledWith([expect.objectContaining({ name: "cat.png" })]);
+    // A file copied in a file manager: its name, or its path, as text.
+    expect(paste([file("report.pdf")], { "text/plain": "report.pdf" })).toBe(false);
+    expect(paste([file("a.txt"), file("b.txt")], { "text/plain": "/home/me/a.txt\nC:\\docs\\b.txt\n" })).toBe(false);
+    expect(onFiles).toHaveBeenLastCalledWith([expect.objectContaining({ name: "a.txt" }), expect.objectContaining({ name: "b.txt" })]);
+    expect(onFiles).toHaveBeenCalledTimes(4);
+  });
+
+  it("pastes the text of a cell or a paragraph even when it is an address, and plain text as before", async () => {
+    const onFiles = vi.fn<(files: File[]) => void>();
+    await renderWithI18n(<Box attachments={{ onFiles }} />);
+    const box = screen.getByRole("textbox", { name: "Message" });
+    const paste = (files: File[], data: Record<string, string>) =>
+      fireEvent.paste(box, { clipboardData: { files, types: [...Object.keys(data), ...(files.length ? ["Files"] : [])], getData: (type: string) => data[type] ?? "" } });
+
+    // Excel: one cell that holds an address, with the cell as rich text and as a picture.
+    expect(paste([file("cell.png")], { "text/plain": "https://example.com/a", "text/rtf": "{\\rtf1 https://example.com/a}", "text/html": "<table><tr><td>https://example.com/a</td></tr></table>" })).toBe(true);
+    // Word without rich text on the clipboard: HTML with words is still a text.
+    expect(paste([file("para.png")], { "text/plain": "https://example.com/a", "text/html": "<p>https://example.com/a</p>" })).toBe(true);
+    // Words beside a picture that is not named by them.
+    expect(paste([file("shot.png")], { "text/plain": "see shot.png" })).toBe(true);
+    expect(paste([], { "text/plain": "just words" })).toBe(true);
+    expect(onFiles).not.toHaveBeenCalled();
+  });
+
   it("keeps the drop look while the files move over its own parts", async () => {
     await renderWithI18n(<Box attachments={{ onFiles: () => {} }} />);
     const box = screen.getByRole("textbox", { name: "Message" });

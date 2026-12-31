@@ -117,9 +117,10 @@ project's managers) and the **task chat**. A read-only AI CLI on a runner answer
 - **Files:** `POST .../orchestrator/attachments` (multipart, part `file`) stores the caller's draft, `POST .../messages`
   binds drafts by id (`attachments`) in the transaction that stores the message; with a file the text may be empty.
   `GET .../attachments/limits`, `GET|DELETE .../attachments/{id}`. The plan chat's intake applies: type from the bytes
-  (images, video, text, PDF/office, zip/tar), 20 MiB per file, 10 files and 50 MiB per message, the shared quota
-  `--attachments-quota-mb`; a person's unsent files are bounded per chat (one message's worth) and over all chats
-  (100 MiB). A sent file is downloaded by whoever may read the chat, a draft by its uploader only; anything else is 404,
+  (images, video, text, PDF/office, zip/tar), 20 MiB per file, 10 files and 50 MiB per message (the plan chat's built-in limits, not
+  configurable; `GET .../attachments/limits` returns them), the shared quota `--attachments-quota-mb`; a person's unsent
+  files are bounded per chat (one message's worth, `too_many_files`/`message_too_large`) and over all chats (two messages'
+  worth of bytes, 100 MiB, `drafts_too_large`). A sent file is downloaded by whoever may read the chat, a draft by its uploader only; anything else is 404,
   another chat's file and another person's draft included. Downloads are served as attachments with `nosniff` and a
   sandbox CSP (raster images inline). Files live under `<data>/artifacts/chat-attachments/<session>/` and are part of
   `ai-platform export`. A run gets the files of the messages it answers (newest first, at most 10 files and 128 MiB) in
@@ -129,7 +130,7 @@ project's managers) and the **task chat**. A read-only AI CLI on a runner answer
   keeps the chat role (read-only) and its set of tools. Rows go with their message or chat (history retention, a deleted
   project or account); the 10-minute sweep removes drafts older than 24 hours and stored files without a row.
 
-**Limits.** Codex chat turns do not read attached files (pictures are passed to a new session only). A chat turn reads its checkout only; Codex chat turns have no shell and read no files (runner update needed).
+**Limits.** Codex chat turns do not read attached files: only images are passed, as `--image`, and only to a new session (a resumed one gets their paths in the prompt and cannot open them). A chat turn reads its checkout and the files of the messages it answers (the attempt's directory, outside the checkout), nothing else; Codex chat turns have no shell and read no files (runner update needed).
 The assistant's CLI can read the repository checkout and may echo it into a reply; replies get only line-level
 redaction (`redact.Lines`). "Named" means the task id or key appears in the text of the person who wrote the message. `create_task`
 runs without a card only for an imperative at the start of a sentence or clause ("create a task ...", "please add a ticket ...";

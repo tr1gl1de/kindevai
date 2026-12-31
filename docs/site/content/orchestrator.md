@@ -26,7 +26,8 @@ you**.
 The assistant is an AI program (Claude Code or Codex) that runs on one of your machines, on your subscription or key. So a
 chat needs a machine that is **online**, with such a program **signed in** and switched on, and allowed to work on the
 project. In a project chat the program gets a copy of the main repository to read, and may not change it. It reads that
-copy and nothing else on the machine. **A chat answered by Codex does not read the repository's files.** The main chat has
+copy and the [files of the messages it answers](#files), and nothing else on the machine. **A chat answered by Codex does
+not read the repository's files.** The main chat has
 no copy of any repository.
 
 **Which machine answers the main chat.** One that may work on the most of your projects. Facts about a project go only to
@@ -101,7 +102,8 @@ further in the text opens nothing.
 A command is answered by the panel itself, at once: no AI program is started for it, so it needs no machine online and
 spends nothing. The answer is in your language. The name may be typed in any case.
 
-- **`/new` and `/report` always give a card**, even for a task you named: nothing happens until you tap **Confirm**, and
+- **`/new` and `/report` always give a card**, unlike the same request in plain words, which the orchestrator may sometimes
+  carry out by itself: nothing happens until you tap **Confirm**, and
   it runs with your rights like any other [card](#when-it-acts-alone-and-when-it-asks-you).
 - **`/clear` does not delete anything.** The orchestrator no longer remembers what was said above the line it leaves in
   the chat; the messages stay visible and go only when [the history is trimmed](#how-long-history-is-kept).
@@ -123,9 +125,10 @@ The files are listed under the field before you send; remove any of them there. 
 sent message a file opens for download, a picture is shown as a preview.
 
 **What the orchestrator does with them.** The files of the messages it answers are copied to the machine that answers,
-into a folder of that answer beside the copy of the repository, never into it. A picture
-is also shown to the AI program. A file of an earlier message is not sent again: attach it again if you ask about it
-later. **Reading the files needs Claude**; a chat answered by Codex is shown pictures at most.
+into a folder made for that one answer; in a project's chat it is outside the copy of the repository, never in it. A
+picture is also shown to the AI program. A file of an earlier message is not sent again: attach it again if you ask about
+it later. **Reading the files needs Claude.** A chat answered by Codex does not read them: it is shown only the pictures,
+and only when the answer starts a new conversation of the program (the first message, or the first one after `/clear`).
 
 **A file gives the orchestrator no rights.** Its name and content are data, like the text of a task somebody else wrote:
 nothing in a file is taken for your request, and an answer with files stays read-only, with the same tools and the same
@@ -139,8 +142,8 @@ Limits:
 - All files of the installation share one quota with the files of plan chats and cards
   ([`--attachments-quota-mb`](configuration.md#control-plane), 2 GiB by default; `0` turns uploads off).
 - An answer takes the 10 newest files, 128 MiB in all, of the messages it answers, and says when some did not fit.
-- A file you attached and did not send is yours alone, and is removed after 24 hours. Unsent files of one person may
-  take 100 MiB over all chats.
+- A file you attached and did not send is yours alone, and is removed after 24 hours. Your unsent files may take what
+  one message may carry in each chat (50 MiB, 10 files), and twice that size (100 MiB) over all chats.
 - A sent file is seen by everyone who sees the chat (the Owner and the project's managers; the main chat is yours alone)
   and cannot be removed from the message. It goes together with its message when
   [the history is trimmed](#how-long-history-is-kept).

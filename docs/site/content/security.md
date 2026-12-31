@@ -150,7 +150,8 @@ repository files. All of it is untrusted data.
 - **The token of an answer.** When the program on a machine asks the panel for tools, it gets a token made for that one
   answer or attempt: it stops working when the run ends, is held in memory only and is masked in output. It reaches only the
   projects of that run; a task agent's token only reads. An answer can make at most 40 calls.
-- **On the machine** a chat turn reads its copy of the repository and nothing else: the user settings of Claude Code that
+- **On the machine** a chat turn reads its copy of the repository and the files of the messages it answers (next
+  point), and nothing else: the user settings of Claude Code that
   would widen reading are not loaded, and Codex has its shell switched off, so it reads no files. This needs an up-to-date
   [machine program](upgrading.md#update-agent).
 - **Files and commands.** A [file attached to a message](orchestrator.md#files) is untrusted data too. Its type is told

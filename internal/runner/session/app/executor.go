@@ -490,7 +490,7 @@ func (x *Executor) Assign(ctx context.Context, a domain.Assignment) error {
 			return nil // nothing the Control Plane could match the failure to
 		}
 		return x.Events.Attempt(a.Step, a.Fence, 0, nil).Emit(protocol.EventFailed,
-			protocol.Failure{Reason: "assignment refused by the runner: " + err.Error()})
+			protocol.Failure{Reason: protocol.RefusedPrefix + err.Error()})
 	}
 	for ok, r := range x.runs {
 		if ok.step == a.Step && ok.fence < a.Fence && !ended(r) {

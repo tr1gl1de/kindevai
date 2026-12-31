@@ -17,6 +17,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/redact"
+	"github.com/tr1gl1de/kindevai/internal/protocol"
 )
 
 // The orchestrator's run loop (KIN-539, KB KIN-A-14). A chat message starts a read-only CLI run on a runner of the
@@ -775,7 +776,8 @@ func (r *Runs) tick(ctx context.Context, projectID string, st *projectState) err
 }
 
 // finish ends the run as failed, tells the chat and, within MaxAttempts, runs the unanswered messages again by itself:
-// the owner is never asked to send them twice. After the last try they step aside and what else waits is run. detail is the
+// the owner is never asked to send them twice. An assignment the runner calls invalid is not run again: it would be
+// refused the same way. After the last try they step aside and what else waits is run. detail is the
 // runner's own (untrusted) words, for FailAgent only. st as in start.
 func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, why domain.RunFailure, detail string) {
 	run := st.run
@@ -785,8 +787,8 @@ func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, w
 	// cap again and again. The chat's history is in the prompt either way.
 	st.session = SessionRef{}
 	st.failures++
-	retry := st.failures < MaxAttempts
 	detail = oneLine(detail)
+	retry := st.failures < MaxAttempts && !strings.HasPrefix(detail, protocol.ReasonInvalidAssignment)
 	text := "The orchestrator could not answer: " + failureText(why, detail) + "."
 	if retry {
 		text += " Trying again."

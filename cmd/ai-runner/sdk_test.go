@@ -31,7 +31,8 @@ import (
 
 // The step tools through the daemon's real wiring: git workspace, executor, AI CLI adapters, egress, the finder and
 // the installer, against a fake CLI that records what it was started with and official sources played by a test
-// server. Nothing of the host's own tools is seen: the finder looks into an empty machine (sdkFixture.root, .userHome).
+// server. Nothing of the host's own tools is seen: the finder looks into an empty machine (sdkFixture.root, .userHome)
+// and the fake CLI looks its step tools up outside the system directories (sdkCLI).
 
 // sdkFixture is a wiringFixture with the step tools wired like the daemon does.
 type sdkFixture struct {
@@ -44,9 +45,13 @@ type sdkFixture struct {
 	remotes  string
 }
 
-// sdkCLI is the fake CLI: it runs the step tools it finds on its PATH, then records like recordingCLI.
+// sdkCLI is the fake CLI: it runs the step tools it finds on its PATH, then records like recordingCLI. The lookup
+// leaves out the adapter's system directories: the fixture plays a machine without the step tools, and the machine
+// the tests run on may have its own Go in /usr/bin (CI images do), which would answer instead of the fixture's and
+// download a toolchain into the test's home. Where the tool directories stand on the PATH is asserted on cliPath.
 func sdkCLI(rec string) string {
-	return `for t in go node npm; do command -v $t > ` + rec + `/which-$t 2>/dev/null; $t version > ` + rec + `/$t-version 2>&1; done
+	return `tools=$(p=; IFS=:; for d in $PATH; do case $d in /usr/local/bin|/usr/bin|/bin) ;; *) p=$p${p:+:}$d ;; esac; done; echo "$p")
+for t in go node npm; do (PATH=$tools; command -v $t > ` + rec + `/which-$t 2>/dev/null; $t version > ` + rec + `/$t-version 2>&1); done
 ` + recordingCLI(sessiondomain.AgentClaude, rec)
 }
 

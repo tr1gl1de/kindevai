@@ -145,10 +145,26 @@ func TestHoldForSDKInstallKeepsTheRunnerFromInstallingAgain(t *testing.T) {
 			t.Fatalf("%s: the caller's candidates were changed", name)
 		}
 	}
-	// A runner that has the tool meanwhile takes the step whatever failed before.
+	// Regression: a runner that lists the SDK among the tools it has (a stale report, an SDK removed since, an
+	// install that is turned off) and still asked to install it is held too: it would get the step straight back.
 	cands[0].CapabilitiesAt = r1.CapabilitiesAt
 	cands[0].Tools, cands[0].Installable = []string{"git", "go"}, nil
-	if out, held := s.WithoutFailedInstalls(cands, t0.Add(time.Second)); held != nil || !out[0].Eligible([]string{"go"}) {
+	out, held := s.WithoutFailedInstalls(cands, t0.Add(time.Second))
+	if held == nil || out[0].Eligible([]string{"go"}) || out[0].Provides("go") || !out[0].Provides("git") {
+		t.Fatalf("a runner that lists go and failed to install it: held %+v, %+v", held, out[0])
+	}
+	if out[0].Eligible([]string{"git"}) {
+		t.Fatal("the held runner takes the step for its other tools")
+	}
+	if !slices.Equal(cands[0].Tools, []string{"git", "go"}) {
+		t.Fatalf("the caller's tools were changed: %v", cands[0].Tools)
+	}
+	if _, ok := PickRunner(out[:1], []string{"go"}, nil); ok {
+		t.Fatal("the held runner was picked")
+	}
+	// Once it reported its tools again and the delay passed, it takes the step with the go it has.
+	cands[0].CapabilitiesAt = t0.Add(time.Second)
+	if out, held := s.WithoutFailedInstalls(cands, t0.Add(SDKRetryDelay)); held != nil || !out[0].Eligible([]string{"go"}) {
 		t.Fatalf("the runner has go now: held %+v, %+v", held, out[0])
 	}
 	// An ordinary cancelled or failed attempt is no SDK failure, whatever its text says after the prefix.
@@ -157,5 +173,70 @@ func TestHoldForSDKInstallKeepsTheRunnerFromInstallingAgain(t *testing.T) {
 		{State: AttemptCancelled, Error: "scope exceeded", FinishedAt: &t0, RunnerID: "r1"}}}
 	if fs := other.SDKFailures(); len(fs) != 0 {
 		t.Fatalf("read as SDK failures: %+v", fs)
+	}
+}
+
+// Every further failed install of a runner for the same step doubles the wait before the next try there, up to a
+// day: a runner whose channel reconnects all the time (each reconnect is a new capability report) does not start an
+// install, an audit entry and a chat message every ten minutes.
+func TestRepeatedSDKFailuresOnARunnerWaitLonger(t *testing.T) {
+	t.Parallel()
+	at := func(d time.Duration) *time.Time { x := t0.Add(d); return &x }
+	failed := func(runner string, d time.Duration) Attempt {
+		return Attempt{State: AttemptCancelled, Error: "sdk install failed: go: download", FinishedAt: at(d), RunnerID: runner}
+	}
+	s := &Step{Attempts: []Attempt{failed("r1", 0), failed("r2", time.Minute), failed("r1", time.Hour), failed("r1", 2*time.Hour)}}
+	last := 2 * time.Hour
+	cand := func(id string, reported time.Duration) RunnerCandidate {
+		return RunnerCandidate{ID: id, Tools: []string{"git"}, Installable: []string{"go"}, DiskHeavyAllowed: true, CapabilitiesAt: t0.Add(reported)}
+	}
+	for name, tc := range map[string]struct {
+		now  time.Duration
+		held bool
+	}{
+		"the first delay after the third failure": {last + SDKRetryDelay, true},
+		"just before four times the delay":        {last + 4*SDKRetryDelay - time.Second, true},
+		"four times the delay":                    {last + 4*SDKRetryDelay, false},
+	} {
+		out, held := s.WithoutFailedInstalls([]RunnerCandidate{cand("r1", last+time.Second)}, t0.Add(tc.now))
+		if (held != nil) != tc.held || out[0].Eligible([]string{"go"}) == tc.held {
+			t.Errorf("%s: held %+v, %+v", name, held, out[0])
+		}
+		if tc.held && !held.At.Equal(t0.Add(last)) {
+			t.Errorf("%s: held by %+v, want the runner's newest failure", name, held)
+		}
+	}
+	// The other runner failed once: its own count decides.
+	if out, held := s.WithoutFailedInstalls([]RunnerCandidate{cand("r2", time.Hour)}, t0.Add(time.Minute+SDKRetryDelay)); held != nil ||
+		!out[0].Eligible([]string{"go"}) {
+		t.Fatalf("r2 after one failure: held %+v", held)
+	}
+	for tries, want := range map[int]time.Duration{1: SDKRetryDelay, 2: 2 * SDKRetryDelay, 3: 4 * SDKRetryDelay, 50: SDKRetryDelayMax, 1000: SDKRetryDelayMax} {
+		if got := retryDelay(tries); got != want {
+			t.Errorf("retryDelay(%d) = %s, want %s", tries, got, want)
+		}
+	}
+}
+
+// A failure that names no SDK of the list keeps the runner from every tool a runner installs; the reason names the
+// other tools the step lacks beside the failure and still reads back.
+func TestSDKFailureToolsAndDetailWith(t *testing.T) {
+	t.Parallel()
+	for sdk, want := range map[string][]string{"go": {"go"}, "node": {"node", "npm"}, "sdk": {"go", "node", "npm"}} {
+		if got := (SDKFailure{SDK: sdk}).Tools(); !slices.Equal(got, want) {
+			t.Errorf("tools of %s: %v", sdk, got)
+		}
+	}
+	f := SDKFailure{RunnerID: "r1", SDK: "go", Version: "1.24.0", Code: "verification"}
+	if f.DetailWith(nil) != f.Detail() {
+		t.Fatal("no other tool changed the detail")
+	}
+	d := f.DetailWith([]string{"docker", "python3"})
+	if !strings.HasPrefix(d, f.Detail()) || !strings.Contains(d, "docker, python3") {
+		t.Fatalf("detail %q", d)
+	}
+	r := Reason{Code: WaitRunner, Detail: d}
+	if got, ok := SDKFailureFrom(r); !ok || got != f || !r.NeedsOwner() {
+		t.Fatalf("read back %+v %v", got, ok)
 	}
 }

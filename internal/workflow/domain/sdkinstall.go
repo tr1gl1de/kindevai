@@ -2,6 +2,8 @@ package domain
 
 import (
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -9,8 +11,8 @@ import (
 // installs it before the AI CLI starts. When that fails the attempt ends without having run anything, with a fixed
 // code. Trying again on the same runner would fail the same way, so the step waits for the Owner: WAITING(runner)
 // with a detail that names the runner, the SDK and the code and says what to do. The step's cancelled attempt
-// remembers the failure, so the scheduler does not count that runner's installable tools for the step until the
-// runner reports its tools again (SDKRetryDelay after the failure at the earliest).
+// remembers the failure, so the scheduler does not send the step to that runner until the runner reports its tools
+// again (SDKRetryDelay after the failure at the earliest, longer after every further failure there).
 //
 // Every text here is built from fields the application layer checked against the platform's closed lists: nothing a
 // runner, a task or a repository wrote reaches it.
@@ -25,8 +27,8 @@ type SDKFailure struct {
 	At       time.Time
 }
 
-// SDKRetryDelay is the least time between a failed install on a runner and the next attempt of the step that counts
-// the runner's installable tools again; it also needs a capability report of the runner newer than the failure.
+// SDKRetryDelay is the least time between a runner's first failed install for a step and the step's next attempt
+// there; it also needs a capability report of the runner newer than the failure.
 const SDKRetryDelay = 10 * time.Minute
 
 const (
@@ -121,33 +123,90 @@ func (s *Step) SDKFailures() []SDKFailure {
 	return out
 }
 
-// Holds reports whether the failure still keeps its runner from installing for the step: until the runner reported
-// its tools after the failure and SDKRetryDelay passed since.
-func (f SDKFailure) Holds(c RunnerCandidate, now time.Time) bool {
-	return c.ID == f.RunnerID && (!c.CapabilitiesAt.After(f.At) || now.Before(f.At.Add(SDKRetryDelay)))
+// SDKRetryDelayMax caps the wait between a runner's failed installs for one step (retryDelay).
+const SDKRetryDelayMax = 24 * time.Hour
+
+// retryDelay is the least wait after a runner's tries-th failed install for a step: SDKRetryDelay, doubled with
+// every further failure there, up to SDKRetryDelayMax. A runner whose channel reconnects all the time reports its
+// tools on every reconnect; without the growing delay each report would start another install, another audit entry
+// and another chat message.
+func retryDelay(tries int) time.Duration {
+	d := SDKRetryDelay
+	for i := 1; i < tries && d < SDKRetryDelayMax; i++ {
+		d *= 2
+	}
+	return min(d, SDKRetryDelayMax)
+}
+
+// Holds reports whether the failure, the runner's first for the step, still keeps the runner from the step: until
+// the runner reported its tools after the failure and SDKRetryDelay passed since.
+func (f SDKFailure) Holds(c RunnerCandidate, now time.Time) bool { return f.holds(c, now, 1) }
+
+// holds is Holds for the runner's tries-th failure for the step (retryDelay).
+func (f SDKFailure) holds(c RunnerCandidate, now time.Time, tries int) bool {
+	return c.ID == f.RunnerID && (!c.CapabilitiesAt.After(f.At) || now.Before(f.At.Add(retryDelay(tries))))
+}
+
+// sdkTools are the tools a failed install was to bring: the SDK's own, or every tool a runner installs when the
+// failure names none of them.
+func sdkTools(sdk string) []string {
+	switch sdk {
+	case "go":
+		return []string{"go"}
+	case "node":
+		return []string{"node", "npm"}
+	}
+	return []string{"go", "node", "npm"}
+}
+
+// Tools are the tools the failed install was to bring.
+func (f SDKFailure) Tools() []string { return sdkTools(f.SDK) }
+
+// heldFor is the runner as placement sees it while its failed install holds the step: it installs nothing, does not
+// count as having the tools of the SDK it could not install (it asked to install them, whatever its report says: a
+// stale report, an SDK removed since, an install that is turned off), and takes no attempt of the step.
+func (c RunnerCandidate) heldFor(f SDKFailure) RunnerCandidate {
+	c.Installable = nil
+	c.Tools = slices.DeleteFunc(slices.Clone(c.Tools), func(t string) bool { return slices.Contains(f.Tools(), t) })
+	c.held = true
+	return c
 }
 
 // WithoutFailedInstalls is the candidates as placement sees them for the step: a runner whose install failed for the
-// step counts only with the tools it has while the failure Holds. held is the newest failure that changed a
-// candidate (nil: none): what the step waits for when nothing else can take it.
+// step does not take it while its newest failure there holds (heldFor), whether it advertised the SDK as installable
+// or as a tool it has. held is the newest failure that keeps a candidate away (nil: none): what the step waits for
+// when nothing else can take it.
 func (s *Step) WithoutFailedInstalls(cands []RunnerCandidate, now time.Time) (out []RunnerCandidate, held *SDKFailure) {
 	fs := s.SDKFailures()
 	if len(fs) == 0 {
 		return cands, nil
 	}
-	out = make([]RunnerCandidate, len(cands))
+	out = slices.Clone(cands)
 	for i, c := range cands {
-		out[i] = c
-		for j := range fs {
-			if f := fs[j]; len(c.Installable) > 0 && f.Holds(c, now) {
-				out[i] = c.WithoutInstall()
-				if held == nil || f.At.After(held.At) {
-					held = &fs[j]
-				}
+		last, tries := -1, 0
+		for j := range fs { // oldest first
+			if fs[j].RunnerID == c.ID {
+				last, tries = j, tries+1
 			}
+		}
+		if last < 0 || !fs[last].holds(c, now, tries) {
+			continue
+		}
+		out[i] = c.heldFor(fs[last])
+		if held == nil || fs[last].At.After(held.At) {
+			held = &fs[last]
 		}
 	}
 	return out, held
+}
+
+// DetailWith is Detail for a step that also needs tools no runner has that are not the failed install's: the Owner
+// reads both at once instead of fixing the install only to meet the next blocker.
+func (f SDKFailure) DetailWith(alsoMissing []string) string {
+	if len(alsoMissing) == 0 {
+		return f.Detail()
+	}
+	return f.Detail() + " The step also needs " + strings.Join(alsoMissing, ", ") + ", which no runner that can take it has."
 }
 
 // HoldForSDKInstall parks a CLAIMED or RUNNING step whose runner could not install an SDK it needs: the attempt is

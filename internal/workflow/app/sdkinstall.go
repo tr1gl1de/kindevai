@@ -202,12 +202,25 @@ func (s *Service) HoldStepForSDKInstall(ctx context.Context, stepID, runnerID st
 
 // sdkBlocked is the wait reason of a step nothing can take because a runner's install failed for it: the failure
 // instead of "no runner has the tool", which would send the Owner to install by hand what the platform tried to.
-func sdkBlocked(reason domain.Reason, held *domain.SDKFailure) domain.Reason {
+// cands are the project's runners as they are without the failure's hold: a tool the step lacks on them too (docker,
+// python3) stays named beside the failure, and a reason the hold did not cause is kept as it is.
+func sdkBlocked(reason domain.Reason, held *domain.SDKFailure, cands []Candidate) domain.Reason {
 	if held == nil || reason.Code != domain.WaitRunner {
 		return reason
 	}
-	if tools, _ := domain.ToolsMissingFrom(reason); len(tools) == 0 {
+	tools, pinned := domain.ToolsMissingFrom(reason)
+	if len(tools) == 0 {
+		if reason.Detail == DetailNoRunner {
+			return domain.Reason{Code: domain.WaitRunner, Detail: held.Detail()} // the held runner had every tool
+		}
 		return reason // it waits for something else (a busy or offline runner, the egress check)
 	}
-	return domain.Reason{Code: domain.WaitRunner, Detail: held.Detail()}
+	if pinned != "" {
+		cands = slices.DeleteFunc(slices.Clone(cands), func(c Candidate) bool { return c.ID != pinned })
+	}
+	other := domain.MissingTools(cands, tools)
+	if len(other) == len(tools) {
+		return reason // the step lacked every one of them before the failure too
+	}
+	return domain.Reason{Code: domain.WaitRunner, Detail: held.DetailWith(other)}
 }

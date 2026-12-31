@@ -581,10 +581,10 @@ func noRunner(cands []Candidate, caps []string, held map[string]int) domain.Reas
 // nothing else can take the step, the reason is that failure.
 func (s *Service) route(ctx context.Context, routed bool, routes map[[2]string]AgentRoute, e *domain.Execution,
 	t domain.Task, ps domain.PlanStep, st *domain.Step, cands []Candidate, held map[string]int) (Candidate, domain.AgentChoice, domain.Reason, bool, error) {
-	cands, failed := st.WithoutFailedInstalls(cands, s.now())
-	c, choice, reason, ok, err := s.routeStep(ctx, routed, routes, e, t, ps, st, cands, held)
+	free, failed := st.WithoutFailedInstalls(cands, s.now())
+	c, choice, reason, ok, err := s.routeStep(ctx, routed, routes, e, t, ps, st, free, held)
 	if err == nil && !ok {
-		reason = sdkBlocked(reason, failed)
+		reason = sdkBlocked(reason, failed, cands)
 	}
 	return c, choice, reason, ok, err
 }

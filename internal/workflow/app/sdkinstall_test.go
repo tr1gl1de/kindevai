@@ -353,3 +353,129 @@ func TestSDKInstallFailedBlocker(t *testing.T) {
 		t.Fatal("the kind is not listed")
 	}
 }
+
+// Regression: a runner that lists go among the tools it has (a stale report, an SDK removed since, an install turned
+// off: code disabled) and still answers the assignment with a failed install does not get the step straight back.
+// One failure, one audit entry and one chat message however often the scheduler runs.
+func TestFailedSDKInstallOnARunnerThatListsTheToolDoesNotLoop(t *testing.T) {
+	t.Parallel()
+	e, audit, chat := sdkEnv()
+	task := e.task(t, onlyStep("go"))
+	has := Candidate{ID: "r1", Tools: []string{"claude", "git", "go"}, DiskHeavyAllowed: true, CapabilitiesAt: t0}
+	e.pool.set("p1", has)
+	e.schedule(t)
+	as := e.disp.takeAssigned()
+	if len(as) != 1 {
+		t.Fatalf("assigned %+v", as)
+	}
+	fail := SDKInstallFailure{SDK: "go", Code: protocol.SDKErrDisabled}
+	if err := e.svc.HoldStepForSDKInstall(t.Context(), as[0].StepID, "r1", as[0].Fence, fail, e.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	want := domain.SDKFailure{RunnerID: "r1", SDK: "go", Code: "disabled"}.Detail()
+	for i := range 5 {
+		e.clock.Add(7 * time.Minute)
+		e.schedule(t)
+		got, ex := e.state(t, task.ID)
+		if got.State != domain.TaskBlocked || got.Reason.Detail != want || len(ex.Steps[0].Attempts) != 1 {
+			t.Fatalf("pass %d: task %s %+v, %d attempts", i, got.State, got.Reason, len(ex.Steps[0].Attempts))
+		}
+	}
+	if as := e.disp.takeAssigned(); len(as) != 0 {
+		t.Fatalf("assigned again: %+v", as)
+	}
+	failures := slices.DeleteFunc(audit.kinds(), func(k string) bool { return k != KindSDKInstallFailed })
+	if n := len(e.notices(t, chat, task.ID)); n != 1 || len(failures) != 1 {
+		t.Fatalf("%d chat messages, %d audit entries", n, len(failures))
+	}
+	// The runner reported its tools again (the Owner fixed it and restarted the runner): the step runs there.
+	has.CapabilitiesAt = e.clock.Now()
+	e.pool.set("p1", has)
+	e.clock.Add(time.Second)
+	e.schedule(t)
+	if got, ex := e.state(t, task.ID); got.State != domain.TaskRunning || ex.Steps[0].RunnerID != "r1" {
+		t.Fatalf("after a new report: %s %+v", got.State, got.Reason)
+	}
+}
+
+// A runner that reports a failed install for a step that needs no SDK at all does not get the step back either.
+func TestFailedSDKInstallForAStepWithoutSDKHoldsTheRunner(t *testing.T) {
+	t.Parallel()
+	e, _, _ := sdkEnv()
+	task := e.task(t, onlyStep())
+	e.pool.set("p1", installer("r1", t0))
+	e.schedule(t)
+	as := e.disp.takeAssigned()
+	if len(as) != 1 {
+		t.Fatalf("assigned %+v", as)
+	}
+	if err := e.svc.HoldStepForSDKInstall(t.Context(), as[0].StepID, "r1", as[0].Fence, SDKInstallFailure{SDK: "rust", Code: "x"},
+		e.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	e.schedule(t)
+	e.schedule(t)
+	got, ex := e.state(t, task.ID)
+	if f, ok := domain.SDKFailureFrom(got.Reason); got.State != domain.TaskBlocked || !ok || f.RunnerID != "r1" ||
+		len(ex.Steps[0].Attempts) != 1 || len(e.disp.takeAssigned()) != 0 {
+		t.Fatalf("task %s %+v, %d attempts", got.State, got.Reason, len(ex.Steps[0].Attempts))
+	}
+}
+
+// A step that lacks a tool no runner has beside the failed SDK names both: the Owner does not fix the install only
+// to meet the next blocker. A reason the failure's hold did not cause is kept.
+func TestSDKBlockedKeepsTheOtherMissingTools(t *testing.T) {
+	t.Parallel()
+	held := &domain.SDKFailure{RunnerID: "r1", SDK: "go", Version: "1.24.0", Code: "verification"}
+	missing := func(tools ...string) domain.Reason {
+		return domain.Reason{Code: domain.WaitRunner, Detail: domain.NoRunnerWith(tools)}
+	}
+	busy := domain.Reason{Code: domain.WaitRunner, Detail: domain.DetailRunnersAtLimit}
+	// Without the hold r1 has git and installs go, node and npm; r2 has python3.
+	cands := []Candidate{installer("r1", t0), {ID: "r2", Tools: []string{"python3"}, DiskHeavyAllowed: true}}
+	for name, tc := range map[string]struct {
+		reason domain.Reason
+		held   *domain.SDKFailure
+		want   string
+	}{
+		"only the failed SDK":             {missing("go"), held, held.Detail()},
+		"the failed SDK and docker":       {missing("docker", "go"), held, held.DetailWith([]string{"docker"})},
+		"another SDK the hold took away":  {missing("go", "node"), held, held.Detail()},
+		"only a tool no runner has":       {missing("docker"), held, missing("docker").Detail},
+		"pinned, the SDK and python3":     {domain.Reason{Code: domain.WaitRunner, Detail: domain.RunnerLacks("r1", []string{"go", "python3"})}, held, held.DetailWith([]string{"python3"})},
+		"the runners are busy":            {busy, held, busy.Detail},
+		"no runner left but the held one": {domain.Reason{Code: domain.WaitRunner, Detail: DetailNoRunner}, held, held.Detail()},
+		"no failure":                      {missing("go"), nil, missing("go").Detail},
+		"another wait code":               {domain.Reason{Code: domain.WaitApproval, Detail: "x"}, held, "x"},
+	} {
+		if got := sdkBlocked(tc.reason, tc.held, cands); got.Detail != tc.want || got.Code != tc.reason.Code {
+			t.Errorf("%s: %+v, want %q", name, got, tc.want)
+		}
+	}
+	if len(cands) != 2 {
+		t.Fatal("the caller's candidates were changed")
+	}
+
+	// Through the scheduler: the step needs go and docker, the only runner with docker fails to install go.
+	e, _, _ := sdkEnv()
+	task := e.task(t, onlyStep("go", "docker"))
+	r1 := installer("r1", t0)
+	r1.Tools = append(r1.Tools, "docker")
+	e.pool.set("p1", r1)
+	e.schedule(t)
+	as := e.disp.takeAssigned()
+	if len(as) != 1 {
+		t.Fatalf("assigned %+v", as)
+	}
+	if err := e.svc.HoldStepForSDKInstall(t.Context(), as[0].StepID, "r1", as[0].Fence,
+		SDKInstallFailure{SDK: "go", Code: protocol.SDKErrDownload}, e.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// The runner lost docker meanwhile (an older report than the failure still holds it).
+	e.pool.set("p1", installer("r1", t0))
+	e.schedule(t)
+	want := domain.SDKFailure{RunnerID: "r1", SDK: "go", Code: "download"}.DetailWith([]string{"docker"})
+	if got, _ := e.state(t, task.ID); got.State != domain.TaskBlocked || got.Reason.Detail != want {
+		t.Fatalf("reason %+v, want %q", got.Reason, want)
+	}
+}

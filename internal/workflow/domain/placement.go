@@ -19,6 +19,9 @@ type RunnerCandidate struct {
 	Installable    []string
 	CapabilitiesAt time.Time
 	installs       int // PickRunner: how many of the step's capabilities the runner would have to install
+	// held: an SDK install the runner tried for the step failed and still holds (Step.WithoutFailedInstalls): the
+	// runner takes no attempt of it.
+	held bool
 	// DiskHeavyAllowed is false while one of the runner's volumes is critical (KIN-20): no new step goes there,
 	// because every step works in a git worktree on the runner's disk.
 	DiskHeavyAllowed bool
@@ -77,7 +80,7 @@ func (c RunnerCandidate) EligibleForCLI(agent string, caps []string) bool {
 // Eligible reports whether the runner may take a step needing caps: it has every capability, or can install the
 // ones it lacks, and disk headroom.
 func (c RunnerCandidate) Eligible(caps []string) bool {
-	return c.DiskHeavyAllowed && !slices.ContainsFunc(caps, func(x string) bool { return !c.Provides(x) })
+	return c.DiskHeavyAllowed && !c.held && !slices.ContainsFunc(caps, func(x string) bool { return !c.Provides(x) })
 }
 
 // Provides reports a capability the runner has or can install.

@@ -1,0 +1,65 @@
+{
+  "attachment": {
+    "id": "id2",
+    "name": "shot.png",
+    "size": 16,
+    "contentType": "image/png",
+    "kind": "image",
+    "createdAt": "2026-12-30T12:00:00Z"
+  },
+  "attachmentFields": [
+    "contentType",
+    "createdAt",
+    "id",
+    "kind",
+    "name",
+    "size"
+  ],
+  "errors": {
+    "drafts_too_large": 413,
+    "empty_file": 422,
+    "file_too_large": 413,
+    "message_too_large": 413,
+    "quota_exceeded": 507,
+    "too_many_files": 409,
+    "unsupported_type": 415,
+    "upload_busy": 429
+  },
+  "kinds": [
+    "image",
+    "video",
+    "text",
+    "document",
+    "archive"
+  ],
+  "limits": {
+    "maxFileBytes": 64,
+    "maxMessageBytes": 100,
+    "maxFiles": 2
+  },
+  "messageErrors": {
+    "invalid_message": 400,
+    "unknown_attachment": 400
+  },
+  "postFields": [
+    "attachments",
+    "requestKey",
+    "text"
+  ],
+  "refusal": {
+    "error": "file_too_large",
+    "message": "the file is larger than 64 bytes",
+    "limit": 64
+  },
+  "removeErrors": {
+    "attachment_sent": 409
+  },
+  "unavailable": {
+    "attachments_unavailable": 503
+  },
+  "upload": {
+    "method": "POST",
+    "part": "file",
+    "path": "attachments"
+  }
+}

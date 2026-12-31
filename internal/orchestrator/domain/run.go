@@ -155,6 +155,8 @@ type PromptInput struct {
 	Tools bool
 	// Partial (the main chat, KIN-653): the owner has projects Projects leaves out.
 	Partial bool
+	// FilesLeft is how many files of Pending the run is not given (RunFiles); Pending's own Attachments are the ones it is.
+	FilesLeft int
 }
 
 var untrustedTag = regexp.MustCompile(`(?i)<\s*/?\s*(untrusted|owner)`)
@@ -247,8 +249,12 @@ func Prompt(in PromptInput) string {
 	if len(in.Pending) > 0 && in.Pending[0].Origin == OriginMCP {
 		tail += externalRules
 	}
+	files := attachedFiles(in.Pending, in.FilesLeft)
+	if files != "" {
+		tail += attachmentRules
+	}
 	// The rules are never what is cut; then come the new messages, then room for the facts, then the newest history.
-	room := MaxPromptBytes - len(tail) - intro.Len() - framingBytes
+	room := MaxPromptBytes - len(tail) - intro.Len() - framingBytes - len(files)
 	facts := min(len(tasks)+len(tracker), minFactsBytes)
 	words := newWords(in.Pending, room-facts)
 	history := recentHistory(in.History, in.Pending, room-facts-len(words))
@@ -270,6 +276,7 @@ func Prompt(in PromptInput) string {
 	}
 	b.WriteString("\n## The owner's new messages (oldest first)\n")
 	b.WriteString(fence("owner", "chat", words))
+	b.WriteString(files)
 	return strings.ToValidUTF8(b.String()+tail, "")
 }
 
@@ -316,7 +323,7 @@ const externalRules = `
 func transcript(ms []Message) string {
 	var b strings.Builder
 	for _, m := range ms {
-		fmt.Fprintf(&b, "[%s] %s\n", m.Role, strings.TrimSpace(m.Text))
+		fmt.Fprintf(&b, "[%s] %s\n", m.Role, strings.TrimSpace(strings.TrimSpace(m.Text)+filesMark(m, false)))
 	}
 	return b.String()
 }
@@ -333,7 +340,7 @@ func historyLines(ms, pending []Message) string {
 		if m.Origin == OriginMCP {
 			who = "external agent"
 		}
-		fmt.Fprintf(&b, "[%s] %s\n", who, strings.ReplaceAll(strings.TrimSpace(m.Text), "\n", "\n  "))
+		fmt.Fprintf(&b, "[%s] %s\n", who, strings.TrimSpace(strings.ReplaceAll(strings.TrimSpace(m.Text), "\n", "\n  ")+filesMark(m, true)))
 	}
 	return b.String()
 }

@@ -28,6 +28,16 @@ type CardFiles interface {
 	CardFileBytes(ctx context.Context) (int64, error)
 }
 
+// ChatFiles are the files of the orchestrator's chat messages as the workflow needs them (implemented over the
+// orchestrator's app API in cmd/ai-platform): they are received through ReceiveFile like a card's, count against the same
+// quota and reach the run that answers their message through the same download endpoint.
+type ChatFiles interface {
+	// OpenChatFile opens a sent chat file (domain.ErrNotFound when there is none, or it was not sent yet).
+	OpenChatFile(ctx context.Context, id string) (domain.Attachment, io.ReadSeekCloser, error)
+	// ChatFileBytes is the size of all stored chat files.
+	ChatFileBytes(ctx context.Context) (int64, error)
+}
+
 // ReceivedFile is a file stored through ReceiveFile.
 type ReceivedFile struct {
 	Name        string // domain.AttachmentName of the client's name
@@ -86,14 +96,28 @@ func receive(name string, body io.Reader, lim domain.AttachmentLimits, write Fil
 	return ReceivedFile{Name: name, ContentType: ct, Kind: kind, Size: size, SHA256: sum}, nil
 }
 
-// storedBytes is the size of every stored attachment: the plan chat's and the cards' (KIN-250).
+// storedBytes is the size of every stored attachment: the plan chat's, the cards' (KIN-250) and the orchestrator
+// chats'.
 func (s *Service) storedBytes(ctx context.Context) (int64, error) {
 	used, err := s.Attachments.AttachmentBytes(ctx)
-	if err != nil || s.CardFiles == nil {
+	if err != nil {
 		return used, err
 	}
-	cards, err := s.CardFiles.CardFileBytes(ctx)
-	return used + cards, err
+	if s.CardFiles != nil {
+		cards, err := s.CardFiles.CardFileBytes(ctx)
+		if err != nil {
+			return used, err
+		}
+		used += cards
+	}
+	if s.ChatFiles != nil {
+		chats, err := s.ChatFiles.ChatFileBytes(ctx)
+		if err != nil {
+			return used, err
+		}
+		used += chats
+	}
+	return used, nil
 }
 
 // cardFiles are the stored files of the task's local card (none for other tasks or without the tracker).

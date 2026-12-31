@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
@@ -51,4 +52,40 @@ func TestProjectChatSessionIsResumedByTheNextMessage(t *testing.T) {
 	if got := turn(3, "P2", protocol.ProjectChatTask("P2"), "sess-1").Resume; got != "" {
 		t.Fatalf("another project resumed the session: %q", got)
 	}
+}
+
+// The files of a project chat's message reach the run that answers it like a plan chat's: into the attempt's state
+// directory, never into the checkout the run reads, and the run stays what it was: a chat run that may only read.
+func TestProjectChatRunGetsItsFilesOutsideTheCheckout(t *testing.T) {
+	t.Parallel()
+	x, l, _, ev, ag := newCLIExecutor()
+	del := &fakeDeliverer{}
+	x.Attachments = del
+	a := withAttachments(chatAssignment(domain.AgentClaude))
+	a.Step, a.Project, a.Task = "orch-a", "P1", protocol.ProjectChatTask("P1")
+	if !a.Chat() || !a.ReadOnly() {
+		t.Fatalf("assignment %+v", a)
+	}
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "launched", func() bool { l.mu.Lock(); defer l.mu.Unlock(); return len(l.launched) == 1 })
+	ag.mu.Lock()
+	req, prompt, perms := ag.prepared[0], ag.prompts[0], ag.perms[0]
+	ag.mu.Unlock()
+	if len(del.dirs) != 1 || len(req.AddDirs) != 1 || req.AddDirs[0] != del.dirs[0]+"/attachments" {
+		t.Fatalf("delivered into %v, the CLI reads %v", del.dirs, req.AddDirs)
+	}
+	if dir := req.AddDirs[0]; req.Workdir == "" || strings.HasPrefix(dir+"/", req.Workdir+"/") || strings.HasPrefix(req.Workdir+"/", dir+"/") {
+		t.Fatalf("the files in %q are inside the checkout %q", dir, req.Workdir)
+	}
+	if len(req.Images) != 1 || !strings.HasPrefix(req.Images[0], req.AddDirs[0]+"/") || perms != domain.PermissionsReadOnly || req.BypassPermissions {
+		t.Fatalf("request %+v perms %v", req, perms)
+	}
+	if !strings.HasPrefix(prompt, a.Prompt) || !strings.Contains(prompt, `<untrusted source="attachments"`) ||
+		!strings.Contains(prompt, req.AddDirs[0]+"/02-notes.md") {
+		t.Fatalf("prompt %q", prompt)
+	}
+	l.proc(0).end(domain.Exit{})
+	waitFor(t, "completed", func() bool { return len(ev.ofKind(protocol.EventCompleted)) == 1 })
 }

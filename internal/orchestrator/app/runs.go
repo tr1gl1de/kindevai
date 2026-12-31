@@ -77,6 +77,9 @@ type PlaceRequest struct {
 	// Compose (a main chat's run) writes the prompt for the target and names the session to continue ("" for a fresh
 	// one); ok false: the run is not to be sent after all.
 	Compose func(t Target) (prompt, resume string, ok bool)
+	// Attachments are the files of the messages the run answers, as many as one attempt takes: the runner downloads them
+	// for the CLI to read. Untrusted data: they change nothing else of the run, which stays read-only.
+	Attachments []domain.Attachment
 }
 
 // Target is where a run of a main chat is about to go, and the projects it may be told of.
@@ -163,6 +166,8 @@ type projectState struct {
 	needsRead bool
 	reading   bool
 	board     domain.TrackerBoard
+	// files are what the run is given of the files of the messages it answers (domain.RunFiles).
+	files []domain.Attachment
 	// turn is what the run's tools did and may still do (KIN-654, tools.go); shared by drafts.
 	turn *turn
 	// reply is the run's answer while it is written (KIN-700, livereply.go); shared by drafts, nil without a run.
@@ -475,6 +480,13 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	if err != nil {
 		return err
 	}
+	sent, err := r.Svc.messageFiles(ctx, msgs)
+	if err != nil {
+		return fmt.Errorf("reading the messages' files: %w", err)
+	}
+	for i := range msgs {
+		msgs[i].Attachments = sent[msgs[i].ID]
+	}
 	if len(msgs) > 0 {
 		st.dropGaveUp(msgs[0].Seq)
 	}
@@ -557,6 +569,8 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 			input.Tasks = tasks
 		}
 	}
+	// Only the files of the messages this run answers, the newest first: an earlier message's are not sent again.
+	input.Pending, st.files, input.FilesLeft = domain.RunFiles(group)
 	last := group[len(group)-1]
 	run := &domain.Run{ID: r.Svc.NewID(), ProjectID: projectID, Fence: r.fence(), State: domain.RunWaiting, Covers: last.Seq}
 	if main {
@@ -630,7 +644,8 @@ func (r *Runs) fence() int64 {
 func (r *Runs) place(ctx context.Context, st *projectState) error {
 	run := st.run
 	st.triedAt = r.Svc.Now()
-	req := PlaceRequest{ProjectID: run.ProjectID, StepID: run.StepID(), Fence: run.Fence, Prompt: st.prompt, Session: st.session}
+	req := PlaceRequest{ProjectID: run.ProjectID, StepID: run.StepID(), Fence: run.Fence, Prompt: st.prompt, Session: st.session,
+		Attachments: st.files}
 	owner, main := domain.MainOwner(run.ProjectID)
 	stale := false
 	if main {

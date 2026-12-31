@@ -7,6 +7,9 @@ import { mergeToolCalls } from "../taskChat/api";
 import { useShownData } from "../../ui/errors";
 import { refused } from "../../ui/stale";
 import { usePaused, useReadOnResume } from "../thinking/paused";
+import { uploadFile } from "../../api/upload";
+import type { AttachmentLimits, ChatAttachment } from "../../api/types";
+import type { DraftStore } from "../planDiscussion/Attachments";
 
 /** KIN-656: what a chat is about: a project, or `null` for all of the person's projects (KIN-652). */
 export type ChatScope = string | null;
@@ -90,7 +93,7 @@ export function useAwaiting(list: ProjectChatMessage[]): boolean {
 export function usePostProjectMessage() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ projectId, signal, ...m }: { projectId: ChatScope; text: string; requestKey: string; signal?: AbortSignal }) => api<ProjectChatMessage>("POST", path(projectId), m, signal),
+    mutationFn: ({ projectId, signal, ...m }: { projectId: ChatScope; text: string; requestKey: string; attachments?: string[]; signal?: AbortSignal }) => api<ProjectChatMessage>("POST", path(projectId), m, signal),
     onSuccess: (m, { projectId }) => {
       // The line shows at once, without waiting for the next read; the read then confirms it.
       qc.setQueryData<InfiniteData<ProjectChatPage, number>>(keys.chat(projectId), (old) => {
@@ -166,6 +169,32 @@ export function useStopReport(projectId: ChatScope) {
 }
 
 const liveKey = (projectId: ChatScope) => ["project-live", projectId] as const;
+
+const filesPath = (projectId: ChatScope) => `${base(projectId)}/attachments`;
+/** Where a file of the chat downloads (an image also previews from here): a sent one for its readers, a draft for its uploader. */
+export const chatFileUrl = (projectId: ChatScope, id: string) => `${filesPath(projectId)}/${encodeURIComponent(id)}`;
+
+/** The chat's drafts: a file is uploaded as its uploader's draft and sent by naming its id in the message (`attachments`). */
+export const chatFiles = (projectId: ChatScope): DraftStore => ({
+  upload: (file, onProgress) => uploadFile<ChatAttachment>(filesPath(projectId), file, onProgress),
+  remove: (id) => api<void>("DELETE", chatFileUrl(projectId, id)),
+});
+
+/** The limits change with the installation's settings, not while a chat is open. */
+const LIMITS_FRESH_MS = 10 * 60_000;
+
+/**
+ * What one message of the chat may carry. Without an answer the chat takes no files: they are off on this server (503),
+ * the server is older (404), or the person may not write here (403); none of these is asked again.
+ */
+export function useChatFileLimits(projectId: ChatScope) {
+  return useQuery({
+    queryKey: ["project-chat-file-limits", projectId] as const,
+    queryFn: ({ signal }) => api<AttachmentLimits>("GET", `${filesPath(projectId)}/limits`, undefined, signal),
+    staleTime: LIMITS_FRESH_MS,
+    retry: (n, err) => !(err instanceof ApiError && [403, 404, 503].includes(err.status)) && n < 2,
+  });
+}
 
 /** The newest lines, read now. */
 export const readNewest = (projectId: ChatScope) => api<ProjectChatPage>("GET", `${path(projectId)}?limit=${PAGE_SIZE}`);

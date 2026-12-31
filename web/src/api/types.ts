@@ -1974,6 +1974,19 @@ export interface DiscussionAttachment {
   keepUntil?: string;
 }
 
+/**
+ * A file of a message of the orchestrator's chat, or its uploader's draft until it is sent (POST
+ * .../orchestrator/attachments, one multipart part "file"). `name` is text a person or a program wrote: text only.
+ */
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  size: number;
+  contentType: string;
+  kind: AttachmentKind;
+  createdAt: string;
+}
+
 /** GET /api/attachments/kept (KIN-297): files from before the retention rules in the projects the user manages. */
 export interface KeptAttachments {
   files: number;
@@ -3631,6 +3644,8 @@ export interface ProjectChatMessage {
   params?: OrchestratorNoticeParams;
   /** One's own messages only: the draft's key (KIN-620). */
   requestKey?: string;
+  /** A person's message: the files it was sent with, downloaded at .../orchestrator/attachments/{id} of the same chat. */
+  attachments?: ChatAttachment[];
   /** KIN-704: the report this message is about. */
   report?: OrchestratorReport;
   /** KIN-704: files that came with the message, downloaded from the project (KIN-699). */

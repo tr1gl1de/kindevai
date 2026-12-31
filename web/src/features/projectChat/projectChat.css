@@ -14,6 +14,10 @@
   max-block-size: none;
 }
 
+/* A message that is files alone has no words: their paragraph takes no place (nor a gap) over the files. */
+.project-chat .chat-plain-text:empty {
+  display: none;
+}
 /* KIN-582: what the orchestrator did stands under its words: tiles for new tasks, lines for the rest, a card only for
    what waits or went wrong. */
 .action-cards {

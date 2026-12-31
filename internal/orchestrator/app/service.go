@@ -141,6 +141,10 @@ type Service struct {
 	Logger   *slog.Logger // optional
 	Now      func() time.Time
 	NewID    func() string
+	// Attachments, Files and Intake (optional, all three or none) make the chats' files (attachments.go).
+	Attachments AttachmentRepository
+	Files       FileStore
+	Intake      FileIntake
 
 	busyMu sync.Mutex      // a leaf lock: nothing is called under it
 	busy   map[string]bool // the actions this process is running (KIN-592)
@@ -208,7 +212,7 @@ func (s *Service) post(ctx context.Context, p auth.Principal, projectID, text, k
 		if err != nil {
 			return err
 		}
-		m, err := domain.NewUserMessage(s.NewID(), sess, p.UserID, text, s.Now())
+		m, err := domain.NewUserMessageWithFiles(s.NewID(), sess, p.UserID, text, sentFiles(ctx), s.Now())
 		if err != nil {
 			return err
 		}
@@ -303,6 +307,7 @@ func (s *Service) Messages(ctx context.Context, p auth.Principal, projectID stri
 	}
 	withhold(list, refs)
 	s.withReports(ctx, p, list)
+	s.withAttachments(ctx, list)
 	return list, next, nil
 }
 
@@ -327,6 +332,7 @@ func (s *Service) MessagesAfter(ctx context.Context, p auth.Principal, projectID
 	list = list[:min(len(list), limit)]
 	withhold(list, refs)
 	s.withReports(ctx, p, list)
+	s.withAttachments(ctx, list)
 	return list, more, nil
 }
 

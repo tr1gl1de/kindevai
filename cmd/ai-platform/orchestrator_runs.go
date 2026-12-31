@@ -95,7 +95,8 @@ func (p orchestratorPlacer) Place(ctx context.Context, r orchapp.PlaceRequest) (
 		return p.placeMain(ctx, r)
 	}
 	pl, ok, err := p.wf.PlaceOneOff(ctx, workflowapp.OneOffRun{ProjectID: r.ProjectID, StepID: r.StepID, Fence: r.Fence,
-		Prompt: r.Prompt, Resume: r.Session.ID, ResumeRunner: r.Session.RunnerID, ResumeAgent: r.Session.Agent})
+		Prompt: r.Prompt, Resume: r.Session.ID, ResumeRunner: r.Session.RunnerID, ResumeAgent: r.Session.Agent,
+		Attachments: runFiles(r.Attachments)})
 	if err != nil || !ok {
 		return orchapp.Placement{Wait: orchestratorWait(pl.Waiting)}, false, err
 	}
@@ -105,7 +106,7 @@ func (p orchestratorPlacer) Place(ctx context.Context, r orchapp.PlaceRequest) (
 // placeMain sends a main chat's run to the runner that may serve the most of its projects (KIN-653).
 func (p orchestratorPlacer) placeMain(ctx context.Context, r orchapp.PlaceRequest) (orchapp.Placement, bool, error) {
 	pl, ok, err := p.wf.PlaceScoped(ctx, workflowapp.ScopedRun{OwnerID: r.OwnerID, Projects: r.Projects, StepID: r.StepID,
-		Fence: r.Fence, PrevRunner: r.Session.RunnerID, PrevAgent: r.Session.Agent,
+		Fence: r.Fence, PrevRunner: r.Session.RunnerID, PrevAgent: r.Session.Agent, Attachments: runFiles(r.Attachments),
 		Compose: func(t workflowapp.ScopedTarget) (string, string, bool) {
 			return r.Compose(orchapp.Target{RunnerID: t.RunnerID, Agent: t.Agent, Projects: t.Projects})
 		}})

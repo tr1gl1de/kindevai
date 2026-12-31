@@ -42,6 +42,9 @@ type MessageView struct {
 	// RequestKey is the asker's own draft key (KIN-620): with it a client tells that a message whose answer was lost
 	// arrived, though the stored text is cleaned. Never another person's.
 	RequestKey string `json:"requestKey,omitempty"`
+	// Attachments (a user's message) are the files it was sent with, each downloaded at .../orchestrator/attachments/{id}
+	// of the same chat (attachments.go).
+	Attachments []AttachmentView `json:"attachments,omitempty"`
 	// Report and Files (codes report_started, report_done and report_failed, KIN-704): how the report stands now, and the
 	// files it ended in, downloaded at /api/projects/{projectId}/files/{id}. The report's title is Params.Untrusted.Title.
 	Report *ReportView  `json:"report,omitempty"`
@@ -88,6 +91,9 @@ type PostMessageRequest struct {
 	// RequestKey (8–64 of [A-Za-z0-9_-], optional, KIN-580): a retry of the same draft returns the first message (200)
 	// instead of a second (201).
 	RequestKey string `json:"requestKey,omitempty"`
+	// Attachments are the ids of the caller's uploads to send with the message (POST .../orchestrator/attachments): with
+	// at least one, Text may be empty. 400 unknown_attachment when one is not the caller's unsent upload in this chat.
+	Attachments []string `json:"attachments,omitempty"`
 }
 
 // ActionView is one decided action. The payload is the model's own text: shown, never interpreted by the client.
@@ -165,6 +171,7 @@ func (h *Handler) Register(mux httpx.Router) {
 		mux.HandleFunc("POST "+base+"/reports/{report}/stop", h.stopReport)
 		mux.HandleFunc("POST "+base+"/actions/{action}/confirm", h.confirm)
 		mux.HandleFunc("POST "+base+"/actions/{action}/dismiss", h.dismiss)
+		h.registerAttachments(mux, base)
 	}
 }
 
@@ -251,7 +258,7 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	m, replayed, err := h.Service.PostMessageKeyed(r.Context(), p, id, req.Text, req.RequestKey)
+	m, replayed, err := h.Service.PostMessageWith(r.Context(), p, id, req.Text, req.RequestKey, req.Attachments)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -513,6 +520,7 @@ func messageView(m domain.Message) MessageView {
 	if m.Report != nil {
 		v.Report = reportView(*m.Report)
 	}
+	v.Attachments = attachmentViews(m.Attachments)
 	return v
 }
 
@@ -540,6 +548,7 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_request_key", "the request key is not 8-64 letters, digits, '-' or '_'")
 	case errors.Is(err, domain.ErrInvalidMessage):
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_message", "the message is empty or too long")
+	case attachmentFail(w, err):
 	default:
 		h.logger().Error("orchestrator request failed", "err", err)
 		httpx.WriteError(w, http.StatusInternalServerError, "internal", "internal error")

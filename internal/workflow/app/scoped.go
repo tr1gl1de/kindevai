@@ -24,6 +24,8 @@ type ScopedRun struct {
 	// Compose writes the prompt for the runner chosen, and names the CLI session to continue ("" for a fresh one). ok
 	// false: the caller does not want the run sent after all.
 	Compose func(t ScopedTarget) (prompt, resume string, ok bool)
+	// Attachments are files the run's CLI gets to read, as for a one-off run: the person's own, sent with their messages.
+	Attachments []domain.Attachment
 }
 
 // ScopedTarget is where a run is about to go, and the projects it may be told of.
@@ -118,7 +120,7 @@ func (s *Service) PlaceScoped(ctx context.Context, r ScopedRun) (ScopedPlacement
 		if err := s.Dispatcher.Assign(ctx, cover.Runner.ID, Assignment{StepID: r.StepID, StepKey: chatStepKey, Fence: r.Fence,
 			ExecutionID: r.StepID, ProjectID: cover.Representative, ChatOwner: r.OwnerID, Agent: agent,
 			Model: cover.Choice.Model, Role: RoleChat, Prompt: prompt, Resume: resume, Timeout: lim.ChatAnswerTimeout,
-			MaxTokens: int64(lim.ChatAnswerTokens)}); err != nil {
+			MaxTokens: int64(lim.ChatAnswerTokens), Attachments: r.Attachments}); err != nil {
 			return fmt.Errorf("sending the run: %w", err)
 		}
 		out.RunnerID, out.Agent, out.Projects, out.Timeout = cover.Runner.ID, agent, cover.Projects,

@@ -11,6 +11,7 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { Disclosure } from "../../ui/Disclosure";
 import { PriorityBadge } from "../queues/PriorityBadge";
+import { sdkFix, sdkLabel } from "../sdkInstall/sdk";
 import { blockerDetail, destination, detailIsAnswer, detailLabel, detailLang, platformOf, RUNNER_RESTART, toolInstallCommand, type InstallPlatform } from "./model";
 import { whoIs } from "./who";
 
@@ -27,8 +28,9 @@ export function blockerAction(t: TFunction, b: Blocker): string {
     : t(`blockers.open_${to}`, { key: to === "issue" ? (b.blockedBy?.key ?? b.issue?.key ?? "") : "" });
 }
 
-/** What to do about a blocker; a tool no runner has is named (KIN-405). */
-export function blockerTodo(t: TFunction, b: Pick<Blocker, "action" | "missingTools">): string {
+/** What to do about a blocker; a tool no runner has is named (KIN-405), a failed SDK install says what failed and why. */
+export function blockerTodo(t: TFunction, b: Pick<Blocker, "action" | "missingTools" | "sdk">): string {
+  if (b.action === "fix_sdk_install" && b.sdk) return `${t("sdkInstall.failed", { sdk: sdkLabel(t, b.sdk.name, b.sdk.version) })} ${sdkFix(t, b.sdk.code)}`;
   return b.action === "install_tool" && b.missingTools?.length
     ? t("blockers.action_install_tools", { tools: b.missingTools.join(", ") })
     : t(`blockers.action_${b.action}`);

@@ -10,12 +10,12 @@ export const BLOCKER_KINDS = [
   "review_findings", "failed", "plan_needed", "planning_queued",
   "dependency", "manual",
   "runner_offline", "runner_disabled", "pinned_runner_offline", "pinned_runner_disabled", "runner_lost", "no_runner",
-  "runners_at_limit", "cli_limit", "agent_unavailable", "network",
+  "sdk_install_failed", "runners_at_limit", "cli_limit", "agent_unavailable", "network",
 ] as const satisfies readonly BlockerKind[];
 
 export const BLOCKER_ACTIONS = [
   "wait", "answer_decision", "approve_plan", "approve_scope", "approve_merge", "resume_ci", "add_ci", "retry_merge", "fix_pull_request",
-  "start_runner", "enable_runner", "add_runner", "install_tool", "restore_cli", "enable_agent", "check_network", "plan_task",
+  "start_runner", "enable_runner", "add_runner", "install_tool", "fix_sdk_install", "restore_cli", "enable_agent", "check_network", "plan_task",
   "review_findings", "retry_task", "finish_issue", "unblock_issue",
 ] as const satisfies readonly BlockerAction[];
 
@@ -81,9 +81,10 @@ export function grouped(list: Blocker[]): { group: BlockerGroup; items: Blocker[
   return GROUPS.map((group) => ({ group, items: list.filter((b) => groupOf(b) === group) })).filter((g) => g.items.length > 0);
 }
 
-/** Runner waits say everything in their kind; the scheduler's sentence only adds a runner's id. */
+/** Runner waits say everything in their kind; the scheduler's sentence only adds a runner's id. A failed SDK install is
+ * worded from its code (sdkInstall/sdk.ts): the scheduler's English sentence says the same. */
 const WITHOUT_DETAIL: readonly BlockerKind[] = ["runner_offline", "runner_disabled", "pinned_runner_offline", "pinned_runner_disabled",
-  "runner_lost", "runners_at_limit", "planning_queued"];
+  "runner_lost", "runners_at_limit", "planning_queued", "sdk_install_failed"];
 export const blockerDetail = (b: Pick<Blocker, "kind" | "detail">) => (WITHOUT_DETAIL.includes(b.kind) ? undefined : b.detail);
 
 /** The detail is the answer the action speaks of ("fix what GitHub says", "read the findings"): it stays in view. Elsewhere it is for whoever looks deeper. */

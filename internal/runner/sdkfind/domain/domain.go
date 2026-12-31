@@ -5,6 +5,7 @@
 package domain
 
 import (
+	"io/fs"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -45,7 +46,8 @@ var tools = []string{"docker", "git", "go", "make", "node", "npm", "python3"}
 func Tools() []string { return append([]string(nil), tools...) }
 
 // Layout is the machine: the home directory of the runner's user and the OS. FSRoot prefixes the absolute system
-// directories (tests); empty means "/".
+// directories (tests); empty means "/". Home may be empty (a system service often has no HOME): then only the
+// system directories are locations. A Home that is not an absolute path is no home.
 type Layout struct {
 	Home   string
 	GOOS   string
@@ -65,12 +67,38 @@ type Location struct {
 	VersionsIn string
 	Prefix     string
 	Sub        string
+	// InHome: the location is in the home directory of the runner's user, so a session of an AI CLI that runs as
+	// that user can write there (see the package comment of adapters/hostfs).
+	InHome bool
 }
 
-// Locations lists where tool may be, in the order they are tried. An unknown tool has none.
+// Owner is the runner's user: the user and the primary group of its process.
+type Owner struct{ UID, GID uint32 }
+
+// Trusts reports that a file or directory with this owner, group and permissions cannot be changed by another
+// user of the machine than root and the runner's own.
+//
+// The group may write only when it is the runner's own primary group: with a group per user (umask 002) the
+// directories of a version manager are like that. Where that group is shared (staff on macOS) and the owner let
+// it write, its members are trusted as the owner trusted them.
+func (o Owner) Trusts(uid, gid uint32, perm fs.FileMode) bool {
+	if uid != 0 && uid != o.UID {
+		return false
+	}
+	if perm&0o002 != 0 {
+		return false
+	}
+	return perm&0o020 == 0 || gid == o.GID
+}
+
+// Locations lists where tool may be, in the order they are tried. An unknown tool has none. Without a home
+// directory the places in it are left out and the system ones stay.
 func Locations(tool string, l Layout) []Location {
-	if l.Home == "" || !known(tool) {
+	if !known(tool) {
 		return nil
+	}
+	if !filepath.IsAbs(l.Home) {
+		l.Home = ""
 	}
 	b := builder{l: l}
 	switch tool {
@@ -125,19 +153,34 @@ type builder struct {
 	out []Location
 }
 
-func (b *builder) home(rel string) string { return filepath.Join(b.l.Home, filepath.FromSlash(rel)) }
+// home is a path in the home directory; empty without one, and add leaves such a location out.
+func (b *builder) home(rel string) string {
+	if b.l.Home == "" {
+		return ""
+	}
+	return filepath.Join(b.l.Home, filepath.FromSlash(rel))
+}
 
 func (b *builder) sys(abs string) string {
 	return filepath.Join(b.l.FSRoot, filepath.FromSlash(abs))
 }
 
+func (b *builder) add(loc Location) {
+	if loc.Root == "" {
+		return
+	}
+	loc.InHome = b.l.Home != "" &&
+		(loc.Root == b.l.Home || strings.HasPrefix(loc.Root, b.l.Home+string(filepath.Separator)))
+	b.out = append(b.out, loc)
+}
+
 // bin is the location root/bin.
 func (b *builder) bin(source, root string) {
-	b.out = append(b.out, Location{Source: source, Root: root, Dir: filepath.Join(root, "bin")})
+	b.add(Location{Source: source, Root: root, Dir: filepath.Join(root, "bin")})
 }
 
 func (b *builder) versions(source, root, in, prefix, sub string) {
-	b.out = append(b.out, Location{Source: source, Root: root, VersionsIn: filepath.Join(root, filepath.FromSlash(in)),
+	b.add(Location{Source: source, Root: root, VersionsIn: filepath.Join(root, filepath.FromSlash(in)),
 		Prefix: prefix, Sub: filepath.FromSlash(sub)})
 }
 
@@ -154,7 +197,7 @@ func (b *builder) homebrew() {
 
 // userBin is ~/.local/bin; a link from it may lead anywhere inside the home directory, not out of it.
 func (b *builder) userBin() {
-	b.out = append(b.out, Location{Source: SourceUserBin, Root: b.l.Home, Dir: b.home(".local/bin")})
+	b.add(Location{Source: SourceUserBin, Root: b.l.Home, Dir: b.home(".local/bin")})
 }
 
 func (b *builder) fnmRoots() []string {
@@ -164,6 +207,29 @@ func (b *builder) fnmRoots() []string {
 	}
 	return roots
 }
+
+// VersionOf is the version a version directory's name says (the entry without the location's Prefix): the name
+// when it is dotted numbers with an optional pre-release ("1.22.3", "1.23rc1"); empty for an alias ("latest",
+// "lts-iron") or anything else, which says no version.
+func VersionOf(name string) string {
+	nums, rest := versionNumbers(name)
+	if len(nums) == 0 || len(name) > maxVersionLen {
+		return ""
+	}
+	for i := 0; i < len(rest); i++ {
+		if !versionChar(rest[i]) {
+			return ""
+		}
+	}
+	return name
+}
+
+func versionChar(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '.' || c == '-' || c == '+'
+}
+
+// maxVersionLen bounds a version reported from a directory's name.
+const maxVersionLen = 64
 
 // CompareVersions orders two version directory names (a Location's entry without its Prefix): by their leading
 // dotted numbers, a release above its pre-release ("1.23" > "1.23rc1"), and a name without a leading number (an

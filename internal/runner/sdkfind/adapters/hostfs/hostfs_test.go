@@ -1,11 +1,16 @@
+//go:build unix
+
 package hostfs_test
 
 import (
 	"errors"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/tr1gl1de/kindevai/internal/runner/sdkfind/adapters/hostfs"
@@ -33,10 +38,16 @@ func newMachine(t *testing.T) machine {
 	return m
 }
 
+// self is the user the tests run as: the owner of everything a machine has.
+func self() domain.Owner {
+	return domain.Owner{UID: uint32(os.Getuid()), GID: uint32(os.Getgid())}
+}
+
 // finder looks nothing up on PATH unless onPATH names the tool.
 func (m machine) finder(goos string, onPATH map[string]string) *hostfs.Finder {
 	return &hostfs.Finder{
 		Layout: domain.Layout{Home: m.home, GOOS: goos, FSRoot: m.root},
+		Self:   self(),
 		LookPath: func(name string) (string, error) {
 			if p, ok := onPATH[name]; ok {
 				return p, nil
@@ -134,7 +145,7 @@ func TestFindInVersionManagersAndStandardDirs(t *testing.T) {
 			t.Parallel()
 			m := newMachine(t)
 			at := func(p string) string {
-				if rest, ok := cutPrefix(p, "~/"); ok {
+				if rest, ok := strings.CutPrefix(p, "~/"); ok {
 					return m.inHome(rest)
 				}
 				return m.inRoot(p)
@@ -143,8 +154,9 @@ func TestFindInVersionManagersAndStandardDirs(t *testing.T) {
 				m.file(at(f), 0o755)
 			}
 			got, ok := m.finder(tt.goos, nil).Find(tt.tool)
+			got.Version = "" // TestFoundVersion
 			want := hostfs.Found{Tool: tt.tool, Path: at(tt.want), Dir: filepath.Dir(at(tt.want)),
-				Origin: domain.OriginFound, Source: tt.wantSource}
+				Origin: domain.OriginFound, Source: tt.wantSource, InHome: strings.HasPrefix(tt.want, "~/")}
 			if !ok || got != want {
 				t.Fatalf("Find(%q) = %+v, %v; want %+v", tt.tool, got, ok, want)
 			}
@@ -152,11 +164,93 @@ func TestFindInVersionManagersAndStandardDirs(t *testing.T) {
 	}
 }
 
-func cutPrefix(s, prefix string) (string, bool) {
-	if len(s) >= len(prefix) && s[:len(prefix)] == prefix {
-		return s[len(prefix):], true
+// The version is known from the directory's name where a version manager keeps one directory per version; it is
+// reported with the tool, so the capabilities need not ask the binary again. Elsewhere it is empty.
+func TestFoundVersion(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, tool string
+		setup      func(m machine)
+		want       string
+	}{
+		{"nvm", "node", func(m machine) { m.file(m.inHome(".nvm/versions/node/v20.11.1/bin/node"), 0o755) }, "20.11.1"},
+		{"~/sdk/go*", "go", func(m machine) { m.file(m.inHome("sdk/go1.22.3/bin/go"), 0o755) }, "1.22.3"},
+		{"a pre-release", "go", func(m machine) { m.file(m.inHome(".local/share/mise/installs/go/1.23rc1/bin/go"), 0o755) },
+			"1.23rc1"},
+		{"pyenv", "python3", func(m machine) { m.file(m.inHome(".pyenv/versions/3.12.4/bin/python3"), 0o755) }, "3.12.4"},
+		{"only an alias has the tool: no version", "go", func(m machine) {
+			m.file(m.inHome(".local/share/mise/installs/go/latest/bin/go"), 0o755)
+		}, ""},
+		{"a plain directory: no version", "go", func(m machine) { m.file(m.inRoot("/usr/local/go/bin/go"), 0o755) }, ""},
+		{"~/.local/bin: no version", "git", func(m machine) { m.file(m.inHome(".local/bin/git"), 0o755) }, ""},
 	}
-	return s, false
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := newMachine(t)
+			tt.setup(m)
+			got, ok := m.finder("linux", nil).Find(tt.tool)
+			if !ok || got.Version != tt.want {
+				t.Fatalf("Find(%q) = %+v, %v; want version %q", tt.tool, got, ok, tt.want)
+			}
+		})
+	}
+	t.Run("on the service's PATH: no version", func(t *testing.T) {
+		t.Parallel()
+		m := newMachine(t)
+		m.file(m.inHome("sdk/go1.22.3/bin/go"), 0o755)
+		got, ok := m.finder("linux", map[string]string{"go": "/opt/go/bin/go"}).Find("go")
+		if !ok || got.Version != "" || got.InHome {
+			t.Fatalf("Find(go) = %+v, %v; want no version", got, ok)
+		}
+	})
+}
+
+// Regression: a system service (systemd without User=, a launchd daemon) often has no HOME. The system directories
+// are searched all the same; before, nothing but PATH was, and "no runner of this project has go" stayed.
+func TestFindWithoutHome(t *testing.T) {
+	t.Parallel()
+	for _, home := range []string{"", "relative"} {
+		m := newMachine(t)
+		wantGo := m.file(m.inRoot("/usr/local/go/bin/go"), 0o755)
+		wantGit := m.file(m.inRoot("/usr/local/bin/git"), 0o755)
+		wantNode := m.file(m.inRoot("/home/linuxbrew/.linuxbrew/bin/node"), 0o755)
+		m.file(m.inHome(".nvm/versions/node/v20.11.1/bin/npm"), 0o755) // in a home directory nobody told us about
+		f := m.finder("linux", nil)
+		f.Layout.Home = home
+		for tool, want := range map[string]string{"go": wantGo, "git": wantGit, "node": wantNode} {
+			if got, ok := f.Find(tool); !ok || got.Path != want || got.Origin != domain.OriginFound || got.InHome {
+				t.Errorf("home %q: Find(%s) = %+v, %v; want %s", home, tool, got, ok, want)
+			}
+		}
+		if got, ok := f.Find("npm"); ok {
+			t.Errorf("home %q: Find(npm) = %+v, want nothing", home, got)
+		}
+		if dirs := f.PathDirs([]string{"go", "git", "npm"}); !slices.Equal(dirs,
+			[]string{filepath.Dir(wantGo), filepath.Dir(wantGit)}) {
+			t.Errorf("home %q: PathDirs = %v", home, dirs)
+		}
+	}
+}
+
+// New without HOME takes the home directory from the user database, and without that still searches the system
+// directories. Not parallel: it changes the environment.
+func TestNewWithoutHOME(t *testing.T) {
+	t.Setenv("HOME", "")
+	f := hostfs.New(nil)
+	want := ""
+	if u, err := user.Current(); err == nil && filepath.IsAbs(u.HomeDir) {
+		want = u.HomeDir
+	}
+	if f.Layout.Home != want {
+		t.Fatalf("home %q, want the user database's %q", f.Layout.Home, want)
+	}
+	if f.Self != self() {
+		t.Fatalf("self %+v, want %+v", f.Self, self())
+	}
+	if len(domain.Locations("go", f.Layout)) == 0 {
+		t.Fatal("no locations without HOME")
+	}
 }
 
 // Regression: Go installed from the official tarball or with golang.org/dl is not on the service's PATH and was
@@ -341,25 +435,136 @@ func TestPathDirs(t *testing.T) {
 	}
 }
 
+// A version manager's directory with more entries than MaxVersions is not looked into at all: which entries a
+// partial read returns is up to the filesystem, so the highest version could not be told. The search goes on to the
+// next location.
 func TestFindManyVersionsIsBounded(t *testing.T) {
 	t.Parallel()
-	m := newMachine(t)
-	for i := range hostfs.MaxVersions + 20 {
-		if err := os.MkdirAll(m.inHome(filepath.Join("sdk", "go1."+itoa(i))), 0o755); err != nil {
-			t.Fatal(err)
+	fill := func(m machine, n int) {
+		for i := range n - 1 {
+			if err := os.MkdirAll(m.inHome("sdk/go1."+strconv.Itoa(i)), 0o755); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
-	want := m.file(m.inRoot("/usr/local/go/bin/go"), 0o755)
-	if got, ok := m.finder("linux", nil).Find("go"); !ok || got.Path != want {
-		t.Fatalf("Find(go) = %+v, %v; want %s", got, ok, want)
-	}
+	t.Run("at the limit: the highest version", func(t *testing.T) {
+		t.Parallel()
+		m := newMachine(t)
+		fill(m, hostfs.MaxVersions)
+		want := m.file(m.inHome("sdk/go1.9999.1/bin/go"), 0o755)
+		m.file(m.inHome("go/bin/go"), 0o755)
+		if got, ok := m.finder("linux", nil).Find("go"); !ok || got.Path != want || got.Version != "1.9999.1" {
+			t.Fatalf("Find(go) = %+v, %v; want %s", got, ok, want)
+		}
+	})
+	t.Run("over the limit: the location is skipped", func(t *testing.T) {
+		t.Parallel()
+		m := newMachine(t)
+		fill(m, hostfs.MaxVersions+1)
+		m.file(m.inHome("sdk/go1.9999.1/bin/go"), 0o755)
+		want := m.file(m.inHome("go/bin/go"), 0o755) // tried after ~/sdk
+		got, ok := m.finder("linux", nil).Find("go")
+		if !ok || got.Path != want || got.Source != domain.SourceGoBin {
+			t.Fatalf("Find(go) = %+v, %v; want %s", got, ok, want)
+		}
+	})
+	t.Run("over the limit and nowhere else: not found", func(t *testing.T) {
+		t.Parallel()
+		m := newMachine(t)
+		fill(m, hostfs.MaxVersions+1)
+		m.file(m.inHome("sdk/go1.9999.1/bin/go"), 0o755)
+		if got, ok := m.finder("linux", nil).Find("go"); ok {
+			t.Fatalf("Find(go) = %+v, want nothing", got)
+		}
+	})
 }
 
-func itoa(i int) string {
-	if i < 10 {
-		return string(rune('0' + i))
+// A binary is used only when nobody but root and the runner's user can replace it: the file, its directory and
+// every directory up to the installation's root, by owner and by permissions.
+func TestFindRejectsWhatAnotherUserCanReplace(t *testing.T) {
+	t.Parallel()
+	chmod := func(m machine, path string, mode os.FileMode) {
+		m.t.Helper()
+		if err := os.Chmod(path, mode); err != nil {
+			m.t.Fatal(err)
+		}
 	}
-	return itoa(i/10) + string(rune('0'+i%10))
+	other := domain.Owner{UID: self().UID + 1, GID: self().GID + 1}
+	tests := []struct {
+		name, tool string
+		self       domain.Owner
+		setup      func(m machine)
+	}{
+		{"the installation's root anyone may write (bin can be renamed)", "go", self(), func(m machine) {
+			m.file(m.inRoot("/usr/local/go/bin/go"), 0o755)
+			chmod(m, m.inRoot("/usr/local/go"), 0o777)
+		}},
+		{"a directory between the root and the binary anyone may write", "node", self(), func(m machine) {
+			m.file(m.inHome(".nvm/versions/node/v20.11.1/bin/node"), 0o755)
+			chmod(m, m.inHome(".nvm/versions"), 0o777)
+		}},
+		{"the version's directory anyone may write", "node", self(), func(m machine) {
+			m.file(m.inHome(".nvm/versions/node/v20.11.1/bin/node"), 0o755)
+			chmod(m, m.inHome(".nvm/versions/node/v20.11.1"), 0o757)
+		}},
+		{"a link's target directory anyone may write", "go", self(), func(m machine) {
+			m.file(m.inRoot("/opt/homebrew/Cellar/go/1.22.3/bin/go"), 0o755)
+			m.symlink("../Cellar/go/1.22.3/bin/go", m.inRoot("/opt/homebrew/bin/go"))
+			chmod(m, m.inRoot("/opt/homebrew/Cellar/go"), 0o777)
+		}},
+		{"owned by another user than the runner's and root", "go", other, func(m machine) {
+			m.file(m.inRoot("/usr/local/go/bin/go"), 0o755)
+		}},
+		{"a file another group may write", "go", domain.Owner{UID: self().UID, GID: self().GID + 1}, func(m machine) {
+			m.file(m.inRoot("/usr/local/go/bin/go"), 0o775)
+		}},
+		{"a directory another group may write", "go", domain.Owner{UID: self().UID, GID: self().GID + 1},
+			func(m machine) {
+				m.file(m.inRoot("/usr/local/go/bin/go"), 0o755)
+				chmod(m, m.inRoot("/usr/local/go"), 0o775)
+			}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := newMachine(t)
+			tt.setup(m)
+			goos := "linux"
+			if strings.Contains(tt.name, "link") {
+				goos = "darwin"
+			}
+			f := m.finder(goos, nil)
+			f.Self = tt.self
+			if got, ok := f.Find(tt.tool); ok {
+				t.Fatalf("Find(%q) = %+v, want nothing", tt.tool, got)
+			}
+		})
+	}
+	t.Run("the runner's own group may write (umask 002)", func(t *testing.T) {
+		t.Parallel()
+		m := newMachine(t)
+		want := m.file(m.inHome(".nvm/versions/node/v20.11.1/bin/node"), 0o775)
+		for _, d := range []string{".nvm", ".nvm/versions", ".nvm/versions/node", ".nvm/versions/node/v20.11.1",
+			".nvm/versions/node/v20.11.1/bin"} {
+			chmod(m, m.inHome(d), 0o775)
+		}
+		if got, ok := m.finder("linux", nil).Find("node"); !ok || got.Path != want {
+			t.Fatalf("Find(node) = %+v, %v; want %s", got, ok, want)
+		}
+	})
+	t.Run("a Finder that was not told its user trusts nothing of a user's", func(t *testing.T) {
+		t.Parallel()
+		if os.Getuid() == 0 {
+			t.Skip("the tests run as root")
+		}
+		m := newMachine(t)
+		m.file(m.inRoot("/usr/local/go/bin/go"), 0o755)
+		f := m.finder("linux", nil)
+		f.Self = domain.Owner{}
+		if got, ok := f.Find("go"); ok {
+			t.Fatalf("Find(go) = %+v, want nothing", got)
+		}
+	})
 }
 
 func TestNewUsesTheProcessHome(t *testing.T) {
@@ -368,8 +573,8 @@ func TestNewUsesTheProcessHome(t *testing.T) {
 	if home, err := os.UserHomeDir(); err == nil && f.Layout.Home != home {
 		t.Fatalf("home %q, want %q", f.Layout.Home, home)
 	}
-	if f.Layout.FSRoot != "" || f.Layout.GOOS == "" {
-		t.Fatalf("layout %+v", f.Layout)
+	if f.Layout.FSRoot != "" || f.Layout.GOOS == "" || f.Self != self() {
+		t.Fatalf("layout %+v, self %+v", f.Layout, f.Self)
 	}
 	if got, ok := f.Find("go"); !ok || got.Origin != domain.OriginPath || got.Path != "/on/path" {
 		t.Fatalf("Find(go) = %+v, %v", got, ok)

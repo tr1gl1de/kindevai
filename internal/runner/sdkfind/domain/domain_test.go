@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -51,7 +52,7 @@ func TestLocationsAreAClosedListInsideHomeAndSystemDirs(t *testing.T) {
 	}
 }
 
-func TestLocationsUnknownToolOrNoHome(t *testing.T) {
+func TestLocationsUnknownTool(t *testing.T) {
 	t.Parallel()
 	l := domain.Layout{Home: "/home/u", GOOS: "linux"}
 	for _, tool := range []string{"claude", "codex", "", "../go", "go/../../bin/sh", "bash"} {
@@ -59,8 +60,101 @@ func TestLocationsUnknownToolOrNoHome(t *testing.T) {
 			t.Errorf("Locations(%q) = %v, want none", tool, locs)
 		}
 	}
-	if locs := domain.Locations("go", domain.Layout{GOOS: "linux"}); locs != nil {
-		t.Errorf("no home: %v, want none", locs)
+}
+
+// Regression: a system service often has no HOME (systemd without User=, a launchd daemon). The system
+// directories are still searched then; only the places in the home directory are left out.
+func TestLocationsWithoutHomeAreTheSystemOnes(t *testing.T) {
+	t.Parallel()
+	sources := func(tool, goos, home string) []string {
+		var out []string
+		for _, loc := range domain.Locations(tool, domain.Layout{Home: home, GOOS: goos, FSRoot: "/fs"}) {
+			if !strings.HasPrefix(loc.Root, "/fs/") {
+				t.Errorf("%s on %s, home %q: %+v is not a system directory", tool, goos, home, loc)
+			}
+			if loc.InHome {
+				t.Errorf("%s on %s, home %q: %+v says it is in the home directory", tool, goos, home, loc)
+			}
+			if len(out) == 0 || out[len(out)-1] != loc.Source {
+				out = append(out, loc.Source)
+			}
+		}
+		return out
+	}
+	for _, home := range []string{"", "relative/home", "."} { // a home that is not an absolute path is none
+		tests := []struct {
+			tool, goos string
+			want       []string
+		}{
+			{"go", "linux", []string{"go-dist", "homebrew", "system"}},
+			{"go", "darwin", []string{"go-dist", "homebrew", "system"}},
+			{"node", "linux", []string{"homebrew", "system"}},
+			{"npm", "darwin", []string{"homebrew", "system"}},
+			{"python3", "linux", []string{"homebrew", "system"}},
+			{"docker", "darwin", []string{"homebrew", "system"}},
+			{"git", "linux", []string{"homebrew", "system"}},
+			{"make", "darwin", []string{"homebrew", "system"}},
+		}
+		for _, tt := range tests {
+			if got := sources(tt.tool, tt.goos, home); !slices.Equal(got, tt.want) {
+				t.Errorf("%s on %s, home %q: sources %v, want %v", tt.tool, tt.goos, home, got, tt.want)
+			}
+		}
+	}
+}
+
+func TestLocationsInHomeAreMarked(t *testing.T) {
+	t.Parallel()
+	for _, goos := range []string{"linux", "darwin"} {
+		for _, tool := range domain.Tools() {
+			var inHome int
+			for _, loc := range domain.Locations(tool, domain.Layout{Home: "/home/u", GOOS: goos, FSRoot: "/fs"}) {
+				under := loc.Root == "/home/u" || strings.HasPrefix(loc.Root, "/home/u/")
+				if loc.InHome != under {
+					t.Errorf("%s on %s: %+v: InHome = %v, want %v", tool, goos, loc, loc.InHome, under)
+				}
+				if under {
+					inHome++
+				}
+			}
+			if inHome == 0 {
+				t.Errorf("%s on %s: no location in the home directory", tool, goos)
+			}
+		}
+	}
+}
+
+func TestOwnerTrusts(t *testing.T) {
+	t.Parallel()
+	self := domain.Owner{UID: 1000, GID: 1000}
+	tests := []struct {
+		name     string
+		uid, gid uint32
+		perm     fs.FileMode
+		want     bool
+	}{
+		{"the runner's own file", 1000, 1000, 0o755, true},
+		{"root's file", 0, 0, 0o755, true},
+		{"root's file, private", 0, 0, 0o700, true},
+		{"another user's file", 1001, 1000, 0o755, false},
+		{"another user's file nobody else may write", 1001, 1001, 0o700, false},
+		{"anyone may write", 1000, 1000, 0o757, false},
+		{"root's, anyone may write", 0, 0, 0o777, false},
+		{"anyone may write, sticky (as /tmp)", 0, 0, 0o777 | fs.ModeSticky, false},
+		{"the runner's own group may write (umask 002)", 1000, 1000, 0o775, true},
+		{"root's file the runner's group may write", 0, 1000, 0o775, true},
+		{"another group may write", 1000, 50, 0o775, false},
+		{"root's group may write", 0, 0, 0o775, false},
+		{"another group may only read", 1000, 50, 0o750, true},
+	}
+	for _, tt := range tests {
+		if got := self.Trusts(tt.uid, tt.gid, tt.perm); got != tt.want {
+			t.Errorf("%s: Trusts(%d, %d, %v) = %v, want %v", tt.name, tt.uid, tt.gid, tt.perm, got, tt.want)
+		}
+	}
+	root := domain.Owner{}
+	if !root.Trusts(0, 0, 0o775) || root.Trusts(1000, 1000, 0o755) {
+		t.Error("a runner that is root trusts root's files only")
 	}
 }
 
@@ -90,6 +184,32 @@ func TestLocationsOrder(t *testing.T) {
 	for _, tt := range tests {
 		if got := sources(tt.tool, tt.goos); !slices.Equal(got, tt.want) {
 			t.Errorf("%s on %s: sources %v, want %v", tt.tool, tt.goos, got, tt.want)
+		}
+	}
+}
+
+func TestVersionOf(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		"1.22.3":                       "1.22.3",
+		"20.11.1":                      "20.11.1",
+		"1.23rc1":                      "1.23rc1",
+		"22":                           "22",
+		"3.13.0a1":                     "3.13.0a1",
+		"21.0.0-rc.1":                  "21.0.0-rc.1",
+		"latest":                       "",
+		"lts-iron":                     "",
+		"system":                       "",
+		"":                             "",
+		"v20.11.1":                     "", // the prefix is the location's, not the version's
+		"1.2 && id":                    "",
+		"1.2\n3":                       "",
+		"1.2/../..":                    "",
+		"99999999999999999999.1":       "",
+		"1." + strings.Repeat("0", 80): "",
+	} {
+		if got := domain.VersionOf(name); got != want {
+			t.Errorf("VersionOf(%q) = %q, want %q", name, got, want)
 		}
 	}
 }

@@ -1,6 +1,9 @@
 // Package telegram delivers the Alert Center's notifications (outbox topic telegram.send) with the Bot API
 // sendMessage method. It runs only in the outbox dispatcher, never in an HTTP handler; the bot token is read from
 // the vault per delivery and never reaches payloads, errors or logs.
+//
+// Every call takes its HTTP client from Sender.Transport — the platform's Telegram transport, which follows the proxy
+// the Owner saves in the panel — so a changed proxy applies to the next message without a restart.
 package telegram
 
 import (
@@ -55,6 +58,19 @@ type DecisionMessages interface {
 	DecisionMessageSent(ctx context.Context, key string, messageID int64) error
 }
 
+// Doer performs one Bot API request. The client of the platform's Telegram transport is one: its errors are already
+// free of the bot token and the proxy credentials.
+type Doer interface {
+	Do(req *http.Request) (*http.Response, error)
+}
+
+// Transport gives the client of one Bot API call under the connection settings saved now (direct or through the
+// proxy); timeout bounds the call, 0 leaves it to the request's context. It is asked for every call.
+type Transport func(ctx context.Context, timeout time.Duration) (Doer, error)
+
+// messageTimeout bounds a call that carries no file.
+const messageTimeout = 15 * time.Second
+
 // Sender is the outbox handler of app.TopicTelegramSend.
 type Sender struct {
 	Bot Bot
@@ -65,11 +81,13 @@ type Sender struct {
 	// Messages remembers the id of each delivered decision message and finds it for the edit (KIN-498); nil: decision
 	// messages are sent but never edited.
 	Messages DecisionMessages
-	APIBase  string       // default DefaultAPIBase; tests point it to an httptest server
-	Client   *http.Client // default a client with a 15s timeout
-	PerChat  time.Duration
-	Global   time.Duration
-	Now      func() time.Time
+	APIBase  string // default DefaultAPIBase; tests point it to an httptest server
+	// Transport gives the client of every call (messages, edits and uploads); nil uses Client.
+	Transport Transport
+	Client    *http.Client // without a Transport; default a client with a 15s timeout (none for an upload)
+	PerChat   time.Duration
+	Global    time.Duration
+	Now       func() time.Time
 	// Sleep waits d or until ctx ends; tests replace it to observe the pacing without waiting.
 	Sleep func(ctx context.Context, d time.Duration) error
 
@@ -330,11 +348,25 @@ func (s *Sender) call(ctx context.Context, token, method string, body io.Reader,
 	if base == "" {
 		base = DefaultAPIBase
 	}
-	client := s.Client
-	if client == nil && (method == "sendMessage" || method == "editMessageText") {
-		client = &http.Client{Timeout: 15 * time.Second}
-	} else if client == nil {
-		client = &http.Client{} // an upload: bounded by the delivery's context
+	var timeout time.Duration // an upload: bounded by the delivery's context
+	if method == "sendMessage" || method == "editMessageText" {
+		timeout = messageTimeout
+	}
+	var client Doer
+	switch {
+	case s.Transport != nil:
+		var err error
+		if client, err = s.Transport(ctx, timeout); err != nil {
+			if ctx.Err() != nil {
+				return nil, 0, ctx.Err()
+			}
+			// Retried by the outbox: a proxy that cannot be used is never replaced by a direct connection.
+			return nil, 0, fmt.Errorf("telegram: no client for the saved connection settings: %w", err)
+		}
+	case s.Client != nil:
+		client = s.Client
+	default:
+		client = &http.Client{Timeout: timeout}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/bot"+token+"/"+method, body)
 	if err != nil {
@@ -350,6 +382,9 @@ func (s *Sender) call(ctx context.Context, token, method string, body io.Reader,
 		var ue *url.Error
 		if errors.As(err, &ue) { // url.Error prints the URL, which holds the token
 			return nil, 0, fmt.Errorf("telegram: request failed: %w", ue.Err)
+		}
+		if s.Transport != nil {
+			return nil, 0, err // the transport's errors are scrubbed and classified; the outbox retries
 		}
 		return nil, 0, errors.New("telegram: request failed")
 	}

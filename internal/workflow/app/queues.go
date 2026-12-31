@@ -374,7 +374,11 @@ func (r *replay) candidates(ctx context.Context, projectID string) ([]Candidate,
 	if err != nil {
 		return nil, fmt.Errorf("runner candidates: %w", err)
 	}
-	cs = slices.Clone(cs)
+	install, err := r.s.sdkInstallAllowed(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	cs = slices.Clone(installable(cs, install)) // as Schedule counts them
 	for i := range cs {
 		cs[i].RecentFailures = r.failures[cs[i].ID]
 	}

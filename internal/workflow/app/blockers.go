@@ -34,6 +34,7 @@ const (
 	BlockerPinnedRunnerDisabled BlockerKind = "pinned_runner_disabled" // … or disabled or revoked
 	BlockerRunnerLost           BlockerKind = "runner_lost"            // the outcome of a running attempt is unknown until its runner reconnects
 	BlockerNoRunner             BlockerKind = "no_runner"              // no online runner can do the work (capabilities, CLI, disk)
+	BlockerSDKInstallFailed     BlockerKind = "sdk_install_failed"     // a runner could not install an SDK the step needs; the Owner acts
 	BlockerRunnersAtLimit       BlockerKind = "runners_at_limit"       // the runners able to do it are busy
 	BlockerCLILimit             BlockerKind = "cli_limit"              // the AI CLI's usage limit, or its login (NeedsOwner)
 	BlockerAgentUnavailable     BlockerKind = "agent_unavailable"      // no AI CLI is enabled for the role
@@ -49,7 +50,7 @@ var AllBlockerKinds = []BlockerKind{BlockerApprovalPlan, BlockerApprovalScope, B
 	BlockerCINoChecks, BlockerMergeFailed, BlockerPRFailed, BlockerRunnerOffline, BlockerRunnerDisabled,
 	BlockerPinnedRunnerOffline, BlockerPinnedRunnerDisabled, BlockerRunnerLost, BlockerNoRunner, BlockerRunnersAtLimit,
 	BlockerCLILimit, BlockerAgentUnavailable, BlockerNetwork, BlockerPlanningQueued, BlockerPlanNeeded,
-	BlockerReviewFindings, BlockerFailed, BlockerDecision}
+	BlockerReviewFindings, BlockerFailed, BlockerDecision, BlockerSDKInstallFailed}
 
 // TaskBlocker is one thing that holds a task.
 type TaskBlocker struct {
@@ -72,6 +73,17 @@ type TaskBlocker struct {
 	// the project's online runners without them, where they can be installed. Tool names come only from the known list.
 	MissingTools   []string
 	LackingRunners []LackingRunner
+	// SDK (sdk_install_failed): what the runner RunnerID could not install and the fixed failure code; names of the
+	// platform's closed lists only.
+	SDK *BlockerSDK
+}
+
+// BlockerSDK is the failed SDK install of a blocker: the SDK ("" when the runner named none of the list), the
+// version it was to be ("" when none was chosen) and why (a protocol.SDKInstallCodes value).
+type BlockerSDK struct {
+	Name    string
+	Version string
+	Code    string
 }
 
 // LackingRunner is an online runner of the project without some of the tools a step needs, with its reported system.
@@ -370,6 +382,12 @@ func (s *blockerScan) step(t domain.Task, b BlockedStep) TaskBlocker {
 
 // wait maps a wait reason onto a blocker, looking at the runners (as the agent queues do) for a runner wait.
 func (s *blockerScan) wait(t domain.Task, reason domain.Reason, pinned string) TaskBlocker {
+	if f, ok := domain.SDKFailureFrom(reason); ok {
+		// Read back through the closed lists: a detail is text, and only known names leave this function.
+		c := SDKInstallFailure{SDK: f.SDK, Version: f.Version, Code: f.Code}.checked()
+		return TaskBlocker{Kind: BlockerSDKInstallFailed, Detail: reason.Detail, NeedsOwner: true, RunnerID: f.RunnerID,
+			SDK: &BlockerSDK{Name: c.SDK, Version: c.Version, Code: c.Code}}
+	}
 	w, detail := s.queues.classify(reason, t.ProjectID, pinned)
 	if w == WaitNoCompatibleRunner && detail == "" && s.atLimit(t.ProjectID, pinned) {
 		// The scheduler explains a step's runner wait only with a BLOCKED task. This task runs other steps, so its

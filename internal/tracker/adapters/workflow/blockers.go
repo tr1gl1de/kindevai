@@ -37,7 +37,11 @@ func (b Blockers) WorkBlockers(ctx context.Context, projectIDs []string) ([]trac
 	out := make([]trackerapp.WorkBlocker, 0, len(list))
 	for _, x := range list {
 		issue := x.Task.Issue()
-		out = append(out, trackerapp.WorkBlocker{ID: x.ID, Kind: trackerapp.BlockerKind(x.Kind), ProjectID: x.Task.ProjectID,
+		var sdk *trackerapp.BlockerSDK
+		if x.SDK != nil {
+			sdk = &trackerapp.BlockerSDK{Name: x.SDK.Name, Version: x.SDK.Version, Code: x.SDK.Code}
+		}
+		out = append(out, trackerapp.WorkBlocker{ID: x.ID, SDK: sdk, Kind: trackerapp.BlockerKind(x.Kind), ProjectID: x.Task.ProjectID,
 			TaskID: x.Task.ID, TaskTitle: x.Task.Title, TaskState: string(x.Task.State), IssueProvider: string(issue.Provider),
 			IssueKey: issue.Key, CardID: x.Task.LocalIssueID, TaskCreatedBy: x.Task.CreatedBy, StepKey: x.StepKey, StepTitle: x.StepTitle,
 			ApprovalID: x.ApprovalID, RunnerID: x.RunnerID, Agent: x.Agent, Since: x.Since, Detail: x.Detail, RetryAt: x.RetryAt,

@@ -271,6 +271,32 @@ func (r runnerExecutions) HoldAttemptForNetwork(ctx context.Context, runnerID, s
 	return attemptError(r.wf.HoldStepForNetwork(ctx, step, runnerID, fence, reason, at))
 }
 
+var _ runnersapp.SDKReporter = runnerExecutions{}
+
+// RecordSDKs audits the SDKs the runner installed for a step's attempt and tells the task's chat. Only a plan step
+// carries capabilities, so a chat turn, a report or a planner run has nothing to report.
+func (r runnerExecutions) RecordSDKs(ctx context.Context, runnerID, step string, fence int64, sdks []protocol.SDKInstalled) error {
+	if chat(step) || report(step) || planning(step) {
+		return nil
+	}
+	in := make([]workflowapp.SDKInstalled, 0, len(sdks))
+	for _, s := range sdks {
+		in = append(in, workflowapp.SDKInstalled{SDK: s.SDK, Version: s.Version, Source: s.Source, SHA256: s.SHA256, Reused: s.Reused})
+	}
+	return attemptError(r.wf.RecordSDKInstalls(ctx, step, runnerID, fence, in))
+}
+
+// HoldAttemptForSDKInstall holds the step for the Owner: its runner could not install an SDK it needs. A chat turn,
+// a report or a planner run asks for no SDK; such a failure there is an ordinary one.
+func (r runnerExecutions) HoldAttemptForSDKInstall(ctx context.Context, runnerID, step string, fence int64, f protocol.SDKFailure,
+	at time.Time) error {
+	if chat(step) || report(step) || planning(step) {
+		return r.FailAttemptWithCode(ctx, runnerID, step, fence, protocol.FailureSDKInstall, protocol.SDKInstallFailure(f).Reason, at)
+	}
+	return attemptError(r.wf.HoldStepForSDKInstall(ctx, step, runnerID, fence,
+		workflowapp.SDKInstallFailure{SDK: f.SDK, Version: f.Version, Code: f.Code}, at))
+}
+
 var (
 	_ runnersapp.CLILimitHolder = runnerExecutions{}
 	_ runnersapp.AgentReporter  = runnerExecutions{}

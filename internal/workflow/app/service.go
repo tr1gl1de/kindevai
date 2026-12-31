@@ -387,6 +387,8 @@ type Service struct {
 	Integrate    IntegrateGate
 	// Permissions is the Owner's full-autonomy switch (KIN-479); nil: no assignment asks for the permission bypass.
 	Permissions PermissionGate
+	// SDKInstall is the project's setting "runners install a missing SDK" (sdkinstall.go); nil: allowed everywhere.
+	SDKInstall SDKPolicy
 	// AutoDecide is the Owner's "take the agent's recommended option" switch (KIN-482); nil: every decision request
 	// waits for the owner.
 	AutoDecide DecisionGate

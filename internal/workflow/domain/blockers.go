@@ -16,8 +16,12 @@ const FailedBlockerAge = 30 * 24 * time.Hour
 const ownerActionMark = "waiting for the Owner: "
 
 // NeedsOwner reports a wait that does not end by itself: the CLI is logged out or refused by billing on every
-// runner, until the Owner marks it ready again (KIN-83).
+// runner, until the Owner marks it ready again (KIN-83), or a runner could not install an SDK the step needs
+// (SDKFailure).
 func (r Reason) NeedsOwner() bool {
+	if _, sdk := SDKFailureFrom(r); sdk {
+		return true
+	}
 	return r.Code == WaitCLILimit && strings.Contains(r.Detail, ownerActionMark)
 }
 

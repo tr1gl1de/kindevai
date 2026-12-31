@@ -12,6 +12,13 @@ import (
 type RunnerCandidate struct {
 	ID    string
 	Tools []string // capability names the runner reported (e.g. "git", "claude")
+	// Installable are the tools the runner does not have and installs by itself before the step's CLI starts (go,
+	// node, npm): a step that needs one is placed there as if the runner had it, after the runners that do. The
+	// scheduler empties it when the project's Owner turned the install off or the install failed there
+	// (WithoutInstall). CapabilitiesAt is when the runner last reported its tools (zero: unknown).
+	Installable    []string
+	CapabilitiesAt time.Time
+	installs       int // PickRunner: how many of the step's capabilities the runner would have to install
 	// DiskHeavyAllowed is false while one of the runner's volumes is critical (KIN-20): no new step goes there,
 	// because every step works in a git worktree on the runner's disk.
 	DiskHeavyAllowed bool
@@ -67,9 +74,33 @@ func (c RunnerCandidate) EligibleForCLI(agent string, caps []string) bool {
 	return !c.NoAI && c.Eligible(append(slices.Clip(caps), agent))
 }
 
-// Eligible reports whether the runner may take a step needing caps: it has every capability and disk headroom.
+// Eligible reports whether the runner may take a step needing caps: it has every capability, or can install the
+// ones it lacks, and disk headroom.
 func (c RunnerCandidate) Eligible(caps []string) bool {
-	return c.DiskHeavyAllowed && !slices.ContainsFunc(caps, func(x string) bool { return !slices.Contains(c.Tools, x) })
+	return c.DiskHeavyAllowed && !slices.ContainsFunc(caps, func(x string) bool { return !c.Provides(x) })
+}
+
+// Provides reports a capability the runner has or can install.
+func (c RunnerCandidate) Provides(capability string) bool {
+	return slices.Contains(c.Tools, capability) || slices.Contains(c.Installable, capability)
+}
+
+// Installs are the capabilities of caps the runner lacks and would install, each once, sorted.
+func (c RunnerCandidate) Installs(caps []string) []string {
+	var out []string
+	for _, x := range caps {
+		if !slices.Contains(c.Tools, x) && slices.Contains(c.Installable, x) && !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// WithoutInstall is the runner as placement sees it when it may install nothing: only the tools it has count.
+func (c RunnerCandidate) WithoutInstall() RunnerCandidate {
+	c.Installable = nil
+	return c
 }
 
 // Full reports whether the runner holds as many steps as its limit allows (held: its held steps).
@@ -94,7 +125,7 @@ func AtLimit(cands []RunnerCandidate, caps []string, held map[string]int) bool {
 }
 
 // PickRunner chooses the runner for a step needing caps (KIN-65, KIN-76): among the eligible candidates below their
-// parallel-step limit, a runner whose egress address check passes first (KIN-289), then one that is not failing, then one whose CLI is not near its usage limit (KIN-142), then the one whose disk is least full (ok, warning, high),
+// parallel-step limit, a runner whose egress address check passes first (KIN-289), then one that is not failing, then one whose CLI is not near its usage limit (KIN-142), then the one that has to install the fewest of the step's tools, then the one whose disk is least full (ok, warning, high),
 // then the one holding the fewest steps (held: CLAIMED, RUNNING or unknown attempts per runner id, including
 // assignments made earlier in the same pass), ties broken by the smallest id. The choice is deterministic and does
 // not depend on the candidates' order; an ineligible or full runner is never picked however idle it is.
@@ -105,6 +136,7 @@ func PickRunner(cands []RunnerCandidate, caps []string, held map[string]int) (Ru
 		if !c.Eligible(caps) || c.Full(held[c.ID]) {
 			continue
 		}
+		c.installs = len(c.Installs(caps))
 		if !found || better(c, best, held) {
 			best, found = c, true
 		}
@@ -121,6 +153,8 @@ func better(a, b RunnerCandidate, held map[string]int) bool {
 		return !a.Failing()
 	case a.NearLimit != b.NearLimit:
 		return !a.NearLimit
+	case a.installs != b.installs:
+		return a.installs < b.installs // a runner that has the tools goes before one that would install them
 	case a.Disk != b.Disk:
 		return a.Disk < b.Disk
 	case held[a.ID] != held[b.ID]:

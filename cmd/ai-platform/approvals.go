@@ -74,6 +74,7 @@ func newApprovals(inst *bootstrap.Installation, msg *messagingModule, audit *aud
 		Decisions:    workflowdb.New(inst.DB),                     // KIN-480 the agents' decision requests
 		Permissions:  hooks,                                       // KIN-479 the Owner's CLI permission bypass switch
 		AutoDecide:   hooks,                                       // KIN-482 take the agent's recommendation by the Owner's switch
+		SDKInstall:   projectsSvc,                                 // the project's switch "runners install a missing SDK"
 		Tx:           tx,
 		Now:          time.Now,
 		NewID:        rand.Text,

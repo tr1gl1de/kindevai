@@ -171,7 +171,7 @@ func schedulable(cs []runnersapp.Candidate, isStrict func(runnerID string) bool)
 		}
 		out = append(out, workflowapp.Candidate{ID: c.ID, Tools: c.Tools, DiskHeavyAllowed: c.DiskHeavyAllowed,
 			Disk: diskLevel(c.Disk), MaxParallel: c.MaxParallelSteps, ReadsOthers: c.ReadsOthers,
-			Merges: c.Merges, Chats: c.Chats})
+			Merges: c.Merges, Chats: c.Chats, Installable: c.Installable, CapabilitiesAt: c.CapabilitiesAt})
 	}
 	return out
 }
@@ -211,6 +211,20 @@ func (d runnerDispatcher) Assign(ctx context.Context, runnerID string, a workflo
 	body := assignBody(a)
 	if err := d.sendable(ctx, runnerID, body); err != nil {
 		return err
+	}
+	if len(body.Capabilities) > 0 || body.SDKInstall != "" {
+		// A runner decodes commands strictly: one that did not advertise the SDK install would refuse the whole
+		// assignment for fields it does not know. It installs nothing either way.
+		var kinds []string
+		if d.ch.Agents != nil {
+			var err error
+			if kinds, err = d.ch.Agents.AdvertisedCommands(ctx, runnerID); err != nil {
+				return err
+			}
+		}
+		if d.ch.Agents == nil || !protocol.SupportsCommand(kinds, protocol.CapabilitySDKInstall) {
+			body.Capabilities, body.SDKInstall = nil, ""
+		}
 	}
 	return d.ch.Send(ctx, runnerID, protocol.AssignCommandID(a.StepID, a.Fence), protocol.CommandAssign, body)
 }
@@ -255,6 +269,14 @@ func assignBody(a workflowapp.Assignment) protocol.Assign {
 		MaxTokens: a.MaxTokens, CommitMessage: a.CommitMessage, // a chat turn's token cap (KIN-419); KIN-438
 		// KIN-479: the Owner's switch, for an implementer only (the runner refuses it outside the strict sandbox)
 		BypassPermissions: a.BypassPermissions && a.Role == workflowdomain.StepRoleImplementer}
+	// The step's tools and the project's policy for installing a missing SDK: names and on/off, nothing else. A
+	// runner that does not know the fields ignores them.
+	if caps := protocol.KnownStepCapabilities(a.Capabilities); len(caps) > 0 {
+		body.Capabilities, body.SDKInstall = caps, protocol.SDKInstallOff
+		if a.SDKInstall == protocol.SDKInstallOn {
+			body.SDKInstall = protocol.SDKInstallOn
+		}
+	}
 	for _, f := range a.Attachments { // the chat message's files (KIN-124); tokens are added right before sending
 		body.Attachments = append(body.Attachments, protocol.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
 			SHA256: f.SHA256, Kind: string(f.Kind)})
@@ -284,8 +306,9 @@ func assignBody(a workflowapp.Assignment) protocol.Assign {
 	if a.Agent == "" || a.Agent == workflowapp.AgentMock {
 		body.Adapter, body.Model, body.Prompt, body.Resume, body.Scenario = protocol.AdapterMock, "", "", "", mockScenario(a.StepKey)
 		body.TestCommand, body.DiffBase, body.DiffHead, body.BranchHead, body.Merge = "", "", "", "", false
-		body.BypassPermissions = false          // the mock agent has no permissions to bypass
-		body.Attachments, body.Reads = nil, nil // only a CLI reads attachments (KIN-124) and other repositories (KIN-329)
+		body.BypassPermissions = false               // the mock agent has no permissions to bypass
+		body.Attachments, body.Reads = nil, nil      // only a CLI reads attachments (KIN-124) and other repositories (KIN-329)
+		body.Capabilities, body.SDKInstall = nil, "" // the mock agent runs no tool
 	}
 	return body
 }

@@ -471,6 +471,23 @@ func (o orchestratorExecutions) FailAttemptWithCode(ctx context.Context, runnerI
 	return o.runnerExecutions.FailAttemptWithCode(ctx, runnerID, step, fence, code, reason, at)
 }
 
+// An orchestrator run names no step capabilities, so its runner installs no SDK: a report is dropped and such a failure
+// is an ordinary one.
+func (o orchestratorExecutions) RecordSDKs(ctx context.Context, runnerID, step string, fence int64, sdks []protocol.SDKInstalled) error {
+	if orchStep(step) {
+		return nil
+	}
+	return o.runnerExecutions.RecordSDKs(ctx, runnerID, step, fence, sdks)
+}
+
+func (o orchestratorExecutions) HoldAttemptForSDKInstall(ctx context.Context, runnerID, step string, fence int64, f protocol.SDKFailure,
+	at time.Time) error {
+	if orchStep(step) {
+		return runError(o.runs.Fail(ctx, step, runnerID, fence, protocol.SDKInstallFailure(f).Reason))
+	}
+	return o.runnerExecutions.HoldAttemptForSDKInstall(ctx, runnerID, step, fence, f, at)
+}
+
 func (o orchestratorExecutions) HoldAttemptForNetwork(ctx context.Context, runnerID, step string, fence int64, reason string, at time.Time) error {
 	if orchStep(step) {
 		return runError(o.runs.Fail(ctx, step, runnerID, fence, reason))

@@ -89,12 +89,12 @@ func ToolsMissingFrom(r Reason) (tools []string, runnerID string) {
 	return tools, runnerID
 }
 
-// MissingTools are the capabilities of caps that no candidate reports, sorted; nil when every one is reported by
-// some runner.
+// MissingTools are the capabilities of caps that no candidate has or can install, sorted; nil when every one is
+// provided by some runner.
 func MissingTools(cands []RunnerCandidate, caps []string) []string {
 	var out []string
 	for _, c := range caps {
-		if !slices.ContainsFunc(cands, func(r RunnerCandidate) bool { return slices.Contains(r.Tools, c) }) && !slices.Contains(out, c) {
+		if !slices.ContainsFunc(cands, func(r RunnerCandidate) bool { return r.Provides(c) }) && !slices.Contains(out, c) {
 			out = append(out, c)
 		}
 	}

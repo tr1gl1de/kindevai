@@ -45,6 +45,8 @@ const (
 	ActionEnableRunner   BlockerAction = "enable_runner"
 	ActionAddRunner      BlockerAction = "add_runner"   // add one, or give one the missing CLI or capabilities
 	ActionInstallTool    BlockerAction = "install_tool" // install the missing tools on a runner of the project (KIN-405)
+	// ActionFixSDKInstall: a runner could not install an SDK by itself; the blocker's code says what to fix on it.
+	ActionFixSDKInstall  BlockerAction = "fix_sdk_install"
 	ActionRestoreCLI     BlockerAction = "restore_cli"
 	ActionEnableAgent    BlockerAction = "enable_agent"
 	ActionCheckNetwork   BlockerAction = "check_network"
@@ -100,6 +102,16 @@ type WorkBlocker struct {
 	// online runners without some of them.
 	MissingTools   []string
 	LackingRunners []BlockerRunner
+	// SDK (sdk_install_failed): the SDK the runner RunnerID could not install, and why.
+	SDK *BlockerSDK
+}
+
+// BlockerSDK is a failed SDK install: the SDK ("go", "node"; "" when the runner named none the platform installs), the
+// version it was to be ("" when none was chosen) and the fixed failure code.
+type BlockerSDK struct {
+	Name    string
+	Version string
+	Code    string
 }
 
 // BlockerRunner is a runner a blocker names, with the tools it lacks and its reported system (GOOS, WSL2).
@@ -264,6 +276,7 @@ var blockerRules = map[BlockerKind]blockerRule{
 	"pinned_runner_disabled": {WhoOwner, ActionEnableRunner, "/runners/{runner}", true},
 	"runner_lost":            {WhoOwner, ActionStartRunner, "/runners/{runner}", true},
 	"no_runner":              {WhoOwner, ActionAddRunner, "/runners", true},
+	"sdk_install_failed":     {WhoOwner, ActionFixSDKInstall, "/runners/{runner}", true},
 	"runners_at_limit":       {WhoSystem, ActionWait, "/runners", true},
 	"cli_limit":              {WhoSystem, ActionWait, "/agents", true},
 	"agent_unavailable":      {WhoOwner, ActionEnableAgent, "/agents", true},

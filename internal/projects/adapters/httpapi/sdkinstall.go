@@ -9,7 +9,8 @@ import (
 )
 
 // "Runners install a missing SDK": /api/projects/{id}/sdk-install. Only the Owner reads and changes it; it is on in
-// every project until the Owner turns it off.
+// every project until the Owner turns it off. Turning it on again restores that default and installs only what the
+// runner's closed list names from its pinned sources, so, unlike "members may start agents", it asks for no step-up.
 
 // SDKInstallView is the setting. decided is false, and setAt null, while the project runs on the default (on).
 type SDKInstallView struct {

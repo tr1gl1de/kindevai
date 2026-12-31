@@ -69,6 +69,18 @@ type BlockerView struct {
 	// runners without some of them (the name only for the Owner).
 	MissingTools   []string            `json:"missingTools,omitempty"`
 	LackingRunners []BlockerRunnerView `json:"lackingRunners,omitempty"`
+	// SDK (sdk_install_failed): the SDK the runner runnerId could not install by itself and the fixed failure code,
+	// which says what the Owner fixes.
+	SDK *BlockerSDKView `json:"sdk,omitempty"`
+}
+
+// BlockerSDKView is a failed SDK install. name: go | node, or "" when the runner named none; version: strict X.Y.Z or
+// ""; code: disabled | platform | version | source | network_profile | proxy | download | verification | package |
+// no_space | directory | does_not_run | interrupted | timeout | internal.
+type BlockerSDKView struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Code    string `json:"code"`
 }
 
 // BlockerRunnerView is a runner without some of the tools a step needs; os and wsl choose the install hint.
@@ -159,6 +171,9 @@ func blockersView(l app.BlockerList) BlockersView {
 			}
 		}
 		v.MissingTools = b.MissingTools
+		if b.SDK != nil {
+			v.SDK = &BlockerSDKView{Name: b.SDK.Name, Version: b.SDK.Version, Code: b.SDK.Code}
+		}
 		for _, r := range b.LackingRunners {
 			v.LackingRunners = append(v.LackingRunners, BlockerRunnerView(r))
 		}

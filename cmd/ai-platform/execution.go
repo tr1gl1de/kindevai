@@ -213,8 +213,6 @@ func (d runnerDispatcher) Assign(ctx context.Context, runnerID string, a workflo
 		return err
 	}
 	if len(body.Capabilities) > 0 || body.SDKInstall != "" {
-		// A runner decodes commands strictly: one that did not advertise the SDK install would refuse the whole
-		// assignment for fields it does not know. It installs nothing either way.
 		var kinds []string
 		if d.ch.Agents != nil {
 			var err error
@@ -222,11 +220,19 @@ func (d runnerDispatcher) Assign(ctx context.Context, runnerID string, a workflo
 				return err
 			}
 		}
-		if d.ch.Agents == nil || !protocol.SupportsCommand(kinds, protocol.CapabilitySDKInstall) {
-			body.Capabilities, body.SDKInstall = nil, ""
-		}
+		body = sdkFieldsFor(body, kinds, d.ch.Agents != nil)
 	}
 	return d.ch.Send(ctx, runnerID, protocol.AssignCommandID(a.StepID, a.Fence), protocol.CommandAssign, body)
+}
+
+// sdkFieldsFor keeps the step's capabilities and the project's SDK install policy in an assignment only for a runner
+// that advertised protocol.CapabilitySDKInstall (known: its advertised commands were read). A runner decodes commands
+// strictly, so one that predates the fields would refuse the whole assignment for them; it installs nothing either way.
+func sdkFieldsFor(body protocol.Assign, advertised []string, known bool) protocol.Assign {
+	if !known || !protocol.SupportsCommand(advertised, protocol.CapabilitySDKInstall) {
+		body.Capabilities, body.SDKInstall = nil, ""
+	}
+	return body
 }
 
 // sendable refuses a chat turn (role chat, a token budget) for a runner that did not advertise execution.assign.chat

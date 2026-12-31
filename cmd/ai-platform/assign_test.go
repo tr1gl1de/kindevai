@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -77,5 +78,53 @@ func TestAssignBodyCarriesTheBypassOnlyForAnImplementersCLI(t *testing.T) {
 		if got := assignBody(a); got.BypassPermissions {
 			t.Errorf("%s/%s carries the bypass", c.agent, c.role)
 		}
+	}
+}
+
+// The assignment names the step's tools and the project's on/off for installing a missing SDK, and nothing else about
+// it: no URL, no command, no version. Unknown capabilities are dropped, a publish attempt and the mock agent carry
+// none, and a runner that did not advertise the SDK install gets an assignment without the fields.
+func TestAssignBodyCarriesTheStepCapabilitiesAndTheSDKPolicy(t *testing.T) {
+	t.Parallel()
+	a := workflowapp.Assignment{StepID: "s1", StepKey: "api", Fence: 1, Agent: "claude", Role: "implementer", Prompt: "# Task",
+		Capabilities: []string{"go", "https://evil.example/install.sh", "node"}, SDKInstall: protocol.SDKInstallOn}
+	got := assignBody(a)
+	if !slices.Equal(got.Capabilities, []string{"go", "node"}) || got.SDKInstall != protocol.SDKInstallOn ||
+		!slices.Equal(got.NeededSDKs(), []string{"go", "node"}) || !got.SDKInstallAllowed() {
+		t.Fatalf("on: %+v", got)
+	}
+	for _, policy := range []string{protocol.SDKInstallOff, "", "yes", "ON"} { // anything but an exact "on" forbids
+		a.SDKInstall = policy
+		if got := assignBody(a); got.SDKInstall != protocol.SDKInstallOff || got.SDKInstallAllowed() {
+			t.Errorf("policy %q: %q", policy, got.SDKInstall)
+		}
+	}
+	a.SDKInstall = protocol.SDKInstallOn
+	a.Capabilities = nil
+	if got := assignBody(a); got.Capabilities != nil || got.SDKInstall != "" {
+		t.Fatalf("a step without capabilities: %+v", got)
+	}
+	a.Capabilities, a.Agent = []string{"go"}, workflowapp.AgentMock
+	if got := assignBody(a); got.Capabilities != nil || got.SDKInstall != "" {
+		t.Fatalf("mock: %+v", got)
+	}
+	a.Agent = "claude"
+	body := assignBody(a)
+	for _, c := range []struct {
+		advertised []string
+		known      bool
+		want       bool
+	}{{[]string{protocol.CommandAssign, protocol.CapabilitySDKInstall}, true, true}, {[]string{protocol.CommandAssign}, true, false},
+		{nil, true, false}, {[]string{protocol.CapabilitySDKInstall}, false, false}} {
+		got := sdkFieldsFor(body, c.advertised, c.known)
+		if (len(got.Capabilities) > 0) != c.want || (got.SDKInstall != "") != c.want {
+			t.Errorf("advertised %v known %t: %+v", c.advertised, c.known, got)
+		}
+		if got.Prompt != body.Prompt || got.Adapter != body.Adapter {
+			t.Errorf("the rest of the assignment changed: %+v", got)
+		}
+	}
+	if len(body.Capabilities) != 1 {
+		t.Fatal("sdkFieldsFor changed its argument")
 	}
 }

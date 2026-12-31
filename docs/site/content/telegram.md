@@ -78,6 +78,49 @@ Open the menu with your name → **Notifications**, clear what you do not need a
 | "The last link expired. Create a new one." | Click **Link Telegram** again |
 | "This Telegram account is already linked to another user…" | Unlink it in the other account first |
 | No messages arrive | Open the bot's chat and press **Start**. Check step 5 and that the project is not muted |
+| No messages arrive for anyone, or a press in Telegram does nothing | The server may not reach Telegram. [Check the connection](#check-connection) and set a [proxy](#connection) |
+
+## Connection: proxy and update mode { #connection }
+
+Only the Owner sees this part. You need it in two cases: Telegram cannot be reached from your server, or a button
+pressed in Telegram is noticed too late. In **Settings → Telegram** go to **Connection to Telegram**. The panel asks
+you to confirm that it is you, as it does for the bot token. A saved change applies at once, without a restart.
+
+| Field | What to enter |
+|---|---|
+| **Ask Telegram for button presses** | **Only while an answer is awaited** (the default): the bot connects when a confirmation or a decision waits for a press in Telegram. **All the time**: one connection stays open, so a press arrives without a delay |
+| **Proxy address** | Scheme, host and port: `socks5://proxy.example.com:1080`, `http://…` or `https://…`. Empty means a direct connection |
+| **Proxy login**, **Proxy password** | Only if the proxy asks for them. Type them in these fields, not inside the address |
+
+Click **Save connection settings**.
+
+**You should see** "Connection settings saved. The bot uses them from now on."
+
+- Only calls to Telegram go through this proxy: messages, files, buttons and the check below. GitHub, YouTrack and the
+  AI programs do not use it; their proxy is on the [Network](network.md) page.
+- The login and password are stored encrypted and are never shown again. Leave both fields empty to keep them. To
+  delete them, tick **Remove the stored login and password**. Clearing the address deletes them too.
+- Only one program can read the updates of a bot. Give Kindevai its own bot.
+- The bot receives button presses only. It does not read messages or commands sent to it.
+
+### Check the connection { #check-connection }
+
+Click **Check connection**. The check uses the saved settings, so save first. It runs in the background, and the result
+appears on the page within two minutes.
+
+**You should see** "Working. Telegram answered as @acme_kindevai_bot."
+
+| If you see | What to do |
+|---|---|
+| "The proxy does not answer…" | Check the address and port, that the proxy is running and that this server can reach it |
+| "The proxy refused the login or password…" | Type both again and save |
+| "No answer in time…" | The proxy or the network is slow or drops the connection. Try again or use another proxy |
+| "Another program reads this bot's updates (Telegram answered 409)…" | Stop the other program or remove the bot's webhook there, or create a separate bot for Kindevai |
+| "Telegram does not accept the bot token…" | Paste a new token from BotFather into **Bot token** |
+| "No bot token is stored yet…" | Do step 3 first |
+| "Telegram cannot be reached from this server…" | Telegram is blocked on your network: set a proxy |
+| "The check did not finish in time…" | Click **Check connection** again |
+| "The settings were changed after this check: check again." | The result is about the old settings. Check again |
 
 ## Sign in to the website with Telegram
 

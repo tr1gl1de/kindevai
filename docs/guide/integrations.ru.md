@@ -126,3 +126,38 @@ App право действует только после одобрения в 
 API Owner: `PUT|DELETE /api/integrations/github`, `POST /api/integrations/github/check`,
 `GET|POST|DELETE /api/integrations/github/manifest`, `POST /api/integrations/github/manifest/return`,
 `POST /api/projects/{id}/repositories/{repoId}/sync`.
+
+## Telegram Bot API: режим обновлений и прокси
+
+Бот обращается к Bot API только исходящими соединениями: отправляет сообщения, документы и кнопки решений и читает
+нажатия кнопок (`callback_query`) через long poll `getUpdates`. Режима webhook нет, сообщения и команды, отправленные
+боту, не читаются. Owner задаёт соединение в **Настройки → Telegram → Соединение с Telegram**; сохранённое изменение
+действует со следующего вызова, без перезапуска.
+
+- **Режим обновлений.** `on_demand` (по умолчанию): поллер вызывает `getUpdates`, только пока подтверждение или
+  решение ждёт нажатия. `always`: опрос идёт постоянно. В обоих режимах одновременно выполняется один `getUpdates`,
+  потому что второму читателю Telegram отвечает 409. Неудачный опрос, включая 409, повторяется через 5 с.
+- **Прокси.** `http://`, `https://` или `socks5://` с хостом и портом (1–65535); путь, query и учётные данные внутри
+  адреса отклоняются. Логин и пароль необязательны и вводятся отдельными полями. С прокси через него идёт каждый
+  вызов Bot API: `getUpdates`, `sendMessage`, `sendDocument`, `editMessageText`, `answerCallbackQuery` и `getMe`. Без
+  прокси вызовы идут напрямую, как раньше. Прокси относится только к этому клиенту: GitHub, YouTrack и runner он не
+  затрагивает. Для SOCKS5 используется `golang.org/x/net/proxy`.
+- **Смена на ходу.** Поллер, отправитель и проверка соединения берут HTTP-клиент у одного поставщика, который перед
+  каждым вызовом сравнивает поколение настройки и при смене строит новый транспорт. Сохранение завершает открытый
+  long poll. Прерванный `getUpdates` ничего не подтверждает, offset остаётся, поэтому следующий вызов идёт с того же
+  offset через новый транспорт: обновления не теряются, а повторное inbox отбрасывает по id callback.
+- **Секреты.** Логин и пароль — одна запись зашифрованного хранилища (`telegram.proxy_credentials`), доступная только
+  на запись: API отдаёт лишь `proxyCredentialsSet`. Пустые поля оставляют сохранённые, `clearProxyCredentials` или
+  пустой адрес удаляют их. В ошибки и журналы не попадают ни учётные данные прокси, ни токен бота. Менять настройку
+  может только Owner, после того же step-up, что и для токена бота; запись аудита `telegram.connection_updated` не
+  содержит секретов.
+- **Проверка соединения.** `POST /api/telegram/connection-check` только ставит сообщение в outbox; обработчик вызывает
+  `getMe` (таймаут 15 с) через сохранённые настройки и сохраняет `ok` с именем бота либо `failed` с причиной:
+  `proxy_unreachable`, `proxy_auth_failed`, `timeout`, `conflict`, `bot_token_rejected`, `not_configured`, `network`,
+  `expired`, `unknown`. `conflict` приходит от поллера, потому что `getMe` не видит второго читателя: 409 на
+  `getUpdates` за последние 2 минуты проваливает проверку, хотя бот ответил. Проверка без результата через 2 минуты
+  получает `expired`; пока одна идёт, повторный запрос возвращает её же.
+
+API Owner: `GET|PUT /api/telegram/connection` (`updateMode`, `proxyUrl`, `proxyUsername`, `proxyPassword`,
+`clearProxyCredentials`), `GET|POST /api/telegram/connection-check`. Что каждая причина значит для Owner:
+[Telegram → Соединение](../site/content/telegram.ru.md#connection).

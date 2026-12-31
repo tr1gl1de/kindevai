@@ -279,6 +279,23 @@ Exact wording for administrators and for searching on this page.
 | "Merge conflict with dev: the agent stopped" | The conflict was too large, touched protected or generated files, or the agent could not resolve it. **Retry merge** lets the agent resolve it anyway (its merge then waits for the Owner's approval); or merge `dev` into the branch yourself and merge the pull request on GitHub: the task notices it within a few minutes and goes on. Reverting that merge later does not reopen the task. |
 | Webhooks return 401 | The webhook secret on GitHub and on Integrations differ. |
 
+### Telegram
+
+The result of **Settings → Telegram → Check connection**; the API returns the code as `reason`. More: [Telegram → Connection](telegram.md#connection).
+
+| Symptom | Cause and fix |
+|---|---|
+| `proxy_unreachable`: "The proxy does not answer…" | Nothing answers at the proxy's address and port, or the server cannot reach it. Check the address, the port and the firewall. |
+| `proxy_auth_failed`: "The proxy refused the login or password…" | HTTP 407 from the proxy, or SOCKS5 refused the login. Type the login and password again and save. |
+| `timeout`: "No answer in time…" | The proxy or the network is slow or drops the connection. Try again or use another proxy. |
+| `conflict`: "Another program reads this bot's updates (Telegram answered 409)…" | The bot answers, but another program calls `getUpdates` with this token, or the bot has a webhook. Stop it or remove the webhook, or create a separate bot. Kindevai tries again every 5 s. |
+| `bot_token_rejected`: "Telegram does not accept the bot token…" | HTTP 401: the token was revoked or mistyped. Paste a new one from BotFather. |
+| `not_configured`: "No bot token is stored yet…" | Fill in the bot first. |
+| `network`: "Telegram cannot be reached from this server…" | No proxy is set and `api.telegram.org` does not answer. Set a proxy. |
+| `expired`: "The check did not finish in time…" | The background check did not report within 2 minutes (the panel was restarting or busy). Check again. |
+| `unknown` | A failure of another kind. The server log has the error; the proxy password and the bot token are masked there. |
+| A press on a button in Telegram is noticed late | Switch **Ask Telegram for button presses** to **All the time**. |
+
 ### GitHub Actions runners 
 
 | Symptom | Cause and fix |

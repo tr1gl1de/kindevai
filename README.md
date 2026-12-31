@@ -99,6 +99,7 @@ For a server with HTTPS, follow [Installation](docs/guide/installation.md).
 - Managed GitHub Actions runners on your servers.
 - Network profiles and proxy for the AI programs.
 - Passkeys, Telegram sign-in, notifications, audit log.
+- The Telegram bot works behind an HTTP, HTTPS or SOCKS5 proxy set in the panel, without a restart.
 - Backup, restore, one-command upgrade with rollback.
 - Web UI in English and Russian, also as a Telegram Mini App.
 

@@ -122,6 +122,12 @@ type Assignment struct {
 	// GitDir is the worktree's administrative directory (KIN-488; set by the executor before the launch, "" without a
 	// workspace): Claude's git is pinned to it.
 	GitDir string
+	// Capabilities are the tools the step needs, as the Control Plane names them (untrusted names: only those of the
+	// runner's closed list of SDKs can make it install anything), and SDKForbidden the project's Owner having turned
+	// the install of a missing SDK off. SDK is what the attempt got (set by the executor before the launch).
+	Capabilities []string
+	SDKForbidden bool
+	SDK          SDKSet
 }
 
 // FileDigest is a file by size and hex SHA-256 (KIN-229).

@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -227,6 +228,9 @@ type Executor struct {
 	// InterruptWait is how long an interrupt waits for the safe point (no tool call in flight) before it stops the CLI
 	// anyway (KIN-532); DefaultInterruptWait when zero.
 	InterruptWait time.Duration
+	// SDKs gives an AI CLI attempt its step tools before it starts (sdk.go): what the runner found beside its
+	// service's PATH and the SDKs it installs itself; nil: the CLI gets only its adapter's PATH.
+	SDKs SDKs
 
 	mu       sync.Mutex
 	runs     map[key]*run
@@ -285,6 +289,9 @@ type run struct {
 	safe safePoint
 	// interrupting: an interrupt was asked and waits for the safe point, guarded by the executor's lock.
 	interrupting bool
+	// sdkRelease lets go of the SDKs of the runner's data directory the attempt holds (sdk.go; nil: none).
+	sdkMu      sync.Mutex
+	sdkRelease func()
 }
 
 func (r *run) save(j Journal, fn func(rec *domain.Record)) error {
@@ -350,7 +357,8 @@ func AssignmentOf(a protocol.Assign) domain.Assignment {
 		Project: a.Project, Repository: a.Repository, Scope: a.Scope, Adapter: a.Adapter, Scenario: a.Scenario, Base: a.Base,
 		Model: a.Model, Role: a.Role, Prompt: a.Prompt, Resume: a.Resume, BypassPermissions: a.BypassPermissions,
 		TokenBudget: a.MaxTokens, TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, BranchHead: a.BranchHead, Merge: a.Merge,
-		CommitMessage: a.CommitMessage}
+		CommitMessage: a.CommitMessage, SDKForbidden: !a.SDKInstallAllowed()}
+	as.Capabilities = slices.Clone(a.Capabilities[:min(len(a.Capabilities), MaxCapabilities)])
 	if t := a.Tools; t != nil { // KIN-648
 		as.Tools = &domain.PanelTools{URL: t.URL, Token: domain.NewSecret(t.Token), Names: t.Names}
 	}
@@ -533,9 +541,10 @@ func (x *Executor) Assign(ctx context.Context, a domain.Assignment) error {
 		x.wg.Go(func() { x.publish(pctx, r, a) })
 		return nil
 	}
-	if a.Base != "" || len(a.Attachments) > 0 {
+	if a.Base != "" || len(a.Attachments) > 0 || x.needsSDKs(a) {
 		// KIN-71: the worktree (possibly a first clone) is prepared in the background, so the command is
-		// acknowledged now and the channel keeps applying commands (a cancel stops the preparation).
+		// acknowledged now and the channel keeps applying commands (a cancel stops the preparation). An SDK the
+		// step needs is installed there too.
 		pctx, stop := context.WithTimeoutCause(x.lifetime(), x.prepareTimeout(), errPrepareTimeout)
 		r.stopPrep = stop
 		x.runs[k] = r
@@ -546,7 +555,11 @@ func (x *Executor) Assign(ctx context.Context, a domain.Assignment) error {
 	// so a KillAll that finds it waits for it; the process's watch joins the group before the launch returns.
 	x.wg.Add(1)
 	defer x.wg.Done()
-	err = x.launch(ctx, r, a, dir, "")
+	if f := x.provideSDKs(ctx, r, &a, ""); f != nil { // nothing is installed here (needsSDKs): only what was found
+		err = x.endUnlaunched(r, a, *f)
+	} else {
+		err = x.launch(ctx, r, a, dir, "")
+	}
 	if r.proc == nil { // never launched: a StopAll that saw it launching waits for no process
 		close(r.done)
 	}
@@ -636,7 +649,7 @@ func (x *Executor) launch(ctx context.Context, r *run, a domain.Assignment, dir,
 	}
 	x.guardQuota(r)
 	x.guardOutbox(r)
-	if err := r.stream.Emit(protocol.EventStarted, protocol.Started{Agent: a.Adapter}); err != nil {
+	if err := r.stream.Emit(protocol.EventStarted, protocol.Started{Agent: a.Adapter, SDKs: sdkReport(a.SDK)}); err != nil {
 		x.logger().Error("emitting started", "step", a.Step, "err", err)
 	}
 	if agent != nil { // after execution.started: the CLI's events follow it
@@ -663,7 +676,8 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 	req := domain.AgentRequest{Agent: a.Adapter, Workdir: workdir, Resume: a.Resume, Project: a.Project, Task: a.Task, Model: a.Model,
 		BypassPermissions: a.BypassPermissions, Timeout: a.AgentTimeout(), Confined: sandbox != nil,
 		ShowThinking: x.Thoughts.Wanted(), StreamAnswer: a.Chat() && x.Thoughts.AnswersWanted(), Repo: a.RepoRules,
-		Identity: x.identity(a), GitDir: a.GitDir, GitRepositories: a.GitRepositories(), Tools: a.Tools, Chat: a.Chat()}
+		Identity: x.identity(a), GitDir: a.GitDir, GitRepositories: a.GitRepositories(), Tools: a.Tools, Chat: a.Chat(),
+		PathDirs: a.SDK.PathDirs}
 	missed := false
 	if a.Chat() && a.Resume != "" && (x.Resumable == nil || !x.Resumable.Resumable(SessionQuery{Project: a.Project, Task: a.Task,
 		Agent: a.Adapter, Session: a.Resume, Dir: dir, Workdir: workdir, Confined: sandbox != nil})) {
@@ -976,7 +990,6 @@ func fitResult(rep *protocol.AgentReport) {
 // network: the step waits for the network instead of using its retry budget, and nothing ran unconfined.
 func (x *Executor) launchFailed(r *run, a domain.Assignment, err error) error {
 	x.logger().Error("launching the attempt", "step", a.Step, "fence", a.Fence, "err", err)
-	x.releaseWorkspace(r)
 	f := protocol.Failure{Reason: r.mask("launch failed: " + err.Error())}
 	switch {
 	case r.cancelled != "": // cancelled while it launched (KIN-104): whatever then failed, it was cancelled
@@ -989,6 +1002,13 @@ func (x *Executor) launchFailed(r *run, a domain.Assignment, err error) error {
 		f = protocol.Failure{Reason: r.mask(err.Error()), Code: protocol.FailureCLILimit, Cause: domain.CauseRateLimit,
 			ResetsAt: time.Now().Add(NoAgentRetry).UnixMilli()}
 	}
+	return x.endUnlaunched(r, a, f)
+}
+
+// endUnlaunched reports the failure of an attempt that never started, releases its workspace and its SDKs and
+// finishes its record.
+func (x *Executor) endUnlaunched(r *run, a domain.Assignment, f protocol.Failure) error {
+	x.releaseWorkspace(r)
 	if err := r.stream.Emit(protocol.EventFailed, f); err != nil {
 		return x.abandon(r, err) // the re-sent command tries again
 	}
@@ -1042,6 +1062,10 @@ func (x *Executor) prepareAndLaunch(ctx context.Context, r *run, a domain.Assign
 	if failure == "" && err == nil && len(a.Attachments) > 0 {
 		a.Delivered, failure = x.deliverAttachments(ctx, a, r, dir)
 	}
+	var sdkFailure *protocol.Failure
+	if failure == "" && err == nil { // after the checkout: its version files choose the SDK's version
+		sdkFailure = x.provideSDKs(ctx, r, &a, workdir)
+	}
 	x.mu.Lock()
 	r.stopPrep = nil
 	switch {
@@ -1061,6 +1085,11 @@ func (x *Executor) prepareAndLaunch(ctx context.Context, r *run, a domain.Assign
 			return
 		}
 		x.drop(r)
+		return
+	case sdkFailure != nil:
+		x.mu.Unlock()
+		x.releaseWorkspace(r)
+		x.reportEnd(r, protocol.EventFailed, *sdkFailure)
 		return
 	case failure == "":
 		// Not the lifetime context itself: a Close racing with the launch must not turn it into a failure.
@@ -1167,7 +1196,12 @@ type preparing struct {
 }
 
 func (x *Executor) startProgress(r *run) *preparing {
-	p := &preparing{x: x, r: r, start: time.Now(), phase: protocol.PreparingQueued, stop: make(chan struct{}),
+	return x.startProgressIn(r, protocol.PreparingQueued)
+}
+
+// startProgressIn reports a preparation that starts in phase.
+func (x *Executor) startProgressIn(r *run, phase string) *preparing {
+	p := &preparing{x: x, r: r, start: time.Now(), phase: phase, stop: make(chan struct{}),
 		done: make(chan struct{})}
 	p.emit()
 	go func() {
@@ -1379,6 +1413,7 @@ func changesSignature(ch *protocol.WorkspaceChanges) string {
 // record's Workdir: a workspace may have been prepared before the record could be saved (Finish is a no-op for an
 // attempt without one).
 func (x *Executor) releaseWorkspace(r *run) {
+	r.releaseSDKs() // an attempt that does not run uses none
 	r.recMu.Lock()
 	step, fence := r.rec.Step, r.rec.Fence
 	r.recMu.Unlock()
@@ -1658,6 +1693,7 @@ func (x *Executor) watch(r *run) {
 		if !x.closed.Load() {
 			x.finishWorkspace(r) // before done: a newer attempt of the step waits for the worktree's release
 		}
+		r.releaseSDKs() // the process ended: an old version it ran with may be removed
 		close(r.done)
 		x.mu.Lock()
 		ok, reason := domain.Outcome(exit, r.cancelled)

@@ -297,6 +297,23 @@ func buildView(s Spec) (*view, error) {
 		units = append(units, p)
 		readonly = append(readonly, p)
 	}
+	for _, p := range s.SDKs { // the SDKs the runner installed for the step: read-only, executable
+		writable := append([]string{}, s.Keep...)
+		for _, k := range s.Keep {
+			writable = append(writable, both(k)...)
+		}
+		if err := checkSDK(p, s.SDKDir, datas, writable); err != nil {
+			return nil, err
+		}
+		src, err := openDir(p)
+		if err != nil {
+			return nil, err
+		}
+		src.ro = true
+		srcs = append(srcs, src)
+		units = append(units, p)
+		readonly = append(readonly, p)
+	}
 	var exps []exposure
 	if len(s.Argv) > 0 {
 		var err error

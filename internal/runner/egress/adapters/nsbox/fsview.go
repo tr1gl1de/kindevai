@@ -23,7 +23,10 @@ import (
 //   - the copies of the project's other repositories the agent may read (Spec.ReadOnly, KIN-329), read-only and noexec;
 //   - of the worktree's repository mirror only mirrorEntries, read-only, and the worktree's own administrative
 //     directory (index, HEAD) read-write;
-//   - the agent's binary (and its script interpreter) when it lives outside the system directories, read-only.
+//   - the agent's binary (and its script interpreter) when it lives outside the system directories, read-only;
+//   - the releases of the runner's SDK directory that the agent's PATH names (Spec.SDKs: the Go or Node the runner
+//     installed for the step), read-only but executable. The other versions and the rest of the data directory
+//     stay hidden.
 //
 // This file holds the host-side path logic (no namespaces needed); fsview_linux.go builds the view.
 
@@ -44,6 +47,17 @@ func visibleSystem() []string {
 		out = append(out, "/etc/"+e)
 	}
 	return out
+}
+
+// SystemVisible reports that the host program at path, with its symbolic links resolved, lies in the system
+// directories every sandbox shows read-only (systemDirs): a tool found there runs inside a sandbox as it does on
+// the host. Anything else (a home directory, a Homebrew prefix, /opt) is not there for a sandboxed agent.
+func SystemVisible(path string) bool {
+	if !filepath.IsAbs(path) {
+		return false
+	}
+	target, err := filepath.EvalSymlinks(path)
+	return err == nil && withinAny(filepath.Clean(path), systemDirs) && withinAny(target, systemDirs)
 }
 
 // mirrorEntries are what git in a worktree needs of its mirror (read-only); the other worktrees' administrative
@@ -227,6 +241,53 @@ func expose(program, path string, dataDirs, hidden, visible []string) ([]exposur
 		program = interpreter(target)
 	}
 	return out, nil
+}
+
+// sdkReleases are the releases of the runner's SDK directory sdkDir that the PATH of env names: for an entry
+// <sdkDir>/<sdk>/<version>/… the directory <sdkDir>/<sdk>/<version>, each once. The runner's wiring puts an SDK's
+// bin directory on the PATH of the attempt that uses it, and nothing else of the data directory gets there.
+func sdkReleases(env []string, sdkDir string) []string {
+	path := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			path = v // the last one wins, as for exec
+		}
+	}
+	var out []string
+	for _, d := range filepath.SplitList(path) {
+		if !filepath.IsAbs(d) || filepath.Clean(d) != d || d == sdkDir || !within(d, sdkDir) {
+			continue
+		}
+		parts := strings.Split(strings.TrimPrefix(d, strings.TrimSuffix(sdkDir, "/")+"/"), "/")
+		if len(parts) < 2 {
+			continue
+		}
+		if rel := filepath.Join(sdkDir, parts[0], parts[1]); !contains(out, rel) {
+			out = append(out, rel)
+		}
+	}
+	return out
+}
+
+// checkSDK accepts a release of the runner's SDK directory to show read-only: exactly <sdkDir>/<sdk>/<version>, with
+// sdkDir a directory inside the runner's data directory, reached through no link, overlapping nothing the agent may
+// write (checkReadOnly).
+func checkSDK(p, sdkDir string, dataDirs, writable []string) error {
+	bad := func(why string) error { return fmt.Errorf("SDK directory %s: %s", p, why) }
+	if sdkDir == "" || !filepath.IsAbs(sdkDir) || filepath.Clean(sdkDir) != sdkDir {
+		return bad("no SDK directory of the runner")
+	}
+	inData := false
+	for _, d := range dataDirs {
+		inData = inData || (sdkDir != d && within(sdkDir, d))
+	}
+	if !inData {
+		return bad("the SDK directory is not inside the runner's data directory")
+	}
+	if !filepath.IsAbs(p) || filepath.Clean(p) != p || filepath.Dir(filepath.Dir(p)) != sdkDir {
+		return bad("not a release of the SDK directory")
+	}
+	return checkReadOnly(p, dataDirs, writable)
 }
 
 // checkReadOnly accepts a directory of copies (KIN-329): a clean path inside the runner's data directory, reached through no

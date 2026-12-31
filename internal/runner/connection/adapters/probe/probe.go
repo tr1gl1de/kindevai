@@ -55,6 +55,27 @@ type Probe struct {
 	Commands     []string
 	// Update returns the last self-update outcome to report (KIN-232); nil func or result: none.
 	Update func() *protocol.AgentUpdateResult
+	// Find looks a tool up on the machine, beside the service's PATH too (the standard install locations, the
+	// version managers, the SDKs the runner installed itself), and says where it got it. Nil: LookPath alone, and
+	// no origin is reported (as a runner that predates them).
+	Find func(name string) (Found, bool)
+	// Installable returns the tools the runner would install for a step that needs them (go, node, npm when its
+	// operator and its user allow it); nil: none. Only those it does not have are reported.
+	Installable func() []string
+}
+
+// Found is a tool as Find reports it.
+type Found struct {
+	// Path is the binary (absolute).
+	Path string
+	// Origin is protocol.ToolOriginPath, ToolOriginFound or ToolOriginInstalled.
+	Origin string
+	// Version is the version when it is known without running the tool (a version manager's directory name, an
+	// SDK of the runner's data directory); "": the tool is asked.
+	Version string
+	// NoRun: the tool is never run for its version. It lies where a session of the runner's user can write, and
+	// the probe runs outside every sandbox with the runner's environment.
+	NoRun bool
 }
 
 // New probes this machine; dataDir is runner-data (repos, worktrees, sessions live on its filesystem).
@@ -136,17 +157,49 @@ func (p *Probe) Capabilities(ctx context.Context) protocol.Capabilities {
 		c.Update = p.Update()
 	}
 	for _, name := range Tools {
-		path, err := p.LookPath(name)
-		if err != nil {
+		f, ok := p.find(name)
+		if !ok {
 			continue
 		}
-		t := protocol.Tool{Name: name}
-		if out, err := p.Run(ctx, path, protocol.ToolVersionArgs(name)...); err == nil {
-			t.Version = versionLine(out)
+		t := protocol.Tool{Name: name, Version: versionLine([]byte(f.Version))}
+		if t.Version == "" && !f.NoRun {
+			if out, err := p.Run(ctx, f.Path, protocol.ToolVersionArgs(name)...); err == nil {
+				t.Version = versionLine(out)
+			}
 		}
 		c.Tools = append(c.Tools, t)
+		switch f.Origin {
+		case protocol.ToolOriginPath, protocol.ToolOriginFound, protocol.ToolOriginInstalled:
+			if c.ToolOrigins == nil {
+				c.ToolOrigins = map[string]string{}
+			}
+			c.ToolOrigins[name] = f.Origin
+		}
+	}
+	if p.Installable != nil {
+		for _, name := range p.Installable() {
+			// Only a probed tool of the protocol's closed list that the runner does not have, each once.
+			if _, sdk := protocol.SDKOfTool(name); sdk && slices.Contains(Tools, name) && !c.CanInstall(name) &&
+				!slices.ContainsFunc(c.Tools, func(t protocol.Tool) bool { return t.Name == name }) {
+				c.Installable = append(c.Installable, name)
+			}
+		}
+		slices.Sort(c.Installable)
 	}
 	return c
+}
+
+// find is Find, or LookPath for a probe without one.
+func (p *Probe) find(name string) (Found, bool) {
+	if p.Find != nil {
+		f, ok := p.Find(name)
+		return f, ok && f.Path != ""
+	}
+	path, err := p.LookPath(name)
+	if err != nil {
+		return Found{}, false
+	}
+	return Found{Path: path}, true
 }
 
 // Storage measures runner-data and, under WSL2, the Windows volume. A volume that cannot be measured is left out.

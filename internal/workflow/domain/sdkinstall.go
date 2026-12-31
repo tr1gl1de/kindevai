@@ -150,14 +150,15 @@ func (f SDKFailure) holds(c RunnerCandidate, now time.Time, tries int) bool {
 // sdkTools are the tools a failed install was to bring: the SDK's own, or every tool a runner installs when the
 // failure names none of them.
 func sdkTools(sdk string) []string {
-	switch sdk {
-	case "go":
-		return []string{"go"}
-	case "node":
-		return []string{"node", "npm"}
+	if tools, ok := toolsOfSDK[sdk]; ok {
+		return tools
 	}
 	return []string{"go", "node", "npm"}
 }
+
+// toolsOfSDK names the tools each SDK brings. A map and no switch: the panel's contract test reads this file's
+// case labels as the list of failure codes (SDKInstallAction).
+var toolsOfSDK = map[string][]string{"go": {"go"}, "node": {"node", "npm"}}
 
 // Tools are the tools the failed install was to bring.
 func (f SDKFailure) Tools() []string { return sdkTools(f.SDK) }

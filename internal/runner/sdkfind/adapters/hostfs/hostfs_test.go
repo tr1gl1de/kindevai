@@ -43,6 +43,29 @@ func self() domain.Owner {
 	return domain.Owner{UID: uint32(os.Getuid()), GID: uint32(os.Getgid())}
 }
 
+// sameUser: the same user and primary group (an Owner has a slice, so == does not compile).
+func sameUser(a, b domain.Owner) bool { return a.UID == b.UID && a.GID == b.GID }
+
+// otherGroup is a group to give a file that is not the primary one of the tests' user: a supplementary group of
+// it or, for root (who may give any), a made-up one. Without either the test is skipped.
+func otherGroup(t *testing.T) uint32 {
+	t.Helper()
+	gids, err := os.Getgroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range gids {
+		if g != os.Getgid() {
+			return uint32(g)
+		}
+	}
+	if os.Getuid() == 0 {
+		return 54321
+	}
+	t.Skip("the tests' user has no supplementary group")
+	return 0
+}
+
 // finder looks nothing up on PATH unless onPATH names the tool.
 func (m machine) finder(goos string, onPATH map[string]string) *hostfs.Finder {
 	return &hostfs.Finder{
@@ -156,7 +179,8 @@ func TestFindInVersionManagersAndStandardDirs(t *testing.T) {
 			got, ok := m.finder(tt.goos, nil).Find(tt.tool)
 			got.Version = "" // TestFoundVersion
 			want := hostfs.Found{Tool: tt.tool, Path: at(tt.want), Dir: filepath.Dir(at(tt.want)),
-				Origin: domain.OriginFound, Source: tt.wantSource, InHome: strings.HasPrefix(tt.want, "~/")}
+				Origin: domain.OriginFound, Source: tt.wantSource, InHome: strings.HasPrefix(tt.want, "~/"),
+				UserWritable: true} // the tests' user made every file: TestFoundUserWritable
 			if !ok || got != want {
 				t.Fatalf("Find(%q) = %+v, %v; want %+v", tt.tool, got, ok, want)
 			}
@@ -245,7 +269,7 @@ func TestNewWithoutHOME(t *testing.T) {
 	if f.Layout.Home != want {
 		t.Fatalf("home %q, want the user database's %q", f.Layout.Home, want)
 	}
-	if f.Self != self() {
+	if !sameUser(f.Self, self()) {
 		t.Fatalf("self %+v, want %+v", f.Self, self())
 	}
 	if len(domain.Locations("go", f.Layout)) == 0 {
@@ -512,7 +536,8 @@ func TestFindRejectsWhatAnotherUserCanReplace(t *testing.T) {
 			m.symlink("../Cellar/go/1.22.3/bin/go", m.inRoot("/opt/homebrew/bin/go"))
 			chmod(m, m.inRoot("/opt/homebrew/Cellar/go"), 0o777)
 		}},
-		{"owned by another user than the runner's and root", "go", other, func(m machine) {
+		// as root the file is root's, which every runner trusts: domain.TestOwnerTrusts has the case then
+		{notAsRoot + "owned by another user than the runner's and root", "go", other, func(m machine) {
 			m.file(m.inRoot("/usr/local/go/bin/go"), 0o755)
 		}},
 		{"a file another group may write", "go", domain.Owner{UID: self().UID, GID: self().GID + 1}, func(m machine) {
@@ -527,6 +552,9 @@ func TestFindRejectsWhatAnotherUserCanReplace(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			if strings.HasPrefix(tt.name, notAsRoot) && os.Getuid() == 0 {
+				t.Skip("the tests run as root")
+			}
 			m := newMachine(t)
 			tt.setup(m)
 			goos := "linux"
@@ -567,13 +595,179 @@ func TestFindRejectsWhatAnotherUserCanReplace(t *testing.T) {
 	})
 }
 
+// notAsRoot starts the name of a case that cannot be set up by root.
+const notAsRoot = "not as root: "
+
+// Regression: Homebrew's installer makes its prefix ug=rwx with the group admin, which is a supplementary group
+// of the user (the primary one on macOS is staff). Such a prefix is found; one a group the runner's user is not
+// in may write is not.
+func TestFindHomebrewWritableBySupplementaryGroup(t *testing.T) {
+	t.Parallel()
+	admin := otherGroup(t)
+	setup := func(t *testing.T) (machine, string) {
+		m := newMachine(t)
+		m.file(m.inRoot("/opt/homebrew/Cellar/go/1.22.3/bin/go"), 0o775)
+		link := m.symlink("../Cellar/go/1.22.3/bin/go", m.inRoot("/opt/homebrew/bin/go"))
+		for _, d := range []string{"/opt/homebrew", "/opt/homebrew/bin", "/opt/homebrew/Cellar",
+			"/opt/homebrew/Cellar/go", "/opt/homebrew/Cellar/go/1.22.3", "/opt/homebrew/Cellar/go/1.22.3/bin"} {
+			if err := os.Chown(m.inRoot(d), -1, int(admin)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(m.inRoot(d), 0o775); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return m, link
+	}
+	t.Run("a group the runner's user is in: found", func(t *testing.T) {
+		t.Parallel()
+		m, want := setup(t)
+		f := m.finder("darwin", nil)
+		f.Self.Groups = []uint32{f.Self.GID, admin}
+		got, ok := f.Find("go")
+		if !ok || got.Path != want || got.Source != domain.SourceHomebrew {
+			t.Fatalf("Find(go) = %+v, %v; want %s", got, ok, want)
+		}
+		if got.InHome || !got.UserWritable {
+			t.Fatalf("Find(go) = %+v, want outside the home directory and writable by the runner's user", got)
+		}
+	})
+	t.Run("a group the runner's user is not in: not found", func(t *testing.T) {
+		t.Parallel()
+		m, _ := setup(t)
+		f := m.finder("darwin", nil) // no supplementary groups
+		if got, ok := f.Find("go"); ok {
+			t.Fatalf("Find(go) = %+v, want nothing", got)
+		}
+	})
+	t.Run("New takes the groups of the process", func(t *testing.T) {
+		t.Parallel()
+		f := hostfs.New(nil)
+		if !slices.Contains(f.Self.Groups, admin) && os.Getuid() != 0 {
+			t.Fatalf("groups %v, want %d among them", f.Self.Groups, admin)
+		}
+	})
+}
+
+// UserWritable says what InHome cannot: a place outside the home directory that the runner's user owns can be
+// written by a session of the same user as well.
+func TestFoundUserWritable(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, goos, tool, file string
+		inHome                 bool
+	}{
+		{"a version manager in the home directory", "linux", "node", "~/.nvm/versions/node/v20.11.1/bin/node", true},
+		{"~/.local/bin", "linux", "make", "~/.local/bin/make", true},
+		{"a Homebrew prefix of the runner's user", "darwin", "go", "/opt/homebrew/bin/go", false},
+		{"Linuxbrew of the runner's user", "linux", "git", "/home/linuxbrew/.linuxbrew/bin/git", false},
+		{"/usr/local/go unpacked by the runner's user", "linux", "go", "/usr/local/go/bin/go", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := newMachine(t)
+			if rel, ok := strings.CutPrefix(tt.file, "~/"); ok {
+				m.file(m.inHome(rel), 0o755)
+			} else {
+				m.file(m.inRoot(tt.file), 0o755)
+			}
+			got, ok := m.finder(tt.goos, nil).Find(tt.tool)
+			if !ok || got.InHome != tt.inHome || !got.UserWritable {
+				t.Fatalf("Find(%q) = %+v, %v; want InHome %v and UserWritable", tt.tool, got, ok, tt.inHome)
+			}
+		})
+	}
+	t.Run("root's installation nobody else may write: not writable", func(t *testing.T) {
+		t.Parallel()
+		if os.Getuid() != 0 {
+			t.Skip("only root can make root's files; domain.TestOwnerCanWrite has the rule")
+		}
+		m := newMachine(t)
+		m.file(m.inRoot("/usr/local/go/bin/go"), 0o755)
+		f := m.finder("linux", nil)
+		f.Self = domain.Owner{UID: 1000, GID: 1000}
+		if got, ok := f.Find("go"); !ok || got.UserWritable {
+			t.Fatalf("Find(go) = %+v, %v; want it found and not writable by the runner's user", got, ok)
+		}
+	})
+}
+
+// Every link of a chain is checked, not only where the chain ends: a link outside the installation can be
+// pointed elsewhere by whoever owns its directory after the check.
+func TestFindChecksEveryLinkOfAChain(t *testing.T) {
+	t.Parallel()
+	rejects := []struct {
+		name, tool string
+		setup      func(m machine)
+	}{
+		{"a middle link outside the installation (alternatives)", "node", func(m machine) {
+			m.file(m.inRoot("/usr/bin/nodejs"), 0o755)
+			m.symlink(m.inRoot("/usr/bin/nodejs"), m.inRoot("/etc/alternatives/node"))
+			m.symlink(m.inRoot("/etc/alternatives/node"), m.inRoot("/usr/bin/node"))
+		}},
+		{"a directory link that leaves the installation and comes back", "node", func(m machine) {
+			m.file(m.inHome(".nvm/store/v20.11.1/bin/node"), 0o755)
+			m.symlink(m.inHome(".nvm/store/v20.11.1"), m.inRoot("/tmp/hop"))
+			m.symlink(m.inRoot("/tmp/hop"), m.inHome(".nvm/versions/node/v20.11.1"))
+		}},
+		{"a link in a directory anyone may write, to a good binary", "go", func(m machine) {
+			m.file(m.inRoot("/usr/local/go/pkg/tool/go"), 0o755)
+			m.symlink("../shared/go", m.inRoot("/usr/local/go/bin/go"))
+			m.symlink("../pkg/tool/go", m.inRoot("/usr/local/go/shared/go"))
+			if err := os.Chmod(m.inRoot("/usr/local/go/shared"), 0o777); err != nil {
+				m.t.Fatal(err)
+			}
+		}},
+		{"links that go round", "go", func(m machine) {
+			m.symlink("gofmt", m.inRoot("/usr/local/go/bin/go"))
+			m.symlink("go", m.inRoot("/usr/local/go/bin/gofmt"))
+		}},
+		{"a relative link that climbs out and back by another name", "go", func(m machine) {
+			m.file(m.inRoot("/usr/local/go/bin/go.real"), 0o755)
+			m.symlink(m.inRoot("/usr/local/go"), m.inRoot("/usr/local/alias"))
+			m.symlink("../../alias/bin/go.real", m.inRoot("/usr/local/go/bin/go"))
+		}},
+	}
+	for _, tt := range rejects {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := newMachine(t)
+			tt.setup(m)
+			if got, ok := m.finder("linux", nil).Find(tt.tool); ok {
+				t.Fatalf("Find(%q) = %+v, want nothing", tt.tool, got)
+			}
+		})
+	}
+	t.Run("a chain of links inside the installation is accepted", func(t *testing.T) {
+		t.Parallel()
+		m := newMachine(t)
+		m.file(m.inHome(".nvm/versions/node/v20.11.1/lib/node_modules/npm/bin/npm-cli.js"), 0o755)
+		m.symlink("npm/bin/npm-cli.js", m.inHome(".nvm/versions/node/v20.11.1/lib/node_modules/npm-cli"))
+		m.symlink("node_modules", m.inHome(".nvm/versions/node/v20.11.1/lib/modules"))
+		want := m.symlink("../lib/modules/npm-cli", m.inHome(".nvm/versions/node/v20.11.1/bin/npm"))
+		if got, ok := m.finder("linux", nil).Find("npm"); !ok || got.Path != want {
+			t.Fatalf("Find(npm) = %+v, %v; want %s", got, ok, want)
+		}
+	})
+	t.Run("an absolute link that names the installation by its real path is accepted", func(t *testing.T) {
+		t.Parallel()
+		m := newMachine(t)
+		real := m.file(m.inRoot("/usr/lib/go-1.22/bin/go"), 0o755)
+		want := m.symlink(real, m.inRoot("/usr/bin/go"))
+		if got, ok := m.finder("linux", nil).Find("go"); !ok || got.Path != want {
+			t.Fatalf("Find(go) = %+v, %v; want %s", got, ok, want)
+		}
+	})
+}
+
 func TestNewUsesTheProcessHome(t *testing.T) {
 	t.Parallel()
 	f := hostfs.New(func(string) (string, error) { return "/on/path", nil })
 	if home, err := os.UserHomeDir(); err == nil && f.Layout.Home != home {
 		t.Fatalf("home %q, want %q", f.Layout.Home, home)
 	}
-	if f.Layout.FSRoot != "" || f.Layout.GOOS == "" || f.Self != self() {
+	if f.Layout.FSRoot != "" || f.Layout.GOOS == "" || !sameUser(f.Self, self()) {
 		t.Fatalf("layout %+v, self %+v", f.Layout, f.Self)
 	}
 	if got, ok := f.Find("go"); !ok || got.Origin != domain.OriginPath || got.Path != "/on/path" {

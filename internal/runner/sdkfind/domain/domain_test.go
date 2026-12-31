@@ -126,7 +126,7 @@ func TestLocationsInHomeAreMarked(t *testing.T) {
 
 func TestOwnerTrusts(t *testing.T) {
 	t.Parallel()
-	self := domain.Owner{UID: 1000, GID: 1000}
+	self := domain.Owner{UID: 1000, GID: 1000, Groups: []uint32{1000, 80, 20}}
 	tests := []struct {
 		name     string
 		uid, gid uint32
@@ -146,15 +146,52 @@ func TestOwnerTrusts(t *testing.T) {
 		{"another group may write", 1000, 50, 0o775, false},
 		{"root's group may write", 0, 0, 0o775, false},
 		{"another group may only read", 1000, 50, 0o750, true},
+		{"a supplementary group of the runner may write (Homebrew: admin)", 1000, 80, 0o775, true},
+		{"root's, a supplementary group of the runner may write", 0, 80, 0o775, true},
+		{"another user's, a supplementary group of the runner may write", 1001, 80, 0o775, false},
+		{"a supplementary group may write, and anyone", 1000, 80, 0o777, false},
 	}
 	for _, tt := range tests {
 		if got := self.Trusts(tt.uid, tt.gid, tt.perm); got != tt.want {
 			t.Errorf("%s: Trusts(%d, %d, %v) = %v, want %v", tt.name, tt.uid, tt.gid, tt.perm, got, tt.want)
 		}
 	}
+	if (domain.Owner{UID: 1000, GID: 1000}).Trusts(1000, 80, 0o775) {
+		t.Error("without supplementary groups only the primary group may write")
+	}
 	root := domain.Owner{}
 	if !root.Trusts(0, 0, 0o775) || root.Trusts(1000, 1000, 0o755) {
 		t.Error("a runner that is root trusts root's files only")
+	}
+}
+
+// CanWrite is what Found.UserWritable is told from: the runner's user, and so a session of an AI CLI that runs
+// as it, can change the file or directory.
+func TestOwnerCanWrite(t *testing.T) {
+	t.Parallel()
+	self := domain.Owner{UID: 1000, GID: 1000, Groups: []uint32{1000, 80}}
+	tests := []struct {
+		name     string
+		uid, gid uint32
+		perm     fs.FileMode
+		want     bool
+	}{
+		{"its own", 1000, 1000, 0o755, true},
+		{"its own, read-only (it can chmod)", 1000, 1000, 0o555, true},
+		{"root's, nobody else may write", 0, 0, 0o755, false},
+		{"root's, its primary group may write", 0, 1000, 0o775, true},
+		{"root's, a supplementary group of its may write", 0, 80, 0o775, true},
+		{"root's, its group may only read", 0, 80, 0o755, false},
+		{"root's, another group may write", 0, 50, 0o775, false},
+		{"anyone may write", 0, 0, 0o777, true},
+	}
+	for _, tt := range tests {
+		if got := self.CanWrite(tt.uid, tt.gid, tt.perm); got != tt.want {
+			t.Errorf("%s: CanWrite(%d, %d, %v) = %v, want %v", tt.name, tt.uid, tt.gid, tt.perm, got, tt.want)
+		}
+	}
+	if !(domain.Owner{}).CanWrite(0, 0, 0o755) {
+		t.Error("a runner that is root can write everywhere")
 	}
 }
 
@@ -202,6 +239,16 @@ func TestVersionOf(t *testing.T) {
 		"system":                       "",
 		"":                             "",
 		"v20.11.1":                     "", // the prefix is the location's, not the version's
+		"1.22.3+build.5":               "1.22.3+build.5",
+		"1.2.3.4":                      "1.2.3.4",
+		"1.2.3.4-rc1":                  "1.2.3.4-rc1",
+		"1.":                           "",
+		"1..2":                         "",
+		".1":                           "",
+		"1.2.3.4.5":                    "", // more numbers than a version has
+		"1.2.3.":                       "",
+		"1.2-rc.":                      "",
+		"1.2-":                         "1.2-",
 		"1.2 && id":                    "",
 		"1.2\n3":                       "",
 		"1.2/../..":                    "",
@@ -222,7 +269,9 @@ func TestCompareVersions(t *testing.T) {
 		{"1.9", "1.21.13", "1.22rc1", "1.22", "1.22.0", "1.22.3"},
 		{"latest", "lts", "system", "0.1", "22", "22.3.0"},
 		{"", "1"},
-		{"99999999999999999999.1", "1.0"}, // not a version number: an alias
+		{"99999999999999999999.1", "1.0"},       // not a version number: an alias
+		{"1.2.3.4.5", "1.2.3.4-rc1", "1.2.3.4"}, // a fifth number: no version, below every version
+		{"1.", "1..2", "latest", "0.0.1", "1", "1.2"},
 	} {
 		for i := range asc {
 			for j := range asc {

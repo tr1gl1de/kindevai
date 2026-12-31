@@ -5483,6 +5483,8 @@ export const en = {
       orchestrator_action_interrupted: "Orchestrator action interrupted, effect unknown",
       orchestrator_run_stopped: "Orchestrator answer stopped",
       orchestrator_run_placed: "Main chat answer sent to a machine",
+      orchestrator_attachment_uploaded: "Orchestrator chat attachment uploaded",
+      orchestrator_attachment_removed: "Orchestrator chat attachment removed",
       network_profile_created: "Network profile created",
       network_profile_updated: "Network profile changed",
       network_profile_deleted: "Network profile deleted",

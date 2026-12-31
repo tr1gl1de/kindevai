@@ -19,7 +19,8 @@ that loses its record stops.
    #         docker compose cp cp:/data/backup.tar.gz . && docker compose cp cp:/data/backup.key .
    ```
    The archive holds a manifest (format, version, schema, installation id, SHA-256 of every file), the database and
-   `data/artifacts/`. **The encryption key is never inside it.** You choose explicitly: `--key-out` writes it to a
+   `data/artifacts/` (agents' files, reports and the attachments of plan chats, cards and chats with the orchestrator:
+   `artifacts/chat-attachments`). **The encryption key is never inside it.** You choose explicitly: `--key-out` writes it to a
    separate 0600 file, `--without-key` leaves it out and you copy the key file yourself. Whoever has both the archive
    and the key can read every stored secret — move them over different channels and delete leftover copies.
 3. **Stop the old Control Plane** (`docker compose down`) so that two instances never run at once.

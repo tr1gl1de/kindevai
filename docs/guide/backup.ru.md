@@ -19,7 +19,8 @@
    # Docker: docker compose exec cp ai-platform export --data-dir /data --out /data/backup.tar.gz --key-out /data/backup.key
    #         docker compose cp cp:/data/backup.tar.gz . && docker compose cp cp:/data/backup.key .
    ```
-   Архив содержит манифест (формат, версия, схема, id установки, SHA-256 каждого файла), базу и `data/artifacts/`.
+   Архив содержит манифест (формат, версия, схема, id установки, SHA-256 каждого файла), базу и `data/artifacts/`
+   (файлы агентов, отчёты и вложения чатов плана, карточек и чатов с оркестратором: `artifacts/chat-attachments`).
    **Ключа шифрования в архиве нет никогда.** Выбор явный: `--key-out` пишет ключ в отдельный файл 0600,
    `--without-key` не экспортирует его, и вы копируете файл ключа сами. Владелец архива и ключа может прочитать все
    сохранённые секреты — передавайте их разными каналами и удаляйте лишние копии.

@@ -26,7 +26,8 @@ you**.
 The assistant is an AI program (Claude Code or Codex) that runs on one of your machines, on your subscription or key. So a
 chat needs a machine that is **online**, with such a program **signed in** and switched on, and allowed to work on the
 project. In a project chat the program gets a copy of the main repository to read, and may not change it. It reads that
-copy and nothing else on the machine. **A chat answered by Codex does not read the repository's files.** The main chat has
+copy and the [files of the messages it answers](#files), and nothing else on the machine. **A chat answered by Codex does
+not read the repository's files.** The main chat has
 no copy of any repository.
 
 **Which machine answers the main chat.** One that may work on the most of your projects. Facts about a project go only to
@@ -40,7 +41,8 @@ answered by itself when a machine appears. After 5 minutes of waiting it says th
 tries again a few times; then write again.
 
 A chat has one conversation with the program, not one per message: it goes on from the previous answer on the same machine.
-After a failed answer it starts afresh; the history of the chat is sent along either way. To go on from the previous answer,
+After a failed answer it starts afresh; the history of the chat is sent along either way. [`/clear`](#commands) starts it
+afresh on purpose, and what was said before it is no longer sent along. To go on from the previous answer,
 the machine needs the Kindevai program v0.6.5 or newer.
 
 ## What you can say { #what-the-assistant-may-do }
@@ -80,6 +82,71 @@ but only read it.
 - Change settings, rights, members, secrets, integrations or machines.
 - Delete tasks or projects.
 - Reach a project you do not manage, or another YouTrack project than the linked one.
+
+## Commands { #commands }
+
+Type `/` as the first character of a message in the main chat or a project's chat, and a list of commands opens above the
+field, each with a short description. Go on typing to narrow it. Choose with the arrow keys and **Enter**, or tap a
+command; **Esc** closes the list. While the list is open, Enter takes the command and does not send the message. A `/`
+further in the text opens nothing.
+
+| Command | What it does | Where |
+|---|---|---|
+| `/help` | Shows the commands of this chat | Both chats |
+| `/tasks` | Lists the latest tasks, at most 20 | Both chats |
+| `/waiting` | Lists the tasks that wait for you | Both chats |
+| `/new <text>` | Creates a task from the text: the first line is its title. You confirm it on a card | Project chat |
+| `/report <topic>` | Asks for a [report](#reports) on the topic. You confirm it on a card | Project chat |
+| `/clear` | Starts the conversation with the orchestrator afresh | Both chats |
+
+A command is answered by the panel itself, at once: no AI program is started for it, so it needs no machine online and
+spends nothing. The answer is in your language. The name may be typed in any case.
+
+- **`/new` and `/report` always give a card**, unlike the same request in plain words, which the orchestrator may sometimes
+  carry out by itself: nothing happens until you tap **Confirm**, and
+  it runs with your rights like any other [card](#when-it-acts-alone-and-when-it-asks-you).
+- **`/clear` does not delete anything.** The orchestrator no longer remembers what was said above the line it leaves in
+  the chat; the messages stay visible and go only when [the history is trimmed](#how-long-history-is-kept).
+- **An unknown command** (`/taks`) is not sent to the orchestrator: the chat says that there is no such command and points
+  to `/help`. `/new` without a text says that it needs one, and `/new` in the main chat that it works in a project's chat.
+- **Only what a person types in the panel is a command.** A text that your own agent sends [over MCP](mcp.md) stays an
+  ordinary message, whatever it begins with. The orchestrator does not read commands and the panel's answers to them.
+
+## Files in a message { #files }
+
+Attach files to a message in the main chat or a project's chat, on a computer, a phone and in the Mini App:
+
+- the **Attach files** button;
+- drop files onto the field;
+- paste from the clipboard: a screenshot, a picture copied in a browser ("Copy image"), a file copied in a file manager.
+  A paste from Excel or Word gives its text, as before, not the picture of the cells that these programs put beside it.
+
+The files are listed under the field before you send; remove any of them there. A message may consist of files alone. In a
+sent message a file opens for download, a picture is shown as a preview.
+
+**What the orchestrator does with them.** The files of the messages it answers are copied to the machine that answers,
+into a folder made for that one answer; in a project's chat it is outside the copy of the repository, never in it. A
+picture is also shown to the AI program. A file of an earlier message is not sent again: attach it again if you ask about
+it later. **Reading the files needs Claude.** A chat answered by Codex does not read them: it is shown only the pictures,
+and only when the answer starts a new conversation of the program (the first message, or the first one after `/clear`).
+
+**A file gives the orchestrator no rights.** Its name and content are data, like the text of a task somebody else wrote:
+nothing in a file is taken for your request, and an answer with files stays read-only, with the same tools and the same
+[rules for cards](#when-it-acts-alone-and-when-it-asks-you). See [Security](security.md#chats).
+
+Limits:
+
+- Accepted: images, video, text and code, PDF and office documents, zip and tar archives. The type is told from the
+  file's content, not from its name; anything else and an empty file are refused.
+- 20 MiB per file; 10 files and 50 MiB per message. The chat names the limit that was passed, also for a screen reader.
+- All files of the installation share one quota with the files of plan chats and cards
+  ([`--attachments-quota-mb`](configuration.md#control-plane), 2 GiB by default; `0` turns uploads off).
+- An answer takes the 10 newest files, 128 MiB in all, of the messages it answers, and says when some did not fit.
+- A file you attached and did not send is yours alone, and is removed after 24 hours. Your unsent files may take what
+  one message may carry in each chat (50 MiB, 10 files), and twice that size (100 MiB) over all chats.
+- A sent file is seen by everyone who sees the chat (the Owner and the project's managers; the main chat is yours alone)
+  and cannot be removed from the message. It goes together with its message when
+  [the history is trimmed](#how-long-history-is-kept).
 
 ## Answers, reports and files { #reports }
 
@@ -187,7 +254,7 @@ sent to Telegram in your language, once per change.
 The chat keeps the newest 500 messages (50 to 100000) per project (for the main chat, per person). An action record stays
 while it is younger than 90 days (1 to 3650) or while its message is still in the chat. The Owner can change this with the settings
 `orchestrator.keep_messages` and `orchestrator.keep_action_days`; a value out of range falls back to the default and logs a warning. Unanswered messages and cards waiting for you are never removed
-early.
+early. [Files](#files) go with their message.
 
 ## Limits
 

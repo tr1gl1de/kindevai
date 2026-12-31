@@ -150,10 +150,18 @@ repository files. All of it is untrusted data.
 - **The token of an answer.** When the program on a machine asks the panel for tools, it gets a token made for that one
   answer or attempt: it stops working when the run ends, is held in memory only and is masked in output. It reaches only the
   projects of that run; a task agent's token only reads. An answer can make at most 40 calls.
-- **On the machine** a chat turn reads its copy of the repository and nothing else: the user settings of Claude Code that
+- **On the machine** a chat turn reads its copy of the repository and the files of the messages it answers (next
+  point), and nothing else: the user settings of Claude Code that
   would widen reading are not loaded, and Codex has its shell switched off, so it reads no files. This needs an up-to-date
   [machine program](upgrading.md#update-agent).
-- Your words and the facts of a project go to the AI provider of the program that answers.
+- **Files and commands.** A [file attached to a message](orchestrator.md#files) is untrusted data too. Its type is told
+  from its bytes and its name is reduced to a display name, never a path. It is downloaded only by those who may read the
+  chat, as a download and never as a page of the panel. The machine that answers fetches it with a short-lived token bound
+  to that machine and that one answer, into a folder outside the copy of the repository. The answer stays read-only with
+  the same tools: a file cannot ask for an action. [Commands](orchestrator.md#commands) are run by the panel under the
+  rights of the person who typed them; `/new` and `/report` wait for a tap, and a `/` in a message sent over MCP is no
+  command.
+- Your words, the files you attach and the facts of a project go to the AI provider of the program that answers.
 
 ## Your own agents (MCP) { #mcp }
 

@@ -103,7 +103,33 @@ project's managers) and the **task chat**. A read-only AI CLI on a runner answer
 - **History:** the Owner's settings `orchestrator.keep_messages` (default 500) and `orchestrator.keep_action_days` (default 90)
   bound what is kept (messages 50..100000, days 1..3650; an out-of-range value falls back to the default and logs a warning). An action is kept while it is younger than the limit or while its message is still in the chat.
 
-**Limits.** A chat turn reads its checkout only; Codex chat turns have no shell and read no files (runner update needed).
+- **Commands:** a message a person types in the panel that begins with `/` and a name is answered by the Control Plane
+  (context `orchestrator`), never by the CLI: no run is started. Catalog (`GET /api/projects/{id}/orchestrator/commands`
+  and `GET /api/orchestrator/commands`, for whoever may use the chat): `/help`, `/tasks` and `/waiting` (at most 20 tasks,
+  read with the caller's rights), `/new <text>` and `/report <topic>` (project chat only; always a card, through the same
+  action log, checks and audit as the model's actions), `/clear` (the next run starts a new CLI session and is told nothing
+  from before it; the history stays until retention). The reply is a platform message with a notice code
+  (`command_help`, `command_tasks`, `command_waiting`, `command_unknown`, `command_unavailable`, `command_usage`,
+  `command_held`, `chat_cleared`) that the UI words in EN/RU; the user's message carries `command`. An unknown name gets
+  `command_unknown` and is not sent to the CLI. A replay with the same `requestKey` does not run the command again. A
+  message with origin MCP (`ask_project`) is never parsed as a command. A `/` that is not the first visible character, a
+  path (`/etc/hosts`) and a lone `/` are ordinary text.
+- **Files:** `POST .../orchestrator/attachments` (multipart, part `file`) stores the caller's draft, `POST .../messages`
+  binds drafts by id (`attachments`) in the transaction that stores the message; with a file the text may be empty.
+  `GET .../attachments/limits`, `GET|DELETE .../attachments/{id}`. The plan chat's intake applies: type from the bytes
+  (images, video, text, PDF/office, zip/tar), 20 MiB per file, 10 files and 50 MiB per message, the shared quota
+  `--attachments-quota-mb`; a person's unsent files are bounded per chat (one message's worth) and over all chats
+  (100 MiB). A sent file is downloaded by whoever may read the chat, a draft by its uploader only; anything else is 404,
+  another chat's file and another person's draft included. Downloads are served as attachments with `nosniff` and a
+  sandbox CSP (raster images inline). Files live under `<data>/artifacts/chat-attachments/<session>/` and are part of
+  `ai-platform export`. A run gets the files of the messages it answers (newest first, at most 10 files and 128 MiB) in
+  `execution.assign` `attachments`, each with a download token bound to the runner and the attempt
+  (`GET /runner/attachments/{id}`, refused for another runner or a finished attempt); the runner puts them into the
+  attempt's directory, outside the checkout. The prompt lists them in an `<untrusted source="attachments">` block; the run
+  keeps the chat role (read-only) and its set of tools. Rows go with their message or chat (history retention, a deleted
+  project or account); the 10-minute sweep removes drafts older than 24 hours and stored files without a row.
+
+**Limits.** Codex chat turns do not read attached files (pictures are passed to a new session only). A chat turn reads its checkout only; Codex chat turns have no shell and read no files (runner update needed).
 The assistant's CLI can read the repository checkout and may echo it into a reply; replies get only line-level
 redaction (`redact.Lines`). "Named" means the task id or key appears in the text of the person who wrote the message. `create_task`
 runs without a card only for an imperative at the start of a sentence or clause ("create a task ...", "please add a ticket ...";

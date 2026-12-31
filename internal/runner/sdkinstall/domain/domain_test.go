@@ -278,7 +278,9 @@ func TestStaleKeepsRecentHeldAndTheNewestThree(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
 	rel := func(patch int) Release { return Release{SDK: SDKGo, Version: v(1, 27, patch)} }
-	in := func(patch int, ago time.Duration) Installed { return Installed{Release: rel(patch), UsedAt: now.Add(-ago)} }
+	in := func(patch int, ago time.Duration) Installed {
+		return Installed{Release: rel(patch), UsedAt: now.Add(-ago)}
+	}
 	day := 24 * time.Hour
 	installed := []Installed{in(0, 40*day), in(1, 30*day), in(2, 3*day), in(3, 2*day), in(4, time.Hour), in(5, 10*day), in(6, 23*time.Hour)}
 	held := func(r Release) bool { return r == rel(1) }

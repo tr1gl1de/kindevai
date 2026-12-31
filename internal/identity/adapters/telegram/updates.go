@@ -4,6 +4,11 @@
 // durable inbox (dedup by callback id) and only then confirms the update and answers the callback. The bot token
 // is read per poll and never reaches errors or logs.
 //
+// The Owner's connection settings apply at runtime: every call takes its HTTP client from PollerConfig.Transport
+// (the platform's Telegram transport, which follows the saved proxy), the mode "always" keeps the long poll open
+// without anything pending, and Reconfigure ends the long poll in flight so the next one starts on the new settings
+// with the same offset.
+//
 // Single consumer: Telegram delivers each update to one getUpdates caller and refuses getUpdates (409) while a
 // webhook is set. This poller is the only reader of the bot's updates and skips (confirms) callbacks that are not
 // step-up answers; a later feature with its own inline buttons must be routed through here, not a second reader
@@ -11,16 +16,15 @@
 package telegram
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/identity/domain"
@@ -56,8 +60,17 @@ type PollerConfig struct {
 	Pending func(ctx context.Context) (bool, error)   // whether a challenge waits for an answer
 	Inbox   Receiver
 	APIBase string
-	Client  *http.Client
-	Logger  *slog.Logger
+	// Transport gives the client of every Bot API call (see Transport); nil uses Client.
+	Transport Transport
+	// Client is used without a Transport (default: a client with a timeout of LongPoll + 10s).
+	Client *http.Client
+	// Always reports the update mode "always": poll all the time, not only while something is pending. It is asked
+	// before every poll, so a saved change applies without a restart; nil is "on demand".
+	Always func(ctx context.Context) (bool, error)
+	// Classify names the reason of a failed call of Transport's client (the transport's reason code); optional.
+	Classify func(err error) string
+	Now      func() time.Time // default time.Now
+	Logger   *slog.Logger
 	// LongPoll is the getUpdates timeout (default 20s); Idle re-checks Pending without a wake-up (default 30s);
 	// Backoff waits after a failed poll (default 5s).
 	LongPoll, Idle, Backoff time.Duration
@@ -71,12 +84,18 @@ type Route struct {
 	Pending func(ctx context.Context) (bool, error)
 }
 
-// Poller fetches callback updates while step-up challenges are pending.
+// Poller fetches callback updates while step-up challenges are pending, or all the time in the mode "always".
 type Poller struct {
 	cfg    PollerConfig
 	routes []Route // set before Run
 	wake   chan struct{}
-	offset int64 // next update id to fetch; touched only by the Run goroutine (or a test calling PollOnce)
+
+	pollMu sync.Mutex // one getUpdates at a time: Telegram answers 409 to a second reader
+	offset int64      // next update id to fetch; guarded by pollMu
+
+	mu     sync.Mutex
+	cancel context.CancelFunc // ends the long poll in flight; nil between polls
+	status PollStatus
 }
 
 // NewPoller returns a poller with cfg's defaults applied.
@@ -95,6 +114,9 @@ func NewPoller(cfg PollerConfig) *Poller {
 	}
 	if cfg.Client == nil {
 		cfg.Client = &http.Client{Timeout: cfg.LongPoll + 10*time.Second}
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
@@ -153,24 +175,79 @@ func (p *Poller) wait(ctx context.Context, d time.Duration) {
 	}
 }
 
+// Reconfigure applies changed connection settings (the proxy, the update mode) now: the long poll in flight is
+// ended and Run starts the next one, which takes its client from the Transport again. Nothing is lost or repeated:
+// the offset stays in memory, an interrupted getUpdates confirms nothing, and an update that is fetched twice is
+// dropped by the inbox (same callback id). It is safe to call from any goroutine, also when nothing is polling.
+func (p *Poller) Reconfigure() {
+	p.mu.Lock()
+	if p.cancel != nil {
+		p.cancel()
+	}
+	p.mu.Unlock()
+	p.Wake()
+}
+
+// Status is the outcome of the last poll.
+func (p *Poller) Status() PollStatus {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.status
+}
+
+func (p *Poller) setStatus(err error) {
+	st := PollStatus{State: PollOK, At: p.cfg.Now().UTC()}
+	if err != nil {
+		st.State, st.Reason = PollFailed, ReasonOf(err)
+	}
+	p.mu.Lock()
+	p.status = st
+	p.mu.Unlock()
+}
+
+// always reports the mode "always"; a failure to read the mode falls back to polling on demand.
+func (p *Poller) always(ctx context.Context) bool {
+	if p.cfg.Always == nil {
+		return false
+	}
+	on, err := p.cfg.Always(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			p.cfg.Logger.Error("reading the Telegram update mode", "err", err)
+		}
+		return false
+	}
+	return on
+}
+
 // Run polls until ctx ends.
 func (p *Poller) Run(ctx context.Context) {
 	for ctx.Err() == nil {
-		pending, err := p.pending(ctx)
-		if err != nil {
-			if ctx.Err() == nil {
-				p.cfg.Logger.Error("checking pending Telegram answers", "err", err)
+		always := p.always(ctx)
+		if !always {
+			pending, err := p.pending(ctx)
+			if err != nil {
+				if ctx.Err() == nil {
+					p.cfg.Logger.Error("checking pending Telegram answers", "err", err)
+				}
+				p.wait(ctx, p.cfg.Backoff)
+				continue
 			}
-			p.wait(ctx, p.cfg.Backoff)
-			continue
+			if !pending {
+				p.wait(ctx, p.cfg.Idle)
+				continue
+			}
 		}
-		if !pending {
-			p.wait(ctx, p.cfg.Idle)
-			continue
-		}
-		if err := p.PollOnce(ctx); err != nil && ctx.Err() == nil {
-			p.cfg.Logger.Warn("polling Telegram for step-up answers", "err", err)
-			t := time.NewTimer(p.cfg.Backoff) // not woken early: a failing API must not be hammered
+		err := p.PollOnce(ctx)
+		switch {
+		case err == nil || ctx.Err() != nil || errors.Is(err, errReconfigured):
+		case always && errors.Is(err, ErrNoBot):
+			p.wait(ctx, p.cfg.Idle) // nothing to poll until a bot token is saved: not a failure worth a log line
+		default:
+			p.cfg.Logger.Warn("polling Telegram for callback answers", "reason", string(ReasonOf(err)), "err", err)
+			// Not woken early, neither by Wake nor by Reconfigure: a failing API (or the reader that answers 409)
+			// must not be hammered.
+			t := time.NewTimer(p.cfg.Backoff)
 			select {
 			case <-ctx.Done():
 			case <-t.C:
@@ -205,9 +282,23 @@ type apiResponse struct {
 	Result      json.RawMessage `json:"result"`
 }
 
+// errReconfigured: Reconfigure ended the long poll; nothing was fetched and nothing is wrong.
+var errReconfigured = errors.New("telegram: the long poll was restarted for new settings")
+
 // PollOnce runs one getUpdates long poll and forwards the step-up callbacks it returns. The offset advances only
-// past updates that were stored (or are not for step-up), so a storage failure fetches them again.
+// past updates that were stored (or are not for step-up), so a storage failure fetches them again. Concurrent
+// calls run one after another, and the outcome is kept for Status.
 func (p *Poller) PollOnce(ctx context.Context) error {
+	p.pollMu.Lock()
+	defer p.pollMu.Unlock()
+	err := p.pollOnce(ctx)
+	if ctx.Err() == nil && !errors.Is(err, errReconfigured) {
+		p.setStatus(err)
+	}
+	return err
+}
+
+func (p *Poller) pollOnce(ctx context.Context) error {
 	token, err := p.cfg.Token(ctx)
 	if errors.Is(err, domain.ErrNotFound) {
 		return ErrNoBot
@@ -222,8 +313,22 @@ func (p *Poller) PollOnce(ctx context.Context) error {
 	if p.offset > 0 {
 		q.Set("offset", strconv.FormatInt(p.offset, 10))
 	}
-	raw, err := p.call(ctx, token, http.MethodGet, "getUpdates?"+q.Encode(), nil)
+	// Only the long poll itself can be ended by Reconfigure; storing and answering what it returned goes on. The
+	// cancel is registered before the client is taken, so a change saved after that always ends this poll.
+	pollCtx, cancel := context.WithCancel(ctx)
+	p.mu.Lock()
+	p.cancel = cancel
+	p.mu.Unlock()
+	raw, err := p.call(pollCtx, token, http.MethodGet, "getUpdates?"+q.Encode(), nil)
+	p.mu.Lock()
+	p.cancel = nil
+	p.mu.Unlock()
+	reconfigured := pollCtx.Err() != nil && ctx.Err() == nil
+	cancel()
 	if err != nil {
+		if reconfigured && errors.Is(err, context.Canceled) { // an answer that came anyway (a 409) still counts
+			return errReconfigured
+		}
 		return err
 	}
 	var updates []update
@@ -254,46 +359,8 @@ func (p *Poller) PollOnce(ctx context.Context) error {
 }
 
 func (p *Poller) call(ctx context.Context, token, method, path string, body []byte) (json.RawMessage, error) {
-	var rd io.Reader
-	if body != nil {
-		rd = bytes.NewReader(body)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, p.cfg.APIBase+"/bot"+token+"/"+path, rd)
-	if err != nil {
-		return nil, errors.New("telegram: building request failed") // the URL holds the token: never echo it
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	resp, err := p.cfg.Client.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		var ue *url.Error
-		if errors.As(err, &ue) { // url.Error prints the URL, which holds the token
-			return nil, fmt.Errorf("telegram: request failed: %w", ue.Err)
-		}
-		return nil, errors.New("telegram: request failed")
-	}
-	defer func() { _ = resp.Body.Close() }()
-	var r apiResponse
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswerBytes+1))
-	if len(raw) > maxAnswerBytes {
-		return nil, fmt.Errorf("telegram: the answer is over Kindevai's limit of %d KiB", maxAnswerBytes>>10)
-	}
-	if err != nil {
-		return nil, errors.New("telegram: reading the answer failed")
-	}
-	_ = json.Unmarshal(raw, &r)
-	if resp.StatusCode != http.StatusOK || !r.OK {
-		d := r.Description
-		if len(d) > 200 {
-			d = d[:200]
-		}
-		return nil, fmt.Errorf("telegram: HTTP %d: %s", resp.StatusCode, d)
-	}
-	return r.Result, nil
+	return callAPI(ctx, apiCaller{transport: p.cfg.Transport, client: p.cfg.Client, classify: p.cfg.Classify,
+		base: p.cfg.APIBase, timeout: p.cfg.LongPoll + 10*time.Second}, token, method, path, body)
 }
 
 // InboxHandler applies stored step-up callbacks with handle (StepUpService.HandleTelegramCallback).

@@ -121,6 +121,8 @@ func TestDeliverErrorClassification(t *testing.T) {
 		{"server error", http.StatusBadGateway, bot{token: token}, false},
 		{"blocked", http.StatusForbidden, bot{token: token}, true},
 		{"token rejected", http.StatusUnauthorized, bot{token: token}, true},
+		// The proxy refused its credentials: the Owner fixes them and the notification must still arrive.
+		{"proxy auth required", http.StatusProxyAuthRequired, bot{token: token}, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

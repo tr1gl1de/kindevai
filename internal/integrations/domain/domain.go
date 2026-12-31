@@ -92,6 +92,8 @@ const (
 	SecretGitHubWebhookSecret    SecretName = "github.webhook_secret"    //nolint:gosec // G101: a vault slot name, not a credential
 	SecretTelegramBotToken       SecretName = "telegram.bot_token"       //nolint:gosec // G101: a vault slot name, not a credential
 	SecretTelegramWebhookSecret  SecretName = "telegram.webhook_secret"
+	// SecretTelegramProxyCredentials is the login and password of the proxy the bot reaches the Bot API through.
+	SecretTelegramProxyCredentials SecretName = "telegram.proxy_credentials" //nolint:gosec // G101: a vault slot name, not a credential
 )
 
 var secretNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z0-9][a-z0-9_-]*)+$`)

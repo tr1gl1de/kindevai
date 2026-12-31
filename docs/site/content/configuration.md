@@ -119,5 +119,5 @@ Most behaviour is configured in the UI, stored in the database and audited:
 | **Project** | [task source and board](tracker.md), repositories, integration branch, test command, YouTrack project, trigger tag, state mapping, risk policy, AI agents |
 | **Agents** | CLIs enabled, role routing (planner / implementer / reviewer), emergency stop |
 | **Network** | proxy, expected egress IP, enforcement mode, DNS policy, allowlist |
-| **Settings → Telegram** | bot, Mini App |
+| **Settings → Telegram** | bot, Mini App, [update mode and proxy for Telegram](telegram.md#connection) (applied without a restart) |
 | **Machines** → the machine → **Limits and policy** | CI budget, pause under load, schedule, `onBoot` (governor thresholds: API) |

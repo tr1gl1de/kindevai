@@ -123,3 +123,38 @@ Subscribe the App to the events Push, Pull request, Check suite and Check run, s
 Owner API: `PUT|DELETE /api/integrations/github`, `POST /api/integrations/github/check`,
 `GET|POST|DELETE /api/integrations/github/manifest`, `POST /api/integrations/github/manifest/return`,
 `POST /api/projects/{id}/repositories/{repoId}/sync`.
+
+## Telegram Bot API: update mode and proxy
+
+The bot reaches the Bot API with outbound connections only: it sends messages, documents and decision buttons, and
+reads button presses (`callback_query`) with the `getUpdates` long poll. There is no webhook mode, and messages and
+commands sent to the bot are not read. The Owner sets the connection in **Settings → Telegram → Connection to
+Telegram**; a saved change applies to the next call, without a restart.
+
+- **Update mode.** `on_demand` (default): the poller calls `getUpdates` only while a confirmation or a decision waits
+  for a press. `always`: it polls all the time. In both modes one `getUpdates` runs at a time, because Telegram
+  answers 409 to a second reader. A failed poll, a 409 included, is repeated after 5 s.
+- **Proxy.** `http://`, `https://` or `socks5://` with a host and a port (1–65535); a path, a query or credentials
+  inside the address are refused. The login and password are optional and separate fields. With a proxy every Bot
+  API call goes through it: `getUpdates`, `sendMessage`, `sendDocument`, `editMessageText`, `answerCallbackQuery` and
+  `getMe`. Without one the calls go directly, as before. The proxy belongs to this client only: GitHub, YouTrack and
+  the runners are not affected. SOCKS5 uses `golang.org/x/net/proxy`.
+- **Change at runtime.** The poller, the sender and the connection check take their HTTP client from one provider,
+  which compares the setting's generation before every call and builds a new transport when it changed. A save ends
+  the open long poll. An interrupted `getUpdates` confirms nothing and the offset stays, so the next call asks from
+  the same offset through the new transport: no update is lost, and the inbox drops a repeated one by its callback id.
+- **Secrets.** The login and password are one entry of the encrypted vault (`telegram.proxy_credentials`) and are
+  write-only: the API returns only `proxyCredentialsSet`. Empty fields keep the stored ones, `clearProxyCredentials`
+  or an empty address deletes them. Errors and logs carry neither the proxy credentials nor the bot token. Only the
+  Owner may change the setting, after the same step-up as for the bot token; the audit record
+  `telegram.connection_updated` holds no secret.
+- **Check connection.** `POST /api/telegram/connection-check` only queues an outbox message; the worker calls `getMe`
+  (15 s timeout) through the saved settings and stores `ok` with the bot's username, or `failed` with a reason:
+  `proxy_unreachable`, `proxy_auth_failed`, `timeout`, `conflict`, `bot_token_rejected`, `not_configured`, `network`,
+  `expired`, `unknown`. `conflict` comes from the poller, since `getMe` cannot see a second reader: a 409 on
+  `getUpdates` within the last 2 minutes fails the check although the bot answered. A check without a result after 2
+  minutes is `expired`; while one runs, a second request returns the running one.
+
+Owner API: `GET|PUT /api/telegram/connection` (`updateMode`, `proxyUrl`, `proxyUsername`, `proxyPassword`,
+`clearProxyCredentials`), `GET|POST /api/telegram/connection-check`. What each reason means for the Owner:
+[Telegram → Connection](../site/content/telegram.md#connection).

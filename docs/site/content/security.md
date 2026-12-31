@@ -40,6 +40,7 @@ flowchart LR
 | **Least-privilege GitHub tokens** | Installation tokens are minted per repository with minimal permissions, cached in memory only, and handed to git through a credential helper — never in arguments, environment, files or remote URLs. Agents never get *Administration*. |
 | **Encrypted vault** | Credentials (GitHub App key, YouTrack and Telegram tokens, proxy passwords) are encrypted with AES-256-GCM under `master.key` and are write-only in the API. |
 | **YouTrack issues** | The panel keeps a copy of titles, states, assignees and tags, not of descriptions, comments or files, and [says who sees them](youtrack-issues.md#who-sees): it shows what the token's user sees, which may be more than a member sees in YouTrack. |
+| **Telegram proxy** | Only the Owner sets the [proxy of the Telegram bot](telegram.md#connection), after a step-up, because the proxy carries all of the bot's traffic. Its login and password go to the vault, are never returned, and are masked together with the bot token in errors and logs; the change is audited (`telegram.connection_updated`) without them. Only calls to Telegram use this proxy. |
 | **Audit log** | Append-only (database triggers refuse changes), values that look like secrets stored as `[redacted]`. |
 
 ## The runner sandbox { #sandbox }

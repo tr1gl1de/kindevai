@@ -6,7 +6,7 @@ import { mergeRefusalOf } from "./mergeRefusal";
 const KNOWN: Record<BlockerKind, true> = {
   decision: true, approval_plan: true, approval_scope: true, approval_merge: true, ci_failing: true, ci_no_checks: true,
   merge_failed: true, pr_failed: true, runner_offline: true, runner_disabled: true, pinned_runner_offline: true,
-  pinned_runner_disabled: true, runner_lost: true, no_runner: true, runners_at_limit: true, cli_limit: true,
+  pinned_runner_disabled: true, runner_lost: true, no_runner: true, sdk_install_failed: true, runners_at_limit: true, cli_limit: true,
   agent_unavailable: true, network: true, planning_queued: true, plan_needed: true, review_findings: true, failed: true,
   dependency: true, manual: true,
 };

@@ -102,6 +102,7 @@ export function lineMessage(l: FeedLine, c: LineContext): ChatMessage | undefine
       if (m.notice === "conflict_resolved" || m.notice === "conflict_stopped") {
         return { id: l.key, author: "notice", text: t("taskFeed.conflict"), say: t("taskFeed.conflict"), body: <ConflictNotice m={m} />, meta: <RelativeTime iso={m.createdAt} /> };
       }
+      if (m.notice === "sdk_install_failed") return event(l.key, m.createdAt, warningIcon, noticeText(t, m), undefined, undefined, "warning");
       return event(l.key, m.createdAt, m.notice?.startsWith("merged_") ? mergedIcon : infoIcon, noticeText(t, m));
     }
     case "decision":

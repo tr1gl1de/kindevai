@@ -18,6 +18,7 @@ import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useProjectIntegrations } from "../integrations/api";
 import { docsUrl } from "../runners/install";
 import { useProjectAutonomy, useSaveAutonomy, useSetPause } from "./api";
+import { SdkInstallCard } from "./SdkInstallCard";
 import { MembersCard } from "./MembersCard";
 import { levelLabel, loosens, pick, resultKeys } from "./result";
 import { Disclosure } from "../../ui/Disclosure";
@@ -58,6 +59,8 @@ export function AutonomyPanel({ projectId, isOwner }: { projectId: string; isOwn
           <PauseCard projectId={projectId} a={a} />
           <Now a={a} />
           <MembersCard projectId={projectId} a={a} />
+          {/* The API answers the Owner only: nobody else is shown, or asks for, the switch. */}
+          {isOwner && <SdkInstallCard projectId={projectId} />}
           <MainProtection repositories={integrations.data?.repositories} />
           {(a.repositories.length > 1 || a.repositories.some((r) => r.own)) && <PerRepository a={a} onChange={setEditing} />}
           {!a.canEdit && <p className="muted">{t("autonomy.readOnly")}</p>}

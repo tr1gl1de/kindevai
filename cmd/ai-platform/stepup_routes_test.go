@@ -91,6 +91,7 @@ var guardedRoutes = map[string]string{
 	"PUT /api/runners/{id}/projects":                        "runner_projects (KIN-441)",
 	"PUT /api/tasks/{id}/autonomy":                          "autonomy_task when loosening (KIN-291)",
 	"PUT /api/telegram/settings":                            "integration_secret with a new bot token (KIN-441)",
+	"PUT /api/telegram/connection":                          "integration_secret: the update mode and the proxy every Bot API call goes through",
 }
 
 // unguardedRoutes change state without a step-up: sign-in, setup and confirmation flows, routine work on tasks and
@@ -223,6 +224,7 @@ var unguardedRoutes = map[string]string{
 	"POST /api/tasks/{id}/pin":                                      "routine",
 	"POST /api/tasks/{id}/unpin":                                    "routine",
 	"POST /api/tasks/{id}/pause":                                    "routine", // KIN-533: reversible, like cancel and resume
+	"POST /api/telegram/connection-check":                           "routine", // queues a getMe through the saved settings; changes none
 	"POST /api/telegram/link":                                       "routine",
 	"POST /api/telegram/link/cancel":                                "routine",
 	"POST /api/telegram/link/complete":                              "routine",

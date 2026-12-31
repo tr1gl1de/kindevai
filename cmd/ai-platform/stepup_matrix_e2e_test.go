@@ -286,6 +286,8 @@ func (f *stepUpMatrixFixture) cases() map[string]stepUpMatrixCase {
 			body: map[string]bool{"criticalApps": false}, scope: "ghrunners_critical_apps:" + run},
 		"PUT /api/runners/{id}/projects": {method: "PUT", path: "/api/runners/" + run + "/projects", body: map[string]any{"projectIds": []string{p}}, scope: "runner_projects:" + run},
 		"PUT /api/tasks/{id}/autonomy":   {method: "PUT", path: "/api/tasks/" + f.task + "/autonomy", body: map[string]bool{"askMe": false}, scope: "autonomy_task:" + f.task},
+		"PUT /api/telegram/connection": {method: "PUT", path: "/api/telegram/connection",
+			body: map[string]string{"updateMode": "always", "proxyUrl": "socks5://proxy.example:1080"}, scope: "integration_secret:telegram"},
 		"PUT /api/telegram/settings": {method: "PUT", path: "/api/telegram/settings",
 			body: map[string]string{"botUsername": "kindev_bot", "appShortName": "app", "botToken": secBotToken}, scope: "integration_secret:telegram"},
 	}

@@ -167,13 +167,63 @@ retry budget, then goes to another CLI or runner, or waits for one. A CLI found 
 (`~/.local/bin`, nvm, npm's prefix) is never run: the runner logs where it is and the API says `outsidePath`.
 
 The machine page shows this per CLI with the next step, and **Install Claude Code** / **Install Codex** when one is missing
-(KIN-290; Owner, step-up, audited, one at a time). Nothing is installed by itself. The Control Plane sends only the CLI's id
+(KIN-290; Owner, step-up, audited, one at a time). An AI CLI is never installed by itself. The Control Plane sends only the CLI's id
 (`cli.install`); the runner takes the vendor's official npm package, checks the registry's ECDSA signature with a pinned key
 and the signed SHA-512, runs no package script, needs neither Node.js nor root, and installs into
 `<dir>/.local/share/kindevai-clis`, which it searches after its `PATH` and only while nobody else can write there. The download
 uses the proxy of the default network profile. An installation you made is never changed. The same by hand:
 `ai-runner cli-install claude|codex`. On by default; `ai-runner run --cli-install=off` (or
 `KINDEV_RUNNER_CLI_INSTALL=off`) turns the panel's button off. Linux, WSL2 and macOS on x64 and arm64.
+
+**Step tools (SDKs).** A step's capabilities name tools: `go`, `node`, `npm`, `python3`, `git`, `make`, `docker`. The
+runner no longer reports only what is on its service's `PATH` (a Go in `/usr/local/go/bin` or a Node under nvm made the
+task wait with `no runner of this project has go`):
+
+- **Found.** After the `PATH` the runner looks in a closed list of places (context `internal/runner/sdkfind`):
+  `/usr/local/go/bin`, `~/sdk/go*`, `~/go/bin`, `~/.local/bin`, Homebrew (`/opt/homebrew`, `/home/linuxbrew/.linuxbrew`,
+  `~/.linuxbrew`), nvm, fnm, Volta, mise, asdf, pyenv, `~/.docker/bin`, then `/usr/local/bin` and `/usr/bin`; of a
+  version manager the highest version. A candidate must be an executable regular file whose symbolic links, each one of
+  the chain, stay inside its installation, and the file and its directories up to the installation's root must belong
+  to root or the runner's user with no write access for anyone else (a group only when the runner's user is in it).
+  Capabilities carry it with `origin: "found"` (`path` on the `PATH`, `installed` for the runner's own). Found
+  directories go on the AI CLI's `PATH` after the service's; a tool in a place the runner's user can write is never run
+  for its version (the version comes from the directory's name or Go's `VERSION` file). In the strict sandbox only
+  tools in the system directories count.
+- **Installed.** Go and Node.js (with npm) the runner installs itself when a step needs them and the attempt would not
+  have them (context `internal/runner/sdkinstall`, modelled on the CLI install). Pinned hosts over `https` only:
+  `go.dev` and `dl.google.com`, `nodejs.org`; a redirect off the list is refused (`source`). SHA-256 from the official
+  index is mandatory; for Node the signature of `SHASUMS256.txt` is checked with the pinned release keys. The download
+  uses the proxy of the default network profile; a strict profile without a proxy is `network_profile`. The archive is
+  bounded (400 MB, 1 GB and 60 000 entries unpacked; no path out of it, no hard links, only Node's own `npm`, `npx` and
+  `corepack` links), unpacked beside its final place and moved there atomically: `<data dir>/sdks/<sdk>/<version>`,
+  private to the runner's user, read-only afterwards, tried once (`go version`, `node --version`). No root; as root
+  nothing is installed. 1 GB must be free, one install takes at most 20 minutes.
+- **Version.** The checkout picks it, as data: `go.mod` `toolchain`, `.go-version`, `go.mod` `go` (a lower bound);
+  `.nvmrc`, `.node-version`, `package.json` `engines.node`. A strict `X.Y.Z` is that version, a plain range (`22`,
+  `>=20 <23`, `^22.3.0`) the newest published one in it; anything else (an alias, a pre-release, a URL, a command) asks
+  nothing and the default is installed (Go: newest stable; Node: newest LTS). Allowed: Go 1.21 ≤ v < 2, Node 20 ≤ v < 40;
+  outside it the install is refused with `version`. Untrusted input never names a URL, a command or a path, and the
+  Control Plane sends only capability names and the project's on/off.
+- **Reuse and cleanup.** A release is shared by all tasks; parallel requests for one release cause one download. The 3
+  most recently used versions of an SDK stay, an older one goes after 24 h without use, never while an attempt holds
+  it. A default version is checked against the index again after 30 days.
+- **Journal.** `<data dir>/sdk-installs.jsonl`, one line per install or reuse: time, SDK, tools, version, source, file,
+  SHA-256, task/step#fence. The Control Plane audits `runner.sdk_installed` / `runner.sdk_install_failed` and tells the
+  task's chat.
+- **Routing.** A missing tool the runner would install is advertised as `installable`; the scheduler counts it as
+  present, so the step is placed instead of waiting. The install runs before the CLI starts (preparation phase `sdk`);
+  `execution.started` reports the SDKs, and the capabilities are sent again at once, so waiting tasks are placed
+  without a restart. A failed install ends the attempt with code `sdk_install` and a fixed reason (`disabled`,
+  `platform`, `version`, `source`, `network_profile`, `proxy`, `download`, `verification`, `package`, `no_space`,
+  `directory`, `does_not_run`, `interrupted`, `timeout`, `internal`); the CLI never starts and no retry budget is used.
+  That runner's installable tools do not count for the step again until it reports its capabilities after the failure
+  and 10 minutes have passed; if no other runner can take the step, the task is `BLOCKED` (`runner`) with the code and
+  what the Owner does.
+- **Switches.** `ai-runner run --sdk-install=off` (`KINDEV_RUNNER_SDK_INSTALL=off`) for a machine; the project's
+  setting **Missing SDKs** (Autonomy tab, Owner only, on by default) for a project. Either one, or running as root,
+  stops installs and the `installable` list; what was found or already installed is still used. `python3`, `git`,
+  `make` and `docker` are only looked for. New protocol fields are optional, so a runner and a Control Plane of
+  different releases work together. User-facing page: `docs/site/content/runners-reference.md#sdk`.
 
 The Claude token stays on the host (`<dir>/.kindev/claude-oauth-token`, 0600) and reaches Claude Code as
 `CLAUDE_CODE_OAUTH_TOKEN`; it needs no refresh, so nothing is lost in the sandbox, and it is masked in attempt

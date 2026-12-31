@@ -288,4 +288,5 @@ the finished answer is kept. `KINDEV_LIVE_ANSWER=false` turns the draft off.
 | `host-socket` GitHub runners (`--allow-host-socket`) | off | Jobs reach the host's Docker socket — root on the node, no resource limits. Never for public repositories. |
 | [Reading a project's other repositories](#read-access) | off, per project | The agent and the AI provider see the code of all repositories of the project. Step-up, audited. |
 | Artifact share links | on (needs HTTPS) | Anyone with the link can download one file; one-time and 24 h by default. Turn off with `--artifact-shares=false`. |
+| [Install of a missing Go or Node.js](runners-reference.md#sdk-install) by a machine | **on**; off per project (Owner) or per machine (`--sdk-install=off`), never as root | The machine downloads and runs a third-party program. Only these two SDKs, only over `https` from `go.dev`, `dl.google.com` and `nodejs.org`, SHA-256 (and for Node.js the release signature) verified, into the runner's own data directory; a task or a repository picks only the version, in a fixed range. Audited. |
 

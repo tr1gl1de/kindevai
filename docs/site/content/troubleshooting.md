@@ -173,7 +173,8 @@ Open **Waiting for you → Blockers** and read the bold line. [The most frequent
 | A new task stays at "Created" | Nobody has started it. Click **Make a plan** on its page |
 | A YouTrack issue does not become a task | The person who put the tag is not linked: [step 4](tracker.md#connect-youtrack). The project's page names the reason |
 | It waits under **Waiting for you → Decisions** | Only the Owner can approve |
-| The tests always fail | Run the test command on the machine yourself. Often a program such as Node.js is missing there |
+| The tests always fail | Run the test command on the machine yourself. Often a program is missing there. Go and Node.js the machine [installs by itself](runners-reference.md#sdk); `python3`, `make` or `docker` you install |
+| "The machine could not install an SDK" | The line below it says why and what to do: [all reasons](runners-reference.md#sdk-failed). Then restart the Kindevai program on the machine |
 | "The repository has no CI checks" | Without checks nothing is merged. Add a workflow with checks on pull requests |
 | "All suitable machines are busy" | It starts by itself when one becomes free. [Add a machine](runners.md) if this happens often |
 
@@ -258,6 +259,8 @@ Exact wording for administrators and for searching on this page.
 | A machine connects but gets nothing | It is **pending** or not approved for that project. Compare the fingerprint and approve it for the project. |
 | `ai-runner` stops with exit code 78 | Revoked, a TLS verification failure, or a challenge for another address. Re-enroll with a new key if revoked; check `--public-url`. |
 | Task `BLOCKED` (`runner`) | No approved, connected machine granted the project has the AI program. Check Machines and Agents. |
+| Task `BLOCKED` (`runner`), "no runner of this project has python3" (or `git`, `make`, `docker`) | No machine of the project has the tool, and Kindevai does not install it. Install it on a machine; if it is there already, see [where the Kindevai program looks](runners-reference.md#sdk-find). The task goes on by itself within about a minute. For `go`, `node` and `npm` this appears only when the [automatic install](runners-reference.md#sdk-off) is off for the project or on every machine. |
+| Task `BLOCKED` (`runner`), "runner … could not install go 1.27.5 (`verification`)" | The machine could not install Go or Node.js for the step; the code in brackets is the reason. [What each code means and what to do](runners-reference.md#sdk-failed). Restart the Kindevai program afterwards; the step goes on by itself. |
 | An AI program is installed, but the panel says it is not | Its directory is not on the `PATH` of the Kindevai program's **service**, which is not your shell's `PATH` (typical for nvm, npm in your home and `~/.local/bin`). Kindevai never runs it from there; its log names the place. [Add the directory](runners-reference.md#cli-path). |
 | "the AI CLI is not installed on this runner, or not on the PATH of its service" | The AI program was removed, or is being updated, just as the task started. The task does not fail: it tries again after 2 minutes, with another program or on another machine if there is one. |
 | Task `BLOCKED` (`cli_limit`) | The AI program hit a usage limit or is logged out. It resumes after the reset, or at once with another program or machine; after a re-login press **ready again** on Agents. |

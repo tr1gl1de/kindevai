@@ -111,7 +111,8 @@ ai-runner cli-login status
 
 The panel learns about a new sign-in within about 15 seconds, without a restart. On a Mac it can take up to 5 minutes.
 
-The card **AI programs** then says **Ready**. Below it, **Capabilities** lists every program found on the machine.
+The card **AI programs** then says **Ready**. Below it, **Capabilities** lists every program found on the machine,
+also those [outside the program's `PATH`](runners-reference.md#sdk), and says which ones the machine would install by itself.
 
 ![The Capabilities card: versions of claude, codex, git and docker on the machine](shot:runner-tools)
 

@@ -59,6 +59,25 @@ itself rated as risky (L2 or L3, see [the risk levels](first-task.md#plan)).
 ??? info "A repository without any CI"
     The switch **Require CI** appears under both levels. On, a repository without any CI check is never merged: the task waits for you. Off (the default), a merge that is already allowed goes ahead if, for 3 minutes after the push, GitHub shows no check or commit status, the target branch has no checks or workflows either, and GitHub calls the pull request ready to merge.
 
+## Missing SDKs { #sdk }
+
+A step can need Go or Node.js on a machine that does not have it. By default the machine then installs it by itself
+and goes on, instead of waiting for you: from `go.dev` or `nodejs.org` only, with the checksum verified, without root,
+into Kindevai's own folder. The system is not touched. The repository chooses only the version, within the range
+Kindevai allows. Each install is told in the task's chat and written to **Settings → Audit log**.
+
+The card **Missing SDKs** on the tab says whether this is on and who set it. Only the Owner sees it.
+
+1. Click **Stop installing SDKs** (or **Let machines install SDKs**).
+2. Read what changes and confirm.
+
+**You should see** "Machines no longer install SDKs." The SDKs already installed stay. From then on a step that needs
+Go or Node.js on a machine without it waits until you install it there.
+
+A machine has its own switch, the flag `--sdk-install`, and a Kindevai program that runs as root installs nothing: both
+win over this card. Everything else, from the list of places a machine looks in to the reasons an install can fail:
+[Machines: every option](runners-reference.md#sdk).
+
 ## One repository is different
 
 Does the project have several repositories? Under **Repositories** click **Change** next to one of them and

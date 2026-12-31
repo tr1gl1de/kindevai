@@ -23,6 +23,7 @@ Nothing under **For me**? Then somebody else has to act, or the task continues b
 | "The merge waits for approval" | Look at the pull request, then approve |
 | "All machines of the project are offline" | Turn the machine on. [More](troubleshooting.md#machine) |
 | "No machine can do this work" | No machine is approved for the project, or it lacks the program. Check **Machines** |
+| "The machine could not install an SDK" | The machine tried to install Go or Node.js for the step and failed. The line below says why and what to do; [all reasons](runners-reference.md#sdk-failed). Then restart the Kindevai program on the machine |
 | "The AI program cannot run: usage limit or sign-in" | Wait for the reset or [sign in again](cli-login.md) |
 | "CI failed on the pull request" | Open the pull request on GitHub and look at the red check. Fix it, then click **Resume** on the task |
 | "The repository has no CI checks" | Add checks, or the Owner clicks **Merge without CI** on the task |

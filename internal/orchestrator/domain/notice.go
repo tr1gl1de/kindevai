@@ -28,12 +28,32 @@ const (
 	NoticeReportStarted NoticeCode = "report_started"
 	NoticeReportDone    NoticeCode = "report_done"
 	NoticeReportFailed  NoticeCode = "report_failed"
+	// The platform's replies to a command of the chat (command.go): Params.Command names it.
+	NoticeCommandHelp        NoticeCode = "command_help"
+	NoticeCommandUnknown     NoticeCode = "command_unknown"     // no such command: Params.Command is the name that was typed
+	NoticeCommandUnavailable NoticeCode = "command_unavailable" // a project's command, typed in a main chat
+	NoticeCommandUsage       NoticeCode = "command_usage"       // the command needs a text after its name
+	NoticeCommandHeld        NoticeCode = "command_held"        // what was asked waits for the person's tap on its card
+	NoticeCommandTasks       NoticeCode = "command_tasks"       // Params.Tasks, newest first
+	NoticeCommandWaiting     NoticeCode = "command_waiting"     // Params.Tasks that wait for a person
+	// NoticeChatCleared: from here on the CLI is told nothing of what was said before; the history stays in the chat.
+	NoticeChatCleared NoticeCode = "chat_cleared"
 )
 
 func (c NoticeCode) known() bool {
 	switch c {
 	case NoticeTaskMerged, NoticeTaskCompleted, NoticeTaskFailed, NoticePROpened, NoticeRunFailed, NoticeStopped, NoticeUncovered,
 		NoticeReportStarted, NoticeReportDone, NoticeReportFailed:
+		return true
+	}
+	return c.Command()
+}
+
+// Command reports the platform's reply to a command of the chat.
+func (c NoticeCode) Command() bool {
+	switch c {
+	case NoticeCommandHelp, NoticeCommandUnknown, NoticeCommandUnavailable, NoticeCommandUsage, NoticeCommandHeld, NoticeCommandTasks,
+		NoticeCommandWaiting, NoticeChatCleared:
 		return true
 	}
 	return false
@@ -74,7 +94,12 @@ type NoticeParams struct {
 	// Asked (run_failed only) is the Seq of the newest message the failed run was to answer (KIN-702).
 	Asked int64 `json:"asked,omitempty"`
 	// Report (report_* only) is stored here and served as the message's own fields.
-	Report    *ReportRef     `json:"report,omitempty"`
+	Report *ReportRef `json:"report,omitempty"`
+	// Command (command_* and chat_cleared) is the command's name; Tasks (command_tasks, command_waiting) what it lists,
+	// whose titles are untrusted text, and More that others were left out.
+	Command   string         `json:"command,omitempty"`
+	Tasks     []CommandTask  `json:"tasks,omitempty"`
+	More      bool           `json:"more,omitempty"`
 	Untrusted *UntrustedText `json:"untrusted,omitempty"`
 }
 

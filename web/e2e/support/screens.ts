@@ -628,6 +628,37 @@ function projectChat(run?: "running" | "waiting"): Screen["answer"] {
   };
 }
 
+/**
+ * A project chat with files: messages sent with them (one of files alone), and in the field a file that is over the
+ * limit, refused before any upload. The suite answers the limits too, so nothing is stored in the demo.
+ */
+function projectChatFiles(): Screen["answer"] {
+  const ago = (min: number) => new Date(Date.parse(DEMO_NOW) - min * 60_000).toISOString();
+  const file = (id: string, name: string, size: number, kind: string, contentType: string) => ({ id, name, size, kind, contentType, createdAt: ago(12) });
+  return {
+    path: /^\/api\/projects\/[^/]+\/orchestrator\/(messages|actions|live|attachments\/limits)$/,
+    json: async (_get, path) => {
+      if (path.endsWith("/limits")) return { maxFileBytes: 1 << 20, maxMessageBytes: 4 << 20, maxFiles: 10 };
+      if (path.endsWith("/live")) return { running: false, toolsNext: 0 };
+      if (path.endsWith("/actions")) return { nextBefore: 0, actions: [] };
+      return { nextBefore: 0, messages: [
+        { id: "f1", cursor: 1, role: "user", authorId: "someone", createdAt: ago(12), text: "Посмотри выгрузку: в ней суммы в иенах округлены неверно",
+          attachments: [file("fa1", "выгрузка-платежей-за-ноябрь-2026-по-всем-магазинам.csv", 48_213, "text", "text/csv"), file("fa2", "Сверка с банком.pdf", 381_440, "document", "application/pdf")] },
+        { id: "f2", cursor: 2, role: "assistant", createdAt: ago(11), text: "В выгрузке 14 строк с иенами, во всех сумма округлена до сотых. Завести задачу на исправление?" },
+        { id: "f3", cursor: 3, role: "user", authorId: "someone", createdAt: ago(3), text: "", attachments: [file("fa3", "logs.tar.gz", 1_204_000, "archive", "application/gzip")] },
+        { id: "f4", cursor: 4, role: "assistant", createdAt: ago(2), text: "Журнал получил. Ошибка округления видна в трёх записях." },
+      ].reverse() };
+    },
+  };
+}
+
+/** A file larger than the chat takes is picked: its row says why it was refused and offers Remove. */
+async function pickLargeFile(page: Page) {
+  const composer = page.locator(".composer").filter({ visible: true }).first();
+  await composer.locator(".composer-files").setInputFiles({ name: "запись-экрана.mp4", mimeType: "video/mp4", buffer: Buffer.alloc((1 << 20) + 1) });
+  await composer.locator(".attachment-item.error").waitFor();
+}
+
 export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
   { name: "setup-wizard", path: () => "/", signedOut: true, setupRequired: true, noMiniApp: true },
@@ -743,6 +774,8 @@ export const screens: Screen[] = [
   { name: "orchestrator-chat-busy", path: (ids) => `/projects/${ids.project}/chat`, answer: projectChat("running"), busy: ".project-chat .message" },
   { name: "orchestrator-chat-waiting", path: (ids) => `/projects/${ids.project}/chat`, answer: projectChat("waiting"), busy: ".project-chat .message" },
   { name: "orchestrator-chat-offline", path: (ids) => `/projects/${ids.project}/chat`, answer: projectChat(), open: sendOffline },
+  // Files in the chat: with sent messages, and one refused in the field.
+  { name: "orchestrator-chat-files", path: (ids) => `/projects/${ids.project}/chat`, answer: projectChatFiles(), open: pickLargeFile },
   { name: "board", path: (ids) => `/projects/${ids.project}/board` },
   { name: "board-empty", path: (ids) => `/projects/${ids.project}/board`, answer: emptyBoard },
   { name: "board-long", path: (ids) => `/projects/${ids.project}/board`, answer: longBoard },

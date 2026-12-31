@@ -6022,6 +6022,7 @@ export const en = {
     waiting: "Waiting for the answer…",
     emptyMessage: "Write a message first.",
     tooLong: "The message is too long. Shorten it and send it again.",
+    filesGone: "A file of this message is no longer on the server. Remove the files, attach them again and send.",
     unavailable: "The chat is not available to you. Only project managers can use it.",
     allProjects: "All projects",
     inProjectLabel: "Project:",

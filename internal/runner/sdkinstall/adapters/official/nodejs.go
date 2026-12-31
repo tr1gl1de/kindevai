@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
+	pgperrors "github.com/ProtonMail/go-crypto/openpgp/errors"
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
@@ -78,23 +79,51 @@ var OldestNodeSignature = time.Date(2023, 4, 18, 0, 0, 0, 0, time.UTC)
 // clockSkew is how far ahead of this machine's clock a signature's time may be.
 const clockSkew = 24 * time.Hour
 
-// verify checks the detached OpenPGP signature sig of signed against keys. A key is judged as of the moment it
-// signed: a release stays genuine after its releaser's key expires. That moment is what the signature itself says,
-// so it is bounded: not before the first release of the allowed range and not after now. Whoever holds a pinned key
-// that expired before the range began (a former releaser's) cannot sign with a date from the key's lifetime.
+// verify checks the detached OpenPGP signature sig of signed against keys.
+//
+// A key is judged as it is today: releasers renew their keys' self-signatures, and a release signed before a
+// renewal is as genuine as one signed after it. Only a key that has expired since is asked one more question
+// (signedInLifetime): had it expired when it signed? A release stays genuine after its releaser's key expires. That
+// moment is what the signature itself says, so it is bounded: not before the first release of the allowed range and
+// not after now. Whoever holds a pinned key that expired before the range began (a former releaser's) cannot sign
+// with a date from the key's lifetime. A revoked key is refused whenever it signed.
 func verify(keys openpgp.EntityList, signed, sig []byte, now time.Time) error {
 	p, err := packet.NewReader(bytes.NewReader(sig)).Next()
 	if err != nil {
 		return err
 	}
 	s, ok := p.(*packet.Signature)
-	if !ok || s.CreationTime.IsZero() {
-		return errors.New("not a signature with a time")
+	if !ok || s.CreationTime.IsZero() || s.IssuerKeyId == nil {
+		return errors.New("not a signature with a time and an issuer")
 	}
 	at := s.CreationTime
 	if at.Before(OldestNodeSignature) || at.After(now.Add(clockSkew)) {
 		return fmt.Errorf("the signature is dated %s, outside %s … now", at.UTC().Format(time.DateOnly), OldestNodeSignature.Format(time.DateOnly))
 	}
-	_, err = openpgp.CheckDetachedSignature(keys, bytes.NewReader(signed), bytes.NewReader(sig), &packet.Config{Time: func() time.Time { return at }})
+	if at.After(now) { // within the clock's skew: for the library that is not a signature from the future
+		now = at
+	}
+	_, err = openpgp.CheckDetachedSignature(keys, bytes.NewReader(signed), bytes.NewReader(sig), &packet.Config{Time: func() time.Time { return now }})
+	// ErrKeyExpired is the library's answer only after the signature itself matched the key and neither the key
+	// nor its identity is revoked as of now.
+	if errors.Is(err, pgperrors.ErrKeyExpired) && signedInLifetime(keys, s, now) {
+		return nil
+	}
 	return err
+}
+
+// signedInLifetime reports that the one pinned key that made s had been created and had not expired at the time s
+// says, by the key's latest self-signatures. The library has no such question: as of that time it refuses a key
+// whose self-signature was renewed later, which is what releasers do.
+func signedInLifetime(keys openpgp.EntityList, s *packet.Signature, now time.Time) bool {
+	ks := keys.KeysByIdUsage(*s.IssuerKeyId, packet.KeyFlagSign)
+	if len(ks) != 1 || s.SigExpired(now) {
+		return false
+	}
+	k, at := ks[0], s.CreationTime
+	self, _ := k.Entity.PrimarySelfSignature()
+	if self == nil || k.Entity.PrimaryKey.KeyExpired(self, at) {
+		return false
+	}
+	return k.PublicKey == k.Entity.PrimaryKey || !k.PublicKey.KeyExpired(k.SelfSignature, at)
 }

@@ -37,12 +37,6 @@ type Heartbeat struct {
 type Tool struct {
 	Name    string `json:"name"`    // claude, codex, git, docker
 	Version string `json:"version"` // first line of `<name> --version`, sanitized; may be empty
-	// Origin says where the runner got the tool (ToolOriginPath, ToolOriginFound, ToolOriginInstalled). Empty: a
-	// runner that predates the field.
-	Origin string `json:"origin,omitempty"`
-	// Installable: the runner can install this tool's SDK by itself (sdk.go: go, node, npm only). Without an Origin
-	// the tool is not on the machine yet (Present is false) and Version is empty.
-	Installable bool `json:"installable,omitempty"`
 }
 
 // Capabilities is the payload of runner.capabilities.
@@ -50,7 +44,7 @@ type Capabilities struct {
 	OS           string `json:"os"`           // GOOS
 	Arch         string `json:"arch"`         // GOARCH
 	WSL          bool   `json:"wsl"`          // Linux under WSL2
-	Tools        []Tool `json:"tools"`        // the tools it has and those it can install (Tool.Present)
+	Tools        []Tool `json:"tools"`        // found tools only
 	StrictEgress bool   `json:"strictEgress"` // the runner can enforce strict egress (KIN-30); false until then
 	// MaxParallelSteps is the runner's parallel-step limit set by its operator (KIN-76): the Control Plane assigns
 	// it no more steps at once. 0 (or absent): no limit.
@@ -68,6 +62,12 @@ type Capabilities struct {
 	// command kinds it implements (KIN-231, see SupportsCommand). Both absent: a runner that predates them.
 	AgentVersion string   `json:"agentVersion,omitempty"`
 	Commands     []string `json:"commands,omitempty"`
+	// ToolOrigins says where the runner got each of Tools, by name (sdk.go: ToolOriginPath, ToolOriginFound,
+	// ToolOriginInstalled); Installable are the probed tools it does not have but can install by itself (go, node, npm
+	// only). Both absent: a runner that predates them, or one that installs nothing. Read them with ToolOrigin and
+	// InstallableTools.
+	ToolOrigins map[string]string `json:"toolOrigins,omitempty"`
+	Installable []string          `json:"installable,omitempty"`
 	// Update is the last self-update the runner found (KIN-232; ai-runner run --self-update): the Control Plane
 	// audits a new outcome. Absent: none, or a runner that predates it.
 	Update *AgentUpdateResult `json:"update,omitempty"`

@@ -8,9 +8,9 @@ import (
 
 // SDKs a runner finds and installs by itself (KB KIN-A-15 routing, KIN-A-18). A step that needs go, node or npm no
 // longer waits for a runner that has it on the service's PATH:
-//   - the runner looks for every probed tool beside PATH too and says where it found each (Tool.Origin);
-//   - a tool it does not have but can install is advertised as Tool.Installable, and the Control Plane places a step
-//     that needs it on such a runner unless the project's Owner turned that off;
+//   - the runner looks for every probed tool beside PATH too and says where it found each (Capabilities.ToolOrigins);
+//   - a tool it does not have but can install is advertised in Capabilities.Installable, and the Control Plane places
+//     a step that needs it on such a runner unless the project's Owner turned that off;
 //   - the assignment names the step's capabilities (Assign.Capabilities) and the project's policy
 //     (Assign.SDKInstall); the runner installs what is missing before the CLI starts, reports it on
 //     execution.started (Started.SDKs) and fails the attempt with FailureSDKInstall and a fixed code otherwise.
@@ -19,15 +19,15 @@ import (
 // path: the Control Plane sends capability names and on/off, the runner answers with an SDK of the list, a strict
 // version, the list's host and a checksum. The version is the runner's choice from the checkout, inside its own
 // allowed range. Every field is optional, so a runner and a Control Plane of different releases still talk: an older
-// Control Plane ignores the new fields (it reads an installable tool as a found one and still assigns the step, which
-// the runner then installs), an older runner ignores the assignment's.
+// Control Plane ignores the new fields (Capabilities.Tools stays "found tools only", so it keeps waiting for a runner
+// that has the tool), an older runner ignores the assignment's.
 
 // CapabilitySDKInstall is advertised in Capabilities.Commands by a runner that installs SDKs for an assignment
 // (Assign.Capabilities, Assign.SDKInstall). It is not a command; a runner whose operator turned the install off
 // (ai-runner run --sdk-install=off) or that runs as root still advertises it and reports no installable tool.
 const CapabilitySDKInstall = "execution.assign.sdk_install"
 
-// Where a runner got a tool (Tool.Origin). Empty: a runner that predates the field (PATH).
+// Where a runner got a tool (Capabilities.ToolOrigins). None: a runner that predates the field (PATH).
 const (
 	ToolOriginPath      = "path"      // on the service's PATH or among the runner's own AI CLIs
 	ToolOriginFound     = "found"     // in a standard install location or a version manager, beside PATH
@@ -68,49 +68,83 @@ func SDKSource(sdk string) string {
 
 func sdkErr(field string) error { return fmt.Errorf("%w: sdk: %s", ErrChannelField, field) }
 
-// Present reports a tool the runner has. A tool that is only installable (no origin) is not on the machine yet.
-func (t Tool) Present() bool { return !t.Installable || t.Origin != "" }
-
-// Validate checks the fields this file adds: a known origin, installable only for a tool of the closed list, no
-// version for a tool that is not there, and "installed" only for what a runner installs (an SDK's tool or an AI CLI).
-func (t Tool) Validate() error {
-	switch t.Origin {
-	case "", ToolOriginPath, ToolOriginFound:
-	case ToolOriginInstalled:
-		if _, ok := SDKOfTool(t.Name); !ok && !slices.Contains(InstallableCLIs(), t.Name) {
-			return sdkErr("tool origin")
-		}
-	default:
-		return sdkErr("tool origin")
-	}
-	if _, ok := SDKOfTool(t.Name); t.Installable && !ok {
-		return sdkErr("installable tool")
-	}
-	if !t.Present() && t.Version != "" {
-		return sdkErr("version of an absent tool")
-	}
-	return nil
+func (c Capabilities) hasTool(name string) bool {
+	return slices.ContainsFunc(c.Tools, func(t Tool) bool { return t.Name == name })
 }
 
-// Normalized is t as this release reads it: an origin it does not know (a newer runner's) is ToolOriginFound,
-// installable for a tool outside the list is dropped, and a tool that is not there has no version.
-func (t Tool) Normalized() Tool {
-	if _, ok := SDKOfTool(t.Name); !ok {
-		t.Installable = false
+// runnerInstalls reports a tool a runner may have installed itself: an SDK's tool or an AI CLI (cliinstall.go).
+func runnerInstalls(tool string) bool {
+	_, ok := SDKOfTool(tool)
+	return ok || slices.Contains(InstallableCLIs(), tool)
+}
+
+// ToolOrigin is where the runner got a tool it has, as this release reads it: "" for a tool it did not report or
+// one without an origin (a runner that predates the field), ToolOriginFound for an origin this release does not
+// know (a newer runner's) and for "installed" on a tool no runner installs.
+func (c Capabilities) ToolOrigin(name string) string {
+	if !c.hasTool(name) {
+		return ""
 	}
-	switch t.Origin {
+	switch o := c.ToolOrigins[name]; o {
 	case "", ToolOriginPath, ToolOriginFound:
+		return o
 	case ToolOriginInstalled:
-		if _, ok := SDKOfTool(t.Name); !ok && !slices.Contains(InstallableCLIs(), t.Name) {
-			t.Origin = ToolOriginFound
+		if runnerInstalls(name) {
+			return o
 		}
-	default:
-		t.Origin = ToolOriginFound
 	}
-	if !t.Present() {
-		t.Version = ""
+	return ToolOriginFound
+}
+
+// InstallableTools are the tools the runner does not have and can install, as this release reads them: only tools
+// of the closed list, without those in Tools, each once, sorted. Never nil.
+func (c Capabilities) InstallableTools() []string {
+	out := []string{}
+	for _, name := range c.Installable {
+		if _, ok := SDKOfTool(name); ok && !c.hasTool(name) && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
 	}
-	return t
+	slices.Sort(out)
+	return out
+}
+
+// CanInstall reports whether the runner advertised name as installable (InstallableTools).
+func (c Capabilities) CanInstall(name string) bool {
+	return slices.Contains(c.InstallableTools(), name)
+}
+
+// ValidateSDK checks ToolOrigins and Installable as a runner of this release sends them: an origin for reported
+// tools only and of the known values ("installed" only for what a runner installs), installable tools of the closed
+// list only, each once and none that the runner already has. A reader that must accept a newer runner uses
+// ToolOrigin and InstallableTools instead.
+func (c Capabilities) ValidateSDK() error {
+	if len(c.ToolOrigins) > MaxTools || len(c.Installable) > MaxTools {
+		return sdkErr("too many tools")
+	}
+	for name, o := range c.ToolOrigins {
+		if !c.hasTool(name) {
+			return sdkErr("origin of an unreported tool")
+		}
+		switch o {
+		case ToolOriginPath, ToolOriginFound:
+		case ToolOriginInstalled:
+			if !runnerInstalls(name) {
+				return sdkErr("tool origin")
+			}
+		default:
+			return sdkErr("tool origin")
+		}
+	}
+	for i, name := range c.Installable {
+		if _, ok := SDKOfTool(name); !ok {
+			return sdkErr("installable tool")
+		}
+		if c.hasTool(name) || slices.Contains(c.Installable[:i], name) {
+			return sdkErr("installable tool listed twice or present")
+		}
+	}
+	return nil
 }
 
 // The project's policy in an assignment (Assign.SDKInstall).

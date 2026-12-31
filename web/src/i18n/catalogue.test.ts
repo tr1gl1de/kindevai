@@ -24,6 +24,8 @@ const ALLOWED_LATIN = new Set([
   "CSV", "CIDR", "PATH", "PIN", "UI", "README", "SHA-256", "Ed25519", "L0", "L1", "L2", "L3", "L2/L3", "I/O", "PEM", "POST",
   // KIN-218: servers — hardware and remote-access abbreviations, systems and command names (commands «quoted»)
   "CPU", "SSH", "OpenSSH", "Ubuntu", "Debian", "Actions", "arm64", "v2", "sudo", "root", "systemd", "apt", "curl", "cgroup",
+  // development kits a machine finds and installs: the abbreviation developers use in Russian, and the kit's own name
+  "SDK", "Go",
   // git branch names and keyboard keys
   "main", "master", "dev", "Ctrl", "Cmd", "Enter", "Esc", "Alt", "Shift", // key names, as printed on the keys
   // single-word values and labels of other products, always «quoted» in the text

@@ -37,6 +37,7 @@ func TestRunnerViewShowsAvailabilityLastHeartbeatAndCapabilities(t *testing.T) {
 	}
 	c, _ := domain.NewCapabilities("linux", "amd64", true, false, []domain.Tool{{Name: "claude", Version: "1.0.3"}}, now)
 	c, _ = c.WithSeededRepos([]string{"acme/api"}) // KIN-167
+	c, _ = c.WithSDK(map[string]string{"claude": domain.ToolOriginPath}, []string{"go"})
 	if err := e.tel.Capabilities(t.Context(), id, "s1", c); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +46,8 @@ func TestRunnerViewShowsAvailabilityLastHeartbeatAndCapabilities(t *testing.T) {
 		t.Fatalf("after heartbeat = %+v", v)
 	}
 	if v.Capabilities == nil || !v.Capabilities.WSL || len(v.Capabilities.Tools) != 1 || v.Capabilities.Tools[0].Version != "1.0.3" ||
-		len(v.Capabilities.SeededRepos) != 1 || v.Capabilities.SeededRepos[0] != "acme/api" {
+		len(v.Capabilities.SeededRepos) != 1 || v.Capabilities.SeededRepos[0] != "acme/api" ||
+		v.Capabilities.Tools[0].Origin != "path" || len(v.Capabilities.Installable) != 1 || v.Capabilities.Installable[0] != "go" {
 		t.Fatalf("capabilities = %+v", v.Capabilities)
 	}
 	later := now.Add(time.Minute)

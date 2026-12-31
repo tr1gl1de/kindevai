@@ -82,6 +82,15 @@ type CLILimitHolder interface {
 	HoldAttemptForCLILimit(ctx context.Context, runnerID, step string, fence int64, cause, reason string, resetsAt, at time.Time) error
 }
 
+// SDKReporter is implemented by an Executions that takes the SDKs an attempt runs with (execution.started: installed
+// for it by the runner, or reused) and a failed install (execution.failed with code protocol.FailureSDKInstall: the
+// CLI never started, and trying again cannot mend most reasons, so the step is held for the Owner instead of failing
+// the attempt). Both in the event's transaction. Without it the report is dropped and the failure is an ordinary one.
+type SDKReporter interface {
+	RecordSDKs(ctx context.Context, runnerID, step string, fence int64, sdks []protocol.SDKInstalled) error
+	HoldAttemptForSDKInstall(ctx context.Context, runnerID, step string, fence int64, f protocol.SDKFailure, at time.Time) error
+}
+
 // AttemptRenewer is implemented by an Executions that extends a claimed step's lease (KIN-71): the runner reports
 // workspace.preparing while it prepares the attempt's worktree in the background, which can outlast the claim's
 // lease. Without it the event is only fence-checked.
@@ -612,7 +621,19 @@ func (c *Channel) toWorkflow(ctx context.Context, runnerID string, e protocol.Ev
 	case protocol.EventStarted:
 		var s protocol.Started
 		_ = json.Unmarshal(e.Body, &s) // an unreadable body only loses the agent's name
-		return c.Executions.StartAttempt(ctx, runnerID, e.Step, e.Fence, at, s.Agent)
+		if err := c.Executions.StartAttempt(ctx, runnerID, e.Step, e.Fence, at, s.Agent); err != nil {
+			return err
+		}
+		// What the runner installed is optional telemetry: a report this release does not accept (a newer runner's
+		// SDK) is logged and dropped, never costing the start.
+		if r, ok := c.Executions.(SDKReporter); ok && len(s.SDKs) > 0 {
+			if err := s.Validate(); err != nil {
+				c.Logger.Warn("dropping the attempt's SDK report", "runner", runnerID, "step", e.Step, "err", err)
+				return nil
+			}
+			return r.RecordSDKs(ctx, runnerID, e.Step, e.Fence, s.SDKs)
+		}
+		return nil
 	case protocol.EventCompleted:
 		var d protocol.Completed
 		_ = json.Unmarshal(e.Body, &d) // an unreadable body only loses the CLI's report
@@ -651,6 +672,17 @@ func (c *Channel) toWorkflow(ctx context.Context, runnerID string, e protocol.Ev
 				resets = time.UnixMilli(f.ResetsAt).UTC()
 			}
 			return h.HoldAttemptForCLILimit(ctx, runnerID, e.Step, e.Fence, truncate(f.Cause, 32), reason, resets, at)
+		}
+		if h, ok := c.Executions.(SDKReporter); ok && f.Code == protocol.FailureSDKInstall {
+			// The failure is rebuilt from fixed values: the runner's own reason text is not kept.
+			var sdk protocol.SDKFailure
+			if f.SDK != nil {
+				sdk = f.SDK.Normalized()
+			}
+			if sdk.Validate() != nil {
+				sdk = protocol.SDKFailure{Code: protocol.SDKErrInternal} // names no SDK of the list
+			}
+			return h.HoldAttemptForSDKInstall(ctx, runnerID, e.Step, e.Fence, sdk, at)
 		}
 		if h, ok := c.Executions.(NetworkHolder); ok && f.Code == protocol.FailureNetwork {
 			return h.HoldAttemptForNetwork(ctx, runnerID, e.Step, e.Fence, reason, at)

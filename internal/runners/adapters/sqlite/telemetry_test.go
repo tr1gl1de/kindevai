@@ -82,6 +82,7 @@ func TestHeartbeatUnreachableAndCapabilitiesRoundTrip(t *testing.T) {
 	c, _ = c.WithMaxParallelSteps(4)
 	c, _ = c.WithSeededRepos([]string{"acme/api"}) // KIN-167
 	c.Terminal = true                              // KIN-138
+	c, _ = c.WithSDK(map[string]string{"git": domain.ToolOriginFound}, []string{"go", "node"})
 	if cmds, err := r.AdvertisedCommands(ctx, "r1"); err != nil || cmds != nil {
 		t.Fatalf("AdvertisedCommands before a report = %v, %v; want nil (legacy)", cmds, err)
 	}
@@ -97,7 +98,8 @@ func TestHeartbeatUnreachableAndCapabilitiesRoundTrip(t *testing.T) {
 		!got.ReportedAt.Equal(t0) || got.MaxParallelSteps != 4 ||
 		len(got.SeededRepos) != 1 || got.SeededRepos[0] != "acme/api" || !got.Terminal ||
 		!reflect.DeepEqual(got.Workloads, c.Workloads) || got.AgentVersion != "1.4.0" ||
-		!reflect.DeepEqual(got.Commands, []string{"agent.update", "execution.assign"}) {
+		!reflect.DeepEqual(got.Commands, []string{"agent.update", "execution.assign"}) ||
+		got.Tools[1].Origin != domain.ToolOriginFound || got.Tools[0].Origin != "" || !reflect.DeepEqual(got.Installable, []string{"go", "node"}) {
 		t.Fatalf("capabilities = %+v", got)
 	}
 	if cmds, err := r.AdvertisedCommands(ctx, "r1"); err != nil || !reflect.DeepEqual(cmds, got.Commands) {

@@ -81,6 +81,8 @@ func TestTelemetryMessagesReachTheSinkStampedWithServerTime(t *testing.T) {
 		AgentVersion: "1.4.0", Commands: []string{protocol.CommandCancel, protocol.CommandAssign}, // KIN-231
 		Update: &protocol.AgentUpdateResult{RequestID: "q1", Version: "1.4.0", From: "1.3.0", Status: protocol.UpdateUpdated,
 			At: "2026-11-24T11:59:00Z"}, // KIN-232
+		// A newer runner's origin and a tool outside the closed list are read, never refused.
+		ToolOrigins: map[string]string{"git": protocol.ToolOriginFound, "claude": "snap"}, Installable: []string{"node", "rustc", "git", "go"},
 		SeededRepos: []string{"acme/web", "acme/api"}, Tools: []protocol.Tool{{Name: "claude", Version: "1.0.3 (Claude Code)"}, {Name: "git", Version: "git version 2.43.0"}}})
 	send(t, c, protocol.TypeStorage, protocol.Storage{Volumes: []protocol.Volume{{ID: "/", Role: protocol.VolumeWorkspaces,
 		Path: "/home/u/.local/share/kindevai-runner", TotalBytes: 100, AvailableBytes: 40, FreeBytes: 45}}})
@@ -95,6 +97,10 @@ func TestTelemetryMessagesReachTheSinkStampedWithServerTime(t *testing.T) {
 		got.AgentVersion != "1.4.0" || !slices.Equal(got.Commands, []string{protocol.CommandAssign, protocol.CommandCancel}) ||
 		!got.Terminal || got.Workloads == nil || !slices.Equal(got.Workloads.Modes, []string{"dind"}) || !got.Workloads.StrictSandbox {
 		t.Fatalf("capabilities = %+v", got)
+	}
+	if got := s.caps[0]; got.Tools[0].Origin != protocol.ToolOriginFound || got.Tools[1].Origin != protocol.ToolOriginFound ||
+		!slices.Equal(got.Installable, []string{"go", "node"}) {
+		t.Fatalf("tool origins %+v, installable %v", got.Tools, got.Installable)
 	}
 	if u := s.caps[0].Update; u == nil || u.RequestID != "q1" || u.Status != protocol.UpdateUpdated || u.From != "1.3.0" ||
 		!u.At.Equal(now.Add(-time.Minute)) {

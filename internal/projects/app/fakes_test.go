@@ -14,11 +14,12 @@ type memRepo struct {
 	projects map[string]domain.Project
 	members  map[[2]string]domain.Membership
 	starts   map[string]domain.MemberStarts
+	sdk      map[string]domain.SDKInstall
 }
 
 func newMemRepo() *memRepo {
 	return &memRepo{projects: map[string]domain.Project{}, members: map[[2]string]domain.Membership{},
-		starts: map[string]domain.MemberStarts{}}
+		starts: map[string]domain.MemberStarts{}, sdk: map[string]domain.SDKInstall{}}
 }
 
 func (r *memRepo) Create(_ context.Context, p domain.Project) error {
@@ -168,4 +169,17 @@ func (r *memRepo) UndecidedMemberStarts(context.Context) ([]domain.Project, erro
 		}
 		return false
 	}), nil
+}
+
+func (r *memRepo) SDKInstall(_ context.Context, pid string) (domain.SDKInstall, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.sdk[pid], nil
+}
+
+func (r *memRepo) SaveSDKInstall(_ context.Context, pid string, m domain.SDKInstall) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.sdk[pid] = m
+	return nil
 }

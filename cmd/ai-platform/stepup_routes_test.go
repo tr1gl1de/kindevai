@@ -242,6 +242,7 @@ var unguardedRoutes = map[string]string{
 	"PUT /api/projects/{id}/tracker":                                "routine",
 	"PUT /api/runners/{id}/max-parallel-steps":                      "capacity only: no access, secrets or trust (KIN-452)",
 	"PUT /api/runners/{id}/schedule":                                "routine",
+	"PUT /api/projects/{id}/sdk-install":                            "Owner only; on is the default of every project, and a runner installs only its own closed list from pinned sources",
 }
 
 // The routes each served Control Plane registered, by data directory (KIN-461): serve hands the list of its own

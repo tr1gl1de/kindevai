@@ -43,7 +43,16 @@ func AvailabilityAt(lastHeartbeat *time.Time, now time.Time) Availability {
 type Tool struct {
 	Name    string
 	Version string
+	// Origin is where the runner says it got the tool (ToolOrigin…); "" for a runner that does not say.
+	Origin string
 }
+
+// Where a runner got a tool, as it reports it (the protocol's values).
+const (
+	ToolOriginPath      = "path"      // on the service's PATH or among the runner's own AI CLIs
+	ToolOriginFound     = "found"     // in a standard install location or a version manager, beside PATH
+	ToolOriginInstalled = "installed" // installed by the runner into its data directory
+)
 
 // Capabilities is what a runner reported it can do. It is self-reported and informational: it never grants
 // anything (KIN-A-17); the scheduler may only use it to skip runners that cannot run a step.
@@ -53,6 +62,10 @@ type Capabilities struct {
 	WSL          bool
 	StrictEgress bool
 	Tools        []Tool // sorted by name, unique
+	// Installable are the tools the runner does not have but can install by itself for a step that needs them
+	// (sorted, unique, none of Tools). Self-reported like the rest: the scheduler may place a step that needs one on
+	// the runner, the runner alone decides what it installs and from where.
+	Installable []string
 	// MaxParallelSteps is the parallel-step limit the runner declared (KIN-76): it only ever restricts the runner
 	// itself; 0 = none.
 	MaxParallelSteps int
@@ -157,6 +170,43 @@ func NewCapabilities(os, arch string, wsl, strictEgress bool, tools []Tool, at t
 		ts = []Tool{}
 	}
 	return Capabilities{OS: os, Arch: arch, WSL: wsl, StrictEgress: strictEgress, Tools: ts, ReportedAt: at}, nil
+}
+
+// WithSDK adds where the runner got its tools (by name; a tool without an entry keeps "") and the tools it can
+// install. An origin outside the known values, an origin of a tool it did not report, or an installable tool that is
+// malformed, listed twice or already present is refused: the gateway passes what the protocol's readers accept.
+func (c Capabilities) WithSDK(origins map[string]string, installable []string) (Capabilities, error) {
+	if len(origins) > MaxTools || len(installable) > MaxTools {
+		return Capabilities{}, &ValidationError{Field: "tools", Code: "too_many"}
+	}
+	c.Tools = slices.Clone(c.Tools)
+	seen := 0
+	for i, t := range c.Tools {
+		o, ok := origins[t.Name]
+		if !ok {
+			continue
+		}
+		seen++
+		if o != "" && o != ToolOriginPath && o != ToolOriginFound && o != ToolOriginInstalled {
+			return Capabilities{}, &ValidationError{Field: "toolOrigins", Code: "tool_origin"}
+		}
+		c.Tools[i].Origin = o
+	}
+	if seen != len(origins) {
+		return Capabilities{}, &ValidationError{Field: "toolOrigins", Code: "unknown_tool"}
+	}
+	in := slices.Clone(installable)
+	slices.Sort(in)
+	for i, name := range in {
+		if !toolNameRe.MatchString(name) {
+			return Capabilities{}, &ValidationError{Field: "installable", Code: "tool_name_format"}
+		}
+		if _, has := c.Tool(name); has || i > 0 && in[i-1] == name {
+			return Capabilities{}, &ValidationError{Field: "installable", Code: "duplicate_tool"}
+		}
+	}
+	c.Installable = in
+	return c, nil
 }
 
 // Tool returns the named tool if the runner reported it.

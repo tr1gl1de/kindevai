@@ -6,7 +6,7 @@ package protocol
 // newer runner can add fields without being disconnected by an older Control Plane.
 const (
 	TypeHeartbeat    = "runner.heartbeat"    // every HeartbeatIntervalSeconds
-	TypeCapabilities = "runner.capabilities" // once per connection, after runner.authorized
+	TypeCapabilities = "runner.capabilities" // after runner.authorized, and again when the tools changed (an SDK install)
 	TypeStorage      = "runner.storage"      // after runner.authorized and every StorageIntervalSeconds
 )
 
@@ -33,7 +33,7 @@ type Heartbeat struct {
 	Usage []UsageSnapshot `json:"usage,omitempty"`
 }
 
-// Tool is a command-line tool the runner found on its PATH.
+// Tool is a command-line tool the runner has: on its PATH, beside it, or installed by the runner itself (sdk.go).
 type Tool struct {
 	Name    string `json:"name"`    // claude, codex, git, docker
 	Version string `json:"version"` // first line of `<name> --version`, sanitized; may be empty
@@ -62,6 +62,12 @@ type Capabilities struct {
 	// command kinds it implements (KIN-231, see SupportsCommand). Both absent: a runner that predates them.
 	AgentVersion string   `json:"agentVersion,omitempty"`
 	Commands     []string `json:"commands,omitempty"`
+	// ToolOrigins says where the runner got each of Tools, by name (sdk.go: ToolOriginPath, ToolOriginFound,
+	// ToolOriginInstalled); Installable are the probed tools it does not have but can install by itself (go, node, npm
+	// only). Both absent: a runner that predates them, or one that installs nothing. Read them with ToolOrigin and
+	// InstallableTools.
+	ToolOrigins map[string]string `json:"toolOrigins,omitempty"`
+	Installable []string          `json:"installable,omitempty"`
 	// Update is the last self-update the runner found (KIN-232; ai-runner run --self-update): the Control Plane
 	// audits a new outcome. Absent: none, or a runner that predates it.
 	Update *AgentUpdateResult `json:"update,omitempty"`

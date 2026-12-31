@@ -33,6 +33,7 @@ import { plainText } from "./plainText";
 import { Markdown } from "../../ui/Markdown";
 import "./planDiscussion.css";
 import { agentLabel } from "../../ui/labels";
+import { sdkFix, sdkLabel } from "../sdkInstall/sdk";
 
 export interface DiscussionPanelProps {
   taskId: string;
@@ -463,6 +464,16 @@ export function noticeText(t: TFunction, m: DiscussionMessage): string {
         pr: m.details?.pullRequest ?? "", repository: m.details?.repository ?? "", base: m.details?.base || "dev",
         into: m.details?.into ?? "", checked: m.details?.checked?.slice(0, 10) ?? "",
         merged: m.details?.merged?.slice(0, 10) ?? "", by: m.details?.by || t("planDiscussion.notices.merged_bySomebody"),
+      });
+    case "sdk_installed": // details are of the platform's closed lists; a runner's id and a step's key are plain text
+      return t("planDiscussion.notices.sdk_installed", {
+        runner: m.details?.runner ?? "", step: m.details?.step ?? "", sdk: sdkLabel(t, m.details?.sdk ?? "", m.details?.version ?? ""),
+        source: m.details?.source ?? "", sha256: m.details?.sha256 ?? "",
+      });
+    case "sdk_install_failed":
+      return t("planDiscussion.notices.sdk_install_failed", {
+        runner: m.details?.runner ?? "", step: m.details?.step ?? "", sdk: sdkLabel(t, m.details?.sdk ?? "", m.details?.version ?? ""),
+        fix: sdkFix(t, m.details?.code ?? ""),
       });
     default:
       return m.text;

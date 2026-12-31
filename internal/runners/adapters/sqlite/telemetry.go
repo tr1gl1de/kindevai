@@ -73,6 +73,7 @@ type capsJSON struct {
 	Workloads    *workloadsJSON `json:"workloads,omitempty"`        // KIN-214
 	AgentVersion string         `json:"agentVersion,omitempty"`     // KIN-231
 	Commands     []string       `json:"commands,omitempty"`         // KIN-231; absent: a legacy runner
+	Installable  []string       `json:"installable,omitempty"`      // tools the runner installs by itself
 	Update       *updateJSON    `json:"update,omitempty"`           // KIN-232
 }
 
@@ -98,13 +99,14 @@ type workloadsJSON struct {
 type toolJSON struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
+	Origin  string `json:"origin,omitempty"`
 }
 
 // SaveCapabilities stores the runner's last capability report.
 func (r *Repository) SaveCapabilities(ctx context.Context, runnerID string, c domain.Capabilities) error {
 	j := capsJSON{OS: c.OS, Arch: c.Arch, WSL: c.WSL, StrictEgress: c.StrictEgress, Tools: make([]toolJSON, 0, len(c.Tools)),
 		MaxParallel: c.MaxParallelSteps, SeededRepos: c.SeededRepos, Terminal: c.Terminal, AgentVersion: c.AgentVersion,
-		Commands: c.Commands}
+		Commands: c.Commands, Installable: c.Installable}
 	if w := c.Workloads; w != nil {
 		j.Workloads = &workloadsJSON{Docker: w.Docker, DockerVersion: w.DockerVersion, CgroupV2: w.CgroupV2,
 			CgroupDriver: w.CgroupDriver, PSI: w.PSI, StrictSandbox: w.StrictSandbox, Modes: w.Modes}
@@ -168,7 +170,7 @@ func parseCaps(s string, at sql.NullString) (*domain.Capabilities, error) {
 	}
 	c := domain.Capabilities{OS: j.OS, Arch: j.Arch, WSL: j.WSL, StrictEgress: j.StrictEgress, Tools: make([]domain.Tool, 0, len(j.Tools)),
 		MaxParallelSteps: j.MaxParallel, SeededRepos: j.SeededRepos, Terminal: j.Terminal, AgentVersion: j.AgentVersion,
-		Commands: j.Commands}
+		Commands: j.Commands, Installable: j.Installable}
 	if w := j.Workloads; w != nil {
 		c.Workloads = &domain.WorkloadsSupport{Docker: w.Docker, DockerVersion: w.DockerVersion, CgroupV2: w.CgroupV2,
 			CgroupDriver: w.CgroupDriver, PSI: w.PSI, StrictSandbox: w.StrictSandbox, Modes: w.Modes}

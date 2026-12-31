@@ -125,6 +125,11 @@ type Assignment struct {
 	// Owner's switch (PermissionGate) is on. The runner grants it with or without the optional strict-egress sandbox
 	// (KIN-513); a strict profile whose sandbox does not verify still refuses the attempt.
 	BypassPermissions bool
+	// Capabilities are the tools the step needs and SDKInstall the project's policy for installing a missing one
+	// (protocol.SDKInstallOn, protocol.SDKInstallOff): names and on/off only (sdkinstall.go). Not for a publish
+	// attempt, which runs no CLI.
+	Capabilities []string
+	SDKInstall   string
 }
 
 // PermissionGate is the Owner's full-autonomy switch (KIN-479, the approvals context): whether an implementer's AI CLI
@@ -409,6 +414,11 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
+		install, err := s.sdkInstallAllowed(ctx, t.ProjectID)
+		if err != nil {
+			return err
+		}
+		cands = installable(cands, install)
 		now := s.now()
 		req, err := s.planRequest(ctx, t)
 		if err != nil {
@@ -495,6 +505,9 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 				}
 			}
 			a.BypassPermissions = bypass && bypassable(a) // KIN-479: the Owner's switch only, read before routing
+			if a.Role != domain.StepRolePublisher {
+				a.Capabilities, a.SDKInstall = ps.Capabilities, sdkPolicy(install)
+			}
 			st.Bypass = a.BypassPermissions
 			if err := s.Dispatcher.Assign(ctx, c.ID, a); err != nil {
 				return fmt.Errorf("queueing the assignment: %w", err)
@@ -563,7 +576,20 @@ func noRunner(cands []Candidate, caps []string, held map[string]int) domain.Reas
 
 // route picks the runner and AI CLI for a step (KIN-33). Unrouted (mock plans, or no router configured) it is a
 // plain runner pick; routed, the permitted chain of the step's role decides, and the reason says why nothing fits.
+//
+// A runner whose SDK install failed for the step counts only with the tools it has (domain.SDKFailure.Holds); when
+// nothing else can take the step, the reason is that failure.
 func (s *Service) route(ctx context.Context, routed bool, routes map[[2]string]AgentRoute, e *domain.Execution,
+	t domain.Task, ps domain.PlanStep, st *domain.Step, cands []Candidate, held map[string]int) (Candidate, domain.AgentChoice, domain.Reason, bool, error) {
+	free, failed := st.WithoutFailedInstalls(cands, s.now())
+	c, choice, reason, ok, err := s.routeStep(ctx, routed, routes, e, t, ps, st, free, held)
+	if err == nil && !ok {
+		reason = sdkBlocked(reason, failed, cands)
+	}
+	return c, choice, reason, ok, err
+}
+
+func (s *Service) routeStep(ctx context.Context, routed bool, routes map[[2]string]AgentRoute, e *domain.Execution,
 	t domain.Task, ps domain.PlanStep, st *domain.Step, cands []Candidate, held map[string]int) (Candidate, domain.AgentChoice, domain.Reason, bool, error) {
 	if st.PinnedRunner != "" {
 		// The step's work branch lives in this runner's repository cache: its review and fix rounds run there only.

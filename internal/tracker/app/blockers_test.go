@@ -167,6 +167,10 @@ func TestBlockerWhoActionWhere(t *testing.T) {
 			w.MissingTools = []string{"node"}
 			w.LackingRunners = []BlockerRunner{{ID: "r7", Missing: []string{"node"}}, {ID: "r8", Missing: []string{"node"}}}
 		}, WhoOwner, ActionInstallTool, "/runners", "/tasks/t1"},
+		// A runner could not install an SDK by itself: the Owner fixes what the code names, on that runner's page.
+		{"sdk_install_failed", func(w *WorkBlocker) {
+			w.NeedsOwner, w.SDK = true, &BlockerSDK{Name: "go", Version: "1.24.0", Code: "verification"}
+		}, WhoOwner, ActionFixSDKInstall, "/runners/r1", "/tasks/t1"},
 		{"runners_at_limit", nil, WhoSystem, ActionWait, "/runners", "/tasks/t1"},
 		{"cli_limit", nil, WhoSystem, ActionWait, "/agents", "/tasks/t1"},
 		{"cli_limit", func(w *WorkBlocker) { w.NeedsOwner = true }, WhoOwner, ActionRestoreCLI, "/agents", "/tasks/t1"},

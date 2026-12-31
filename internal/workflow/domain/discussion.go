@@ -83,6 +83,10 @@ const (
 	NoticeMergedElsewhere = "merged_elsewhere"
 	// KIN-655: an attempt's strict network profile does not reach the panel: its agent has no tracker tools.
 	NoticeTrackerToolsOff = "tracker_tools_off"
+	// A runner installed an SDK the step needs (details: sdk, version, source, sha256, runner, step), or could not
+	// (details: sdk, version, code, runner, step; Text says what the Owner does).
+	NoticeSDKInstalled     = "sdk_installed"
+	NoticeSDKInstallFailed = "sdk_install_failed"
 )
 
 // Discussion bounds.

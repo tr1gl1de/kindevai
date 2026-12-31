@@ -46,6 +46,10 @@ type Repository interface {
 	// UndecidedMemberStarts lists, by name, the projects with plain members whose setting nobody decided and whose notice
 	// is still shown.
 	UndecidedMemberStarts(ctx context.Context) ([]domain.Project, error)
+	// SDKInstall is the project's setting "runners install a missing SDK"; the zero value (allowed) when the Owner
+	// never chose.
+	SDKInstall(ctx context.Context, projectID string) (domain.SDKInstall, error)
+	SaveSDKInstall(ctx context.Context, projectID string, m domain.SDKInstall) error
 }
 
 // UserRef is how the projects context sees an account (owned by the identity context).

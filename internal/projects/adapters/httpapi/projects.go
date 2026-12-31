@@ -62,6 +62,8 @@ func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("DELETE /api/projects/{id}/members/{login}", h.removeMember)
 	mux.HandleFunc("GET /api/projects/{id}/member-starts", h.memberStarts)
 	mux.HandleFunc("PUT /api/projects/{id}/member-starts", h.setMemberStarts)
+	mux.HandleFunc("GET /api/projects/{id}/sdk-install", h.sdkInstall)
+	mux.HandleFunc("PUT /api/projects/{id}/sdk-install", h.setSDKInstall)
 	mux.HandleFunc("GET /api/member-starts/notice", h.memberStartsNotice)
 	mux.HandleFunc("POST /api/member-starts/notice", h.answerMemberStartsNotice)
 }

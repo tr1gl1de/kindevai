@@ -41,6 +41,13 @@ func TestWorkBlockers(t *testing.T) {
 	if b := got[1]; b.IssueProvider != "youtrack" || b.IssueKey != "LEG-7" || b.CardID != "" || b.TaskTitle != "" {
 		t.Errorf("youtrack: %+v", b)
 	}
+	sdk, err := Blockers{Tasks: fakeTaskBlockers{list: []workflowapp.TaskBlocker{{ID: "sdk/t3", Kind: workflowapp.BlockerSDKInstallFailed,
+		RunnerID: "r1", NeedsOwner: true, SDK: &workflowapp.BlockerSDK{Name: "node", Version: "22.11.0", Code: "download"},
+		Task: domain.Task{ID: "t3", ProjectID: "p1"}}}}}.WorkBlockers(t.Context(), []string{"p1"})
+	if err != nil || len(sdk) != 1 || sdk[0].Kind != "sdk_install_failed" || sdk[0].RunnerID != "r1" || sdk[0].SDK == nil ||
+		sdk[0].SDK.Name != "node" || sdk[0].SDK.Version != "22.11.0" || sdk[0].SDK.Code != "download" || got[0].SDK != nil {
+		t.Errorf("sdk: %+v %v", sdk, err)
+	}
 	if _, err := (Blockers{Tasks: fakeTaskBlockers{err: errors.New("x")}}).WorkBlockers(t.Context(), nil); err == nil {
 		t.Error("the error is lost")
 	}

@@ -208,3 +208,90 @@ func TestCandidatesGetTheDefaultSlotsAndNeverMoreThanTheCeiling(t *testing.T) {
 		}
 	}
 }
+
+// A candidate carries what its runner can install only when the runner's agent acts on an assignment's SDK fields, and
+// when it last reported its capabilities.
+func TestCandidatesCarryInstallableTools(t *testing.T) {
+	t.Parallel()
+	f := newTelFixture(t)
+	ctx := t.Context()
+	a, b := f.approved(t, keyA), f.approved(t, keyB)
+	online := func(string) bool { return true }
+	at := f.clock.Now()
+	for _, r := range []struct {
+		id       string
+		commands []string
+	}{{a.ID, []string{protocol.CommandAssign, protocol.CapabilitySDKInstall}}, {b.ID, []string{protocol.CommandAssign}}} {
+		if err := f.tel.Heartbeat(ctx, r.id, "s1"); err != nil {
+			t.Fatal(err)
+		}
+		c, _ := domain.NewCapabilities("linux", "amd64", false, false, []domain.Tool{{Name: "git", Version: "2"}}, at)
+		c, _ = c.WithAgent("1.9.0", r.commands)
+		c, err := c.WithSDK(map[string]string{"git": domain.ToolOriginPath}, []string{"go", "node", "npm"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.tel.Capabilities(ctx, r.id, "s1", c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := f.tel.Candidates(ctx, "p1", online)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("candidates %+v, %v", got, err)
+	}
+	for _, c := range got {
+		want := []string(nil)
+		if c.ID == a.ID {
+			want = []string{"go", "node", "npm"}
+		}
+		if !slices.Equal(c.Installable, want) || !slices.Equal(c.Tools, []string{"git"}) || !c.CapabilitiesAt.Equal(at) {
+			t.Errorf("runner %s: installable %v tools %v at %v", c.ID, c.Installable, c.Tools, c.CapabilitiesAt)
+		}
+	}
+}
+
+// After an SDK install the runner reports its capabilities again on the same connection: the changed report is stored
+// without waiting out the gap of a repeated one, so the steps waiting for the tool are placed.
+func TestChangedCapabilitiesAreStoredWithinTheRepeatGap(t *testing.T) {
+	t.Parallel()
+	f := newTelFixture(t)
+	ctx := t.Context()
+	r := f.approved(t, keyA)
+	report := func(tools []domain.Tool, installable []string) {
+		t.Helper()
+		c, _ := domain.NewCapabilities("linux", "amd64", false, false, tools, f.clock.Now())
+		c, err := c.WithSDK(nil, installable)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.tel.Capabilities(ctx, r.ID, "s1", c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stored := func() *domain.Capabilities {
+		p, err := f.tel.Presence(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p[r.ID].Capabilities
+	}
+	git := domain.Tool{Name: "git"}
+	report([]domain.Tool{git}, []string{"go"})
+	f.clock.add(minHeartbeatGap)
+	report([]domain.Tool{git, {Name: "go", Version: "go1.24.0", Origin: domain.ToolOriginInstalled}}, nil)
+	if c := stored(); c == nil || len(c.Tools) != 2 || len(c.Installable) != 0 {
+		t.Fatalf("the report after the install was dropped: %+v", c)
+	}
+	// It is no write amplifier: a second change right after it waits, and so does a repeated report.
+	f.clock.add(time.Second)
+	report([]domain.Tool{git}, []string{"go"})
+	if c := stored(); len(c.Tools) != 2 {
+		t.Fatalf("a change within the heartbeat gap was stored: %+v", c)
+	}
+	f.clock.add(minHeartbeatGap)
+	at := f.clock.Now()
+	report([]domain.Tool{git, {Name: "go", Version: "go1.24.0", Origin: domain.ToolOriginInstalled}}, nil)
+	if c := stored(); c.ReportedAt.Equal(at) {
+		t.Fatal("a repeated report was stored within the report gap")
+	}
+}

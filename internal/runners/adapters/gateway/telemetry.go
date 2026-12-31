@@ -75,7 +75,7 @@ func TelemetryMessages(sink TelemetrySink, now func() time.Time, logger *slog.Lo
 			}
 			tools := make([]domain.Tool, 0, len(p.Tools))
 			for _, t := range p.Tools {
-				tools = append(tools, domain.Tool(t))
+				tools = append(tools, domain.Tool{Name: t.Name, Version: t.Version})
 			}
 			c, err := domain.NewCapabilities(p.OS, p.Arch, p.WSL, p.StrictEgress, tools, now())
 			if err == nil {
@@ -86,6 +86,17 @@ func TelemetryMessages(sink TelemetrySink, now func() time.Time, logger *slog.Lo
 			}
 			if err == nil { // KIN-231
 				c, err = c.WithAgent(p.AgentVersion, p.Commands)
+			}
+			if err == nil {
+				// Read as a newer runner may send them: an origin or an installable tool this release does not know
+				// never costs the report (protocol.Capabilities.ToolOrigin, InstallableTools).
+				origins := map[string]string{}
+				for _, t := range p.Tools {
+					if o := p.ToolOrigin(t.Name); o != "" {
+						origins[t.Name] = o
+					}
+				}
+				c, err = c.WithSDK(origins, p.InstallableTools())
 			}
 			c.Terminal = p.Terminal
 			if err != nil {

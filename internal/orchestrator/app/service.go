@@ -136,6 +136,7 @@ type Service struct {
 	// Projects (optional) makes the main chat: without it there is none (KIN-652).
 	Projects ProjectLister
 	Reports  Reports      // optional: without it a message about a report does not say how that stands (KIN-704)
+	Board    Board        // optional: the tasks /tasks and /waiting list (commands.go)
 	Issues   Issues       // optional: without it a tracker task is shown by its key
 	Logger   *slog.Logger // optional
 	Now      func() time.Time
@@ -176,11 +177,19 @@ func (s *Service) PostFromMCP(ctx context.Context, p auth.Principal, projectID, 
 }
 
 func (s *Service) post(ctx context.Context, p auth.Principal, projectID, text, key string, origin domain.Origin) (out domain.Message, replayed bool, err error) {
-	if err := s.authorize(ctx, p, projectID); err != nil {
+	refs, err := s.reach(ctx, p, projectID)
+	if err != nil {
 		return domain.Message{}, false, err
 	}
 	if err := requestkey.Valid(key); err != nil {
 		return domain.Message{}, false, err
+	}
+	// Only what a person typed at the panel can be a command (commands.go): an external agent's "/..." is its text.
+	var cmd *commandReply
+	if c, ok := domain.ParseCommand(text); ok && origin == domain.OriginPanel {
+		if cmd, err = s.command(ctx, p, projectID, refs, c); err != nil {
+			return domain.Message{}, false, err
+		}
 	}
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
 		replayed = false
@@ -191,7 +200,7 @@ func (s *Service) post(ctx context.Context, p auth.Principal, projectID, text, k
 			case err != nil:
 				return err
 			case requestkey.Live(before.CreatedAt, s.Now()):
-				out, replayed = before, true
+				out, replayed = before, true // a command was answered with the first one: it does not run again
 				return nil
 			default:
 				if err := s.Repo.ForgetRequestKey(ctx, before.ID); err != nil {
@@ -209,8 +218,13 @@ func (s *Service) post(ctx context.Context, p auth.Principal, projectID, text, k
 		}
 		m.Origin = origin
 		m.RequestKey, m.CreatedAt = key, m.CreatedAt.UTC() // as it is read back: a repeat answers the same
-		out, err = s.Repo.AddMessage(ctx, m)
-		return err
+		if cmd != nil {
+			m.Command = cmd.name
+		}
+		if out, err = s.Repo.AddMessage(ctx, m); err != nil || cmd == nil {
+			return err
+		}
+		return s.answerCommand(ctx, p, projectID, out, cmd)
 	})
 	return out, replayed, err
 }

@@ -43,6 +43,7 @@ func wireOrchestratorRuns(d *sql.DB, users identityapp.UserRepository, svc *orch
 	svc.Executor = orchestratorExecutor{wf}
 	wireOrchestratorReports(svc, wf)
 	svc.Plans = orchestratorPlans{wf}
+	svc.Board = orchestratorBoard{wf} // what /tasks and /waiting list
 	h.Runs = runs
 	if base, ok := ch.Executions.(runnerExecutions); ok {
 		ch.Executions = orchestratorExecutions{runnerExecutions: base, runs: runs}

@@ -6,7 +6,7 @@ package protocol
 // newer runner can add fields without being disconnected by an older Control Plane.
 const (
 	TypeHeartbeat    = "runner.heartbeat"    // every HeartbeatIntervalSeconds
-	TypeCapabilities = "runner.capabilities" // once per connection, after runner.authorized
+	TypeCapabilities = "runner.capabilities" // after runner.authorized, and again when the tools changed (an SDK install)
 	TypeStorage      = "runner.storage"      // after runner.authorized and every StorageIntervalSeconds
 )
 
@@ -33,10 +33,16 @@ type Heartbeat struct {
 	Usage []UsageSnapshot `json:"usage,omitempty"`
 }
 
-// Tool is a command-line tool the runner found on its PATH.
+// Tool is a command-line tool the runner has: on its PATH, beside it, or installed by the runner itself (sdk.go).
 type Tool struct {
 	Name    string `json:"name"`    // claude, codex, git, docker
 	Version string `json:"version"` // first line of `<name> --version`, sanitized; may be empty
+	// Origin says where the runner got the tool (ToolOriginPath, ToolOriginFound, ToolOriginInstalled). Empty: a
+	// runner that predates the field.
+	Origin string `json:"origin,omitempty"`
+	// Installable: the runner can install this tool's SDK by itself (sdk.go: go, node, npm only). Without an Origin
+	// the tool is not on the machine yet (Present is false) and Version is empty.
+	Installable bool `json:"installable,omitempty"`
 }
 
 // Capabilities is the payload of runner.capabilities.
@@ -44,7 +50,7 @@ type Capabilities struct {
 	OS           string `json:"os"`           // GOOS
 	Arch         string `json:"arch"`         // GOARCH
 	WSL          bool   `json:"wsl"`          // Linux under WSL2
-	Tools        []Tool `json:"tools"`        // found tools only
+	Tools        []Tool `json:"tools"`        // the tools it has and those it can install (Tool.Present)
 	StrictEgress bool   `json:"strictEgress"` // the runner can enforce strict egress (KIN-30); false until then
 	// MaxParallelSteps is the runner's parallel-step limit set by its operator (KIN-76): the Control Plane assigns
 	// it no more steps at once. 0 (or absent): no limit.

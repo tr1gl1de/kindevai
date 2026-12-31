@@ -11,7 +11,14 @@ const (
 	PreparingQueued   = "queued"   // waiting for a preparation slot or another preparation of the repository
 	PreparingFetching = "fetching" // fetching the base
 	PreparingCheckout = "checkout" // creating the worktree
+	// PreparingSDK: installing an SDK the step needs (sdk.go). A Control Plane that predates it shows no phase.
+	PreparingSDK = "sdk"
 )
+
+// PreparingPhases lists the phases in their order.
+func PreparingPhases() []string {
+	return []string{PreparingQueued, PreparingFetching, PreparingCheckout, PreparingSDK}
+}
 
 // WorkspacePreparing is the body of workspace.preparing: the runner prepares the attempt's workspace in the
 // background (the assignment was acknowledged at once) and reports its phase and how long it has taken so far.

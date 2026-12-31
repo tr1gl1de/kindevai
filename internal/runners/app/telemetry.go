@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -109,6 +110,7 @@ type Telemetry struct {
 
 	mu      sync.Mutex
 	last    map[string]time.Time // "<kind>/<machine>/<session>" → last stored message
+	tools   map[string]string    // "<machine>/<session>" → the tools of the last stored capability report
 	started time.Time            // set by Run: the unreachable sweep waits StartupGrace after it
 }
 
@@ -231,17 +233,48 @@ func (t *Telemetry) Sweep(ctx context.Context) error {
 
 // Capabilities stores the capability report of a runner session.
 func (t *Telemetry) Capabilities(ctx context.Context, runnerID, session string, c domain.Capabilities) error {
-	return t.guarded("capabilities", runnerID, session, minReportGap, t.Now(), func() error {
-		if t.AgentUpdates == nil || c.Update == nil {
-			return t.Repo.SaveCapabilities(ctx, runnerID, c)
-		}
-		return t.Tx.InTx(ctx, func(ctx context.Context) error { // audited once: compared with the stored report
-			if err := t.AgentUpdates.Observe(ctx, runnerID, c.AgentVersion, c.Update); err != nil {
-				return err
+	// A runner reports again when its tools changed (it installed an SDK for a step): such a report must not wait
+	// out the gap of a repeated one, or the steps waiting for the tool would wait with it. It still cannot amplify
+	// writes: a changed report is taken at most once per heartbeat gap.
+	gap, key, sig := minReportGap, runnerID+"/"+session, toolSignature(c)
+	t.mu.Lock()
+	if prev, ok := t.tools[key]; ok && prev != sig {
+		gap = minHeartbeatGap
+	}
+	t.mu.Unlock()
+	return t.guarded("capabilities", runnerID, session, gap, t.Now(), func() error {
+		save := func(ctx context.Context) error { return t.Repo.SaveCapabilities(ctx, runnerID, c) }
+		if t.AgentUpdates != nil && c.Update != nil {
+			save = func(ctx context.Context) error {
+				return t.Tx.InTx(ctx, func(ctx context.Context) error { // audited once: compared with the stored report
+					if err := t.AgentUpdates.Observe(ctx, runnerID, c.AgentVersion, c.Update); err != nil {
+						return err
+					}
+					return t.Repo.SaveCapabilities(ctx, runnerID, c)
+				})
 			}
-			return t.Repo.SaveCapabilities(ctx, runnerID, c)
-		})
+		}
+		if err := save(ctx); err != nil {
+			return err
+		}
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if t.tools == nil || len(t.tools) >= 4096 { // ended sessions: start over; a changed report then waits the usual gap at worst
+			t.tools = map[string]string{}
+		}
+		t.tools[key] = sig
+		return nil
 	})
+}
+
+// toolSignature is what a capability report says about tools: the ones the runner has, where from, and the ones it
+// can install.
+func toolSignature(c domain.Capabilities) string {
+	var b strings.Builder
+	for _, tool := range c.Tools {
+		b.WriteString(tool.Name + "\x00" + tool.Version + "\x00" + tool.Origin + "\n")
+	}
+	return b.String() + "\x01" + strings.Join(c.Installable, "\n")
 }
 
 // Storage stores a machine's volume metrics (a runner's report or the Control Plane's own) and raises an alert

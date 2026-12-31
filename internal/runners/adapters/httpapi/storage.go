@@ -17,6 +17,10 @@ import (
 type ToolView struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
+	// Origin is where the runner got the tool: "path" (the service's PATH or its own AI CLIs), "found" (a standard
+	// install location or a version manager beside PATH), "installed" (by the runner itself, in its data directory);
+	// "" for a runner that does not say.
+	Origin string `json:"origin"`
 }
 
 // CapabilitiesView is a runner's last capability report (self-reported, informational).
@@ -26,7 +30,10 @@ type CapabilitiesView struct {
 	WSL          bool       `json:"wsl"`
 	StrictEgress bool       `json:"strictEgress"`
 	Tools        []ToolView `json:"tools"`
-	ReportedAt   time.Time  `json:"reportedAt"`
+	// Installable are the tools the runner does not have and installs by itself when a step needs them (go, node,
+	// npm); never null.
+	Installable []string  `json:"installable"`
+	ReportedAt  time.Time `json:"reportedAt"`
 	// MaxParallelSteps is the runner's --max-parallel-steps (KIN-76); 0 = no limit.
 	MaxParallelSteps int `json:"maxParallelSteps"`
 	// SeededRepos are the repositories with a local seed checkout on the runner (KIN-167); names only.
@@ -46,7 +53,7 @@ func capabilitiesView(c *domain.Capabilities) *CapabilitiesView {
 	v := &CapabilitiesView{OS: c.OS, Arch: c.Arch, WSL: c.WSL, StrictEgress: c.StrictEgress, ReportedAt: c.ReportedAt,
 		Tools: make([]ToolView, 0, len(c.Tools)), MaxParallelSteps: c.MaxParallelSteps,
 		SeededRepos: append([]string{}, c.SeededRepos...), Terminal: c.Terminal, Commands: c.Commands,
-		Update: agentUpdateResultView(c.Update)}
+		Update: agentUpdateResultView(c.Update), Installable: append([]string{}, c.Installable...)}
 	for _, t := range c.Tools {
 		v.Tools = append(v.Tools, ToolView(t))
 	}

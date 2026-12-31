@@ -32,6 +32,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/domain"
 	"github.com/tr1gl1de/kindevai/internal/runner/platform/secfile"
+	sdkfind "github.com/tr1gl1de/kindevai/internal/runner/sdkfind/domain"
 	"github.com/tr1gl1de/kindevai/internal/runner/workspace/adapters/gitcli"
 	runnersgw "github.com/tr1gl1de/kindevai/internal/runners/adapters/gateway"
 	runnershttp "github.com/tr1gl1de/kindevai/internal/runners/adapters/httpapi"
@@ -393,7 +394,7 @@ func TestRunConnectsAfterApprovalAndStopsWhenRevoked(t *testing.T) {
 	id := runners[0].Runner.ID
 	done := make(chan result, 1)
 	// Fake AI CLIs (KIN-281): the host's own are never run.
-	home := t.TempDir()
+	home, machine := t.TempDir(), t.TempDir()
 	look := func(name string) (string, error) {
 		if name != "claude" {
 			return "", exec.ErrNotFound
@@ -403,7 +404,8 @@ func TestRunConnectsAfterApprovalAndStopsWhenRevoked(t *testing.T) {
 	go func() {
 		var out, errOut syncBuffer
 		err := run(t.Context(), []string{"run", "--cli-home", home}, &env{stdin: strings.NewReader(""), stdout: &out, stderr: &errOut,
-			defaultDataDir: dataDir, hostname: func() (string, error) { return "test-box", nil }, lookPath: look})
+			defaultDataDir: dataDir, hostname: func() (string, error) { return "test-box", nil }, lookPath: look,
+			machine: &sdkfind.Layout{GOOS: "linux", FSRoot: machine}}) // no step tool of the host is found or run
 		done <- result{err: err, stdout: out.String(), stderr: errOut.String()}
 	}()
 

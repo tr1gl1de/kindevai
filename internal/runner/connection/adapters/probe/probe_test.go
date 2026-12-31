@@ -259,7 +259,10 @@ func TestCapabilitiesReportToolOriginsAndKnownVersions(t *testing.T) {
 		"make": {Path: "/opt/tools/make", Origin: "somewhere"},
 	}
 	p.Find = func(name string) (Found, bool) { f, ok := found[name]; return f, ok }
-	p.LookPath = func(string) (string, error) { t.Error("LookPath asked though Find is set"); return "", errors.New("no") }
+	p.LookPath = func(string) (string, error) {
+		t.Error("LookPath asked though Find is set")
+		return "", errors.New("no")
+	}
 	c := p.Capabilities(t.Context())
 	want := []protocol.Tool{{Name: "git", Version: "git version 2.43.0?[0m"}, {Name: "go", Version: "1.27.5"}, {Name: "make", Version: strings.Repeat("x", 128)},
 		{Name: "node", Version: "26.15.1?[0m"}, {Name: "npm"}}

@@ -72,8 +72,8 @@ type Spec struct {
 	// read-only at their own paths, executable (fsview.go: sdkReleases, checkSDK).
 	SDKDir string   `json:"sdkDir,omitempty"`
 	SDKs   []string `json:"sdks,omitempty"`
-	UID      int      `json:"uid"` // the runner's uid and gid, which the agent keeps (without capabilities)
-	GID      int      `json:"gid"`
+	UID    int      `json:"uid"` // the runner's uid and gid, which the agent keeps (without capabilities)
+	GID    int      `json:"gid"`
 }
 
 // ProbeSpec is the proxy and egress IP check of the preflight.

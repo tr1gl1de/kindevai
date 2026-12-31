@@ -18,6 +18,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/runner/egress/adapters/nsbox"
 	egress "github.com/tr1gl1de/kindevai/internal/runner/egress/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/platform/datadir"
+	"github.com/tr1gl1de/kindevai/internal/runner/sdkinstall"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/journal"
 	sessionapp "github.com/tr1gl1de/kindevai/internal/runner/session/app"
 	sessiondomain "github.com/tr1gl1de/kindevai/internal/runner/session/domain"
@@ -145,7 +146,8 @@ func orDash(s string) string {
 func strictEgress(d *datadir.Dir, exe string, logger *slog.Logger) *egress.Sandboxes {
 	return &egress.Sandboxes{
 		Config: configstore.File{Path: networkConfigPath(d)}.Load,
-		Boxes: &nsbox.Manager{Program: exe, Args: []string{"sandbox-exec"}, DataDir: d.Path(), Logger: logger,
+		// SDKDir: an SDK the runner installed for a step is shown in its sandbox read-only (sdk.go)
+		Boxes: &nsbox.Manager{Program: exe, Args: []string{"sandbox-exec"}, DataDir: d.Path(), SDKDir: sdkinstall.Dir(d.Path()).Root, Logger: logger,
 			InUse: journalledSandboxes(journal.Dir{Path: attemptsDir(d.Path())})},
 		Logger: logger,
 	}

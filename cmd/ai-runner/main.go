@@ -38,6 +38,7 @@ import (
 	hostmetrics "github.com/tr1gl1de/kindevai/internal/runner/hostmetrics/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/platform/datadir"
 	"github.com/tr1gl1de/kindevai/internal/runner/platform/secfile"
+	sdkfind "github.com/tr1gl1de/kindevai/internal/runner/sdkfind/domain"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/attachments"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/cliagent"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/journal"
@@ -69,6 +70,9 @@ type env struct {
 	lookPath func(string) (string, error)
 	// cliSource is where cli-install gets its packages (tests; the npm registry when nil).
 	cliSource func() (cliinstall.Source, error)
+	// machine is where the step tools are looked for beside the PATH (tests: an empty one, so the host's own tools
+	// are neither advertised nor run; this machine and the runner's user when nil).
+	machine *sdkfind.Layout
 }
 
 func main() {
@@ -408,10 +412,19 @@ func daemon(ctx context.Context, args []string, e *env) error {
 		"on or off: let the Owner install Claude Code or Codex on this machine from the Dashboard (the vendor's official "+
 			"npm package, signature-checked, without root, into <cli home>/.local/share/kindevai-clis); a CLI you installed "+
 			"yourself is never changed (default $"+cliInstallEnv+", else on)")
+	// On by default: only Go and Node, only for a step that needs them, only from their official hosts, verified.
+	sdkInstallMode := fs.String("sdk-install", envOr(sdkInstallEnv, "on"),
+		"on or off: install Go or Node (with npm) by itself when a step needs it and this machine has none (the official "+
+			"release from go.dev or nodejs.org, checksum- and signature-checked, without root, into <data dir>/sdks; "+
+			"never as root); off: only what is installed on the machine is used (default $"+sdkInstallEnv+", else on)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	installCLIs, err := cliInstallEnabled(*cliInstallMode)
+	if err != nil {
+		return err
+	}
+	installSDKs, err := sdkInstallEnabled(*sdkInstallMode)
 	if err != nil {
 		return err
 	}
@@ -523,8 +536,16 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	claudeMayRun := func(ctx context.Context) error { return exits.Verify(ctx, "", sessiondomain.AgentClaude) }
 	usage := usageTracker(agents, *usageProbe, claudeMayRun, logger) // KIN-141 CLI usage limits (before Recover: adopted attempts too)
 	defer usage.Close()
-	strict := strictEgress(d, exe, logger)            // KIN-31: strict profiles run only in a verified sandbox
-	wireAgents(x, d, agents, strict, exits, *ciFlag)  // before Recover: adopted attempts get their CLI and adapter back (KIN-81)
+	strict := strictEgress(d, exe, logger)           // KIN-31: strict profiles run only in a verified sandbox
+	wireAgents(x, d, agents, strict, exits, *ciFlag) // before Recover: adopted attempts get their CLI and adapter back (KIN-81)
+	// The step tools: found beside the service's PATH, Go and Node installed when a step needs them (sdk.go).
+	tools := wireStepTools(x, strict, look, sdkInstaller(d.Path(), installSDKs, networkConfigPath(d), logger))
+	if e.machine != nil {
+		tools.finder.Layout = *e.machine
+	}
+	if why := tools.installer.Off; why != "" {
+		logger.Info("SDKs are not installed by this runner: only what is on the machine is used", "why", why)
+	}
 	x.Thoughts = &sessionapp.Thoughts{}               // KIN-371: the CLIs' thinking, live only
 	wireAttachments(x, controlplane.New(), en.Server) // KIN-124 chat attachments into the attempt's state directory
 	wireOutputs(x, controlplane.New(), en.Server)     // KIN-132 agent artifacts back to the Control Plane
@@ -565,14 +586,15 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	ch.Commands = withSelfUpdate(updates, withWorkloads(ci, withMirrors(pruner, withUsage(usage, withNetwork(agent, ch.Commands)))))
 	pr := probe.New(d.Path())
 	pr.LookPath = look // what is advertised is what an attempt will find
+	pr.Find, pr.Installable = tools.Find, tools.Installable
 	pr.StrictEgress = func(ctx context.Context) bool { ok, _ := strict.Supported(ctx); return ok }
 	pr.MaxParallelSteps = *maxParallel
 	pr.SeededRepos = ws.SeededRepos                                                                        // KIN-167: names only
 	pr.Terminal = terminal.Enabled                                                                         // KIN-138: advertised read-only; the Control Plane cannot change it
 	pr.AgentVersion, pr.Commands = version, advertisedCommands(ci != nil, updates != nil, installs != nil) // KIN-231
 	rep := &app.Reporter{Probe: pr, Usage: usage.Report}                                                   // KIN-20 heartbeat, capabilities, storage; KIN-141 usage
-	recheck := []<-chan struct{}{clisChanged}
-	if *measureSpace { // KIN-55: only with the operator's explicit permission
+	recheck := []<-chan struct{}{clisChanged, tools.changed}                                               // an SDK installed for a step is advertised at once
+	if *measureSpace {                                                                                     // KIN-55: only with the operator's explicit permission
 		rep.Meter = probe.NewSpaceMeter(d.Path()).Measure
 	}
 	// KIN-209 node metrics: sampled locally whether or not the Control Plane is reachable; sent when granted.

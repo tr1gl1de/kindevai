@@ -89,6 +89,38 @@ describe("CodeBlock in Markdown", () => {
 });
 
 describe("Composer", () => {
+  it("gives the screen's list of suggestions every key first, and names it and its current option", async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn<(text: string) => void>();
+    const taken: string[] = [];
+    const suggest = (open: boolean) => ({
+      open,
+      id: "list",
+      activeId: "list-b",
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a listbox whose keys the field takes
+      list: open ? <div id="list" role="listbox" aria-label="Words"><div id="list-b" role="option" aria-selected="true" tabIndex={-1}>b</div></div> : null,
+      onKeyDown: (e: { key: string }) => {
+        taken.push(e.key);
+        return open && e.key !== "x";
+      },
+    });
+    const { container, rerender, i18n } = await renderWithI18n(<Box onSend={onSend} suggest={suggest(true)} />);
+    const box = screen.getByRole("textbox", { name: "Message" });
+    expect(box).toHaveAttribute("aria-controls", "list");
+    expect(box).toHaveAttribute("aria-activedescendant", "list-b");
+    expect(box).toHaveAttribute("aria-autocomplete", "list");
+    await user.type(box, "x{Enter}");
+    expect(taken).toEqual(["x", "Enter"]);
+    expect(box).toHaveValue("x"); // a key the list leaves is typed; the one it takes neither sends nor starts a line
+    expect(onSend).not.toHaveBeenCalled();
+    await expectAccessible(container);
+    rerender(<I18nextProvider i18n={i18n}><Box onSend={onSend} initial="x" suggest={suggest(false)} /></I18nextProvider>);
+    expect(box).not.toHaveAttribute("aria-controls");
+    expect(box).not.toHaveAttribute("aria-activedescendant");
+    await user.type(box, "{Enter}");
+    expect(onSend).toHaveBeenCalledWith("x");
+  });
+
   it("sends with Enter and starts a new line with Shift+Enter", async () => {
     const user = userEvent.setup();
     const onSend = vi.fn<(text: string) => void>();

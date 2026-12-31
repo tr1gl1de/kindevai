@@ -53,6 +53,22 @@ export interface ComposerAttachments {
 }
 
 /**
+ * What the screen offers for the words being typed (the commands of a chat after "/"): a list above the text that the
+ * arrows walk while the focus stays in the field.
+ */
+export interface ComposerSuggest {
+  /** The list is shown now. */
+  open: boolean;
+  /** The id of the listbox inside `list`, and of the option the arrows stand on. */
+  id: string;
+  activeId?: string;
+  /** Drawn above the text: the listbox while it is open, and whatever announces it. */
+  list: ReactNode;
+  /** A key pressed in the field. True: the list took it (an arrow, Enter on an option, Escape), so the field does not. */
+  onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => boolean;
+}
+
+/**
  * Where the person writes to the agent (KIN-429), as in Claude and Cursor. The text grows with what is typed up to the
  * height the stylesheet allows, then scrolls. With a mouse Enter sends and Shift+Enter starts a new line; where a finger
  * types (KIN-577: a coarse pointer, the Mini App) there is no Shift, so Enter starts a line and the button sends.
@@ -60,6 +76,9 @@ export interface ComposerAttachments {
  * never sent. The line under the text says which of the two it is, so no screen says it itself: read with the field, and in
  * sight in a wide composer while the field has the focus or is empty (KIN-435). While the answer streams, Stop takes Send's place and the draft is kept.
  * `attachments` (off unless given): files by paste, by drop, or by the button that does the same (WCAG 2.5.7).
+ * `suggest` (off unless given): the screen's list of what the typed words may become. The field is its combobox in all but
+ * the role, which a multi-line field cannot have: it names the list (aria-controls) and the option the arrows stand on
+ * (aria-activedescendant), and gives the list every key first, so Enter on an option does not send.
  * On a phone it stays above the on-screen keyboard: the visual viewport's lower edge is kept in `--keyboard-inset`, a
  * bottom margin, so the screen's chat column (the list above it scrolls) gives up that room. The screen gives the column
  * the height of the view; the composer is never pinned over the conversation.
@@ -70,7 +89,7 @@ export interface ComposerAttachments {
  * screen's own `actions`, a named group), and Send, a square key with the composer's concentric corner, at the row's end. Send and Stop are icon buttons named by
  * their words (the accessible name and a pointer user's tooltip), as in every chat.
  */
-export function Composer({ label, value, onChange, onSend, onStop, streaming, placeholder, hint, counter, near, over: overLimit, attachments, actions, sendEmpty, quiet, sending, effect, sendLabel, sendIcon, ref }: {
+export function Composer({ label, value, onChange, onSend, onStop, streaming, placeholder, hint, counter, near, over: overLimit, attachments, suggest, actions, sendEmpty, quiet, sending, effect, sendLabel, sendIcon, ref }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -87,6 +106,7 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
   near?: boolean;
   over?: boolean;
   attachments?: ComposerAttachments;
+  suggest?: ComposerSuggest;
   /** The screen's own pill actions beside Attach (small buttons with the class `composer-pill`). */
   actions?: ReactNode;
   /** An empty text is sent too (`onSend("")`): the screen sends files without words or says what is missing. */
@@ -176,6 +196,11 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
     else area.current?.focus();
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (suggest?.onKeyDown(e)) {
+      e.preventDefault();
+      e.stopPropagation(); // Escape closes the list, not the panel the chat stands in
+      return;
+    }
     // 229: the key went to an input method (Safari reports no isComposing for the Enter that ends a word).
     if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (!(e.ctrlKey || e.metaKey) && (e.shiftKey || touch)) return; // a new line
@@ -228,6 +253,7 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
       <label htmlFor={id} className="visually-hidden">{label}</label>
       {effect && <div id={`${id}-effect`} className="composer-effect">{effect}</div>}
       {attachments?.children}
+      {suggest?.list}
       <TextArea
         id={id}
         ref={(el) => {
@@ -240,6 +266,9 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
         value={value}
         placeholder={placeholder}
         enterKeyHint={touch ? "enter" : "send"}
+        aria-autocomplete={suggest ? "list" : undefined}
+        aria-controls={suggest?.open ? suggest.id : undefined}
+        aria-activedescendant={suggest?.open ? suggest.activeId : undefined}
         aria-describedby={[effect && `${id}-effect`, counter && `${id}-counter`, `${id}-hint`].filter(Boolean).join(" ")}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}

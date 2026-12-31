@@ -243,3 +243,76 @@
   justify-content: center;
   width: 20px;
 }
+
+/* The commands of the chat, offered while a name is typed after "/": a list inside the composer's frame, over the text it
+   completes, so the on-screen keyboard and a narrow panel cannot cut it. A command is what the person types, letter for
+   letter, so it is set in the face of code; what it does is in the reading face beside it. */
+.command-menu {
+  display: flex;
+  flex-direction: column;
+  max-height: min(40dvh, 18rem);
+  padding-bottom: var(--space-8);
+  overflow-y: auto;
+  border-bottom: 1px solid var(--border);
+}
+.command-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-12);
+  min-height: var(--control-h);
+  padding: var(--control-pad-y) var(--space-8);
+  border-radius: calc(var(--radius-xl) - var(--space-8)); /* concentric inside the composer, as its text */
+  cursor: pointer;
+}
+/* The option the arrows stand on. The composer's frame already wears the focus ring, so the row is told by its fill and
+   by its words coming up to full ink, not by a second ring inside the first. */
+.command-option[aria-selected="true"] {
+  background-image: var(--state-hover-layer);
+}
+.command-option[aria-selected="true"] > .command-about {
+  color: inherit;
+}
+.command-name {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--size-control);
+  line-height: var(--leading-control);
+}
+.command-arg {
+  color: var(--muted);
+}
+.command-about {
+  flex: 1 1 12rem;
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+/* What /help and the task lists answer with: the same pairs, as lines of a platform message. */
+.command-help,
+.command-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.command-help-line,
+.command-task {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-12);
+  min-width: 0;
+}
+.command-help-line > .command-name {
+  flex-basis: 9rem; /* the names stand in a column where the line is wide enough */
+}
+.command-task-key {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.command-task-facts > span + span {
+  margin-inline-start: var(--space-8);
+}

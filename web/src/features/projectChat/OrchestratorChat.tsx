@@ -20,6 +20,7 @@ import { keys, oldestFirst, readNewest, reportLines, useAwaiting, useProjectActi
 import { useWaitingLines } from "./Waiting";
 import { useProject, useProjects } from "../projects/api";
 import { Notice, useNoticeHeadline } from "./Notice";
+import { useCommandMenu } from "./Commands";
 import { canChat } from "./panel";
 import { ProjectStream } from "./ProjectStream";
 import { MessageReport, useReportWords, useSaidReports } from "./ReportCard";
@@ -180,7 +181,7 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
       say: m.role === "user" && !mine ? t("taskFeed.saidBy", { name: t("projectChat.someone"), text: short(m.text, 100) }) : undefined,
       text: notice ? (card && m.report ? reportWords(m.report, latest, m.params?.untrusted?.title) : headline(m)) : m.text,
       // `breaks`: a line of the answer stays a line, as the plain text showed it.
-      body: notice ? (m.report ? card : <><Notice message={m} />{card}</>) : answers(m) ? <Markdown text={m.text} breaks /> : <p className="chat-plain-text">{m.text}</p>,
+      body: notice ? (m.report ? card : <><Notice message={m} projectId={projectId} projects={projects} />{card}</>) : answers(m) ? <Markdown text={m.text} breaks /> : <p className="chat-plain-text">{m.text}</p>,
       by: { id: m.role === "user" ? (m.authorId ?? m.id) : m.role, name: name ?? t("projectChat.orchestrator"), at: m.createdAt },
     };
   });
@@ -328,6 +329,7 @@ function Sender({ projectId, draft, unsent, box }: {
   const near = size > MAX_BYTES * NEAR;
   const over = size > MAX_BYTES;
   const characters = near ? Math.abs(MAX_BYTES - size) / (size / [...text.trim()].length) : 0;
+  const commands = useCommandMenu(projectId, text, setText, box);
   const send = (value: string) => {
     if (paused) return;
     const wrong = !value ? t("projectChat.emptyMessage") : bytes(value) > MAX_BYTES ? t("projectChat.tooLong") : undefined;
@@ -353,7 +355,7 @@ function Sender({ projectId, draft, unsent, box }: {
       <DraftNotice draft={draft} onDiscard={() => box.current?.focus()} />
       <Composer ref={box} label={t("projectChat.label")} placeholder={t("projectChat.placeholder")} near={near} over={over}
         counter={near ? t(over ? "projectChat.over" : "projectChat.left", { n: over ? Math.ceil(characters) : Math.floor(characters) }) : undefined}
-        value={text} onChange={setText} onSend={send} sending={unsent.sending} sendEmpty quiet />
+        value={text} onChange={setText} onSend={send} sending={unsent.sending} suggest={commands} sendEmpty quiet />
     </>
   );
 }

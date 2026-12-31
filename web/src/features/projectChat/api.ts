@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ApiError, api } from "../../api/client";
-import type { OrchestratorAction, OrchestratorActionsPage, OrchestratorLive, ProjectChatMessage, ProjectChatPage, ToolCalls } from "../../api/types";
+import type { ChatCommands, OrchestratorAction, OrchestratorActionsPage, OrchestratorLive, ProjectChatMessage, ProjectChatPage, ToolCalls } from "../../api/types";
 import { flags } from "./text";
 import { mergeToolCalls } from "../taskChat/api";
 import { useShownData } from "../../ui/errors";
@@ -59,16 +59,19 @@ export function reportLines(list: ProjectChatMessage[]): Map<string, ProjectChat
 export const underway = (state: string) => state === "queued" || state === "running";
 const reportUnderway = (list: ProjectChatMessage[]) => [...reportLines(list).values()].some((m) => underway(m.report!.state));
 
+/** A person's line the orchestrator is to answer. A command is not one: the platform answered it as it was stored. */
+const asks = (m: ProjectChatMessage) => m.role === "user" && !m.command;
+
 /** When the question at the end stops being awaited, in ms since the epoch; null when no question is open. */
 export function awaitingUntil(list: ProjectChatMessage[]): number | null {
   const last = list.at(-1);
-  return last && last.role === "user" ? Date.parse(last.createdAt) + WAIT_MS : null;
+  return last && asks(last) ? Date.parse(last.createdAt) + WAIT_MS : null;
 }
 
 /** The last line is a question that is not answered yet and is recent. */
 export function awaitingAnswer(list: ProjectChatMessage[], now = Date.now()): boolean {
   const last = list.at(-1);
-  return !!last && last.role === "user" && now - Date.parse(last.createdAt) < WAIT_MS;
+  return !!last && asks(last) && now - Date.parse(last.createdAt) < WAIT_MS;
 }
 
 /** `awaitingAnswer`, re-evaluated when the wait runs out: the "waiting" line goes away without any other change. */
@@ -98,6 +101,24 @@ export function usePostProjectMessage() {
       void qc.invalidateQueries({ queryKey: keys.chat(projectId) });
       void qc.invalidateQueries({ queryKey: liveKey(projectId) }); // the run it starts shows at once, not at the idle poll
     },
+  });
+}
+
+/** The catalogue changes with a release of the platform, not while a chat is open. */
+const COMMANDS_FRESH_MS = 10 * 60_000;
+
+/**
+ * The commands the chat takes ("/" and a name), in the server's order. Read when first needed (`enabled`: a slash was
+ * typed, a reply lists them) and kept; a chat that cannot be read, or an older server, has none.
+ */
+export function useChatCommands(projectId: ChatScope, enabled: boolean) {
+  return useQuery({
+    queryKey: ["project-chat-commands", projectId] as const,
+    enabled,
+    queryFn: ({ signal }) => api<ChatCommands>("GET", `${base(projectId)}/commands`, undefined, signal),
+    select: (d) => d.commands,
+    staleTime: COMMANDS_FRESH_MS,
+    retry: noRetryOnRefusal,
   });
 }
 

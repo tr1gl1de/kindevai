@@ -54,7 +54,7 @@ func install(t *testing.T, d Dir, rel domain.Release, archive []byte) (domain.In
 	if err := s.Check(t.Context(), rel); err != nil {
 		return domain.Installed{}, err
 	}
-	return s.Activate(rel, someSum, at)
+	return s.Activate(rel, someSum, true, at)
 }
 
 // names lists what is in dir, without the lock.
@@ -412,6 +412,33 @@ func TestTouchAndRemove(t *testing.T) {
 	}
 	if err := d.Checked(node26, later); err == nil {
 		t.Fatal("marked what is not there")
+	}
+}
+
+// What the index said of a version when it was installed (a long-term support line or not) is kept with the
+// release.
+func TestStableIsKeptWithTheRelease(t *testing.T) {
+	t.Parallel()
+	d := newDir(t)
+	current := release(domain.SDKNode, 27, 1, 0)
+	for rel, stable := range map[domain.Release]bool{node26: true, current: false} {
+		s, err := d.Begin(t.Context(), rel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = s.Write(sdktest.Archive(t, rel))
+		if err := s.Unpack(t.Context(), rel); err != nil {
+			t.Fatal(err)
+		}
+		in, err := s.Activate(rel, someSum, stable, at)
+		s.Close()
+		if err != nil || in.Stable != stable {
+			t.Fatalf("%s: %+v, %v", rel.Version, in, err)
+		}
+	}
+	got := d.Installed(domain.SDKNode, linux)
+	if len(got) != 2 || got[0].Release != current || got[0].Stable || got[1].Release != node26 || !got[1].Stable {
+		t.Fatalf("installed: %+v", got)
 	}
 }
 

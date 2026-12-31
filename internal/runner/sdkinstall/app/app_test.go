@@ -152,11 +152,11 @@ func (st *fakeStaging) Write(b []byte) (int, error)                  { return le
 func (st *fakeStaging) Unpack(context.Context, domain.Release) error { return st.step("unpack") }
 func (st *fakeStaging) Check(context.Context, domain.Release) error  { return st.step("check") }
 func (st *fakeStaging) Close()                                       { _ = st.step("close") }
-func (st *fakeStaging) Activate(rel domain.Release, sum string, at time.Time) (domain.Installed, error) {
+func (st *fakeStaging) Activate(rel domain.Release, sum string, stable bool, at time.Time) (domain.Installed, error) {
 	if err := st.step("activate"); err != nil {
 		return domain.Installed{}, err
 	}
-	in := domain.Installed{Release: rel, SHA256: sum, InstalledAt: at, UsedAt: at}
+	in := domain.Installed{Release: rel, SHA256: sum, Stable: stable, InstalledAt: at, UsedAt: at}
 	st.s.mu.Lock()
 	defer st.s.mu.Unlock()
 	st.s.installed[rel] = in
@@ -419,6 +419,66 @@ func TestOtherAttemptsDoNotWaitForAnOldVersionsFiles(t *testing.T) {
 	}
 }
 
+func nodeRelease(major, minor, patch int) domain.Release {
+	return domain.Release{SDK: domain.SDKNode, Version: ver(major, minor, patch), Platform: linux}
+}
+
+// A project pinned a current Node release that is not of a long-term support line. Projects that ask for no
+// version do not get it because it is the newest one installed: they get what the index would give them, the
+// long-term support version, and from then on without asking the index again.
+func TestAnotherProjectsCurrentReleaseIsNotTheDefault(t *testing.T) {
+	t.Parallel()
+	f := newFixture()
+	lts, current := nodeRelease(26, 15, 1), nodeRelease(27, 1, 0)
+	f.src.published = []domain.Published{{Version: ver(24, 24, 0), Stable: true}, {Version: lts.Version, Stable: true}, {Version: current.Version}}
+	pinned := domain.Files{domain.FileNvmrc: []byte("27.1.0\n")}
+	ensure := func(files domain.Files, task string) Use {
+		t.Helper()
+		f.files = files
+		use, err := f.inst.Ensure(t.Context(), Request{SDK: domain.SDKNode, Task: task}, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", task, err)
+		}
+		use.Done()
+		return use
+	}
+	if use := ensure(pinned, "PINNED"); use.Installed.Release != current || use.Installed.Stable || use.Reused {
+		t.Fatalf("the pinned version: %+v", use)
+	}
+	if use := ensure(nil, "DEFAULT"); use.Installed.Release != lts || !use.Installed.Stable || use.Reused {
+		t.Fatalf("no version asked: %+v, want %s installed", use, lts.Version)
+	}
+	asked := f.src.asked
+	for _, files := range []domain.Files{nil, {domain.FilePackageJSON: []byte(`{"engines":{"node":">=22"}}`)}} {
+		if use := ensure(files, "DEFAULT2"); use.Installed.Release != lts || !use.Reused || f.src.asked != asked {
+			t.Fatalf("%v: %+v; the index was asked %d more times", files, use, f.src.asked-asked)
+		}
+	}
+	// The pinned version still answers the project that pinned it, without the network.
+	if use := ensure(pinned, "PINNED2"); use.Installed.Release != current || !use.Reused || f.src.asked != asked {
+		t.Fatalf("the pinned version again: %+v", use)
+	}
+	// A refresh later the default is still the long-term support version: nothing swings back to 27.
+	f.now = f.now.Add(domain.RefreshAfter + time.Hour)
+	if use := ensure(nil, "DEFAULT3"); use.Installed.Release != lts || !use.Reused || f.src.asked != asked+1 {
+		t.Fatalf("after a refresh: %+v; the index was asked %d more times", use, f.src.asked-asked)
+	}
+}
+
+// Only a current release is installed and the index cannot be asked: the attempt runs with what is there.
+func TestACurrentReleaseAnswersWhenTheIndexCannotBeAsked(t *testing.T) {
+	t.Parallel()
+	f := newFixture()
+	current := nodeRelease(27, 1, 0)
+	f.store.installed[current] = domain.Installed{Release: current, SHA256: strings.Repeat("ab", 32), InstalledAt: f.now, UsedAt: f.now}
+	f.src.err = domain.Fail(domain.ErrDownload, "no network")
+	use, err := f.inst.Ensure(t.Context(), Request{SDK: domain.SDKNode, Task: "T"}, nil)
+	if err != nil || use.Installed.Release != current || !use.Reused || f.src.asked != 1 {
+		t.Fatalf("use: %+v, %v; the index was asked %d times", use, err, f.src.asked)
+	}
+	use.Done()
+}
+
 // Without a fixed version the index is asked once RefreshAfter has passed, and then not again for as long, whether
 // or not it had a newer version.
 func TestTheIndexIsAskedOnceARefresh(t *testing.T) {
@@ -427,7 +487,7 @@ func TestTheIndexIsAskedOnceARefresh(t *testing.T) {
 	rel := goRelease(5)
 	f.files = domain.Files{domain.FileGoMod: []byte("go 1.21\n")}
 	installed := f.now.Add(-domain.RefreshAfter - time.Hour)
-	f.store.installed[rel] = domain.Installed{Release: rel, SHA256: strings.Repeat("ab", 32), InstalledAt: installed, UsedAt: installed}
+	f.store.installed[rel] = domain.Installed{Release: rel, SHA256: strings.Repeat("ab", 32), Stable: true, InstalledAt: installed, UsedAt: installed}
 	for n, want := range []int{1, 1, 1} {
 		use, err := f.inst.Ensure(t.Context(), Request{SDK: domain.SDKGo, Task: "T"}, nil)
 		if err != nil || !use.Reused || use.Installed.Release != rel || f.src.asked != want {

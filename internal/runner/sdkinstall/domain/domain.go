@@ -171,7 +171,9 @@ func (s Spec) Release(pf Platform, v protocol.Version) (Release, error) {
 	return Release{SDK: s.SDK, Version: v, Platform: pf}, nil
 }
 
-// Supports says whether the SDK has an official build for pf.
+// Supports says whether the SDK has an official build for pf. For musl (Alpine) nodejs.org/dist has Node on x64
+// only, and only from 22.23.3, 24.20 and 26.8 on (August 2026): an older version there is not published for the
+// machine, which is the code "version" (adapters/official's tests read this off the real SHASUMS256.txt).
 func (s Spec) Supports(pf Platform) error {
 	if _, ok := specs[s.SDK]; !ok {
 		return Fail(ErrPlatform, "%q is not an SDK this runner installs", s.SDK)
@@ -272,7 +274,10 @@ func (r Release) Links() map[string]string {
 type Installed struct {
 	Release Release
 	// SHA256 is the verified checksum of the archive it was unpacked from, hex.
-	SHA256      string
+	SHA256 string
+	// Stable: the index offered it as a version to install when nothing asks for another one (Published.Stable)
+	// at the time of the install. Only such a version answers a request without a fixed version by itself.
+	Stable      bool
 	InstalledAt time.Time
 	UsedAt      time.Time
 	// CheckedAt is when the official index was last asked whether a newer version answers what this one answers

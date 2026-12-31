@@ -71,6 +71,7 @@ type meta struct {
 	Version     string    `json:"version"`
 	File        string    `json:"file"`
 	SHA256      string    `json:"sha256"`
+	Stable      bool      `json:"stable,omitempty"`
 	InstalledAt time.Time `json:"installedAt"`
 }
 
@@ -113,7 +114,7 @@ func (d Dir) Lookup(rel domain.Release) (domain.Installed, error) {
 	if err != nil || len(b) > 4096 || json.Unmarshal(b, &m) != nil || m.SDK != rel.SDK || m.Version != rel.Version.String() || len(m.SHA256) != 64 {
 		return domain.Installed{}, fmt.Errorf("%s does not describe %s %s", metaPath, rel.SDK, rel.Version)
 	}
-	in := domain.Installed{Release: rel, SHA256: m.SHA256, InstalledAt: m.InstalledAt, UsedAt: fi.ModTime()}
+	in := domain.Installed{Release: rel, SHA256: m.SHA256, Stable: m.Stable, InstalledAt: m.InstalledAt, UsedAt: fi.ModTime()}
 	if checked := filepath.Join(dir, checkedName); private(checked, 0) == nil {
 		if fi, err := os.Lstat(checked); err == nil {
 			in.CheckedAt = fi.ModTime()
@@ -565,9 +566,10 @@ func (h *head) Write(b []byte) (int, error) {
 }
 
 // Activate makes the unpacked and checked release available under its version by one rename. sha256 is the verified
-// checksum of its archive, at the time of the install.
-func (s *Staging) Activate(rel domain.Release, sha256 string, at time.Time) (domain.Installed, error) {
-	b, err := json.Marshal(meta{SDK: rel.SDK, Version: rel.Version.String(), File: rel.File(), SHA256: sha256, InstalledAt: at.UTC()})
+// checksum of its archive, stable what the index said of the version (domain.Installed.Stable), at the time of the
+// install.
+func (s *Staging) Activate(rel domain.Release, sha256 string, stable bool, at time.Time) (domain.Installed, error) {
+	b, err := json.Marshal(meta{SDK: rel.SDK, Version: rel.Version.String(), File: rel.File(), SHA256: sha256, Stable: stable, InstalledAt: at.UTC()})
 	if err != nil {
 		return domain.Installed{}, err
 	}

@@ -264,24 +264,37 @@ func TestChooseNeverLeavesTheRange(t *testing.T) {
 	}
 }
 
-func TestReusableIsTheNewestInstalledVersionThatFits(t *testing.T) {
+// What is installed answers a request the way the index would (Choose): a version of a long-term support line
+// before a newer one that is not. A current release another project pinned (25.9.0) is not every other project's
+// default.
+func TestReusableIsWhatChooseWouldPickAmongTheInstalledVersions(t *testing.T) {
 	t.Parallel()
 	spec, _ := SpecOf(SDKNode)
-	installed := []protocol.Version{v(20, 18, 0), v(22, 11, 0), v(18, 20, 8), v(22, 3, 0)}
+	installed := []Published{{v(20, 18, 0), true}, {v(22, 11, 0), true}, {v(18, 20, 8), true}, {v(22, 3, 0), true}, {v(25, 9, 0), false}, {v(23, 1, 0), false}}
 	for _, c := range []struct {
 		files Files
-		want  protocol.Version
+		want  Published
 		ok    bool
 	}{
-		{nil, v(22, 11, 0), true},
-		{Files{FileNvmrc: []byte("20")}, v(20, 18, 0), true},
-		{Files{FileNvmrc: []byte("22.3.0")}, v(22, 3, 0), true},
-		{Files{FileNvmrc: []byte("24")}, protocol.Version{}, false},
-		{Files{FileNvmrc: []byte("18")}, protocol.Version{}, false}, // installed once, outside the range now
+		{nil, Published{v(22, 11, 0), true}, true},
+		{Files{FilePackageJSON: []byte(`{"engines":{"node":">=20"}}`)}, Published{v(22, 11, 0), true}, true},
+		{Files{FileNvmrc: []byte("20")}, Published{v(20, 18, 0), true}, true},
+		{Files{FileNvmrc: []byte("22.3.0")}, Published{v(22, 3, 0), true}, true},
+		{Files{FileNvmrc: []byte("25.9.0")}, Published{v(25, 9, 0), false}, true},
+		{Files{FileNvmrc: []byte("25")}, Published{v(25, 9, 0), false}, true}, // nothing else fits
+		{Files{FileNvmrc: []byte("24")}, Published{}, false},
+		{Files{FileNvmrc: []byte("18")}, Published{}, false}, // installed once, outside the range now
 	} {
-		got, ok := spec.Reusable(Require(SDKNode, c.files), installed)
+		req := Require(SDKNode, c.files)
+		got, ok := spec.Reusable(req, installed)
 		if got != c.want || ok != c.ok {
-			t.Errorf("%v: %s, %v; want %s, %v", c.files, got, ok, c.want, c.ok)
+			t.Errorf("%v: %+v, %v; want %+v, %v", c.files, got, ok, c.want, c.ok)
+		}
+		if !ok {
+			continue
+		}
+		if chosen, err := spec.Choose(req, installed); err != nil || chosen != got.Version {
+			t.Errorf("%v: Choose picks %s among the same versions, %v", c.files, chosen, err)
 		}
 	}
 }

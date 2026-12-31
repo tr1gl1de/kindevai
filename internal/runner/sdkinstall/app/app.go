@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -33,7 +34,7 @@ type Staging interface {
 	io.Writer
 	Unpack(ctx context.Context, rel domain.Release) error
 	Check(ctx context.Context, rel domain.Release) error
-	Activate(rel domain.Release, sha256 string, at time.Time) (domain.Installed, error)
+	Activate(rel domain.Release, sha256 string, stable bool, at time.Time) (domain.Installed, error)
 	Close()
 }
 
@@ -214,20 +215,21 @@ func (i *Installer) ensureOnce(ctx context.Context, req Request, progress func(s
 		_, err := spec.Choose(want, nil)
 		return Use{}, err
 	}
-	// What is installed answers first: no network for a version that is there.
+	// What is installed answers first: no network for a version that is there. Without a fixed version only a
+	// stable one does: a current release another project pinned waits for what the index offers.
 	var have *domain.Installed
 	installed := i.Store.Installed(req.SDK, i.Platform)
-	versions := make([]protocol.Version, len(installed))
+	versions := make([]domain.Published, len(installed))
 	for n, in := range installed {
-		versions[n] = in.Release.Version
+		versions[n] = domain.Published{Version: in.Release.Version, Stable: in.Stable}
 	}
-	if v, ok := spec.Reusable(want, versions); ok {
+	if p, ok := spec.Reusable(want, versions); ok {
 		for n := range installed {
-			if installed[n].Release.Version == v {
+			if installed[n].Release.Version == p.Version {
 				have = &installed[n]
 			}
 		}
-		if isFixed || have.Fresh(i.Now()) {
+		if isFixed || have.Stable && have.Fresh(i.Now()) {
 			return i.use(*have, spec, req, true)
 		}
 	}
@@ -238,7 +240,8 @@ func (i *Installer) ensureOnce(ctx context.Context, req Request, progress func(s
 		return Use{}, domain.Fail(domain.ErrDisabled, "%s", why)
 	}
 	progress(PhasePreparing, 0, protocol.Version{})
-	src, v, err := i.choose(ctx, spec, want)
+	src, chosen, err := i.choose(ctx, spec, want)
+	v := chosen.Version
 	if err != nil {
 		if have != nil && domain.CodeOf(err) != domain.ErrVersion && ctx.Err() == nil {
 			i.Logger.Warn("the SDK's source cannot be asked for a newer version; using the installed one", "sdk", req.SDK, "version", have.Release.Version, "err", err)
@@ -258,7 +261,7 @@ func (i *Installer) ensureOnce(ctx context.Context, req Request, progress func(s
 	if in, err := i.Store.Lookup(rel); err == nil {
 		return i.use(in, spec, req, true)
 	}
-	in, mine, err := i.shared(ctx, rel, func() (domain.Installed, error) { return i.install(ctx, src, rel, progress) })
+	in, mine, err := i.shared(ctx, rel, func() (domain.Installed, error) { return i.install(ctx, src, rel, chosen.Stable, progress) })
 	if err != nil {
 		return Use{Installed: domain.Installed{Release: rel}}, err
 	}
@@ -280,18 +283,22 @@ func (i *Installer) off(req Request) string {
 	return ""
 }
 
-// choose asks the official index and picks the version.
-func (i *Installer) choose(ctx context.Context, spec domain.Spec, want domain.Requirement) (Source, protocol.Version, error) {
+// choose asks the official index and picks the version, with what the index says of it.
+func (i *Installer) choose(ctx context.Context, spec domain.Spec, want domain.Requirement) (Source, domain.Published, error) {
 	src, err := i.Source()
 	if err != nil {
-		return nil, protocol.Version{}, err
+		return nil, domain.Published{}, err
 	}
 	published, err := src.Published(ctx, spec.SDK, i.Platform)
 	if err != nil {
-		return nil, protocol.Version{}, err
+		return nil, domain.Published{}, err
 	}
 	v, err := spec.Choose(want, published)
-	return src, v, err
+	chosen := domain.Published{Version: v}
+	if n := slices.IndexFunc(published, func(p domain.Published) bool { return p.Version == v }); err == nil && n >= 0 {
+		chosen = published[n]
+	}
+	return src, chosen, err
 }
 
 // shared runs install once for all the requests that ask for rel at the same time. mine: this request ran it.
@@ -328,7 +335,7 @@ func (i *Installer) shared(ctx context.Context, rel domain.Release, install func
 	}
 }
 
-func (i *Installer) install(ctx context.Context, src Source, rel domain.Release, progress func(string, int, protocol.Version)) (domain.Installed, error) {
+func (i *Installer) install(ctx context.Context, src Source, rel domain.Release, stable bool, progress func(string, int, protocol.Version)) (domain.Installed, error) {
 	st, err := i.Store.Begin(ctx, rel)
 	if err != nil {
 		return domain.Installed{}, err
@@ -351,7 +358,7 @@ func (i *Installer) install(ctx context.Context, src Source, rel domain.Release,
 	if err := st.Check(ctx, rel); err != nil {
 		return domain.Installed{}, err
 	}
-	return st.Activate(rel, sum, i.Now())
+	return st.Activate(rel, sum, stable, i.Now())
 }
 
 // use hands the installed release to the request's attempt: held until Done, marked as used, written to the journal.

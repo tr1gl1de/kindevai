@@ -366,14 +366,16 @@ func (s Spec) Choose(req Requirement, published []Published) (protocol.Version, 
 // (Choose) whatever the index publishes, so the index need not be asked.
 func (s Spec) Possible(req Requirement) bool { return req.possible(s.Min, s.Max) }
 
-// Reusable picks, among installed versions, the newest one that answers the requirement without asking the source.
-func (s Spec) Reusable(req Requirement, installed []protocol.Version) (protocol.Version, bool) {
-	var best protocol.Version
-	found := false
-	for _, v := range installed {
-		if s.Allows(v) && req.Matches(v) && (!found || v.Compare(best) > 0) {
-			best, found = v, true
-		}
+// Reusable picks, among the installed versions, the one Choose would pick were they all that is published: the
+// newest that fits, a stable one when there is any. A stable one, and the fixed version a requirement names,
+// answer the request without the source being asked. One that is not stable does so only when the source cannot
+// be asked: the source may offer a stable version, which is then the answer (a current Node release one project
+// pinned is not every other project's default).
+func (s Spec) Reusable(req Requirement, installed []Published) (Published, bool) {
+	v, err := s.Choose(req, installed)
+	if err != nil {
+		return Published{}, false
 	}
-	return best, found
+	i := slices.IndexFunc(installed, func(p Published) bool { return p.Version == v })
+	return installed[i], true
 }

@@ -292,11 +292,11 @@ func CLIAdapter(adapter string) bool { return adapter == AdapterClaude || adapte
 // MaxPromptBytes bounds Assign.Prompt (the command body must stay below MaxBodyBytes).
 const MaxPromptBytes = 32 << 10
 
-// Failure.Reason of an assignment the runner would not start: RefusedPrefix and why. ReasonInvalidAssignment begins the
-// refusal of a malformed assignment, which sending it again cannot mend (KIN-712).
+// Failure.Reason of an assignment the runner would not start: RefusedPrefix and why. ReasonInvalidPrompt is the refusal
+// of the prompt itself, which sending it again cannot mend (KIN-712); other refusals may pass on a new try.
 const (
-	RefusedPrefix           = "assignment refused by the runner: "
-	ReasonInvalidAssignment = RefusedPrefix + "invalid assignment"
+	RefusedPrefix       = "assignment refused by the runner: "
+	ReasonInvalidPrompt = RefusedPrefix + "invalid assignment: prompt"
 )
 
 // Mock scenarios (AdapterMock): deterministic behaviours of the mock agent process.

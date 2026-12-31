@@ -184,11 +184,16 @@ func newWords(pending []Message, n int) string {
 	return truncateBytes(escapeTags(transcript(pending[max(len(pending)-1, 0):])), max(n, 0))
 }
 
-// recentHistory is the newest lines of the earlier chat, whole messages within n bytes.
+// recentHistory is the newest lines of the earlier chat within n bytes: whole messages, but the newest is cut when it
+// alone does not fit.
 func recentHistory(history, pending []Message, n int) string {
 	for ; len(history) > 0; history = history[1:] {
-		if s := escapeTags(historyLines(history, pending)); len(s) <= n {
+		s := escapeTags(historyLines(history, pending))
+		if len(s) <= n {
 			return s
+		}
+		if len(history) == 1 && n >= minCutHistory {
+			return CutReply(s, n)
 		}
 	}
 	return ""

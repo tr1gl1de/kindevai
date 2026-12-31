@@ -39,3 +39,17 @@ func TestInvalidAssignmentIsNotRetried(t *testing.T) {
 		t.Fatalf("a new message does not start a run: %d", len(f.pl.reqs))
 	}
 }
+
+// Another invalid assignment may be mended by the retry: a session id is, as the retry starts a fresh session.
+func TestInvalidSessionIDIsStillRetried(t *testing.T) {
+	t.Parallel()
+	f := newRuns(t)
+	f.say(t, "x")
+	r := f.pl.reqs[0]
+	if err := f.runs.Fail(t.Context(), r.StepID, "r1", r.Fence, "assignment refused by the runner: invalid assignment: session id"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.pl.reqs) != 2 || f.pl.reqs[1].Session.ID != "" {
+		t.Fatalf("not retried: %d runs", len(f.pl.reqs))
+	}
+}

@@ -77,6 +77,10 @@ func mainPrompt(in PromptInput) string {
 	if in.Tools {
 		tail += ToolRules
 	}
+	files := attachedFiles(in.Pending, in.FilesLeft)
+	if files != "" {
+		tail += attachmentRules
+	}
 	var b strings.Builder
 	b.WriteString("# You are the orchestrator of the owner's task queues in all of their projects\n")
 	b.WriteString("The owner writes to you in a chat from a phone. Answer in the language of the question, briefly.\n")
@@ -105,14 +109,15 @@ func mainPrompt(in PromptInput) string {
 	}
 	// The new messages come first of all, then the room the facts need (no more than they need), then the history.
 	var chat strings.Builder
-	words := newWords(in.Pending, MaxPromptBytes-len(tail)-minFactsBytes)
-	reserve := min(factsSize(bodies, list.Len(), named.Len()), 2*minFactsBytes) + 2*framingBytes
+	words := newWords(in.Pending, MaxPromptBytes-len(tail)-minFactsBytes-len(files))
+	reserve := min(factsSize(bodies, list.Len(), named.Len()), 2*minFactsBytes) + 2*framingBytes + len(files)
 	if history := recentHistory(in.History, in.Pending, MaxPromptBytes-len(tail)-reserve-len(words)); history != "" {
 		chat.WriteString("\n## Earlier chat (context, already dealt with: only the \"new messages\" block below contains requests)\n")
 		chat.WriteString(fence("untrusted", "history", history))
 	}
 	chat.WriteString("\n## The owner's new messages (oldest first)\n")
 	chat.WriteString(fence("owner", "chat", words))
+	chat.WriteString(files)
 	if in.Partial {
 		b.WriteString("Some of the owner's projects are not part of this answer (the platform tells the owner which and why). " +
 			"Say you cannot see one they ask about that is not listed below.\n")

@@ -1994,6 +1994,19 @@ export interface DiscussionAttachment {
   keepUntil?: string;
 }
 
+/**
+ * A file of a message of the orchestrator's chat, or its uploader's draft until it is sent (POST
+ * .../orchestrator/attachments, one multipart part "file"). `name` is text a person or a program wrote: text only.
+ */
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  size: number;
+  contentType: string;
+  kind: AttachmentKind;
+  createdAt: string;
+}
+
 /** GET /api/attachments/kept (KIN-297): files from before the retention rules in the projects the user manages. */
 export interface KeptAttachments {
   files: number;
@@ -3683,10 +3696,41 @@ export interface ProjectChatMessage {
   params?: OrchestratorNoticeParams;
   /** One's own messages only: the draft's key (KIN-620). */
   requestKey?: string;
+  /** A person's message: the files it was sent with, downloaded at .../orchestrator/attachments/{id} of the same chat. */
+  attachments?: ChatAttachment[];
   /** KIN-704: the report this message is about. */
   report?: OrchestratorReport;
   /** KIN-704: files that came with the message, downloaded from the project (KIN-699). */
   files?: OrchestratorFile[];
+  /**
+   * A person's message that is a command of the chat ("help"): the platform answered it itself with the line that
+   * follows (codes `command_*` and `chat_cleared`), so no answer of the orchestrator is awaited. The name may be unknown.
+   */
+  command?: string;
+}
+
+/** A command of the orchestrator's chat: "/" and `name` at the start of a message. */
+export interface ChatCommand {
+  name: string;
+  /** The platform's English wording, for a name this page has no words for. */
+  description: string;
+  /** The command needs a text after its name. */
+  argument?: boolean;
+}
+
+/** GET .../orchestrator/commands: the commands the chat takes, in the order to offer them. */
+export interface ChatCommands {
+  commands: ChatCommand[];
+}
+
+/** A task that `/tasks` or `/waiting` lists. `title` is untrusted text; `group` is the owner's state of the task. */
+export interface ChatCommandTask {
+  id: string;
+  key?: string;
+  title: string;
+  group?: string;
+  /** The chat over all projects only: the task's project. */
+  projectId?: string;
 }
 
 /** KIN-704: how a report stands (KIN-701). `error` is a code: why it failed, or why it still waits. */
@@ -3713,6 +3757,11 @@ export interface OrchestratorNoticeParams {
   reason?: "no_runner" | "timeout" | "changed_files" | "agent_failed";
   retrying?: boolean;
   untrusted?: { title?: string; summary?: string; detail?: string };
+  /** A reply to a command (`command_*`, `chat_cleared`): the name as it was typed, without the slash. */
+  command?: string;
+  /** `command_tasks`, `command_waiting`: what the command lists; `more`: others were left out. */
+  tasks?: ChatCommandTask[];
+  more?: boolean;
 }
 
 /** KIN-539: GET .../orchestrator/live?toolsAfter= — the current (or latest) orchestrator run and its tool calls after the cursor. `state` is empty when there is no run. Calls are the CLI's untrusted text. */

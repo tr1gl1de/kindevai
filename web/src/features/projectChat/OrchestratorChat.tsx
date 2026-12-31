@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject, type UIEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type UIEvent } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -20,6 +20,7 @@ import { keys, oldestFirst, readNewest, reportLines, useAwaiting, useProjectActi
 import { useWaitingLines } from "./Waiting";
 import { useProject, useProjects } from "../projects/api";
 import { Notice, useNoticeHeadline } from "./Notice";
+import { useCommandMenu } from "./Commands";
 import { canChat } from "./panel";
 import { ProjectStream } from "./ProjectStream";
 import { MessageReport, useReportWords, useSaidReports } from "./ReportCard";
@@ -33,6 +34,9 @@ import { useUnsent } from "../request/useUnsent";
 import { Uncovered } from "./Uncovered";
 import { WorkStatus } from "./WorkStatus";
 import { clip } from "./text";
+import type { ChatAttachment } from "../../api/types";
+import { DraftFiles, filesHint, SentFiles, useDraftFiles } from "../planDiscussion/Attachments";
+import { chatFiles, chatFileUrl, useChatFileLimits } from "./api";
 import "./projectChat.css";
 
 /** The server's limit of one message: BYTES of the trimmed UTF-8 text (internal/orchestrator/domain MaxTextLen, `len(text)`). */
@@ -168,19 +172,23 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
     const attached = m.role !== "user" && m.code !== "withheld" && (!!m.report || !!m.files?.length);
     const latest = !!m.report && reports.get(m.report.id) === m;
     const card = attached && <MessageReport message={m} latest={latest} projectId={projectId} />;
+    // The files a person sent with the message: names are their text, drawn as text; a message may be files alone.
+    const sent = m.role === "user" && m.attachments?.length ? m.attachments : undefined;
+    const below = sent ? <>{own?.under}<SentFiles files={sent} url={(id) => chatFileUrl(projectId, id)} /></> : own?.under;
+    const words = m.text || (sent ?? []).map((a) => a.name).join(", ");
     return {
       ...own,
       under: cards || (card && !notice)
-        ? <>{own?.under}{!notice && card}{cards && <ActionCards actions={cards} projectId={projectId} projects={projects} primaryId={primaryId} stale={acts.stale} onSaid={say} />}</>
-        : own?.under,
+        ? <>{below}{!notice && card}{cards && <ActionCards actions={cards} projectId={projectId} projects={projects} primaryId={primaryId} stale={acts.stale} onSaid={say} />}</>
+        : below,
       id: m.id,
       author: m.role === "system" ? "notice" : m.role === "user" ? "user" : "agent",
       authorName: name,
       other: m.role === "user" && !mine,
-      say: m.role === "user" && !mine ? t("taskFeed.saidBy", { name: t("projectChat.someone"), text: short(m.text, 100) }) : undefined,
-      text: notice ? (card && m.report ? reportWords(m.report, latest, m.params?.untrusted?.title) : headline(m)) : m.text,
+      say: m.role === "user" && !mine ? t("taskFeed.saidBy", { name: t("projectChat.someone"), text: short(words, 100) }) : undefined,
+      text: notice ? (card && m.report ? reportWords(m.report, latest, m.params?.untrusted?.title) : headline(m)) : words,
       // `breaks`: a line of the answer stays a line, as the plain text showed it.
-      body: notice ? (m.report ? card : <><Notice message={m} />{card}</>) : answers(m) ? <Markdown text={m.text} breaks /> : <p className="chat-plain-text">{m.text}</p>,
+      body: notice ? (m.report ? card : <><Notice message={m} projectId={projectId} projects={projects} />{card}</>) : answers(m) ? <Markdown text={m.text} breaks /> : <p className="chat-plain-text">{m.text}</p>,
       by: { id: m.role === "user" ? (m.authorId ?? m.id) : m.role, name: name ?? t("projectChat.orchestrator"), at: m.createdAt },
     };
   });
@@ -229,7 +237,9 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
   const title = t(everywhere ? "projectChat.main.title" : "projectChat.title");
   const history = t(everywhere ? "projectChat.main.history" : "projectChat.history");
   const draft = useDraft(place);
-  const unsent = useUnsent(place, draft, box, (e) => errorMessage(t, e));
+  // The files of a message that waited and was taken back: they return to the field with its words.
+  const [returned, setReturned] = useState<{ place: string; files: ChatAttachment[] }>();
+  const unsent = useUnsent(place, draft, box, (e) => errorMessage(t, e), (m) => m.files && setReturned({ place, files: m.files }));
   if (unsent.line) all.push(unsent.line);
   const first = managed?.[0]?.name;
   const suggestions = everywhere ? [
@@ -283,7 +293,7 @@ export function OrchestratorChat({ projectId, userId, screen, decorate, tail = E
       {(!data || reading) && unsent.line && <MessageList label={history} messages={[unsent.line]} />}
       <output className="visually-hidden">{said.words && <span key={said.n}>{said.words}</span>}</output>
       {everywhere && run?.uncovered?.length ? <Uncovered list={run.uncovered} /> : null}
-      <Sender projectId={projectId} draft={draft} unsent={unsent} box={box} />
+      <Sender key={place} projectId={projectId} draft={draft} unsent={unsent} box={box} returned={returned?.place === place ? returned.files : undefined} />
     </section>
   );
 }
@@ -311,49 +321,86 @@ function useKeptLog(place: string, ready: boolean) {
   return { ref, onScroll };
 }
 
-function Sender({ projectId, draft, unsent, box }: {
+/**
+ * The chat's field. With the server's limits (useChatFileLimits) it takes files too: by its button, by drop and by
+ * paste. Each is uploaded as the person's draft and goes with the next message, which may be files alone.
+ */
+function Sender({ projectId, draft, unsent, box, returned }: {
   projectId: ChatScope;
   draft: ChatDraft;
   unsent: ReturnType<typeof useUnsent>;
   box: RefObject<HTMLTextAreaElement | null>;
+  /** The files of a message taken back from waiting. */
+  returned?: ChatAttachment[];
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const post = usePostProjectMessage();
   const paused = usePaused(); // off screen: nothing is sent by a key that still reaches the field
   const qc = useQueryClient();
   const { text, setText } = draft;
   const [failed, setFailed] = useState<string | undefined>();
+  const limits = useChatFileLimits(projectId).data;
+  const store = useMemo(() => chatFiles(projectId), [projectId]);
+  const att = useDraftFiles(store, limits);
+  const { back } = att;
+  useEffect(() => {
+    if (returned) back(returned);
+  }, [returned, back]);
   // The limit is the server's, in UTF-8 bytes; the person hears of it only near it, in characters of the kind they type.
   const size = bytes(text.trim());
   const near = size > MAX_BYTES * NEAR;
   const over = size > MAX_BYTES;
   const characters = near ? Math.abs(MAX_BYTES - size) / (size / [...text.trim()].length) : 0;
+  const commands = useCommandMenu(projectId, text, setText, box);
   const send = (value: string) => {
     if (paused) return;
-    const wrong = !value ? t("projectChat.emptyMessage") : bytes(value) > MAX_BYTES ? t("projectChat.tooLong") : undefined;
+    const wrong = att.busy ? t("planDiscussion.attachments.stillUploading")
+      : att.failed ? t("planDiscussion.attachments.removeFailedFirst")
+      : !value && att.ids.length === 0 ? t("projectChat.emptyMessage")
+      : bytes(value) > MAX_BYTES ? t("projectChat.tooLong") : undefined;
     setFailed(wrong);
     if (wrong) {
       box.current?.focus();
       return;
     }
+    const ids = att.ids;
+    const files = att.items.flatMap((i) => i.attachment ?? []);
     // The promise, not the callbacks of mutate(): those are dropped when the chat is taken down while the words are on their way.
     unsent.send(value, {
-      post: (requestKey, signal) => post.mutateAsync({ projectId, text: value, requestKey, signal }),
+      post: (requestKey, signal) => post.mutateAsync({ projectId, text: value, requestKey, attachments: ids.length ? ids : undefined, signal }),
       // The orchestrator acts on what it is told: "merge it" may mean something else after an answer nobody has read.
       mark: () => {
         const seen = new Set(oldestFirst(qc.getQueryData<InfiniteData<ProjectChatPage>>(keys.chat(projectId))?.pages).map((m) => m.id));
         return async (tried, requestKey) => noNews(seen, (await readNewest(projectId)).messages, requestKey, tried);
       },
-    }).catch((err: unknown) => setFailed(unsent.say(err))); // the text stays: nothing is lost
+    }, ids.length ? { files } : undefined).then(
+      (done) => {
+        if (done !== undefined) att.sent(ids); // gone, or waiting with their message
+      },
+      // The text and the files stay: nothing is lost. A draft the server no longer has is said as what it is.
+      (err: unknown) => setFailed(isApiError(err, "unknown_attachment") ? t("projectChat.filesGone") : unsent.say(err)),
+    );
+  };
+  // A change of the files makes it another message, with a key of its own (as in the plan chat).
+  const attachments = limits && {
+    onFiles: (picked: File[]) => {
+      draft.renew();
+      att.add(picked);
+    },
+    hint: filesHint(t, limits, i18n.language),
+    children: <DraftFiles items={att.items} disabled={unsent.sending} onRemove={(key) => {
+      draft.renew();
+      att.remove(key);
+    }} />,
   };
   return (
     <>
       <FormAlert message={failed} />
       {unsent.status}
-      <DraftNotice draft={draft} onDiscard={() => box.current?.focus()} />
-      <Composer ref={box} label={t("projectChat.label")} placeholder={t("projectChat.placeholder")} near={near} over={over}
+      <DraftNotice draft={draft} files={!!limits} onDiscard={() => box.current?.focus()} />
+      <Composer ref={box} attachments={attachments} label={t("projectChat.label")} placeholder={t("projectChat.placeholder")} near={near} over={over}
         counter={near ? t(over ? "projectChat.over" : "projectChat.left", { n: over ? Math.ceil(characters) : Math.floor(characters) }) : undefined}
-        value={text} onChange={setText} onSend={send} sending={unsent.sending} sendEmpty quiet />
+        value={text} onChange={setText} onSend={send} sending={unsent.sending} suggest={commands} sendEmpty quiet />
     </>
   );
 }

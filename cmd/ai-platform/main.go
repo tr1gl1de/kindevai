@@ -298,6 +298,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	modules = append(modules, files)
 	wireSessionPurge(apv.Workflow, inst, channel)        // KIN-239 finished tasks' CLI sessions on the runners
 	wireCardAttachments(trk.Service, apv.Workflow, inst) // KIN-250 card attachments through the plan chat's rules
+	// The files of the orchestrator's chat messages, through the same rules and the same delivery to runners.
+	wireOrchestratorAttachments(orchSvc, orchHTTP.Runs, apv.Workflow, inst, files)
 	// KIN-133 artifact share links at /s/{token}.
 	if err := wireShares(apv.Workflow, inst, identity.Users, apv.Tasks, artCfg.Shares, *publicURL); err != nil {
 		return err
@@ -387,7 +389,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		defer startRetention(ctx, inst, apv.Workflow, retention, logger)()     // KIN-52
 		logKeptAttachments(ctx, apv.Workflow, logger)                          // KIN-297
 		defer startAttachmentSweep(ctx, attachmentSweepEvery, logger, apv.Workflow.SweepAttachments, trk.Service.SweepAttachments,
-			apv.Workflow.SweepSessions, recheckOnly(tracker.Recheck), apv.Workflow.SweepDecisions)() // KIN-123, KIN-250, KIN-239, KIN-477 (tracker actions awaiting a merge), KIN-480 (expired decision requests)
+			orchSvc.SweepAttachments, apv.Workflow.SweepSessions, recheckOnly(tracker.Recheck), apv.Workflow.SweepDecisions)() // KIN-123, KIN-250, KIN-239, KIN-477 (tracker actions awaiting a merge), KIN-480 (expired decision requests)
 		defer startArtifactSweep(ctx, apv.Workflow, artifactSweepEvery, logger)() // KIN-131
 	} else { // KIN-154: the demo dataset stays as seeded, whatever the date (KIN-253); its online runners stay online
 		wireDemoReadModels(demo, apv.Workflow, queues, blockers) // KIN-247: … and the queue and blockers read it so

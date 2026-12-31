@@ -1,12 +1,15 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ApiError, api } from "../../api/client";
-import type { OrchestratorAction, OrchestratorActionsPage, OrchestratorLive, ProjectChatMessage, ProjectChatPage, ToolCalls } from "../../api/types";
+import type { ChatCommands, OrchestratorAction, OrchestratorActionsPage, OrchestratorLive, ProjectChatMessage, ProjectChatPage, ToolCalls } from "../../api/types";
 import { flags } from "./text";
 import { mergeToolCalls } from "../taskChat/api";
 import { useShownData } from "../../ui/errors";
 import { refused } from "../../ui/stale";
 import { usePaused, useReadOnResume } from "../thinking/paused";
+import { uploadFile } from "../../api/upload";
+import type { AttachmentLimits, ChatAttachment } from "../../api/types";
+import type { DraftStore } from "../planDiscussion/Attachments";
 
 /** KIN-656: what a chat is about: a project, or `null` for all of the person's projects (KIN-652). */
 export type ChatScope = string | null;
@@ -59,16 +62,19 @@ export function reportLines(list: ProjectChatMessage[]): Map<string, ProjectChat
 export const underway = (state: string) => state === "queued" || state === "running";
 const reportUnderway = (list: ProjectChatMessage[]) => [...reportLines(list).values()].some((m) => underway(m.report!.state));
 
+/** A person's line the orchestrator is to answer. A command is not one: the platform answered it as it was stored. */
+const asks = (m: ProjectChatMessage) => m.role === "user" && !m.command;
+
 /** When the question at the end stops being awaited, in ms since the epoch; null when no question is open. */
 export function awaitingUntil(list: ProjectChatMessage[]): number | null {
   const last = list.at(-1);
-  return last && last.role === "user" ? Date.parse(last.createdAt) + WAIT_MS : null;
+  return last && asks(last) ? Date.parse(last.createdAt) + WAIT_MS : null;
 }
 
 /** The last line is a question that is not answered yet and is recent. */
 export function awaitingAnswer(list: ProjectChatMessage[], now = Date.now()): boolean {
   const last = list.at(-1);
-  return !!last && last.role === "user" && now - Date.parse(last.createdAt) < WAIT_MS;
+  return !!last && asks(last) && now - Date.parse(last.createdAt) < WAIT_MS;
 }
 
 /** `awaitingAnswer`, re-evaluated when the wait runs out: the "waiting" line goes away without any other change. */
@@ -87,7 +93,7 @@ export function useAwaiting(list: ProjectChatMessage[]): boolean {
 export function usePostProjectMessage() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ projectId, signal, ...m }: { projectId: ChatScope; text: string; requestKey: string; signal?: AbortSignal }) => api<ProjectChatMessage>("POST", path(projectId), m, signal),
+    mutationFn: ({ projectId, signal, ...m }: { projectId: ChatScope; text: string; requestKey: string; attachments?: string[]; signal?: AbortSignal }) => api<ProjectChatMessage>("POST", path(projectId), m, signal),
     onSuccess: (m, { projectId }) => {
       // The line shows at once, without waiting for the next read; the read then confirms it.
       qc.setQueryData<InfiniteData<ProjectChatPage, number>>(keys.chat(projectId), (old) => {
@@ -98,6 +104,24 @@ export function usePostProjectMessage() {
       void qc.invalidateQueries({ queryKey: keys.chat(projectId) });
       void qc.invalidateQueries({ queryKey: liveKey(projectId) }); // the run it starts shows at once, not at the idle poll
     },
+  });
+}
+
+/** The catalogue changes with a release of the platform, not while a chat is open. */
+const COMMANDS_FRESH_MS = 10 * 60_000;
+
+/**
+ * The commands the chat takes ("/" and a name), in the server's order. Read when first needed (`enabled`: a slash was
+ * typed, a reply lists them) and kept; a chat that cannot be read, or an older server, has none.
+ */
+export function useChatCommands(projectId: ChatScope, enabled: boolean) {
+  return useQuery({
+    queryKey: ["project-chat-commands", projectId] as const,
+    enabled,
+    queryFn: ({ signal }) => api<ChatCommands>("GET", `${base(projectId)}/commands`, undefined, signal),
+    select: (d) => d.commands,
+    staleTime: COMMANDS_FRESH_MS,
+    retry: noRetryOnRefusal,
   });
 }
 
@@ -145,6 +169,32 @@ export function useStopReport(projectId: ChatScope) {
 }
 
 const liveKey = (projectId: ChatScope) => ["project-live", projectId] as const;
+
+const filesPath = (projectId: ChatScope) => `${base(projectId)}/attachments`;
+/** Where a file of the chat downloads (an image also previews from here): a sent one for its readers, a draft for its uploader. */
+export const chatFileUrl = (projectId: ChatScope, id: string) => `${filesPath(projectId)}/${encodeURIComponent(id)}`;
+
+/** The chat's drafts: a file is uploaded as its uploader's draft and sent by naming its id in the message (`attachments`). */
+export const chatFiles = (projectId: ChatScope): DraftStore => ({
+  upload: (file, onProgress) => uploadFile<ChatAttachment>(filesPath(projectId), file, onProgress),
+  remove: (id) => api<void>("DELETE", chatFileUrl(projectId, id)),
+});
+
+/** The limits change with the installation's settings, not while a chat is open. */
+const LIMITS_FRESH_MS = 10 * 60_000;
+
+/**
+ * What one message of the chat may carry. Without an answer the chat takes no files: they are off on this server (503),
+ * the server is older (404), or the person may not write here (403); none of these is asked again.
+ */
+export function useChatFileLimits(projectId: ChatScope) {
+  return useQuery({
+    queryKey: ["project-chat-file-limits", projectId] as const,
+    queryFn: ({ signal }) => api<AttachmentLimits>("GET", `${filesPath(projectId)}/limits`, undefined, signal),
+    staleTime: LIMITS_FRESH_MS,
+    retry: (n, err) => !(err instanceof ApiError && [403, 404, 503].includes(err.status)) && n < 2,
+  });
+}
 
 /** The newest lines, read now. */
 export const readNewest = (projectId: ChatScope) => api<ProjectChatPage>("GET", `${path(projectId)}?limit=${PAGE_SIZE}`);

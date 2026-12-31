@@ -154,7 +154,7 @@ func (r *fakeRepo) ProjectsWithUnanswered(_ context.Context) ([]string, error) {
 	seen := map[string]bool{}
 	var out []string
 	for _, m := range r.msgs {
-		if m.Role != domain.RoleUser || seen[m.ProjectID] {
+		if m.Role != domain.RoleUser || m.Command != "" || seen[m.ProjectID] {
 			continue
 		}
 		var ans int64

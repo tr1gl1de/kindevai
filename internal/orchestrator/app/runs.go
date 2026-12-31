@@ -77,6 +77,9 @@ type PlaceRequest struct {
 	// Compose (a main chat's run) writes the prompt for the target and names the session to continue ("" for a fresh
 	// one); ok false: the run is not to be sent after all.
 	Compose func(t Target) (prompt, resume string, ok bool)
+	// Attachments are the files of the messages the run answers, as many as one attempt takes: the runner downloads them
+	// for the CLI to read. Untrusted data: they change nothing else of the run, which stays read-only.
+	Attachments []domain.Attachment
 }
 
 // Target is where a run of a main chat is about to go, and the projects it may be told of.
@@ -163,6 +166,8 @@ type projectState struct {
 	needsRead bool
 	reading   bool
 	board     domain.TrackerBoard
+	// files are what the run is given of the files of the messages it answers (domain.RunFiles).
+	files []domain.Attachment
 	// turn is what the run's tools did and may still do (KIN-654, tools.go); shared by drafts.
 	turn *turn
 	// reply is the run's answer while it is written (KIN-700, livereply.go); shared by drafts, nil without a run.
@@ -174,6 +179,8 @@ type projectState struct {
 	book         domain.ProjectBook
 	prompt       string // of the waiting run
 	session      SessionRef
+	// sessionAt is the newest message the run that left the session answered: a /clear said after it ends the session.
+	sessionAt int64
 	// needsStart: Tick starts a run once none is active. Set when starting one failed (the database did) and when a message
 	// arrives during a run; start clears it, as its run takes up every message of its author.
 	needsStart bool
@@ -415,7 +422,7 @@ func (r *Runs) mayAsk(ctx context.Context, chat, author string) (auth.Principal,
 func pending(msgs []domain.Message, answered int64, gaveUp map[string][]int64, skip map[string]bool) []domain.Message {
 	var old, group []domain.Message // old: given up, of any asker
 	for _, m := range msgs {
-		if m.Role != domain.RoleUser || skip[m.Asker()] {
+		if m.Role != domain.RoleUser || m.Command != "" || skip[m.Asker()] { // the platform answered a command itself
 			continue
 		}
 		if slices.Contains(gaveUp[m.Asker()], m.Seq) {
@@ -475,6 +482,13 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	if err != nil {
 		return err
 	}
+	sent, err := r.Svc.messageFiles(ctx, msgs)
+	if err != nil {
+		return fmt.Errorf("reading the messages' files: %w", err)
+	}
+	for i := range msgs {
+		msgs[i].Attachments = sent[msgs[i].ID]
+	}
 	if len(msgs) > 0 {
 		st.dropGaveUp(msgs[0].Seq)
 	}
@@ -504,9 +518,16 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	var history []domain.Message
 	var own strings.Builder
 	open := map[string][]int64{} // by asker, the messages no run answered
+	var cleared int64            // where /clear was last said: nothing before it is told to the CLI again
 	for _, m := range msgs {
 		if inGroup[m.Seq] {
 			continue
+		}
+		if m.Role == domain.RoleSystem && m.Notice.Code == domain.NoticeChatCleared {
+			cleared, history = m.Seq, nil
+		}
+		if m.Command != "" || m.Role == domain.RoleSystem && m.Notice.Code.Command() {
+			continue // a command and the platform's reply to it are not the model's to read or act on
 		}
 		// An open message is asked in a run of its own, with its author's rights. Here the model could act on it with the
 		// rights of this run's author, and again later (KIN-607).
@@ -529,8 +550,8 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	}
 	history = history[max(len(history)-domain.MaxHistory, 0):]
 	_, main := domain.MainOwner(projectID)
-	if !within(st.sessionScope, scope) {
-		st.session = SessionRef{}
+	if !within(st.sessionScope, scope) || cleared > st.sessionAt {
+		st.session = SessionRef{} // the CLI session holds what was said before /clear: a fresh one starts
 	}
 	var book domain.ProjectBook
 	if main {
@@ -557,6 +578,8 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 			input.Tasks = tasks
 		}
 	}
+	// Only the files of the messages this run answers, the newest first: an earlier message's are not sent again.
+	input.Pending, st.files, input.FilesLeft = domain.RunFiles(group)
 	last := group[len(group)-1]
 	run := &domain.Run{ID: r.Svc.NewID(), ProjectID: projectID, Fence: r.fence(), State: domain.RunWaiting, Covers: last.Seq}
 	if main {
@@ -630,7 +653,8 @@ func (r *Runs) fence() int64 {
 func (r *Runs) place(ctx context.Context, st *projectState) error {
 	run := st.run
 	st.triedAt = r.Svc.Now()
-	req := PlaceRequest{ProjectID: run.ProjectID, StepID: run.StepID(), Fence: run.Fence, Prompt: st.prompt, Session: st.session}
+	req := PlaceRequest{ProjectID: run.ProjectID, StepID: run.StepID(), Fence: run.Fence, Prompt: st.prompt, Session: st.session,
+		Attachments: st.files}
 	owner, main := domain.MainOwner(run.ProjectID)
 	stale := false
 	if main {
@@ -959,7 +983,7 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 	st.setGaveUp(st.asker, nil)
 	if session != "" {
 		st.session = SessionRef{ID: session, RunnerID: run.RunnerID, Agent: run.Agent}
-		st.sessionScope = run.Projects
+		st.sessionScope, st.sessionAt = run.Projects, run.Covers
 	}
 	reply := domain.ParseReply(output)
 	out := redact.Lines(reply.Text)

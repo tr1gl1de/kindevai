@@ -176,6 +176,12 @@ type Assign struct {
 	// Tools connects the CLI to the panel's MCP server for this run (KIN-648, tools.go). Only for a runner that
 	// advertised CapabilityTools.
 	Tools *PanelTools `json:"tools,omitempty"`
+	// Capabilities are the tools the step needs (the plan's step capabilities, KIN-405) and SDKInstall the project's
+	// policy for installing a missing one (sdk.go: SDKInstallOn, SDKInstallOff; absent: allowed). Names and on/off
+	// only: the runner installs nothing but the SDKs of its own closed list (NeededSDKs) from its own pinned sources.
+	// Only a runner that advertised CapabilitySDKInstall acts on them.
+	Capabilities []string `json:"capabilities,omitempty"`
+	SDKInstall   string   `json:"sdkInstall,omitempty"`
 	// Merge asks a conflict resolution's implementer (KIN-389, merge.go) to merge the head of Base into the step's work
 	// branch (continued from BranchHead) before the CLI starts. Only for a runner that advertised CapabilityMerge.
 	Merge bool `json:"merge,omitempty"`
@@ -379,6 +385,9 @@ type OutputDropped struct {
 // The Control Plane counts the attempt's agent time from this event's time to its terminal event's time.
 type Started struct {
 	Agent string `json:"agent,omitempty"`
+	// SDKs are the SDKs of the runner's data directory the attempt runs with (sdk.go): installed for it or reused. At
+	// most MaxSDKReports, one per SDK. Absent: none, or a runner that predates it.
+	SDKs []SDKInstalled `json:"sdks,omitempty"`
 }
 
 // Failure is the body of execution.failed. Code classifies a failure the Control Plane treats specially; for an AI
@@ -390,6 +399,8 @@ type Failure struct {
 	Cause    string       `json:"cause,omitempty"`
 	ResetsAt int64        `json:"resetsAt,omitempty"`
 	Agent    *AgentReport `json:"agent,omitempty"`
+	// SDK is the failed SDK install (sdk.go), with Code FailureSDKInstall only.
+	SDK *SDKFailure `json:"sdk,omitempty"`
 }
 
 // Failure codes of an AI CLI run (KIN-79). FailureCLILimit: the CLI hit its subscription/rate limit or is logged

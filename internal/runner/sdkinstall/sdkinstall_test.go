@@ -159,7 +159,7 @@ func (e *env) untouched() {
 		e.t.Fatal(err)
 	}
 	for _, en := range ents {
-		if en.Name() != ".lock" {
+		if !strings.HasPrefix(en.Name(), ".lock-") { // of an install that still runs
 			e.t.Errorf("left in the SDK directory: %s", en.Name())
 		}
 	}
@@ -191,7 +191,7 @@ func TestInstallsTheSDKTheCheckoutAsksForAndReusesIt(t *testing.T) {
 	}
 
 	var phases []string
-	use, err := e.inst.Ensure(t.Context(), app.Request{SDK: "go", Task: "TASK1/attempt-1", Dir: worktree(t, map[string]string{"go.mod": "module x\n\ngo 1.27.4\n"})},
+	use, err := e.inst.Ensure(t.Context(), app.Request{SDK: "go", Task: "TASK1/attempt-1", Dir: worktree(t, map[string]string{"go.mod": "module x\n\ngo 1.21\n\ntoolchain go1.27.4\n"})},
 		func(phase string, _ int, _ protocol.Version) {
 			if len(phases) == 0 || phases[len(phases)-1] != phase {
 				phases = append(phases, phase)
@@ -229,7 +229,7 @@ func TestInstallsTheSDKTheCheckoutAsksForAndReusesIt(t *testing.T) {
 
 	// Another task with the same version: no request at all.
 	before := e.src.Requests()
-	again, err := e.ensure("go", "TASK2/attempt-1", map[string]string{"go.mod": "module y\n\ngo 1.27.4\n"})
+	again, err := e.ensure("go", "TASK2/attempt-1", map[string]string{".go-version": "1.27.4\n"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +353,7 @@ func TestOldVersionsAreRemovedExceptTheOnesInUse(t *testing.T) {
 		e.src.Add(t, goRel(patch), true)
 	}
 	mod := func(patch int) map[string]string {
-		return map[string]string{"go.mod": "module x\ngo 1.27." + string(rune('0'+patch)) + "\n"}
+		return map[string]string{"go.mod": "module x\ngo 1.21\ntoolchain go1.27." + string(rune('0'+patch)) + "\n"}
 	}
 	long, err := e.ensure("go", "LONG", mod(0)) // an attempt that runs through all of this
 	if err != nil {
@@ -659,6 +659,22 @@ func TestANewerDefaultIsLookedForAfterAMonth(t *testing.T) {
 		t.Fatalf("after the month: %+v, %v", use, err)
 	}
 	use.Done()
+
+	// Another month later the index has nothing newer: it is asked once, not by every task from then on. A go.mod's
+	// go line is a lower bound, which the installed Go answers too.
+	e.advance(domain.RefreshAfter + time.Hour)
+	before = e.src.Requests()
+	for n, files := range []map[string]string{nil, {"go.mod": "module x\ngo 1.21.0\n"}, nil} {
+		use, err = e.ensure("go", "TASK5", files)
+		if err != nil || !use.Reused || use.Installed.Release != goRel(5) {
+			t.Fatalf("nothing newer, request %d: %+v, %v", n, use, err)
+		}
+		use.Done()
+		e.advance(time.Hour)
+	}
+	if got := e.src.Hits("/dl/"); e.src.Requests()-before != 1 || got == 0 {
+		t.Fatalf("the source got %d requests for three tasks, want one for the index", e.src.Requests()-before)
+	}
 }
 
 // A stopped attempt fails with "interrupted" and leaves nothing; an attempt that waited for its install runs it

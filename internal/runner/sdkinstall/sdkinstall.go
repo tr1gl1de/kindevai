@@ -101,8 +101,8 @@ func New(cfg Config) *app.Installer {
 // store is the SDK directory as the installer uses it.
 type store struct{ sdkdir.Dir }
 
-func (s store) Begin(ctx context.Context) (app.Staging, error) {
-	st, err := s.Dir.Begin(ctx)
+func (s store) Begin(ctx context.Context, rel domain.Release) (app.Staging, error) {
+	st, err := s.Dir.Begin(ctx, rel)
 	if err != nil {
 		return nil, err
 	}

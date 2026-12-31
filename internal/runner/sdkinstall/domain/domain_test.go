@@ -114,14 +114,16 @@ func TestVersionFromTheCheckout(t *testing.T) {
 		from  string
 	}{
 		{"no files: the newest Go", SDKGo, nil, v(1, 27, 5), ""},
-		{"go.mod go line", SDKGo, Files{FileGoMod: []byte("module x\n\ngo 1.27.4\n")}, v(1, 27, 4), "go.mod"},
+		{"go.mod go line is the oldest Go that builds the module, not the one to install", SDKGo, Files{FileGoMod: []byte("module x\n\ngo 1.27.4\n")}, v(1, 27, 5), "go.mod"},
+		{"an old go line inside the range: still the newest Go", SDKGo, Files{FileGoMod: []byte("go 1.21.0\n")}, v(1, 27, 5), "go.mod"},
+		{".go-version without a patch: the newest of the line", SDKGo, Files{FileGoVersion: []byte("1.21\n")}, v(1, 21, 13), ".go-version"},
 		{"go.mod toolchain wins over the go line", SDKGo, Files{FileGoMod: []byte("module x\ngo 1.26.12\ntoolchain go1.27.0 // pinned\n")}, v(1, 27, 0), "go.mod toolchain"},
 		{"go.mod toolchain wins over .go-version", SDKGo, Files{FileGoMod: []byte("go 1.21.0\ntoolchain go1.27.4\n"), FileGoVersion: []byte("1.26.12\n")}, v(1, 27, 4), "go.mod toolchain"},
 		{".go-version wins over the go line", SDKGo, Files{FileGoMod: []byte("go 1.21.0\n"), FileGoVersion: []byte("1.26.12\n")}, v(1, 26, 12), ".go-version"},
-		{"go line without a patch: the newest of the line", SDKGo, Files{FileGoMod: []byte("go 1.21\n")}, v(1, 21, 13), "go.mod"},
+		{"go line without a patch", SDKGo, Files{FileGoMod: []byte("go 1.21\n")}, v(1, 27, 5), "go.mod"},
 		{"a go line older than the range builds with the newest Go", SDKGo, Files{FileGoMod: []byte("module x\ngo 1.16\n")}, v(1, 27, 5), ""},
-		{"an old toolchain line too, the go line then decides", SDKGo, Files{FileGoMod: []byte("go 1.27.0\ntoolchain go1.20.14\n")}, v(1, 27, 0), "go.mod"},
-		{"toolchain default", SDKGo, Files{FileGoMod: []byte("go 1.27.4\ntoolchain default\n")}, v(1, 27, 4), "go.mod"},
+		{"an old toolchain line too, the go line then decides", SDKGo, Files{FileGoMod: []byte("go 1.27.0\ntoolchain go1.20.14\n")}, v(1, 27, 5), "go.mod"},
+		{"toolchain default", SDKGo, Files{FileGoMod: []byte("go 1.27.4\ntoolchain default\n")}, v(1, 27, 5), "go.mod"},
 
 		{"no files: the newest LTS Node", SDKNode, nil, v(26, 15, 1), ""},
 		{".nvmrc", SDKNode, Files{FileNvmrc: []byte("v22.11.0\n")}, v(22, 11, 0), ".nvmrc"},
@@ -209,20 +211,22 @@ func quote(s string) string {
 func TestVersionOutsideTheRangeOrNotPublishedIsRefused(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name  string
-		sdk   string
-		files Files
+		name    string
+		sdk     string
+		files   Files
+		inRange bool // some version of the allowed range would answer, had it been published
 	}{
-		{"Go 2", SDKGo, Files{FileGoMod: []byte("go 2.0.0\n")}},
-		{"a Go line that does not exist yet", SDKGo, Files{FileGoMod: []byte("go 1.99\n")}},
-		{"a Go patch nobody published", SDKGo, Files{FileGoMod: []byte("go 1.27.99\n")}},
-		{"a toolchain nobody published", SDKGo, Files{FileGoMod: []byte("go 1.21.0\ntoolchain go1.27.99\n")}},
-		{"Node 18 exactly", SDKNode, Files{FileNvmrc: []byte("18.20.8")}},
-		{"the Node 18 line", SDKNode, Files{FileNvmrc: []byte("18")}},
-		{"Node 16 by engines", SDKNode, Files{FilePackageJSON: []byte(`{"engines":{"node":"^16.0.0 || ^18.0.0"}}`)}},
-		{"Node 99", SDKNode, Files{FileNodeVersion: []byte("99.0.0")}},
-		{"a Node nobody published", SDKNode, Files{FileNvmrc: []byte("22.99.0")}},
-		{"a range nothing satisfies", SDKNode, Files{FilePackageJSON: []byte(`{"engines":{"node":">=24 <22"}}`)}},
+		{"Go 2", SDKGo, Files{FileGoMod: []byte("go 2.0.0\n")}, false},
+		{"Go 2 as a toolchain", SDKGo, Files{FileGoMod: []byte("go 1.21\ntoolchain go2.0.0\n")}, false},
+		{"a Go line that does not exist yet", SDKGo, Files{FileGoMod: []byte("go 1.99\n")}, true},
+		{"a Go patch nobody published", SDKGo, Files{FileGoMod: []byte("go 1.27.99\n")}, true},
+		{"a toolchain nobody published", SDKGo, Files{FileGoMod: []byte("go 1.21.0\ntoolchain go1.27.99\n")}, true},
+		{"Node 18 exactly", SDKNode, Files{FileNvmrc: []byte("18.20.8")}, false},
+		{"the Node 18 line", SDKNode, Files{FileNvmrc: []byte("18")}, false},
+		{"Node 16 by engines", SDKNode, Files{FilePackageJSON: []byte(`{"engines":{"node":"^16.0.0 || ^18.0.0"}}`)}, false},
+		{"Node 99", SDKNode, Files{FileNodeVersion: []byte("99.0.0")}, false},
+		{"a Node nobody published", SDKNode, Files{FileNvmrc: []byte("22.99.0")}, true},
+		{"a range nothing satisfies", SDKNode, Files{FilePackageJSON: []byte(`{"engines":{"node":">=24 <22"}}`)}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -231,9 +235,17 @@ func TestVersionOutsideTheRangeOrNotPublishedIsRefused(t *testing.T) {
 			if c.sdk == SDKNode {
 				published = nodePublished
 			}
-			got, err := spec.Choose(Require(c.sdk, c.files), published)
+			req := Require(c.sdk, c.files)
+			got, err := spec.Choose(req, published)
 			if CodeOf(err) != ErrVersion || err == nil {
 				t.Fatalf("chose %s, %v; want a refusal with code %s", got, err, ErrVersion)
+			}
+			// What no version of the range can answer is known without the index, and refused without it too.
+			if spec.Possible(req) != c.inRange {
+				t.Fatalf("possible inside the range: %v, want %v", spec.Possible(req), c.inRange)
+			}
+			if _, err := spec.Choose(req, nil); CodeOf(err) != ErrVersion {
+				t.Fatalf("without an index: %v", err)
 			}
 		})
 	}

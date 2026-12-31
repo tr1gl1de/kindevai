@@ -107,7 +107,7 @@ const (
 )
 
 // RefreshAfter is how long an installed version answers a request without a fixed version before the official index
-// is asked for a newer one.
+// is asked for a newer one, and how long it goes on answering after the index had none.
 const RefreshAfter = 30 * 24 * time.Hour
 
 // DirName is the SDK directory below the runner's data directory: the runner's own, apart from every place a person,
@@ -275,6 +275,19 @@ type Installed struct {
 	SHA256      string
 	InstalledAt time.Time
 	UsedAt      time.Time
+	// CheckedAt is when the official index was last asked whether a newer version answers what this one answers
+	// (zero: not since it was installed).
+	CheckedAt time.Time
+}
+
+// Fresh reports that the release answers a request without a fixed version at now without asking the index: it
+// was installed, or the index was asked, less than RefreshAfter ago.
+func (in Installed) Fresh(now time.Time) bool {
+	last := in.InstalledAt
+	if in.CheckedAt.After(last) {
+		last = in.CheckedAt
+	}
+	return now.Sub(last) < RefreshAfter
 }
 
 // Stale are the versions of one SDK to remove at now: all but the Keep most recently used, unless an attempt runs

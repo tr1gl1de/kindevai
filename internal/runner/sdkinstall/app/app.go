@@ -10,6 +10,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -36,14 +37,16 @@ type Staging interface {
 	Close()
 }
 
-// Store is the runner's SDK directory (adapters/sdkdir). Begin waits for an install another process runs.
+// Store is the runner's SDK directory (adapters/sdkdir). Begin waits for an install of the release another process
+// runs; Checked records when the index was asked for a newer version than the release.
 type Store interface {
 	Installed(sdk string, pf domain.Platform) []domain.Installed
 	Lookup(rel domain.Release) (domain.Installed, error)
 	BinDir(rel domain.Release) string
 	Touch(rel domain.Release, at time.Time) error
+	Checked(rel domain.Release, at time.Time) error
 	Remove(rel domain.Release) error
-	Begin(ctx context.Context) (Staging, error)
+	Begin(ctx context.Context, rel domain.Release) (Staging, error)
 }
 
 // Journal keeps what was installed and used, for whom (adapters/journal).
@@ -116,7 +119,11 @@ const (
 	PhaseChecking    = protocol.InstallChecking
 )
 
-var errTimeout = errors.New("the install took too long")
+var (
+	errTimeout = errors.New("the install took too long")
+	// errGone: the version picked for the request was removed before the request held it.
+	errGone = errors.New("the installed SDK version was removed meanwhile")
+)
 
 // Installable are the tools this runner can install now, for its capabilities: none when installing is off or the
 // SDK has no build for this machine.
@@ -177,7 +184,22 @@ func (i *Installer) Ensure(ctx context.Context, req Request, progress func(phase
 	return use, err
 }
 
+// ensure answers the request. A version is picked before it is held, so the pruning of another request (or of
+// another process) may remove it in between: use notices, and the request starts over and installs it again.
 func (i *Installer) ensure(ctx context.Context, req Request, progress func(string, int, protocol.Version)) (Use, error) {
+	for try := 1; ; try++ {
+		use, err := i.ensureOnce(ctx, req, progress)
+		if !errors.Is(err, errGone) {
+			return use, err
+		}
+		if try == 3 || ctx.Err() != nil {
+			return use, domain.Fail(domain.ErrDirectory, "%w", err)
+		}
+		i.Logger.Info("the SDK version was removed while it was picked; picking again", "sdk", req.SDK, "task", req.Task)
+	}
+}
+
+func (i *Installer) ensureOnce(ctx context.Context, req Request, progress func(string, int, protocol.Version)) (Use, error) {
 	spec, ok := domain.SpecOf(req.SDK)
 	if !ok {
 		return Use{}, domain.Fail(domain.ErrPlatform, "%q is not an SDK this runner installs", req.SDK)
@@ -186,8 +208,8 @@ func (i *Installer) ensure(ctx context.Context, req Request, progress func(strin
 		return Use{}, err
 	}
 	want := domain.Require(req.SDK, i.Checkout(req.Dir, domain.VersionFiles(req.SDK)))
-	fixed, isFixed := want.Fixed()
-	if isFixed && !spec.Allows(fixed) {
+	_, isFixed := want.Fixed()
+	if !spec.Possible(want) { // refused whatever is published: no request for it
 		_, err := spec.Choose(want, nil)
 		return Use{}, err
 	}
@@ -204,7 +226,7 @@ func (i *Installer) ensure(ctx context.Context, req Request, progress func(strin
 				have = &installed[n]
 			}
 		}
-		if isFixed || i.Now().Sub(have.InstalledAt) < domain.RefreshAfter {
+		if isFixed || have.Fresh(i.Now()) {
 			return i.use(*have, spec, req, true)
 		}
 	}
@@ -222,6 +244,11 @@ func (i *Installer) ensure(ctx context.Context, req Request, progress func(strin
 			return i.use(*have, spec, req, true)
 		}
 		return Use{}, err
+	}
+	if have != nil { // asked: it answers for another RefreshAfter, also when the index has nothing newer
+		if err := i.Store.Checked(have.Release, i.Now()); err != nil {
+			i.Logger.Warn("marking the SDK as checked for a newer version", "sdk", req.SDK, "version", have.Release.Version, "err", err)
+		}
 	}
 	rel, err := spec.Release(i.Platform, v)
 	if err != nil {
@@ -301,7 +328,7 @@ func (i *Installer) shared(ctx context.Context, rel domain.Release, install func
 }
 
 func (i *Installer) install(ctx context.Context, src Source, rel domain.Release, progress func(string, int, protocol.Version)) (domain.Installed, error) {
-	st, err := i.Store.Begin(ctx)
+	st, err := i.Store.Begin(ctx, rel)
 	if err != nil {
 		return domain.Installed{}, err
 	}
@@ -327,6 +354,8 @@ func (i *Installer) install(ctx context.Context, src Source, rel domain.Release,
 }
 
 // use hands the installed release to the request's attempt: held until Done, marked as used, written to the journal.
+// The release is held first and looked up after that: pruning removes nothing that is held, so what is there then
+// stays until Done. errGone: it was removed before the hold.
 func (i *Installer) use(in domain.Installed, spec domain.Spec, req Request, reused bool) (Use, error) {
 	now := i.Now()
 	rel := in.Release
@@ -349,6 +378,11 @@ func (i *Installer) use(in domain.Installed, spec domain.Spec, req Request, reus
 	if err := i.Store.Touch(rel, now); err != nil {
 		i.Logger.Warn("marking the SDK as used", "sdk", rel.SDK, "version", rel.Version, "err", err)
 	}
+	in, err := i.Store.Lookup(rel)
+	if err != nil {
+		done()
+		return Use{Installed: domain.Installed{Release: rel}}, fmt.Errorf("%w: %s %s: %w", errGone, rel.SDK, rel.Version, err)
+	}
 	entry := domain.Entry{At: now.UTC(), SDK: rel.SDK, Tools: spec.Tools, Version: rel.Version.String(), Source: spec.Source,
 		File: rel.File(), SHA256: in.SHA256, Task: req.Task, Reused: reused}
 	if err := i.Journal.Record(entry); err != nil { // an install nobody can trace is not handed out
@@ -363,16 +397,24 @@ func (i *Installer) use(in domain.Installed, spec domain.Spec, req Request, reus
 	return Use{Installed: in, Source: spec.Source, Reused: reused, BinDir: i.Store.BinDir(rel), Tools: i.tools(rel), Done: done}, nil
 }
 
-// prune removes the versions of sdk nothing uses any more.
+// prune removes the versions of sdk nothing uses any more. Whether a version is held is asked and the version
+// removed in one step (use holds a version before it looks it up), so a request never gets a version that is
+// being removed.
 func (i *Installer) prune(sdk string) {
-	i.mu.Lock()
-	held := make(map[domain.Release]bool, len(i.held))
-	for rel := range i.held {
-		held[rel] = true
+	held := func(rel domain.Release) bool {
+		i.mu.Lock()
+		defer i.mu.Unlock()
+		return i.held[rel] > 0
 	}
-	i.mu.Unlock()
-	for _, rel := range domain.Stale(i.Store.Installed(sdk, i.Platform), func(r domain.Release) bool { return held[r] }, i.Now()) {
-		if err := i.Store.Remove(rel); err != nil {
+	for _, rel := range domain.Stale(i.Store.Installed(sdk, i.Platform), held, i.Now()) {
+		i.mu.Lock()
+		if i.held[rel] > 0 { // taken since the list was made
+			i.mu.Unlock()
+			continue
+		}
+		err := i.Store.Remove(rel)
+		i.mu.Unlock()
+		if err != nil {
 			i.Logger.Warn("removing an old SDK version", "sdk", rel.SDK, "version", rel.Version, "err", err)
 			continue
 		}

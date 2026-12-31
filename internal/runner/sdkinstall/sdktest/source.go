@@ -39,8 +39,14 @@ var SignedAt = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 // NewKey is a signing key made at SignedAt that lives for lifetime (0: for ever).
 func NewKey(t testing.TB, lifetime time.Duration) *openpgp.Entity {
 	t.Helper()
+	return NewKeyAt(t, SignedAt, lifetime)
+}
+
+// NewKeyAt is a signing key made at made that lives for lifetime (0: for ever).
+func NewKeyAt(t testing.TB, made time.Time, lifetime time.Duration) *openpgp.Entity {
+	t.Helper()
 	e, err := openpgp.NewEntity("Test Releaser", "", "releaser@example.invalid", &packet.Config{
-		Algorithm: packet.PubKeyAlgoEdDSA, Time: func() time.Time { return SignedAt },
+		Algorithm: packet.PubKeyAlgoEdDSA, Time: func() time.Time { return made },
 		KeyLifetimeSecs: uint32(lifetime / time.Second), //nolint:gosec // G115: a test's small number
 	})
 	if err != nil {
@@ -52,8 +58,14 @@ func NewKey(t testing.TB, lifetime time.Duration) *openpgp.Entity {
 // Sign is the detached binary signature of b by key, made at SignedAt.
 func Sign(t testing.TB, key *openpgp.Entity, b []byte) []byte {
 	t.Helper()
+	return SignAt(t, key, b, SignedAt)
+}
+
+// SignAt is the detached binary signature of b by key that says it was made at at.
+func SignAt(t testing.TB, key *openpgp.Entity, b []byte, at time.Time) []byte {
+	t.Helper()
 	var sig bytes.Buffer
-	if err := openpgp.DetachSign(&sig, key, bytes.NewReader(b), &packet.Config{Time: func() time.Time { return SignedAt }}); err != nil {
+	if err := openpgp.DetachSign(&sig, key, bytes.NewReader(b), &packet.Config{Time: func() time.Time { return at }}); err != nil {
 		t.Fatalf("signing: %v", err)
 	}
 	return sig.Bytes()

@@ -46,8 +46,9 @@ import (
 const (
 	stagingPrefix = ".staging-"
 	trashPrefix   = ".trash-"
-	lockName      = ".lock"
+	lockPrefix    = ".lock-"
 	metaName      = ".kindevai-sdk.json"
+	checkedName   = ".kindevai-sdk-checked"
 	checkTimeout  = time.Minute
 	lockPoll      = 100 * time.Millisecond
 )
@@ -56,12 +57,15 @@ const (
 type Dir struct {
 	Root string
 	Free func(dir string) (uint64, error) // free space; nil: statfs
+
+	onTrash func(trash string) // tests: Remove made its trash directory
 }
 
 // ErrNotFound: the directory has no such release the runner may use.
 var ErrNotFound = errors.New("not installed by the runner")
 
-// meta is what is kept about a release, inside it. Its modification time is the release's last use.
+// meta is what is kept about a release, inside it. Its modification time is the release's last use; that of the
+// (empty) file checkedName next to it is the last time the index was asked for a newer version.
 type meta struct {
 	SDK         string    `json:"sdk"`
 	Version     string    `json:"version"`
@@ -109,7 +113,13 @@ func (d Dir) Lookup(rel domain.Release) (domain.Installed, error) {
 	if err != nil || len(b) > 4096 || json.Unmarshal(b, &m) != nil || m.SDK != rel.SDK || m.Version != rel.Version.String() || len(m.SHA256) != 64 {
 		return domain.Installed{}, fmt.Errorf("%s does not describe %s %s", metaPath, rel.SDK, rel.Version)
 	}
-	return domain.Installed{Release: rel, SHA256: m.SHA256, InstalledAt: m.InstalledAt, UsedAt: fi.ModTime()}, nil
+	in := domain.Installed{Release: rel, SHA256: m.SHA256, InstalledAt: m.InstalledAt, UsedAt: fi.ModTime()}
+	if checked := filepath.Join(dir, checkedName); private(checked, 0) == nil {
+		if fi, err := os.Lstat(checked); err == nil {
+			in.CheckedAt = fi.ModTime()
+		}
+	}
+	return in, nil
 }
 
 // private checks that p itself has the type typ, belongs to this user and cannot be written by others.
@@ -150,21 +160,48 @@ func (d Dir) Touch(rel domain.Release, t time.Time) error {
 	return os.Chtimes(filepath.Join(d.path(rel), metaName), t, t)
 }
 
-// Remove deletes the release: it disappears at once, its files a little later.
+// Checked records that the index was asked at t for a newer version than the release.
+func (d Dir) Checked(rel domain.Release, t time.Time) error {
+	if _, err := d.Lookup(rel); err != nil {
+		return err
+	}
+	p := filepath.Join(d.path(rel), checkedName)
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Chtimes(p, t, t)
+}
+
+// Remove deletes the release: it disappears at once, its files a little later. nil means it is not there any more.
 func (d Dir) Remove(rel domain.Release) error {
 	if _, ok := domain.SpecOf(rel.SDK); !ok {
 		return ErrNotFound
 	}
-	trash, err := os.MkdirTemp(d.Root, trashPrefix)
-	if err != nil {
-		return err
+	src := d.path(rel)
+	for range 3 {
+		if _, err := os.Lstat(src); errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		trash, err := os.MkdirTemp(d.Root, trashPrefix)
+		if err != nil {
+			return err
+		}
+		if d.onTrash != nil {
+			d.onTrash(trash)
+		}
+		err = os.Rename(src, filepath.Join(trash, "release"))
+		_ = removeTree(trash)
+		if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		// Either the release went meanwhile, or an install that began just now cleared the new trash directory and
+		// the release is still there: look again.
 	}
-	defer func() { _ = removeTree(trash) }()
-	err = os.Rename(d.path(rel), filepath.Join(trash, "release"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	return err
+	return fmt.Errorf("%s %s could not be moved away", rel.SDK, rel.Version)
 }
 
 // Destroy deletes the whole directory (a test's cleanup).
@@ -190,45 +227,102 @@ type Staging struct {
 	archive *os.File
 }
 
-// Begin prepares the directory, clears what a killed install left and checks the free space. Only one install runs
-// at a time, also across processes: Begin waits for the other one until ctx ends.
-func (d Dir) Begin(ctx context.Context) (*Staging, error) {
+// Begin prepares the directory for an install of rel, clears what a killed install left and checks the free space.
+// Only one install of a release runs at a time, also across processes: Begin waits for the other one until ctx
+// ends. Installs of other releases (Go next to Node, two versions of one SDK) do not wait for each other.
+func (d Dir) Begin(ctx context.Context, rel domain.Release) (*Staging, error) {
+	if _, ok := domain.SpecOf(rel.SDK); !ok {
+		return nil, ErrNotFound
+	}
 	if err := secfile.EnsureDir(d.Root); err != nil {
 		return nil, fsErr(err)
 	}
-	lock, err := os.OpenFile(filepath.Join(d.Root, lockName), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
+	key := rel.SDK + "-" + rel.Version.String()
+	lock, err := d.lock(ctx, key, true)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, fsErr(err)
 	}
-	for {
-		err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB) //nolint:gosec // G115: a file descriptor fits int
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EINTR) {
-			_ = lock.Close()
-			return nil, fsErr(err)
-		}
-		select {
-		case <-ctx.Done():
-			_ = lock.Close()
-			return nil, ctx.Err()
-		case <-time.After(lockPoll):
-		}
-	}
 	s := &Staging{d: d, lock: lock}
-	if err := s.prepare(); err != nil {
+	if err := s.prepare(ctx, key); err != nil {
 		s.Close()
 		return nil, fsErr(err)
 	}
 	return s, nil
 }
 
-func (s *Staging) prepare() error {
-	for _, prefix := range []string{stagingPrefix, trashPrefix} {
-		old, _ := filepath.Glob(filepath.Join(s.d.Root, prefix+"*"))
-		for _, p := range old {
+var errBusy = errors.New("another install holds the lock")
+
+// lock takes the install lock named key: an exclusive flock of a file that is there only while it is held. wait:
+// until ctx ends; otherwise a lock somebody holds is errBusy.
+func (d Dir) lock(ctx context.Context, key string, wait bool) (*os.File, error) {
+	p := filepath.Join(d.Root, lockPrefix+key)
+	for {
+		f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		err = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) //nolint:gosec // G115: a file descriptor fits int
+		if err == nil {
+			here, herr := os.Lstat(p)
+			mine, merr := f.Stat()
+			if herr == nil && merr == nil && os.SameFile(here, mine) {
+				return f, nil
+			}
+			_ = f.Close() // its last holder removed the file meanwhile: this is a lock nobody else would see
+			continue
+		}
+		_ = f.Close()
+		switch {
+		case errors.Is(err, unix.EINTR):
+			continue
+		case !errors.Is(err, unix.EWOULDBLOCK):
+			return nil, err
+		case !wait:
+			return nil, errBusy
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(lockPoll):
+		}
+	}
+}
+
+// unlock gives the lock back and removes its file, in that order for anyone who waits: they open the name anew.
+func unlock(f *os.File) {
+	_ = os.Remove(f.Name())
+	// Unlocked explicitly: a process started right now may still hold a copy of the descriptor.
+	_ = unix.Flock(int(f.Fd()), unix.LOCK_UN) //nolint:gosec // G115: a file descriptor fits int
+	_ = f.Close()
+}
+
+// prepare clears what is left of removed releases and of installs that do not run any more: those of this release
+// (its lock is held) and those of another one whose lock is free.
+func (s *Staging) prepare(ctx context.Context, key string) error {
+	ents, _ := os.ReadDir(s.d.Root)
+	for _, e := range ents {
+		p := filepath.Join(s.d.Root, e.Name())
+		if strings.HasPrefix(e.Name(), trashPrefix) {
 			_ = removeTree(p)
+			continue
+		}
+		other, ok := strings.CutPrefix(e.Name(), stagingPrefix)
+		if !ok {
+			continue
+		}
+		if i := strings.LastIndexByte(other, '-'); i >= 0 { // <sdk>-<version>-<random>
+			other = other[:i]
+		}
+		if other == key {
+			_ = removeTree(p)
+			continue
+		}
+		if l, err := s.d.lock(ctx, other, false); err == nil {
+			_ = removeTree(p)
+			unlock(l)
 		}
 	}
 	free := s.d.Free
@@ -241,7 +335,7 @@ func (s *Staging) prepare() error {
 		return domain.Fail(domain.ErrNoSpace, "%d MiB free in %s, %d needed", n>>20, s.d.Root, domain.MinFree>>20)
 	}
 	var err error
-	if s.dir, err = os.MkdirTemp(s.d.Root, stagingPrefix); err != nil {
+	if s.dir, err = os.MkdirTemp(s.d.Root, stagingPrefix+key+"-"); err != nil {
 		return err
 	}
 	s.archive, err = os.OpenFile(filepath.Join(s.dir, "archive.tgz"), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
@@ -277,9 +371,7 @@ func (s *Staging) Close() {
 	if s.dir != "" {
 		_ = removeTree(s.dir)
 	}
-	// Unlocked explicitly: a process started right now may still hold a copy of the descriptor.
-	_ = unix.Flock(int(s.lock.Fd()), unix.LOCK_UN) //nolint:gosec // G115: a file descriptor fits int
-	_ = s.lock.Close()
+	unlock(s.lock)
 }
 
 // tree is the directory the archive is unpacked to: the release's, until it is activated.

@@ -5,9 +5,11 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -53,11 +55,19 @@ type fakeStore struct {
 	removed   []domain.Release
 	steps     []string
 	failAt    string
+	// listed runs after Installed made its list: what another request does between a pick and a hold.
+	listed func()
 }
 
 func (s *fakeStore) Installed(sdk string, _ domain.Platform) []domain.Installed {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	listed := s.listed
+	defer func() {
+		s.mu.Unlock()
+		if listed != nil {
+			listed()
+		}
+	}()
 	var out []domain.Installed
 	for rel, in := range s.installed {
 		if rel.SDK == sdk {
@@ -83,8 +93,23 @@ func (s *fakeStore) BinDir(rel domain.Release) string { return "/data/sdks/" + r
 func (s *fakeStore) Touch(rel domain.Release, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	in := s.installed[rel]
+	in, ok := s.installed[rel]
+	if !ok {
+		return errors.New("not installed")
+	}
 	in.UsedAt = at
+	s.installed[rel] = in
+	return nil
+}
+
+func (s *fakeStore) Checked(rel domain.Release, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	in, ok := s.installed[rel]
+	if !ok {
+		return errors.New("not installed")
+	}
+	in.CheckedAt = at
 	s.installed[rel] = in
 	return nil
 }
@@ -97,7 +122,9 @@ func (s *fakeStore) Remove(rel domain.Release) error {
 	return nil
 }
 
-func (s *fakeStore) Begin(context.Context) (Staging, error) { return &fakeStaging{s: s}, nil }
+func (s *fakeStore) Begin(context.Context, domain.Release) (Staging, error) {
+	return &fakeStaging{s: s}, nil
+}
 
 type fakeStaging struct{ s *fakeStore }
 
@@ -169,7 +196,7 @@ func newFixture() *fixture {
 func TestEnsureInstallsThenReuses(t *testing.T) {
 	t.Parallel()
 	f := newFixture()
-	f.files = domain.Files{domain.FileGoMod: []byte("go 1.27.4\n")}
+	f.files = domain.Files{domain.FileGoMod: []byte("go 1.21\ntoolchain go1.27.4\n")}
 	use, err := f.inst.Ensure(t.Context(), Request{SDK: domain.SDKGo, Task: "T1"}, nil)
 	if err != nil || use.Reused || use.Installed.Release.Version != ver(1, 27, 4) || use.BinDir != "/data/sdks/go/1.27.4/bin" || use.Source != "go.dev" {
 		t.Fatalf("use: %+v, %v", use, err)
@@ -231,4 +258,123 @@ func TestTheSourcesFailureKeepsItsCode(t *testing.T) {
 	if _, err := f.inst.Ensure(ctx, Request{SDK: domain.SDKGo}, nil); domain.CodeOf(err) != domain.ErrInterrupted {
 		t.Fatalf("got %v", err)
 	}
+}
+
+func goRelease(patch int) domain.Release {
+	return domain.Release{SDK: domain.SDKGo, Version: ver(1, 27, patch), Platform: linux}
+}
+
+// The pruning of another request removes the version between this request's pick and its hold: the request does
+// not get a bin directory that is not there, it installs the version again.
+func TestAVersionRemovedBeforeItIsHeldIsInstalledAgain(t *testing.T) {
+	t.Parallel()
+	f := newFixture()
+	rel := goRelease(4)
+	f.files = domain.Files{domain.FileGoMod: []byte("go 1.21\ntoolchain go1.27.4\n")}
+	f.store.installed[rel] = domain.Installed{Release: rel, SHA256: strings.Repeat("ab", 32), InstalledAt: f.now, UsedAt: f.now}
+	removals := 0
+	f.store.listed = func() {
+		f.store.mu.Lock()
+		defer f.store.mu.Unlock()
+		if removals == 0 {
+			delete(f.store.installed, rel)
+			removals++
+		}
+	}
+	use, err := f.inst.Ensure(t.Context(), Request{SDK: domain.SDKGo, Task: "T1"}, nil)
+	if err != nil || use.Reused || use.Installed.Release != rel || use.Installed.SHA256 != strings.Repeat("cd", 32) || len(f.src.downloads) != 1 {
+		t.Fatalf("use: %+v, %v; %d downloads", use, err, len(f.src.downloads))
+	}
+	if _, err := f.store.Lookup(rel); err != nil {
+		t.Fatalf("the SDK the attempt got: %v", err)
+	}
+	if len(f.journal.entries) != 1 || f.journal.entries[0].Reused || f.inst.held[rel] != 1 {
+		t.Fatalf("journal %+v, held %v", f.journal.entries, f.inst.held)
+	}
+	use.Done()
+
+	// A version that goes every time is a failure with a code, never a use without an SDK.
+	f = newFixture()
+	f.files = domain.Files{domain.FileGoMod: []byte("toolchain go1.27.4\n")}
+	f.store.installed[rel] = domain.Installed{Release: rel, InstalledAt: f.now, UsedAt: f.now}
+	f.store.failAt = "activate" // and it cannot be installed again
+	f.store.listed = func() {
+		f.store.mu.Lock()
+		defer f.store.mu.Unlock()
+		delete(f.store.installed, rel)
+	}
+	use, err = f.inst.Ensure(t.Context(), Request{SDK: domain.SDKGo, Task: "T1"}, nil)
+	if err == nil || use.Done != nil || use.BinDir != "" || len(f.inst.held) != 0 || len(f.journal.entries) != 0 {
+		t.Fatalf("use: %+v, %v; held %v, journal %v", use, err, f.inst.held, f.journal.entries)
+	}
+}
+
+// Requests and the pruning their installs start run at the same time: an attempt's version is there from the
+// moment it gets it until it is done with it.
+func TestAHeldVersionIsNeverPruned(t *testing.T) {
+	t.Parallel()
+	f := newFixture()
+	f.src.published = nil
+	var clock atomic.Int64 // every look at the clock is two days later: whatever is not held is stale
+	f.inst.Now = func() time.Time { return f.now.Add(time.Duration(clock.Add(1)) * 48 * time.Hour) }
+	f.inst.Checkout = func(dir string, _ []string) domain.Files {
+		return domain.Files{domain.FileGoMod: []byte("toolchain go" + dir + "\n")}
+	}
+	const versions = 6
+	for patch := range versions {
+		f.src.published = append(f.src.published, domain.Published{Version: ver(1, 27, patch), Stable: true})
+	}
+	var wg sync.WaitGroup
+	for w := range 8 {
+		wg.Go(func() {
+			for n := range 150 {
+				rel := goRelease((w + n) % versions)
+				use, err := f.inst.Ensure(t.Context(), Request{SDK: domain.SDKGo, Task: "T", Dir: rel.Version.String()}, nil)
+				if err != nil {
+					t.Errorf("ensure %s: %v", rel.Version, err)
+					return
+				}
+				if _, err := f.store.Lookup(rel); err != nil {
+					t.Errorf("%s was handed out and is not there", rel.Version)
+				}
+				runtime.Gosched()
+				if _, err := f.store.Lookup(rel); err != nil {
+					t.Errorf("%s was removed while an attempt held it", rel.Version)
+				}
+				use.Done()
+			}
+		})
+	}
+	wg.Wait()
+	f.store.mu.Lock()
+	removed := len(f.store.removed)
+	f.store.mu.Unlock()
+	if removed == 0 {
+		t.Fatal("nothing was pruned: the test proved nothing")
+	}
+}
+
+// Without a fixed version the index is asked once RefreshAfter has passed, and then not again for as long, whether
+// or not it had a newer version.
+func TestTheIndexIsAskedOnceARefresh(t *testing.T) {
+	t.Parallel()
+	f := newFixture()
+	rel := goRelease(5)
+	f.files = domain.Files{domain.FileGoMod: []byte("go 1.21\n")}
+	installed := f.now.Add(-domain.RefreshAfter - time.Hour)
+	f.store.installed[rel] = domain.Installed{Release: rel, SHA256: strings.Repeat("ab", 32), InstalledAt: installed, UsedAt: installed}
+	for n, want := range []int{1, 1, 1} {
+		use, err := f.inst.Ensure(t.Context(), Request{SDK: domain.SDKGo, Task: "T"}, nil)
+		if err != nil || !use.Reused || use.Installed.Release != rel || f.src.asked != want {
+			t.Fatalf("request %d: %+v, %v; the index was asked %d times, want %d", n, use, err, f.src.asked, want)
+		}
+		use.Done()
+		f.now = f.now.Add(24 * time.Hour)
+	}
+	f.now = f.now.Add(domain.RefreshAfter)
+	use, err := f.inst.Ensure(t.Context(), Request{SDK: domain.SDKGo, Task: "T"}, nil)
+	if err != nil || !use.Reused || f.src.asked != 2 || len(f.src.downloads) != 0 {
+		t.Fatalf("a refresh later: %+v, %v; the index was asked %d times", use, err, f.src.asked)
+	}
+	use.Done()
 }

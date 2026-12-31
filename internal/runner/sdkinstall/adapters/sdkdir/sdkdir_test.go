@@ -40,7 +40,7 @@ func newDir(t *testing.T) Dir {
 // install runs a whole install of the archive.
 func install(t *testing.T, d Dir, rel domain.Release, archive []byte) (domain.Installed, error) {
 	t.Helper()
-	s, err := d.Begin(t.Context())
+	s, err := d.Begin(t.Context(), rel)
 	if err != nil {
 		return domain.Installed{}, err
 	}
@@ -66,7 +66,7 @@ func names(t *testing.T, dir string) []string {
 	}
 	var out []string
 	for _, e := range ents {
-		if e.Name() != lockName {
+		if !strings.HasPrefix(e.Name(), lockPrefix) {
 			out = append(out, e.Name())
 		}
 	}
@@ -218,23 +218,40 @@ func TestNoSpaceAndABusyDirectory(t *testing.T) {
 	t.Parallel()
 	d := newDir(t)
 	d.Free = func(string) (uint64, error) { return domain.MinFree - 1, nil }
-	if _, err := d.Begin(t.Context()); domain.CodeOf(err) != domain.ErrNoSpace {
+	if _, err := d.Begin(t.Context(), go1275); domain.CodeOf(err) != domain.ErrNoSpace {
 		t.Fatalf("begin: %v", err)
 	}
+	if got := names(t, d.Root); len(got) != 0 {
+		t.Fatalf("left in the directory: %v", got)
+	}
 	d.Free = func(string) (uint64, error) { return domain.MinFree, nil }
-	first, err := d.Begin(t.Context())
+	first, err := d.Begin(t.Context(), go1275)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A second install waits for the first one, and gives up with its context.
+	// A second install of the release waits for the first one, and gives up with its context.
 	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
-	if _, err := d.Begin(ctx); err == nil || ctx.Err() == nil {
+	if _, err := d.Begin(ctx, go1275); err == nil || ctx.Err() == nil {
 		t.Fatalf("second begin: %v", err)
+	}
+	// Another SDK and another version of this one do not wait, and leave the running install's files alone.
+	for _, rel := range []domain.Release{node26, release(domain.SDKGo, 1, 27, 4)} {
+		other, err := d.Begin(t.Context(), rel)
+		if err != nil {
+			t.Fatalf("begin of %s %s next to a running install: %v", rel.SDK, rel.Version, err)
+		}
+		other.Close()
+	}
+	if _, err := first.Write([]byte("archive")); err != nil {
+		t.Fatalf("the running install after another one began: %v", err)
+	}
+	if _, err := os.Stat(first.dir); err != nil {
+		t.Fatalf("the running install's staging directory: %v", err)
 	}
 	done := make(chan error, 1)
 	go func() {
-		s, err := d.Begin(t.Context())
+		s, err := d.Begin(t.Context(), go1275)
 		if err == nil {
 			s.Close()
 		}
@@ -244,6 +261,9 @@ func TestNoSpaceAndABusyDirectory(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("begin after the first install ended: %v", err)
 	}
+	if ents, _ := os.ReadDir(d.Root); len(ents) != 0 { // no lock file stays behind
+		t.Fatalf("left in the directory: %v", ents)
+	}
 }
 
 func TestBeginClearsWhatAKilledInstallLeft(t *testing.T) {
@@ -252,7 +272,8 @@ func TestBeginClearsWhatAKilledInstallLeft(t *testing.T) {
 	if _, err := install(t, d, go1275, sdktest.Archive(t, go1275)); err != nil {
 		t.Fatal(err)
 	}
-	for _, left := range []string{stagingPrefix + "123/release/bin", trashPrefix + "9/release/src"} {
+	for _, left := range []string{stagingPrefix + "123/release/bin", stagingPrefix + "go-1.27.5-77/release/bin", stagingPrefix + "node-26.15.1-5/release/lib",
+		trashPrefix + "9/release/src"} {
 		if err := os.MkdirAll(filepath.Join(d.Root, left), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -260,7 +281,7 @@ func TestBeginClearsWhatAKilledInstallLeft(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s, err := d.Begin(t.Context())
+	s, err := d.Begin(t.Context(), go1275)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,5 +400,63 @@ func TestTouchAndRemove(t *testing.T) {
 	}
 	if err := d.Touch(node26, later); err == nil {
 		t.Fatal("touched what is not there")
+	}
+	if err := d.Checked(node26, later); err == nil {
+		t.Fatal("marked what is not there")
+	}
+}
+
+// The time the index was last asked is kept with the release, apart from its last use.
+func TestChecked(t *testing.T) {
+	t.Parallel()
+	d := newDir(t)
+	in, err := install(t, d, node26, sdktest.Archive(t, node26))
+	if err != nil || !in.CheckedAt.IsZero() {
+		t.Fatalf("installed: %+v, %v", in, err)
+	}
+	asked := at.Add(31 * 24 * time.Hour)
+	if err := d.Checked(node26, asked); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Checked(node26, asked.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if in, err := d.Lookup(node26); err != nil || !in.CheckedAt.Equal(asked.Add(time.Hour)) || !in.UsedAt.Equal(at) || !in.InstalledAt.Equal(at) {
+		t.Fatalf("after the check: %+v, %v", in, err)
+	}
+}
+
+// An install that begins while a release is being removed clears the trash directory the removal just made. Remove
+// says the release is gone only when it is.
+func TestRemoveWhileAnInstallClearsTheTrash(t *testing.T) {
+	t.Parallel()
+	d := newDir(t)
+	if _, err := install(t, d, node26, sdktest.Archive(t, node26)); err != nil {
+		t.Fatal(err)
+	}
+	cleared := 0
+	d.onTrash = func(trash string) {
+		if cleared++; cleared == 1 {
+			if err := os.Remove(trash); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	if err := d.Remove(node26); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(d.path(node26)); err == nil || cleared != 2 {
+		t.Fatalf("the release is still there after Remove said it is gone (%d trash directories)", cleared)
+	}
+	// A trash directory that goes every time: an error, not a release reported as removed.
+	if _, err := install(t, d, node26, sdktest.Archive(t, node26)); err != nil {
+		t.Fatal(err)
+	}
+	d.onTrash = func(trash string) { _ = os.Remove(trash) }
+	if err := d.Remove(node26); err == nil {
+		t.Fatal("Remove reported a release it could not move as removed")
+	}
+	if _, err := d.Lookup(node26); err != nil {
+		t.Fatalf("the release: %v", err)
 	}
 }

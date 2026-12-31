@@ -16,7 +16,9 @@ import (
 // is narrow the choice among the versions the official index publishes inside the spec's range. A statement that is
 // a strict X.Y.Z asks for exactly that version; a plain range of versions (22, 1.27, >=20 <23, ^22.3.0) for the
 // newest published one inside it; anything else (an alias, a pre-release, a URL, a command, a broken file) says
-// nothing, and the SDK's default version is installed. No byte of a file ever reaches a URL, a path or a command.
+// nothing, and the SDK's default version is installed. go.mod's go line is the exception: it names the oldest Go
+// that builds the module, so it asks for that version or a newer one. No byte of a file ever reaches a URL, a path
+// or a command.
 
 // Version files of a checkout, by SDK, in the order they are asked. All are read from the checkout's root.
 const (
@@ -90,6 +92,11 @@ func (r Requirement) Matches(v protocol.Version) bool {
 	return r.Any() || slices.ContainsFunc(r.spans, func(s span) bool { return s.has(v) })
 }
 
+// possible reports that some version of the requirement is inside lo ≤ v < hi.
+func (r Requirement) possible(lo, hi protocol.Version) bool {
+	return r.Any() || slices.ContainsFunc(r.spans, func(s span) bool { return !s.and(span{lo: lo, hi: hi}).empty() })
+}
+
 func exactly(v protocol.Version, from string) Requirement {
 	return Requirement{From: from, fixed: true, spans: []span{{lo: v, hi: protocol.Version{Major: v.Major, Minor: v.Minor, Patch: v.Patch + 1}}}}
 }
@@ -122,24 +129,35 @@ var (
 	comparatorRE  = regexp.MustCompile(`^(>=|<=|>|<|=|\^|~)?v?(` + partRE + `)(?:\.(` + partRE + `))?(?:\.(` + partRE + `))?$`)
 )
 
-// requireGo: go.mod's toolchain line names the exact toolchain; then .go-version; then go.mod's go line, the oldest
-// Go that builds the module. A Go older than the range still builds with a newer one, so such a statement asks
-// nothing; one newer than the range is refused when a version is chosen.
+// requireGo: go.mod's toolchain line names the exact toolchain; then .go-version; then go.mod's go line. The go line
+// is the oldest Go that builds the module, not the one to build it with: it is a lower bound, so the newest Go
+// answers it and one installed Go serves every module below it. A lower bound older than the range asks nothing;
+// a statement newer than the range is refused when a version is chosen.
 func requireGo(files Files) Requirement {
 	oldest := specs[SDKGo].Min
 	goLine, toolchain := goMod(files[FileGoMod])
-	candidates := []Requirement{{}, plain(firstLine(files[FileGoVersion]), FileGoVersion), plain(goLine, FileGoMod)}
 	if m := goToolchainRE.FindStringSubmatch(toolchain); m != nil {
-		if v, ok := protocol.ParseVersion(m[1]); ok {
-			candidates[0] = exactly(v, FileGoMod+" toolchain")
+		if v, ok := protocol.ParseVersion(m[1]); ok && v.Compare(oldest) >= 0 {
+			return exactly(v, FileGoMod+" toolchain")
 		}
 	}
-	for _, r := range candidates {
-		if !r.Any() && !r.below(oldest) {
-			return r
-		}
+	if r := plain(firstLine(files[FileGoVersion]), FileGoVersion); !r.Any() && !r.below(oldest) {
+		return r
 	}
-	return Requirement{}
+	return atLeast(goLine, oldest, FileGoMod)
+}
+
+// atLeast reads X, X.Y or X.Y.Z as "that version or a newer one"; anything else, and a version older than oldest
+// (every version of the range is newer), asks nothing.
+func atLeast(s string, oldest protocol.Version, from string) Requirement {
+	if !plainRE.MatchString(s) {
+		return Requirement{}
+	}
+	c, ok := comparator(">=" + s)
+	if !ok || c.lo.Compare(oldest) < 0 {
+		return Requirement{}
+	}
+	return Requirement{From: from, spans: []span{c}}
 }
 
 // goMod returns the arguments of the go and toolchain directives of a go.mod.
@@ -343,6 +361,10 @@ func (s Spec) Choose(req Requirement, published []Published) (protocol.Version, 
 	}
 	return best.Version, nil
 }
+
+// Possible reports that the requirement accepts some version of the spec's range. One that does not is refused
+// (Choose) whatever the index publishes, so the index need not be asked.
+func (s Spec) Possible(req Requirement) bool { return req.possible(s.Min, s.Max) }
 
 // Reusable picks, among installed versions, the newest one that answers the requirement without asking the source.
 func (s Spec) Reusable(req Requirement, installed []protocol.Version) (protocol.Version, bool) {

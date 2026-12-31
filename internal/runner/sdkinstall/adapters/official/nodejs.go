@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -57,7 +59,7 @@ func (c *Client) nodeChecksum(ctx context.Context, rel domain.Release) (string, 
 	if err != nil {
 		return "", err
 	}
-	if err := verify(c.Keys, sums, sig); err != nil {
+	if err := verify(c.Keys, sums, sig, time.Now()); err != nil {
 		return "", domain.Fail(domain.ErrVerification, "SHASUMS256.txt of Node %s has no valid signature of a known release key: %w", rel.Version, err)
 	}
 	sc := bufio.NewScanner(bytes.NewReader(sums))
@@ -69,15 +71,30 @@ func (c *Client) nodeChecksum(ctx context.Context, rel domain.Release) (string, 
 	return "", domain.Fail(domain.ErrVerification, "SHASUMS256.txt of Node %s has no SHA-256 of %s", rel.Version, rel.File())
 }
 
+// OldestNodeSignature is the day Node 20.0.0 came out: the oldest version of the allowed range (domain's Min of
+// Node; they move together). No release the runner installs was signed before it.
+var OldestNodeSignature = time.Date(2023, 4, 18, 0, 0, 0, 0, time.UTC)
+
+// clockSkew is how far ahead of this machine's clock a signature's time may be.
+const clockSkew = 24 * time.Hour
+
 // verify checks the detached OpenPGP signature sig of signed against keys. A key is judged as of the moment it
-// signed: a release stays genuine after its releaser's key expires. (The moment is part of what is signed.)
-func verify(keys openpgp.EntityList, signed, sig []byte) error {
-	at := time.Now
-	if p, err := packet.NewReader(bytes.NewReader(sig)).Next(); err == nil {
-		if s, ok := p.(*packet.Signature); ok && !s.CreationTime.IsZero() {
-			at = func() time.Time { return s.CreationTime }
-		}
+// signed: a release stays genuine after its releaser's key expires. That moment is what the signature itself says,
+// so it is bounded: not before the first release of the allowed range and not after now. Whoever holds a pinned key
+// that expired before the range began (a former releaser's) cannot sign with a date from the key's lifetime.
+func verify(keys openpgp.EntityList, signed, sig []byte, now time.Time) error {
+	p, err := packet.NewReader(bytes.NewReader(sig)).Next()
+	if err != nil {
+		return err
 	}
-	_, err := openpgp.CheckDetachedSignature(keys, bytes.NewReader(signed), bytes.NewReader(sig), &packet.Config{Time: at})
+	s, ok := p.(*packet.Signature)
+	if !ok || s.CreationTime.IsZero() {
+		return errors.New("not a signature with a time")
+	}
+	at := s.CreationTime
+	if at.Before(OldestNodeSignature) || at.After(now.Add(clockSkew)) {
+		return fmt.Errorf("the signature is dated %s, outside %s … now", at.UTC().Format(time.DateOnly), OldestNodeSignature.Format(time.DateOnly))
+	}
+	_, err = openpgp.CheckDetachedSignature(keys, bytes.NewReader(signed), bytes.NewReader(sig), &packet.Config{Time: func() time.Time { return at }})
 	return err
 }

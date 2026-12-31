@@ -295,6 +295,50 @@ func TestChecksumAndSignatureMismatchAreRefused(t *testing.T) {
 	}
 }
 
+// The time a signature says it was made at decides whether its key was valid then, so it is bounded: the holder of
+// a pinned key that expired long ago cannot date a signature back into the key's lifetime, nor anyone forward.
+func TestASignaturesTimeIsBounded(t *testing.T) {
+	t.Parallel()
+	if spec, _ := domain.SpecOf(domain.SDKNode); spec.Min != (protocol.Version{Major: 20}) {
+		t.Fatalf("Node's oldest allowed version is %s: move official.OldestNodeSignature to its release day", spec.Min)
+	}
+	other := sdktest.Tar(t, []sdktest.Entry{{Name: node26.Top() + "/bin/node", Body: sdktest.Script("evil"), Mode: 0o755}})
+	sums := []byte(sdktest.Sum(other) + "  " + node26.File() + "\n")
+	old := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name   string
+		key    *openpgp.Entity
+		signed time.Time
+		ok     bool
+	}{
+		{"a former releaser's key, expired in 2022, signs with a date of 2021", sdktest.NewKeyAt(t, old, 2*365*24*time.Hour), old.Add(400 * 24 * time.Hour), false},
+		{"a key that never expires signs with a date before the allowed range began", sdktest.NewKeyAt(t, old, 0), official.OldestNodeSignature.Add(-time.Hour), false},
+		{"a signature from the future", sdktest.NewKey(t, 0), time.Now().Add(72 * time.Hour), false},
+		{"a signature of the range's first day", sdktest.NewKeyAt(t, old, 0), official.OldestNodeSignature.Add(time.Hour), true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			src := sdktest.NewSource(t)
+			src.Add(t, node26, true)
+			src.Key = c.key // the one key the client pins
+			src.Set(src.ArchivePath(node26), other)
+			src.Set(src.SumsPath(node26), sums)
+			src.Set(src.SumsPath(node26)+".sig", sdktest.SignAt(t, c.key, sums, c.signed))
+			if !c.ok {
+				refused(t, client(t, src), node26, domain.ErrVerification)
+				if n := src.Hits(src.ArchivePath(node26)); n != 0 {
+					t.Errorf("the archive was asked for %d times", n)
+				}
+				return
+			}
+			var out bytes.Buffer
+			if sum, err := client(t, src).Download(t.Context(), node26, &out, nil); err != nil || sum != sdktest.Sum(other) {
+				t.Fatalf("download: %q, %v", sum, err)
+			}
+		})
+	}
+}
+
 // A release signed while its releaser's key was valid stays genuine after the key expired.
 func TestAReleaseSignedBeforeItsKeyExpired(t *testing.T) {
 	t.Parallel()

@@ -96,7 +96,7 @@ func (s *Source) serve(w http.ResponseWriter, r *http.Request) {
 	case index != nil:
 		_ = json.NewEncoder(w).Encode(index)
 	case strings.HasPrefix(r.URL.Path, "/dl/"):
-		http.Redirect(w, r, "/dl-files/"+strings.TrimPrefix(r.URL.Path, "/dl/"), http.StatusFound)
+		http.Redirect(w, r, "/dl-files/"+strings.TrimPrefix(r.URL.Path, "/dl/"), http.StatusFound) //nolint:gosec // G710: a test server redirecting to itself
 	default:
 		http.NotFound(w, r)
 	}

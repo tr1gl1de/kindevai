@@ -133,15 +133,15 @@ type Spec struct {
 	// Min and Max bound the versions a checkout may pick: Min ≤ version < Max. Below Min the official builds have
 	// another layout or are long out of support; Max is the next major this code knows nothing about.
 	Min, Max protocol.Version
-	// Tools are the commands the SDK brings, below bin/ of an installed version.
+	// Tools are the probed tools (a step's capabilities) the SDK provides, each a command in bin/ of a release.
 	Tools []string
 }
 
 var specs = map[string]Spec{
 	SDKGo: {SDK: SDKGo, Source: "go.dev", Hosts: []string{"go.dev", "dl.google.com"},
-		Min: protocol.Version{Major: 1, Minor: 21}, Max: protocol.Version{Major: 2}, Tools: []string{"go", "gofmt"}},
+		Min: protocol.Version{Major: 1, Minor: 21}, Max: protocol.Version{Major: 2}, Tools: []string{"go"}},
 	SDKNode: {SDK: SDKNode, Source: "nodejs.org", Hosts: []string{"nodejs.org"},
-		Min: protocol.Version{Major: 20}, Max: protocol.Version{Major: 40}, Tools: []string{"node", "npm", "npx"}},
+		Min: protocol.Version{Major: 20}, Max: protocol.Version{Major: 40}, Tools: []string{"node", "npm"}},
 }
 
 // SpecOf returns the SDK's spec.

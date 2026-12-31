@@ -103,7 +103,7 @@ type Use struct {
 	Done func()
 }
 
-// Tool is a command of an installed SDK.
+// Tool is a command of an installed SDK. Version is the SDK's (npm reports Node's: it is the npm that Node brings).
 type Tool struct {
 	Name, Version, Path string
 }

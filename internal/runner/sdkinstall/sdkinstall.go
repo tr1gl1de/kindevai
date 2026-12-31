@@ -11,7 +11,7 @@
 //
 // Installer.Installable feeds the capabilities (Tool.Installable) and Installer.Tools the tools already installed
 // (origin "installed"). A release in the directory is read-only, directories included: show it to a sandbox
-// read-only, and delete it with Dir.Destroy or Dir.Remove, not os.RemoveAll.
+// read-only, and delete it with Dir.Destroy or Dir.Remove (and the purge it returns), not os.RemoveAll.
 package sdkinstall
 
 import (

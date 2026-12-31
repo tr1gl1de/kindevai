@@ -57,6 +57,9 @@ type fakeStore struct {
 	failAt    string
 	// listed runs after Installed made its list: what another request does between a pick and a hold.
 	listed func()
+	// purging runs while the files of a removed release are deleted, which takes long for a real SDK.
+	purging func(domain.Release)
+	purged  []domain.Release
 }
 
 func (s *fakeStore) Installed(sdk string, _ domain.Platform) []domain.Installed {
@@ -114,12 +117,19 @@ func (s *fakeStore) Checked(rel domain.Release, at time.Time) error {
 	return nil
 }
 
-func (s *fakeStore) Remove(rel domain.Release) error {
+func (s *fakeStore) Remove(rel domain.Release) (func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.installed, rel)
 	s.removed = append(s.removed, rel)
-	return nil
+	return func() {
+		if s.purging != nil {
+			s.purging(rel)
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.purged = append(s.purged, rel)
+	}, nil
 }
 
 func (s *fakeStore) Begin(context.Context, domain.Release) (Staging, error) {
@@ -351,6 +361,61 @@ func TestAHeldVersionIsNeverPruned(t *testing.T) {
 	f.store.mu.Unlock()
 	if removed == 0 {
 		t.Fatal("nothing was pruned: the test proved nothing")
+	}
+}
+
+// Deleting the files of an old version takes seconds (hundreds of megabytes in thousands of files). Meanwhile other
+// attempts get their SDKs and end their uses: the version is taken away under the installer's lock, its files are
+// deleted outside it.
+func TestOtherAttemptsDoNotWaitForAnOldVersionsFiles(t *testing.T) {
+	t.Parallel()
+	f := newFixture()
+	f.src.published = nil
+	for patch := range domain.Keep + 2 {
+		f.src.published = append(f.src.published, domain.Published{Version: ver(1, 27, patch), Stable: true})
+	}
+	f.inst.Checkout = func(dir string, _ []string) domain.Files {
+		return domain.Files{domain.FileGoMod: []byte("toolchain go" + dir + "\n")}
+	}
+	ensure := func(patch int) Use {
+		t.Helper()
+		use, err := f.inst.Ensure(t.Context(), Request{SDK: domain.SDKGo, Task: "T", Dir: goRelease(patch).Version.String()}, nil)
+		if err != nil {
+			t.Fatalf("ensure %d: %v", patch, err)
+		}
+		return use
+	}
+	held := ensure(0) // another attempt's, in use all along
+	f.store.purging = func(rel domain.Release) {
+		if _, err := f.store.Lookup(rel); err == nil {
+			t.Errorf("the files of %s are deleted while it is still installed", rel.Version)
+		}
+		// What another attempt does at this moment: it ends its use and gets an installed SDK.
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			held.Done()
+			use, err := f.inst.Ensure(t.Context(), Request{SDK: domain.SDKGo, Task: "T2", Dir: goRelease(0).Version.String()}, nil)
+			if err != nil || !use.Reused {
+				t.Errorf("another attempt while the files are deleted: %+v, %v", use, err)
+				return
+			}
+			use.Done()
+		}()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Errorf("another attempt waits for the files of %s to be deleted", rel.Version)
+		}
+	}
+	for patch := 1; patch < domain.Keep+2; patch++ {
+		f.now = f.now.Add(48 * time.Hour)
+		ensure(patch).Done()
+	}
+	f.store.mu.Lock()
+	defer f.store.mu.Unlock()
+	if len(f.store.purged) == 0 || !slices.Equal(f.store.purged, f.store.removed) {
+		t.Fatalf("removed %v, files deleted of %v", f.store.removed, f.store.purged)
 	}
 }
 

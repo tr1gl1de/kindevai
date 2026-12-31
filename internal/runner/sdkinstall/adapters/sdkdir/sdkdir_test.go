@@ -386,17 +386,26 @@ func TestTouchAndRemove(t *testing.T) {
 	if in, err := d.Lookup(node26); err != nil || !in.UsedAt.Equal(later) || !in.InstalledAt.Equal(at) {
 		t.Fatalf("after touch: %+v, %v", in, err)
 	}
-	if err := d.Remove(node26); err != nil {
-		t.Fatal(err)
+	// The release is gone with Remove; its files, moved aside, go with purge.
+	purge, err := d.Remove(node26)
+	if err != nil || purge == nil {
+		t.Fatalf("remove: purge %v, %v", purge != nil, err)
 	}
 	if _, err := d.Lookup(node26); err == nil {
 		t.Fatal("still installed")
 	}
+	if len(d.Installed(domain.SDKNode, linux)) != 0 {
+		t.Fatal("still listed")
+	}
+	if got := names(t, d.Root); len(got) != 2 || !strings.HasPrefix(got[0], trashPrefix) || got[1] != "node" {
+		t.Fatalf("in the directory before the purge: %v", got)
+	}
+	purge()
 	if got := names(t, d.Root); len(got) != 1 || got[0] != "node" {
 		t.Fatalf("in the directory: %v", got)
 	}
-	if err := d.Remove(node26); err != nil {
-		t.Fatalf("removing what is not there: %v", err)
+	if purge, err := d.Remove(node26); err != nil || purge != nil {
+		t.Fatalf("removing what is not there: purge %v, %v", purge != nil, err)
 	}
 	if err := d.Touch(node26, later); err == nil {
 		t.Fatal("touched what is not there")
@@ -442,9 +451,11 @@ func TestRemoveWhileAnInstallClearsTheTrash(t *testing.T) {
 			}
 		}
 	}
-	if err := d.Remove(node26); err != nil {
-		t.Fatal(err)
+	purge, err := d.Remove(node26)
+	if err != nil || purge == nil {
+		t.Fatalf("remove: purge %v, %v", purge != nil, err)
 	}
+	purge()
 	if _, err := os.Lstat(d.path(node26)); err == nil || cleared != 2 {
 		t.Fatalf("the release is still there after Remove said it is gone (%d trash directories)", cleared)
 	}
@@ -453,8 +464,11 @@ func TestRemoveWhileAnInstallClearsTheTrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.onTrash = func(trash string) { _ = os.Remove(trash) }
-	if err := d.Remove(node26); err == nil {
+	if purge, err := d.Remove(node26); err == nil || purge != nil {
 		t.Fatal("Remove reported a release it could not move as removed")
+	}
+	if got := names(t, d.Root); len(got) != 1 || got[0] != "node" {
+		t.Fatalf("in the directory: %v", got)
 	}
 	if _, err := d.Lookup(node26); err != nil {
 		t.Fatalf("the release: %v", err)

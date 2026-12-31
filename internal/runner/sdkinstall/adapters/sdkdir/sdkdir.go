@@ -176,32 +176,36 @@ func (d Dir) Checked(rel domain.Release, t time.Time) error {
 	return os.Chtimes(p, t, t)
 }
 
-// Remove deletes the release: it disappears at once, its files a little later. nil means it is not there any more.
-func (d Dir) Remove(rel domain.Release) error {
+// Remove takes the release away by one rename: with a nil error it is not there any more. Its files are still on
+// the disk then, moved aside; purge (nil when there are none) deletes them, which takes seconds for an SDK. A purge
+// that never runs loses nothing but time: the next install clears what is left.
+func (d Dir) Remove(rel domain.Release) (purge func(), err error) {
 	if _, ok := domain.SpecOf(rel.SDK); !ok {
-		return ErrNotFound
+		return nil, ErrNotFound
 	}
 	src := d.path(rel)
 	for range 3 {
 		if _, err := os.Lstat(src); errors.Is(err, fs.ErrNotExist) {
-			return nil
+			return nil, nil
 		}
 		trash, err := os.MkdirTemp(d.Root, trashPrefix)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if d.onTrash != nil {
 			d.onTrash(trash)
 		}
-		err = os.Rename(src, filepath.Join(trash, "release"))
-		_ = removeTree(trash)
+		if err = os.Rename(src, filepath.Join(trash, "release")); err == nil {
+			return func() { _ = removeTree(trash) }, nil
+		}
+		_ = os.Remove(trash) // empty
 		if !errors.Is(err, fs.ErrNotExist) {
-			return err
+			return nil, err
 		}
 		// Either the release went meanwhile, or an install that began just now cleared the new trash directory and
 		// the release is still there: look again.
 	}
-	return fmt.Errorf("%s %s could not be moved away", rel.SDK, rel.Version)
+	return nil, fmt.Errorf("%s %s could not be moved away", rel.SDK, rel.Version)
 }
 
 // Destroy deletes the whole directory (a test's cleanup).
@@ -582,8 +586,12 @@ func (s *Staging) Activate(rel domain.Release, sha256 string, at time.Time) (dom
 		return domain.Installed{}, fsErr(err)
 	}
 	if _, err := os.Lstat(dst); err == nil { // a leftover that Lookup refused: a usable release is never installed again
-		if err := s.d.Remove(rel); err != nil {
+		purge, err := s.d.Remove(rel)
+		if err != nil {
 			return domain.Installed{}, fsErr(err)
+		}
+		if purge != nil {
+			defer purge()
 		}
 	}
 	if err := os.Rename(tree, dst); err != nil {

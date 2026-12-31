@@ -38,14 +38,15 @@ type Staging interface {
 }
 
 // Store is the runner's SDK directory (adapters/sdkdir). Begin waits for an install of the release another process
-// runs; Checked records when the index was asked for a newer version than the release.
+// runs; Checked records when the index was asked for a newer version than the release. Remove takes the release
+// away at once and returns purge, which deletes its files and takes as long as they need (nil: nothing to delete).
 type Store interface {
 	Installed(sdk string, pf domain.Platform) []domain.Installed
 	Lookup(rel domain.Release) (domain.Installed, error)
 	BinDir(rel domain.Release) string
 	Touch(rel domain.Release, at time.Time) error
 	Checked(rel domain.Release, at time.Time) error
-	Remove(rel domain.Release) error
+	Remove(rel domain.Release) (purge func(), err error)
 	Begin(ctx context.Context, rel domain.Release) (Staging, error)
 }
 
@@ -398,8 +399,8 @@ func (i *Installer) use(in domain.Installed, spec domain.Spec, req Request, reus
 }
 
 // prune removes the versions of sdk nothing uses any more. Whether a version is held is asked and the version
-// removed in one step (use holds a version before it looks it up), so a request never gets a version that is
-// being removed.
+// taken away in one step (use holds a version before it looks it up), so a request never gets a version that is
+// being removed. Only that step runs under the lock: it is one rename, the deletion of the files is not.
 func (i *Installer) prune(sdk string) {
 	held := func(rel domain.Release) bool {
 		i.mu.Lock()
@@ -412,8 +413,11 @@ func (i *Installer) prune(sdk string) {
 			i.mu.Unlock()
 			continue
 		}
-		err := i.Store.Remove(rel)
+		purge, err := i.Store.Remove(rel)
 		i.mu.Unlock()
+		if purge != nil { // the files go outside the lock: other attempts get and end their SDKs meanwhile
+			purge()
+		}
 		if err != nil {
 			i.Logger.Warn("removing an old SDK version", "sdk", rel.SDK, "version", rel.Version, "err", err)
 			continue

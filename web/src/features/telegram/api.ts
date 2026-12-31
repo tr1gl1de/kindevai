@@ -5,6 +5,9 @@ import type {
   TelegramIdentity,
   TelegramLinkPreview,
   TelegramLinkRequest,
+  TelegramConnection,
+  TelegramConnectionCheckResult,
+  TelegramConnectionRequest,
   TelegramSettings,
   TelegramSettingsRequest,
 } from "../../api/types";
@@ -60,6 +63,43 @@ export function useSaveTelegramSettings() {
     mutationFn: (req: TelegramSettingsRequest) => api<TelegramSettings>("PUT", "/api/telegram/settings", req),
     gcTime: 0, // the variables hold the bot token
     onSuccess: (s) => qc.setQueryData(settingsKey, s),
+  });
+}
+
+const connectionKey = ["telegram-connection"] as const;
+const connectionCheckKey = ["telegram-connection-check"] as const;
+/** How often a running connection check is read again. */
+export const CONNECTION_CHECK_POLL_MS = 1500;
+
+/** Owner: when the bot polls and through which proxy. */
+export function useTelegramConnection() {
+  return useQuery({ queryKey: connectionKey, queryFn: ({ signal }) => api<TelegramConnection>("GET", "/api/telegram/connection", undefined, signal) });
+}
+
+export function useSaveTelegramConnection() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (req: TelegramConnectionRequest) => api<TelegramConnection>("PUT", "/api/telegram/connection", req),
+    gcTime: 0, // the variables hold the proxy password
+    onSuccess: (c) => qc.setQueryData(connectionKey, c),
+  });
+}
+
+/** The last connection check; polls while it runs (the server makes the call to Telegram in the background). */
+export function useTelegramConnectionCheck() {
+  return useQuery({
+    queryKey: connectionCheckKey,
+    queryFn: ({ signal }) => api<TelegramConnectionCheckResult>("GET", "/api/telegram/connection-check", undefined, signal),
+    refetchInterval: (q) => (q.state.data?.check?.state === "pending" ? CONNECTION_CHECK_POLL_MS : false),
+  });
+}
+
+/** Queues a check of the saved settings; the answer is the check, still pending. */
+export function useRequestConnectionCheck() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<TelegramConnectionCheckResult>("POST", "/api/telegram/connection-check"),
+    onSuccess: (c) => qc.setQueryData(connectionCheckKey, c),
   });
 }
 

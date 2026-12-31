@@ -75,6 +75,8 @@ export const handlers = [
   http.get("/api/github/repositories", () => json({ repositories: [] })),
   http.get("/api/telegram/settings", () => json({ configured: false, botUsername: "", appShortName: "", tokenSet: false, updatedAt: null })),
   http.get("/api/telegram/link", () => json({ configured: false, identity: null, request: null })),
+  http.get("/api/telegram/connection", () => json({ updateMode: "on_demand", proxyUrl: "", proxyCredentialsSet: false, updatedAt: null })),
+  http.get("/api/telegram/connection-check", () => json({ check: null })),
   http.get("/api/alerts", () => json([])),
   // KIN-157: the sidebar counts approvals waiting for a decision.
   http.get("/api/approvals", () => json([])),

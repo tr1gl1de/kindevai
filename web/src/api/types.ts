@@ -633,6 +633,58 @@ export interface TelegramSettingsRequest {
   botToken: string;
 }
 
+/** When the bot long-polls Telegram for updates: only while an answer is awaited, or all the time. */
+export type TelegramUpdateMode = "on_demand" | "always";
+
+/** GET/PUT /api/telegram/connection (telegram_connection.go): how the bot reaches the Bot API. Owner only. */
+export interface TelegramConnection {
+  updateMode: TelegramUpdateMode;
+  /** "<scheme>://<host>:<port>", "" without a proxy; never with a login or password. */
+  proxyUrl: string;
+  /** The proxy login and password are write-only: only whether they are stored. */
+  proxyCredentialsSet: boolean;
+  updatedAt: string | null;
+}
+
+export interface TelegramConnectionRequest {
+  updateMode: TelegramUpdateMode;
+  /** Empty removes the proxy together with its login and password. */
+  proxyUrl: string;
+  /** Both empty keep the stored login and password. */
+  proxyUsername: string;
+  proxyPassword: string;
+  clearProxyCredentials: boolean;
+}
+
+/** Why a connection check failed; a code this build does not know is shown as "unknown". */
+export type TelegramCheckReason =
+  | "proxy_unreachable"
+  | "proxy_auth_failed"
+  | "timeout"
+  | "conflict"
+  | "bot_token_rejected"
+  | "not_configured"
+  | "network"
+  | "expired"
+  | "unknown"
+  | (string & {});
+
+/** One "Check connection" run: getMe through the saved settings, made in the background; poll while pending. */
+export interface TelegramConnectionCheck {
+  id: string;
+  state: "pending" | "ok" | "failed";
+  reason?: TelegramCheckReason;
+  /** On success: the bot that answered. */
+  botUsername?: string;
+  requestedAt: string;
+  finishedAt: string | null;
+}
+
+/** GET/POST /api/telegram/connection-check; check is null before the first one. */
+export interface TelegramConnectionCheckResult {
+  check: TelegramConnectionCheck | null;
+}
+
 export interface TelegramIdentity {
   telegramId: string;
   username: string;

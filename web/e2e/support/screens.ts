@@ -1238,7 +1238,23 @@ export const screens: Screen[] = [
   { name: "integrations-github-connect", path: () => "/integrations", answers: { "/api/integrations": { youtrack: null, github: null }, ...manifest() }, open: (page) => openDialog(page, "#github-title .button.primary") },
   { name: "users", path: () => "/users" },
   { name: "users-invite", path: () => "/users", open: (page) => openDialog(page, ".page-head .button.primary") },
-  { name: "telegram-settings", path: () => "/settings/telegram" },
+  // The connection to Telegram: on demand and direct, never checked; then through a proxy with a stored login, where the check failed.
+  {
+    name: "telegram-settings",
+    path: () => "/settings/telegram",
+    answers: {
+      "/api/telegram/connection": { updateMode: "on_demand", proxyUrl: "", proxyCredentialsSet: false, updatedAt: null },
+      "/api/telegram/connection-check": { check: null },
+    },
+  },
+  {
+    name: "telegram-settings-proxy",
+    path: () => "/settings/telegram",
+    answers: {
+      "/api/telegram/connection": { updateMode: "always", proxyUrl: "socks5://proxy.example.com:1080", proxyCredentialsSet: true, updatedAt: "2026-11-30T18:00:00Z" },
+      "/api/telegram/connection-check": { check: { id: "c1", state: "failed", reason: "proxy_auth_failed", requestedAt: "2026-12-01T08:40:00Z", finishedAt: "2026-12-01T08:40:02Z" } },
+    },
+  },
   { name: "maintenance", path: () => "/settings/maintenance" },
   // KIN-219: GitHub runners — the list and a runner the governor suspended (reason, recovery, decisions).
   { name: "github-runners", path: () => "/github-runners" },

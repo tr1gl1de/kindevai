@@ -40,6 +40,7 @@ export function coreErrorMessage(t: TFunction, e: unknown): string {
     case "link_cancelled":
     case "link_claimed":
     case "link_not_confirmed":
+    case "connection_check_unavailable": // the Owner's "Check connection" on a server that cannot queue one
       return t(`telegram.err_${e.code}`);
     default:
       return t("errors.unknown");

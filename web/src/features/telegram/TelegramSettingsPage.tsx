@@ -16,6 +16,7 @@ import { useFirstLoad } from "../../ui/useFirstLoad";
 import type { TelegramSettings } from "../../api/types";
 import { useSetupGuide } from "../setup/guide";
 import { useSaveTelegramSettings, useTelegramSettings } from "./api";
+import { ConnectionSection } from "./ConnectionSection";
 import { miniAppAddress } from "./miniAppAddress";
 import { Disclosure } from "../../ui/Disclosure";
 import "./telegram.css";
@@ -23,7 +24,10 @@ import "./telegram.css";
 const fields = ["botUsername", "appShortName", "botToken"] as const;
 type Field = (typeof fields)[number];
 
-/** Owner: the bot and the Mini App (KIN-279: whether they are set, where each value comes from). The token is write-only. */
+/**
+ * Owner: the bot and the Mini App (KIN-279: whether they are set, where each value comes from), then how the bot reaches
+ * Telegram (update mode, proxy, connection check). The token is write-only.
+ */
 export function TelegramSettingsPage() {
   const { t } = useTranslation();
   const settings = useTelegramSettings();
@@ -46,6 +50,7 @@ export function TelegramSettingsPage() {
         <>
           <Steps configured={s.configured} publicUrl={guide.data?.publicUrl} />
           <SettingsForm loaded={s} />
+          <ConnectionSection />
         </>
       )}
     </div>

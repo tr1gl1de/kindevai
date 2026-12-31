@@ -430,13 +430,21 @@ export interface RefreshUsageResult {
 
 export type RunnerAvailability = "never_connected" | "online" | "unreachable";
 
+/** Where a runner got a tool: on the service's PATH (or among its own AI CLIs), in a standard install location or a
+ * version manager beside PATH, or installed by the runner itself into its data directory. */
+export type ToolOrigin = "path" | "found" | "installed";
+
 /** Self-reported by the runner; informational. */
 export interface RunnerCapabilities {
   os: string;
   arch: string;
   wsl: boolean;
   strictEgress: boolean;
-  tools: { name: string; version: string }[];
+  /** origin: where the runner got the tool; absent or "" for a runner that does not say. */
+  tools: { name: string; version: string; origin?: ToolOrigin | "" }[];
+  /** Tools the runner does not have and installs by itself when a step needs them (go, node, npm); absent for a
+   * Control Plane from before the field. */
+  installable?: string[];
   reportedAt: string;
   /** The runner's --max-parallel-steps (KIN-76); 0 = no limit. */
   maxParallelSteps?: number;
@@ -1112,6 +1120,14 @@ export interface MemberStarts {
   setBy: string;
   setAt: string | null;
   canEdit: boolean;
+}
+/** GET/PUT /api/projects/{id}/sdk-install (PUT body: { enabled }): the project's runners install a missing SDK by
+ * themselves. Owner only (403 for anybody else). decided is false, and setAt null, while the default (on) is in force. */
+export interface ProjectSdkInstall {
+  enabled: boolean;
+  decided: boolean;
+  setBy: string;
+  setAt: string | null;
 }
 /** GET/POST /api/member-starts/notice: the projects whose members cannot start agents and the Owner has not decided. */
 export interface MemberStartsNotice {
@@ -1898,7 +1914,11 @@ export type DiscussionNotice =
   | "conflict_stopped"
   | "merged_on_github"
   | "merged_unchecked"
-  | "merged_elsewhere";
+  | "merged_elsewhere"
+  /** A runner installed an SDK the step needs (details: sdk, version, source, sha256, runner, step) or could not
+   * (details: sdk, version, code, runner, step); every value is of the platform's closed lists. */
+  | "sdk_installed"
+  | "sdk_install_failed";
 export type DiscussionLimitCode = "message_too_long" | "answer_in_flight" | "plan_message_limit" | "hourly_message_limit";
 
 export interface DiscussionMessage {
@@ -1916,7 +1936,7 @@ export interface DiscussionMessage {
   revision?: number;
   /** One's own messages only: the draft's key (KIN-620). */
   requestKey?: string;
-  /** conflict_resolved / conflict_stopped (KIN-389), merged_* (KIN-611): what the UI words in the reader's language. */
+  /** conflict_resolved / conflict_stopped (KIN-389), merged_* (KIN-611), sdk_*: what the UI words in the reader's language. */
   details?: Record<string, string>;
   replyTo?: string;
   agent?: string;
@@ -3159,6 +3179,8 @@ export type BlockerKind =
   | "pinned_runner_disabled"
   | "runner_lost"
   | "no_runner"
+  /** A runner could not install an SDK the step needs; the Owner acts (Blocker.sdk). */
+  | "sdk_install_failed"
   | "runners_at_limit"
   | "cli_limit"
   | "agent_unavailable"
@@ -3185,6 +3207,8 @@ export type BlockerAction =
   | "enable_runner"
   | "add_runner"
   | "install_tool"
+  /** A runner could not install an SDK by itself; the blocker's sdk.code says what to fix on it. */
+  | "fix_sdk_install"
   | "restore_cli"
   | "enable_agent"
   | "check_network"
@@ -3263,6 +3287,34 @@ export interface Blocker {
   /** no_runner (KIN-405): the tools no runner of the project has, and its online runners without some of them. */
   missingTools?: string[];
   lackingRunners?: BlockerRunner[];
+  /** sdk_install_failed: the SDK the runner runnerId could not install by itself, and why. */
+  sdk?: BlockerSdk;
+}
+
+/** Why a runner's SDK install failed: fixed codes, never an error text. */
+export type SdkInstallCode =
+  | "disabled"
+  | "platform"
+  | "version"
+  | "source"
+  | "network_profile"
+  | "proxy"
+  | "download"
+  | "verification"
+  | "package"
+  | "no_space"
+  | "directory"
+  | "does_not_run"
+  | "interrupted"
+  | "timeout"
+  | "internal";
+
+/** A failed SDK install. name: go | node, or "" when the runner named none the platform installs; version: strict
+ * X.Y.Z, or "" when none was chosen yet. */
+export interface BlockerSdk {
+  name: string;
+  version: string;
+  code: SdkInstallCode;
 }
 
 /** An online runner of the project without some of the tools a step needs; its name only for the Owner. */

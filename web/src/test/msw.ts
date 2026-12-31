@@ -57,6 +57,8 @@ export const handlers = [
   // KIN-384: a project whose members may start agents, and no notice about older ones.
   http.get("/api/projects/:id/member-starts", () => json({ enabled: true, decided: true, setBy: "owner", setAt: "2026-12-15T10:00:00Z", canEdit: true })),
   http.get("/api/member-starts/notice", () => json({ projects: [] })),
+  // Machines install a missing SDK by themselves: the default, nobody decided.
+  http.get("/api/projects/:id/sdk-install", () => json({ enabled: true, decided: false, setBy: "", setAt: null })),
   http.get("/api/projects/:id/repositories", () => json({ repositories: [{ name: "acme/app", role: "", description: "", main: false }] })), // KIN-325
   http.get("/api/projects/:id/integrations", ({ params }) => json({ projectId: params.id, youtrackProject: "", youtrackLink: "", repositories: [] })),
   http.get("/api/integrations/youtrack/projects", () => apiError(409, "not_configured")), // KIN-322

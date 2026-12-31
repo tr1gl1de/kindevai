@@ -137,12 +137,24 @@ func (c apiCaller) failed(err error) error {
 	if isTimeout(err) {
 		reason = ReasonTimeout
 	}
+	return &requestError{err: err, reason: c.classified(err, reason)}
+}
+
+// noClient wraps the transport's refusal to give a client: its reason when the transport names one this package
+// knows (the proxy of the saved settings cannot be used), else unknown — no request was made.
+func (c apiCaller) noClient(err error) error {
+	return &requestError{err: fmt.Errorf("telegram: no client for the saved connection settings: %w", err),
+		reason: c.classified(err, ReasonUnknown)}
+}
+
+// classified is the transport's reason code for err when it is one of this package's, else fallback.
+func (c apiCaller) classified(err error, fallback Reason) Reason {
 	if c.classify != nil {
 		if r := Reason(c.classify(err)); knownReasons[r] {
-			reason = r
+			return r
 		}
 	}
-	return &requestError{err: err, reason: reason}
+	return fallback
 }
 
 // callAPI calls a Bot API method and returns its result. The errors never hold the bot token.
@@ -164,7 +176,7 @@ func callAPI(ctx context.Context, c apiCaller, token, method, path string, body 
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return nil, fmt.Errorf("telegram: no client for the saved connection settings: %w", err)
+			return nil, c.noClient(err)
 		}
 	}
 	resp, err := doer.Do(req)

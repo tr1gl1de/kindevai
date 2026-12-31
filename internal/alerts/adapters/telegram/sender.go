@@ -399,6 +399,9 @@ func (s *Sender) call(ctx context.Context, token, method string, body io.Reader,
 		return nil, code, fmt.Errorf("telegram: rate limited, retry after %ss", strconv.Itoa(r.Parameters.RetryAfter))
 	case resp.StatusCode >= 500:
 		return nil, code, fmt.Errorf("telegram: HTTP %d", resp.StatusCode)
+	case resp.StatusCode == http.StatusProxyAuthRequired:
+		// The proxy's answer, not Telegram's: retried, so the message goes out once the Owner fixes the credentials.
+		return nil, code, errors.New("telegram: the proxy requires authentication (HTTP 407)")
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound:
 		return nil, code, messaging.Permanent(fmt.Errorf("telegram: bot token rejected (HTTP %d)", resp.StatusCode))
 	default:

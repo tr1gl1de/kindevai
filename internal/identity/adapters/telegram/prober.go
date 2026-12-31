@@ -14,6 +14,10 @@ import (
 // DefaultProbeTimeout bounds the connection check's getMe.
 const DefaultProbeTimeout = 15 * time.Second
 
+// DefaultMaxPollAge is how old the poller's last outcome may be for the connection check to trust it. A poller that
+// polls refreshes it at least every long poll (20s by default) and every backoff after a failure.
+const DefaultMaxPollAge = 2 * time.Minute
+
 // ErrUpdatesConflict: the bot answers, but the last getUpdates was refused with 409 — another program reads this
 // bot's updates, or a webhook is set.
 var ErrUpdatesConflict error = &APIError{Status: http.StatusConflict, Description: "another consumer reads the bot's updates"}
@@ -28,9 +32,13 @@ type Prober struct {
 	Classify func(err error) string
 	// Polls is the poller's last outcome (Poller.Status); optional. getMe cannot see a second reader of the bot's
 	// updates, the poller can: its 409 fails the check even though the bot answered.
-	Polls   func() PollStatus
-	APIBase string        // default DefaultAPIBase
-	Timeout time.Duration // default DefaultProbeTimeout
+	Polls func() PollStatus
+	// MaxPollAge is how old the outcome of Polls may be to count (default DefaultMaxPollAge). On demand the poller
+	// stops polling when nothing is pending, so an old 409 may be about a reader that was stopped since.
+	MaxPollAge time.Duration
+	Now        func() time.Time // default time.Now
+	APIBase    string           // default DefaultAPIBase
+	Timeout    time.Duration    // default DefaultProbeTimeout
 }
 
 // GetMe asks the Bot API who the bot is and returns its username (without "@"). A failure is classified by ReasonOf;
@@ -63,10 +71,27 @@ func (p *Prober) GetMe(ctx context.Context) (string, error) {
 	if err := json.Unmarshal(raw, &me); err != nil || me.Username == "" {
 		return "", errors.New("telegram: malformed getMe result")
 	}
-	if p.Polls != nil {
-		if st := p.Polls(); st.State == PollFailed && st.Reason == ReasonConflict {
-			return me.Username, ErrUpdatesConflict
-		}
+	if p.conflictNow() {
+		return me.Username, ErrUpdatesConflict
 	}
 	return me.Username, nil
+}
+
+// conflictNow reports whether the poller's last getUpdates was refused with 409 recently enough to still be true.
+func (p *Prober) conflictNow() bool {
+	if p.Polls == nil {
+		return false
+	}
+	st := p.Polls()
+	if st.State != PollFailed || st.Reason != ReasonConflict || st.At.IsZero() {
+		return false
+	}
+	maxAge, now := p.MaxPollAge, time.Now
+	if maxAge <= 0 {
+		maxAge = DefaultMaxPollAge
+	}
+	if p.Now != nil {
+		now = p.Now
+	}
+	return now().Sub(st.At) <= maxAge
 }

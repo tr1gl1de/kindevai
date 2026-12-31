@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -334,10 +335,9 @@ func TestModeAlwaysPollsWithNothingPending(t *testing.T) {
 func TestModeOnDemandPollsOnlyWhilePending(t *testing.T) {
 	t.Parallel()
 	for name, always := range map[string]func(context.Context) (bool, error){
-		"no mode source":   nil,
-		"on demand":        func(context.Context) (bool, error) { return false, nil },
-		"mode unreadable":  func(context.Context) (bool, error) { return false, errors.New("db is locked") },
-		"always, then not": nil, // replaced below
+		"no mode source":  nil,
+		"on demand":       func(context.Context) (bool, error) { return false, nil },
+		"mode unreadable": func(context.Context) (bool, error) { return false, errors.New("db is locked") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -376,6 +376,55 @@ func TestModeOnDemandPollsOnlyWhilePending(t *testing.T) {
 			mu.Unlock()
 			api.nextPoll(t)
 		})
+	}
+}
+
+// The mode is switched from "always" to "on demand" while the poller runs: the long poll in flight ends and, with
+// nothing pending, no other one starts.
+func TestSwitchingFromAlwaysToOnDemandStopsThePolling(t *testing.T) {
+	t.Parallel()
+	api, srv := newLongPollAPI(t)
+	var always atomic.Bool
+	always.Store(true)
+	checked := make(chan struct{}, 1000)
+	logs := &lockedBuffer{}
+	p := telegram.NewPoller(telegram.PollerConfig{
+		Token: func(context.Context) (string, error) { return token, nil },
+		Pending: func(context.Context) (bool, error) { // asked only in the mode "on demand"
+			checked <- struct{}{}
+			return false, nil
+		},
+		Always: func(context.Context) (bool, error) { return always.Load(), nil },
+		Inbox:  &dedupInbox{}, APIBase: srv.URL, Client: srv.Client(), Idle: time.Millisecond,
+		Logger: slog.New(slog.NewTextHandler(logs, nil)),
+	})
+	run(t, p)
+	api.nextPoll(t) // polls with nothing pending: the mode is "always"
+	always.Store(false)
+	p.Reconfigure()
+	idleRound := func() {
+		t.Helper()
+		select {
+		case <-checked:
+		case <-t.Context().Done():
+			t.Fatal("the poller did not go back to waiting for pending answers")
+		}
+	}
+	polls := func() int {
+		api.mu.Lock()
+		defer api.mu.Unlock()
+		return len(api.offsets)
+	}
+	idleRound() // the long poll was ended: the poller is on demand now
+	before := polls()
+	for range 5 {
+		idleRound()
+	}
+	if after := polls(); after != before {
+		t.Fatalf("getUpdates was called %d more times on demand with nothing pending", after-before)
+	}
+	if s := logs.String(); s != "" {
+		t.Fatalf("switching the mode was logged as a failure: %s", s)
 	}
 }
 

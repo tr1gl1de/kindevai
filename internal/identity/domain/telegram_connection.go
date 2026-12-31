@@ -166,7 +166,7 @@ type proxyCredentialsWire struct {
 
 // Encode is the one deliberate way out: the plaintext that goes into the vault (and nowhere else).
 func (c ProxyCredentials) Encode() string {
-	b, _ := json.Marshal(proxyCredentialsWire(c)) // two strings: cannot fail
+	b, _ := json.Marshal(proxyCredentialsWire(c)) //nolint:gosec // G117: the vault plaintext is the point; two strings cannot fail
 	return string(b)
 }
 
@@ -212,7 +212,7 @@ const (
 	CheckReasonProxyAuthFailed  CheckReason = "proxy_auth_failed"  // the proxy refused the login or password
 	CheckReasonTimeout          CheckReason = "timeout"            // no answer in time
 	CheckReasonConflict         CheckReason = "conflict"           // 409: someone else reads this bot's updates
-	CheckReasonBotTokenRejected CheckReason = "bot_token_rejected" // 401: Telegram does not accept the bot token
+	CheckReasonBotTokenRejected CheckReason = "bot_token_rejected" //nolint:gosec // G101: a reason code (401: Telegram does not accept the bot token)
 	CheckReasonNotConfigured    CheckReason = "not_configured"     // no bot token stored yet
 	CheckReasonNetwork          CheckReason = "network"            // Telegram is unreachable for another reason
 	CheckReasonExpired          CheckReason = "expired"            // the check was never finished (see ConnectionCheckTimeout)

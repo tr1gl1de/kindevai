@@ -470,8 +470,8 @@ func (s *Service) RunnerAttachment(ctx context.Context, id string) (domain.Attac
 		return domain.Attachment{}, nil, err
 	}
 	a, err := s.Attachments.Attachment(ctx, id)
-	if errors.Is(err, domain.ErrNotFound) && s.CardFiles != nil {
-		return s.CardFiles.OpenCardFile(ctx, id) // a card's file given to its task's planner (KIN-250)
+	if errors.Is(err, domain.ErrNotFound) {
+		return s.otherFile(ctx, id)
 	}
 	if err != nil {
 		return domain.Attachment{}, nil, err
@@ -484,6 +484,20 @@ func (s *Service) RunnerAttachment(ctx context.Context, id string) (domain.Attac
 		return domain.Attachment{}, nil, err
 	}
 	return a, f, nil
+}
+
+// otherFile opens a file a runner is given that is not the plan chat's: a card's, given to its task's planner (KIN-250),
+// or a chat message's, given to the orchestrator's run that answers it.
+func (s *Service) otherFile(ctx context.Context, id string) (domain.Attachment, io.ReadSeekCloser, error) {
+	if s.CardFiles != nil {
+		if a, f, err := s.CardFiles.OpenCardFile(ctx, id); !errors.Is(err, domain.ErrNotFound) {
+			return a, f, err
+		}
+	}
+	if s.ChatFiles != nil {
+		return s.ChatFiles.OpenChatFile(ctx, id)
+	}
+	return domain.Attachment{}, nil, domain.ErrNotFound
 }
 
 // purgeRetained removes the files retention no longer keeps (KIN-229): every sent file of a task that has been

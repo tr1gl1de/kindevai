@@ -352,6 +352,9 @@ type Service struct {
 	// CardFiles are the local tracker's card attachments (KIN-250; optional): a card's task's planner gets them, the
 	// leak guard lists them and they count against the attachments quota.
 	CardFiles CardFiles
+	// ChatFiles are the files of the orchestrator's chat messages (optional): the run that answers a message gets its
+	// files, and they count against the attachments quota.
+	ChatFiles ChatFiles
 	// Artifacts and ArtifactFiles store agent artifacts and ArtifactUploads bounds the uploads in progress (KIN-131);
 	// any of them nil: artifacts are off. ArtifactLimits are domain.DefaultArtifactLimits when zero; ArtifactRetention
 	// (0: keep with the task) deletes older artifacts in SweepArtifacts.

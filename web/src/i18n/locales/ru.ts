@@ -5479,6 +5479,8 @@ export const ru: Messages = {
       orchestrator_action_interrupted: "Действие оркестратора прервано, итог неизвестен",
       orchestrator_run_stopped: "Ответ оркестратора остановлен",
       orchestrator_run_placed: "Ответ главного чата отправлен на машину",
+      orchestrator_attachment_uploaded: "Загружено вложение в чат оркестратора",
+      orchestrator_attachment_removed: "Удалено вложение из чата оркестратора",
       network_profile_created: "Сетевой профиль создан",
       network_profile_updated: "Сетевой профиль изменён",
       network_profile_deleted: "Сетевой профиль удалён",

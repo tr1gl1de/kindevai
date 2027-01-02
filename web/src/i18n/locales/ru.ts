@@ -5726,6 +5726,7 @@ export const ru: Messages = {
       telegram_link_cancelled: "Привязка Telegram отменена",
       telegram_linked: "Telegram-аккаунт привязан",
       telegram_unlinked: "Telegram-аккаунт отвязан",
+      telegram_connection_updated: "Настройки соединения с Telegram изменены",
       alert_acknowledged: "Сбой отмечен как увиденный",
       alert_dismissed: "Сбой отклонён",
       alert_resolved: "Сбой решён",

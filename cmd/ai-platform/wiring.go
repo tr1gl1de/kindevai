@@ -47,6 +47,9 @@ type messagingModule struct {
 	Inbox  *messaging.Inbox
 	HTTP   server.Module
 	logger *slog.Logger
+
+	tgOnce sync.Once
+	tg     *telegramRuntime // the Telegram connection setting and transport, see telegram
 }
 
 func newMessaging(inst *bootstrap.Installation, logger *slog.Logger) *messagingModule {

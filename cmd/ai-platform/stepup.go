@@ -29,7 +29,10 @@ import (
 type stepUpModule struct {
 	HTTP    *httpapi.StepUpHandler
 	Service *app.StepUpService
-	poller  *identitytg.Poller
+	// Connection is the Owner's setting of how the bot reaches the Bot API (update mode, proxy) and its check.
+	Connection *httpapi.TelegramConnectionHandler
+	poller     *identitytg.Poller
+	tg         *telegramRuntime
 }
 
 // newStepUp wires step-up; telegramAPI is the Bot API base ("" = api.telegram.org). Call it before msg.start.
@@ -53,14 +56,26 @@ func newStepUp(inst *bootstrap.Installation, msg *messagingModule, audit *auditM
 		Rand:       rand.Reader,
 		Logger:     logger,
 	}
+	// The poller takes every client from the transport the sender uses too, polls all the time in the mode "always",
+	// and restarts its long poll when the Owner saves a change, keeping its offset.
+	tg := msg.telegram(inst, audit, logger)
 	poller := identitytg.NewPoller(identitytg.PollerConfig{
-		Token:   vault.BotToken,
-		Pending: svc.Pending,
-		Inbox:   msg.Inbox,
-		APIBase: telegramAPI,
-		Logger:  logger,
+		Token:     vault.BotToken,
+		Pending:   svc.Pending,
+		Inbox:     msg.Inbox,
+		APIBase:   telegramAPI,
+		Transport: tg.identityTransport,
+		Always:    tg.always,
+		Classify:  telegramReason,
+		Logger:    logger,
 	})
 	svc.Wake = poller.Wake
+	tg.onChanged(poller.Reconfigure)
+	// "Check connection": queued by the HTTP handler, run here by the outbox worker with getMe through the same
+	// transport; the poller's last outcome adds what getMe cannot see (409: another reader of the bot's updates).
+	msg.Outbox.Handle(app.TopicTelegramConnectionCheck, connectionCheckWorker(tg.Service, &identitytg.Prober{
+		Token: vault.BotToken, Transport: tg.identityTransport, Classify: telegramReason, Polls: poller.Status,
+		APIBase: telegramAPI}, logger))
 	msg.Inbox.Handle(identitytg.TopicStepUpCallback, identitytg.InboxHandler(svc.HandleTelegramCallback))
 	h := &httpapi.StepUpHandler{
 		Service:         svc,
@@ -82,7 +97,7 @@ func newStepUp(inst *bootstrap.Installation, msg *messagingModule, audit *auditM
 	if id.Sessions != nil {
 		id.Sessions.Service.StepUp, id.Sessions.StepUp = svc, h
 	}
-	return &stepUpModule{HTTP: h, Service: svc, poller: poller}
+	return &stepUpModule{HTTP: h, Service: svc, Connection: newTelegramConnectionHTTP(tg, h, logger), poller: poller, tg: tg}
 }
 
 // start runs the Telegram answer poller until ctx ends; stop waits for it.
@@ -90,7 +105,7 @@ func (m *stepUpModule) start(ctx context.Context) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() { m.poller.Run(ctx) })
-	return func() { cancel(); wg.Wait() }
+	return func() { cancel(); wg.Wait(); m.tg.Provider.Close() }
 }
 
 // stepUpNotifier sends the confirmation through the Alert Center's telegram.send outbox topic (inside the

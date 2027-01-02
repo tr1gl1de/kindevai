@@ -72,6 +72,26 @@ func TestSecretName(t *testing.T) {
 	}
 }
 
+// The well-known slots are valid vault names and no two of them share a slot.
+func TestWellKnownSecretNames(t *testing.T) {
+	t.Parallel()
+	seen := map[domain.SecretName]bool{}
+	for _, n := range []domain.SecretName{domain.SecretYouTrackToken, domain.SecretYouTrackCandidateToken,
+		domain.SecretGitHubAppPrivateKey, domain.SecretGitHubWebhookSecret, domain.SecretTelegramBotToken,
+		domain.SecretTelegramWebhookSecret, domain.SecretTelegramProxyCredentials} {
+		if got, err := domain.NewSecretName(string(n)); err != nil || got != n {
+			t.Errorf("%q is not a vault name: %v", n, err)
+		}
+		if seen[n] {
+			t.Errorf("%q is used twice", n)
+		}
+		seen[n] = true
+	}
+	if domain.SecretTelegramProxyCredentials != "telegram.proxy_credentials" {
+		t.Errorf("proxy credentials slot = %q", domain.SecretTelegramProxyCredentials)
+	}
+}
+
 func TestBaseURL(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{

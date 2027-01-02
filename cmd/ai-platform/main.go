@@ -258,15 +258,17 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	trk := newTracker(inst, identity, audit, logger)                              // KIN-241 local tracker (wired to the workflow below, KIN-242)
 	modules = append(modules, trk.HTTP, wireTrackerImport(trk, inst, msg, integ)) // KIN-252 import of YouTrack issues
 	integ.Service.Trackers = integrationTrackers{trk.Service}                     // KIN-248: the intake follows the project's tracker
-	alerts := newAlerts(inst, msg, audit, identity.Users, "", logger)             // KIN-40
-	alertsPublicURL(alerts, *publicURL)                                           // KIN-144 "Open in browser"
+	tgAPI := telegramAPIBase(inst.Dir.Path())
+	alerts := newAlerts(inst, msg, audit, identity.Users, tgAPI, logger) // KIN-40
+	alertsPublicURL(alerts, *publicURL)                                  // KIN-144 "Open in browser"
 	modules = append(modules, alerts)
-	wireCardNotices(trk.Service, msg, alerts)                   // KIN-249 a card's new blocker in Telegram
-	stepUp := newStepUp(inst, msg, audit, identity, "", logger) // KIN-137
-	stepUp.HTTP.RP = passkeyRP                                  // KIN-152: passkey step-up uses the same RP
-	passkeysHTTP.Service.StepUp = stepUp.Service                // KIN-171: a step-up grant re-authenticates registration
-	passkeysHTTP.StepUp = stepUp.HTTP                           // KIN-177: Mini App passkey removal asks for step-up
-	modules = append(modules, stepUp.HTTP)
+	wireCardNotices(trk.Service, msg, alerts)                      // KIN-249 a card's new blocker in Telegram
+	stepUp := newStepUp(inst, msg, audit, identity, tgAPI, logger) // KIN-137
+	stepUp.HTTP.RP = passkeyRP                                     // KIN-152: passkey step-up uses the same RP
+	passkeysHTTP.Service.StepUp = stepUp.Service                   // KIN-171: a step-up grant re-authenticates registration
+	passkeysHTTP.StepUp = stepUp.HTTP                              // KIN-177: Mini App passkey removal asks for step-up
+	// … and the Owner's Telegram update mode and proxy, guarded by the same step-up.
+	modules = append(modules, stepUp.HTTP, stepUp.Connection)
 	apv.HTTP.StepUp = stepUp.HTTP.RequireStepUp                                                     // KIN-291 loosening the agents' autonomy
 	wireProjectStepUp(modules, stepUp.HTTP.RequireStepUp)                                           // KIN-384 letting members start agents
 	wireGitHubManifest(inst, msg, integ, stepUp.HTTP.RequireStepUp, ghURL, *publicURL, demo != nil) // KIN-280 one-click GitHub App

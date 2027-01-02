@@ -5730,6 +5730,7 @@ export const en = {
       telegram_link_cancelled: "Telegram link cancelled",
       telegram_linked: "Telegram account linked",
       telegram_unlinked: "Telegram account unlinked",
+      telegram_connection_updated: "Telegram connection settings changed",
       alert_acknowledged: "Alert marked as seen",
       alert_dismissed: "Alert dismissed",
       alert_resolved: "Alert resolved",

@@ -330,16 +330,34 @@ func TestAHeldVersionIsNeverPruned(t *testing.T) {
 	f.inst.Checkout = func(dir string, _ []string) domain.Files {
 		return domain.Files{domain.FileGoMod: []byte("toolchain go" + dir + "\n")}
 	}
-	const versions = 6
-	for patch := range versions {
+	const versions, passing = 6, 5
+	for patch := range versions + passing {
 		f.src.published = append(f.src.published, domain.Published{Version: ver(1, 27, patch), Stable: true})
 	}
 	var wg sync.WaitGroup
+	// Versions nobody comes back to: every install prunes, and by the fourth of them the first is past Keep, idle and
+	// held by nobody, whatever the attempts below hold at that moment. Without them a run where every install found
+	// the old versions held pruned nothing at all.
+	wg.Go(func() {
+		for patch := versions; patch < versions+passing; patch++ {
+			use, err := f.inst.Ensure(t.Context(), Request{SDK: domain.SDKGo, Task: "T", Dir: ver(1, 27, patch).String()}, nil)
+			if err != nil {
+				t.Errorf("ensure 1.27.%d: %v", patch, err)
+				return
+			}
+			use.Done()
+		}
+	})
 	for w := range 8 {
 		wg.Go(func() {
 			for n := range 150 {
 				rel := goRelease((w + n) % versions)
 				use, err := f.inst.Ensure(t.Context(), Request{SDK: domain.SDKGo, Task: "T", Dir: rel.Version.String()}, nil)
+				if errors.Is(err, errGone) {
+					// This clock makes a version stale the moment it is installed (a real one is kept for MinIdle),
+					// so it may go before its hold three picks in a row. That is a refusal: nothing was handed out.
+					continue
+				}
 				if err != nil {
 					t.Errorf("ensure %s: %v", rel.Version, err)
 					return

@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/identity/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
+	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/platform/password"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 )
@@ -83,7 +85,13 @@ type tgEnv struct {
 	accounts *AccountsHandler
 	tgHTTP   *TelegramHandler // KIN-441: to take the step-up handler away
 	// Telegram Login on the website (KIN-148)
-	tg         *app.TelegramService
+	tg *app.TelegramService
+	// the bot's connection to the Bot API: update mode, proxy, connection check
+	conn       *app.TelegramConnectionService
+	connHTTP   *TelegramConnectionHandler
+	proxyVault *memProxyVault
+	outbox     *messaging.Outbox  // nothing delivers from it: the tests look at what was queued
+	changed    atomic.Int32       // OnChanged calls
 	webLimiter *ratelimit.Limiter // per address
 }
 
@@ -168,6 +176,7 @@ func telegramStackWith(t *testing.T, webBurst int) *tgEnv {
 	tgHTTP := &TelegramHandler{Service: tg, Limiter: lim(), WebLimiter: e.webLimiter, AccountLimiter: lim(), Logger: logger}
 	tgHTTP.Register(mux)
 	e.tgHTTP = tgHTTP
+	e.registerConnection(mux, tx, audit, logger) // the update mode, the proxy and the connection check
 	(&MethodsHandler{Telegram: tg, Logger: logger}).Register(mux)
 	invitationsHTTP := &InvitationsHandler{Service: invitations, Limiter: lim(), Logger: logger, Telegram: tg}
 	invitationsHTTP.Register(mux)
@@ -185,6 +194,7 @@ func telegramStackWith(t *testing.T, webBurst int) *tgEnv {
 	accounts.StepUp, accountsHTTP.StepUp = e.stepUp, stepUp // KIN-170 first password of a passwordless account
 	accounts.GrantRevoker = sqlite.NewStepUpRepository(d)   // KIN-440 a password change revokes the user's grants
 	tg.StepUp, tgHTTP.StepUp = e.stepUp, stepUp             // KIN-173 website link of a passwordless account
+	e.connHTTP.StepUp = stepUp                              // a connection change needs a step-up
 	invitationsHTTP.StepUp = stepUp                         // KIN-452 creating and revoking invitations
 	mux.Handle("/api/test/danger/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "terminal:" + r.PathValue("id") },
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))

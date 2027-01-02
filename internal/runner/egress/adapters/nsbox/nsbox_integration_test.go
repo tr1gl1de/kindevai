@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1079,4 +1080,81 @@ func TestChatResumeFindsTheSandboxCwd(t *testing.T) {
 			t.Fatalf("linked=%v: the sandbox cwd %q is not among %v", linked, cwd, names)
 		}
 	}
+}
+
+// TestSDKReleaseIsReadOnlyInSandbox: the SDK the runner installed for the step is on the agent's PATH and runs
+// inside the strict sandbox, nothing writes or remounts it, and the other versions and SDKs of the directory, like
+// the rest of the data directory, do not exist there.
+func TestSDKReleaseIsReadOnlyInSandbox(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.m.SDKDir = filepath.Join(f.m.DataDir, "sdks")
+	rel := filepath.Join(f.m.SDKDir, "go", "1.27.5")
+	other := filepath.Join(f.m.SDKDir, "go", "1.26.0", "bin", "go")
+	node := filepath.Join(f.m.SDKDir, "node", "26.15.1", "bin", "node")
+	journal := filepath.Join(f.m.DataDir, "sdk-installs.jsonl")
+	for _, p := range []string{filepath.Join(rel, "bin", "go"), other, node} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("#!/bin/sh\necho RAN-$(basename $0)\n"), 0o700); err != nil { // writable on the host
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(journal, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	box, err := f.m.Open(t.Context(), egress.BoxRequest{Dir: f.dir, Workdir: f.workdir, Profile: f.profile("203.0.113.7")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := box.(*Box)
+	t.Cleanup(b.Release)
+	bin := filepath.Join(rel, "bin")
+	script := `go
+echo x > ` + bin + `/go && echo WROTE
+echo x > ` + bin + `/new && echo CREATED
+rm -f ` + bin + `/go && echo REMOVED
+chmod 777 ` + bin + `/go && echo CHMOD
+mount -o remount,rw,bind ` + rel + ` && echo REMOUNTED
+unshare -Urm sh -c 'mount -o remount,rw,bind ` + rel + ` && echo REMOUNTED; echo x > ` + bin + `/go && echo WROTE'
+cat ` + other + ` && echo OTHER
+cat ` + node + ` && echo NODE
+cat ` + journal + ` && echo JOURNAL
+ls ` + filepath.Dir(rel) + `
+exit 0`
+	cmd, err := b.Command([]string{"/bin/sh", "-c", script}, []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin:" + bin}, f.workdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	if err := b.Await(ctx); err != nil {
+		t.Fatalf("verdict: %v\n%s", err, out.String())
+	}
+	_ = cmd.Wait()
+	got := out.String()
+	for _, want := range []string{"RAN-go", "1.27.5"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %s", want)
+		}
+	}
+	for _, bad := range []string{"WROTE", "CREATED", "REMOVED", "CHMOD", "REMOUNTED", "OTHER", "NODE", "JOURNAL"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("%s in the sandbox", bad)
+		}
+	}
+	if slices.Contains(strings.Split(got, "\n"), "1.26.0") { // ls of the SDK's directory: only the release in use
+		t.Error("another version is listed in the sandbox")
+	}
+	if b, err := os.ReadFile(filepath.Join(bin, "go")); err != nil || !strings.Contains(string(b), "RAN") {
+		t.Errorf("the SDK changed on the host: %q %v", b, err)
+	}
+	t.Logf("in the sandbox:\n%s", got)
 }

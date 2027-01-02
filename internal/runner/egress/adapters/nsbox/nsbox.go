@@ -68,8 +68,12 @@ type Spec struct {
 	HomeBinds []egress.HomeBind `json:"homeBinds,omitempty"`
 	// ReadOnly are bound read-only at their own paths (copies of other repositories, KIN-329).
 	ReadOnly []string `json:"readOnly,omitempty"`
-	UID      int      `json:"uid"` // the runner's uid and gid, which the agent keeps (without capabilities)
-	GID      int      `json:"gid"`
+	// SDKs are the releases of the runner's SDK directory SDKDir (inside DataDir) the agent's PATH names: bound
+	// read-only at their own paths, executable (fsview.go: sdkReleases, checkSDK).
+	SDKDir string   `json:"sdkDir,omitempty"`
+	SDKs   []string `json:"sdks,omitempty"`
+	UID    int      `json:"uid"` // the runner's uid and gid, which the agent keeps (without capabilities)
+	GID    int      `json:"gid"`
 }
 
 // ProbeSpec is the proxy and egress IP check of the preflight.
@@ -93,6 +97,10 @@ type Manager struct {
 	Args    []string
 	Env     []string // the helper's environment (empty: none)
 	DataDir string   // the runner's data directory, hidden from agents
+	// SDKDir is the runner's SDK directory, inside DataDir (the SDKs it installs itself: <SDKDir>/<sdk>/<version>).
+	// A release the agent's PATH names is shown in its sandbox read-only; everything else of it stays hidden. Empty:
+	// none is shown.
+	SDKDir string
 	// Home is the runner user's HOME, hidden from agents (os.UserHomeDir when empty).
 	Home string
 	// Sockets are extra host Unix sockets the leak test must not reach.
@@ -501,6 +509,9 @@ func (b *Box) Command(argv, env []string, dir string) (*exec.Cmd, error) {
 	}
 	s := b.spec
 	s.Argv, s.Env, s.Dir = argv, env, dir
+	if b.m.SDKDir != "" {
+		s.SDKDir, s.SDKs = b.m.SDKDir, sdkReleases(env, b.m.SDKDir)
+	}
 	return b.m.command(b, s)
 }
 

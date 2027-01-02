@@ -239,3 +239,85 @@ func TestVersionCommandRunsWithLocalToolchainOutsideAnyModule(t *testing.T) {
 		t.Fatalf("tool saw %q, want %q", got, want)
 	}
 }
+
+// A runner that looks beside its service's PATH says where it got each tool, and a version known without running
+// the tool is reported as it is.
+func TestCapabilitiesReportToolOriginsAndKnownVersions(t *testing.T) {
+	t.Parallel()
+	p := fakeProbe(false)
+	var ran []string
+	run := p.Run
+	p.Run = func(ctx context.Context, path string, args ...string) ([]byte, error) {
+		ran = append(ran, path)
+		return run(ctx, path, args...)
+	}
+	found := map[string]Found{
+		"git":  {Path: "/usr/bin/git", Origin: protocol.ToolOriginPath},
+		"go":   {Path: "/home/u/sdk/go1.27.5/bin/go", Origin: protocol.ToolOriginFound, Version: "1.27.5", NoRun: true},
+		"node": {Path: "/data/sdks/node/26.15.1/bin/node", Origin: protocol.ToolOriginInstalled, Version: "26.15.1\x1b[0m\nmore", NoRun: true},
+		"npm":  {Path: "/home/u/.local/bin/npm", Origin: protocol.ToolOriginFound, NoRun: true},
+		"make": {Path: "/opt/tools/make", Origin: "somewhere"},
+	}
+	p.Find = func(name string) (Found, bool) { f, ok := found[name]; return f, ok }
+	p.LookPath = func(string) (string, error) {
+		t.Error("LookPath asked though Find is set")
+		return "", errors.New("no")
+	}
+	c := p.Capabilities(t.Context())
+	want := []protocol.Tool{{Name: "git", Version: "git version 2.43.0?[0m"}, {Name: "go", Version: "1.27.5"}, {Name: "make", Version: strings.Repeat("x", 128)},
+		{Name: "node", Version: "26.15.1?[0m"}, {Name: "npm"}}
+	got := slices.Clone(c.Tools)
+	slices.SortFunc(got, func(a, b protocol.Tool) int { return strings.Compare(a.Name, b.Name) })
+	if !slices.Equal(got, want) {
+		t.Fatalf("tools %+v", got)
+	}
+	if o := c.ToolOrigins; len(o) != 4 || o["git"] != protocol.ToolOriginPath || o["go"] != protocol.ToolOriginFound ||
+		o["node"] != protocol.ToolOriginInstalled || o["npm"] != protocol.ToolOriginFound {
+		t.Fatalf("origins %v", o)
+	}
+	if err := c.ValidateSDK(); err != nil {
+		t.Fatal(err)
+	}
+	// What a session of the runner's user can write is never run by the probe.
+	slices.Sort(ran)
+	if !slices.Equal(ran, []string{"/opt/tools/make", "/usr/bin/git"}) {
+		t.Fatalf("ran %v", ran)
+	}
+}
+
+// The tools the runner would install are advertised only when it does not have them, and only those of the closed
+// list.
+func TestCapabilitiesReportInstallableTools(t *testing.T) {
+	t.Parallel()
+	p := fakeProbe(false)
+	p.Find = func(name string) (Found, bool) {
+		if name == "node" {
+			return Found{Path: "/usr/bin/node", Origin: protocol.ToolOriginPath}, true
+		}
+		return Found{}, false
+	}
+	p.Installable = func() []string { return []string{"npm", "go", "node", "go", "python3", "curl"} }
+	c := p.Capabilities(t.Context())
+	if !slices.Equal(c.Installable, []string{"go", "npm"}) {
+		t.Fatalf("installable %v", c.Installable)
+	}
+	if err := c.ValidateSDK(); err != nil {
+		t.Fatal(err)
+	}
+	if !c.CanInstall("go") || c.CanInstall("node") {
+		t.Fatalf("as the Control Plane reads it: %v", c.InstallableTools())
+	}
+	p.Installable = func() []string { return nil } // --sdk-install=off, or the runner runs as root
+	if c := p.Capabilities(t.Context()); c.Installable != nil {
+		t.Fatalf("installable %v", c.Installable)
+	}
+}
+
+// A probe without Find reports as before: PATH only, no origins, nothing installable.
+func TestCapabilitiesWithoutFindReportNoOrigins(t *testing.T) {
+	t.Parallel()
+	c := fakeProbe(false).Capabilities(t.Context())
+	if c.ToolOrigins != nil || c.Installable != nil || len(c.Tools) != 3 {
+		t.Fatalf("%+v", c)
+	}
+}

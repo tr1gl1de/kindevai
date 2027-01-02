@@ -79,6 +79,10 @@ type AgentRequest struct {
 	// Confined: the run happens in the strict egress sandbox, where the CLI sees only copies of its login files and
 	// the runner's token (KIN-86); without one it cannot log in, so the run is refused before it starts.
 	Confined bool
+	// PathDirs are directories put on the CLI's PATH after the adapter's own (absolute, in this order): where the
+	// runner found the step tools beside its service's PATH and the SDKs of its data directory (SDKSet). The runner
+	// chooses them, never a task. Anything else is left out.
+	PathDirs []string
 	// Repo are the repository's sanitised agent settings, read from the base's head (KIN-423); Rules are what the CLI
 	// gets of them (KIN-424): the adapter sets Rules = EffectiveRules(Repo; the machine's settings in the CLI's HOME).
 	Repo  RepoRules

@@ -32,7 +32,8 @@ type fakeBoxes struct {
 	mu        sync.Mutex
 	opened    int
 	argv      [][]string
-	readOnly  []string // of the last box
+	env       [][]string // of each command, as argv
+	readOnly  []string   // of the last box
 }
 
 func (f *fakeBoxes) Open(_ context.Context, r egress.BoxRequest) (egress.Box, error) {
@@ -67,6 +68,7 @@ var _ sessionapp.Sandbox = (*fakeBox)(nil)
 func (b *fakeBox) Command(argv, env []string, dir string) (*exec.Cmd, error) {
 	b.f.mu.Lock()
 	b.f.argv = append(b.f.argv, slices.Clone(argv))
+	b.f.env = append(b.f.env, slices.Clone(env))
 	b.f.mu.Unlock()
 	cmd := exec.Command(argv[0], argv[1:]...) //nolint:gosec,noctx // the test binary as agent-exec
 	cmd.Env, cmd.Dir = env, dir
@@ -88,6 +90,11 @@ type wiringFixture struct {
 	ran    string // the file the fake CLI writes its arguments to
 	data   string // the runner's data directory
 	home   string // the CLI's HOME (the runner user's)
+	// What the daemon wires further things with (the step tools, sdk_test.go).
+	d      *datadir.Dir
+	strict *egress.Sandboxes
+	look   func(string) (string, error)
+	bodies func(kind string) []json.RawMessage // the bodies of the attempt events of a kind
 }
 
 // newWiringFixture wires an executor exactly like the daemon (newExecutor + wireAgents) with a fake `claude` on
@@ -184,7 +191,21 @@ func newAgentFixture(t *testing.T, agent string, n protocol.NetworkConfig, suppo
 		}
 		return kinds, fails
 	}
-	return &wiringFixture{x: x, boxes: boxes, events: events, ran: ran, data: d.Path(), home: home}
+	bodies := func(kind string) []json.RawMessage {
+		evs, err := ch.Spool.Read(0, 1000, 1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []json.RawMessage
+		for _, e := range evs {
+			if e.Kind == kind {
+				out = append(out, e.Body)
+			}
+		}
+		return out
+	}
+	return &wiringFixture{x: x, boxes: boxes, events: events, ran: ran, data: d.Path(), home: home, d: d, strict: strict,
+		look: lookPath, bodies: bodies}
 }
 
 func cliAssign(bypass bool) sessiondomain.Assignment {

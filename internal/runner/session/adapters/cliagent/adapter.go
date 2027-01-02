@@ -108,6 +108,7 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 	if err != nil {
 		return Command{}, err
 	}
+	env = withPathDirs(env, req.PathDirs)
 	// KIN-424, KIN-509: the repository's rules apply as they are. The machine's settings are read (with the very HOME and
 	// CODEX_HOME of the CLI's environment, the last value of each winning as for the process) only for the extensions.
 	home := envValue(env, "HOME")
@@ -257,6 +258,23 @@ func (a *Adapter) baseEnv(login []string) []string {
 	env = append(env, login...)
 	env = append(env, a.Dialect.Env()...)
 	return append(env, "HOME="+a.Config.Home, "PATH="+path, "LANG=C.UTF-8", "TERM=dumb", "NO_COLOR=1")
+}
+
+// withPathDirs puts dirs after the PATH of env (domain.PathWith): the step tools the runner found beside its
+// service's PATH and the SDKs of its data directory. They never go before the adapter's own directories, so nothing
+// found in a place the runner's user can write stands in for a system tool.
+func withPathDirs(env, dirs []string) []string {
+	if len(dirs) == 0 {
+		return env
+	}
+	path := domain.PathWith(envValue(env, "PATH"), dirs)
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "PATH=") {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "PATH="+path)
 }
 
 // tailBuffer keeps the last stderrTail bytes written to it.

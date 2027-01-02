@@ -189,3 +189,37 @@ func TestForOverrideAndStrictestStillDecide(t *testing.T) {
 		t.Errorf("strictest level = %s", got)
 	}
 }
+
+// The chat offers a closed list of levels and changes nothing but the level's own switches.
+func TestAtLevelChangesOnlyTheLevelsSwitches(t *testing.T) {
+	t.Parallel()
+	for _, l := range []Level{LevelCustom, "", "main", "FULL", " full"} {
+		if ChatLevel(l) {
+			t.Errorf("%q must not be offered in the chat", l)
+		}
+	}
+	kept := Autonomy{RequireCI: true, Bypass: true, AutoDecide: true}
+	for _, c := range []struct {
+		name string
+		a    Autonomy
+		l    Level
+		want Autonomy
+	}{
+		{"never set → full", Autonomy{}, LevelFull, Autonomy{Start: true, Merge: true, ReleasePR: true}},
+		{"full keeps the rest", kept, LevelFull, Autonomy{Start: true, Merge: true, ReleasePR: true, RequireCI: true, Bypass: true, AutoDecide: true}},
+		{"full → review", Autonomy{Start: true, Merge: true, ReleasePR: true}, LevelReview, Autonomy{Start: true}},
+		{"review keeps the rest", Autonomy{Merge: true, ReleasePR: true, RequireCI: true, Bypass: true, AutoDecide: true}, LevelReview, kept},
+		{"review switches nothing on", Autonomy{}, LevelReview, Autonomy{}},
+		{"legacy dev → review", Autonomy{Start: true, Merge: true}, LevelReview, Autonomy{Start: true}},
+		{"custom is no target", Autonomy{Merge: true}, LevelCustom, Autonomy{Merge: true}},
+		{"an unknown level is no target", Autonomy{Merge: true}, "everything", Autonomy{Merge: true}},
+	} {
+		got := c.a.AtLevel(c.l)
+		if got != c.want {
+			t.Errorf("%s: %+v", c.name, got)
+		}
+		if ChatLevel(c.l) && got.Level() != c.l {
+			t.Errorf("%s: level %s", c.name, got.Level())
+		}
+	}
+}

@@ -15,8 +15,8 @@ import (
 // Agent autonomy (KIN-291, KB KIN-A-20). Each automatic action is decided when it happens (AuthorizeStart,
 // AuthorizeMerge, MayMergeWithoutCI), from the setting stored then: a tighter setting, a pause or a task's "ask me"
 // applies to tasks already running. A question the Owner was asked stays the Owner's: a pending or rejected approval
-// is never answered by a setting made later. Only this file's setters change the setting, for the platform Owner;
-// nothing a task, a repository or a CLI says reaches them.
+// is never answered by a setting made later. Only this file's setters and the chat's level setter (autonomy_chat.go)
+// change the setting, for the platform Owner; nothing a task, a repository or a CLI says reaches them.
 
 // Audit event kinds of agent autonomy.
 const (

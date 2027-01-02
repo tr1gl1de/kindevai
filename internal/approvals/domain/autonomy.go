@@ -93,6 +93,23 @@ func LevelSwitches(l Level) Autonomy {
 	return Autonomy{}
 }
 
+// ChatLevel reports a level the project chat may set: a closed list, so nothing but "With review" and "Full" is ever
+// taken from a chat command or an orchestrator action. Custom is a description of stored switches, never a target.
+func ChatLevel(l Level) bool { return l == LevelReview || l == LevelFull }
+
+// AtLevel is a with the switches of level l and nothing else changed: RequireCI, Bypass and AutoDecide stay what they
+// are. Review only ever switches off (the merge and the release PR), so it tightens whatever is stored; Full switches
+// on exactly what LevelSwitches names. A level that is no ChatLevel changes nothing.
+func (a Autonomy) AtLevel(l Level) Autonomy {
+	switch l {
+	case LevelReview:
+		a.Merge, a.ReleasePR = false, false
+	case LevelFull:
+		a.Start, a.Merge, a.ReleasePR = true, true, true
+	}
+	return a
+}
+
 func (a Autonomy) and(b Autonomy) Autonomy {
 	return Autonomy{Start: a.Start && b.Start, Merge: a.Merge && b.Merge,
 		RequireCI: a.RequireCI || b.RequireCI, ReleasePR: a.ReleasePR && b.ReleasePR, Bypass: a.Bypass && b.Bypass,
